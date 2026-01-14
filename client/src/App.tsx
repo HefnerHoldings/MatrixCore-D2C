@@ -16,7 +16,7 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/fordeler" component={BenefitsPage} />
       <Route path="/slik-fungerer-det" component={HowItWorksPage} />
-      <Route path="/service" component={SupportPage} />
+      <Route path="/support" component={SupportPage} />
       <Route path="/logos" component={Logos} />
       <Route component={NotFound} />
     </Switch>
