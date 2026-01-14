@@ -8,6 +8,7 @@ import Home from "@/pages/home";
 import BenefitsPage from "@/pages/benefits";
 import HowItWorksPage from "@/pages/how-it-works";
 import SupportPage from "@/pages/support";
+import CaseStudyPage from "@/pages/case-study";
 import Logos from "@/pages/logos";
 
 function Router() {
@@ -17,6 +18,7 @@ function Router() {
       <Route path="/fordeler" component={BenefitsPage} />
       <Route path="/slik-fungerer-det" component={HowItWorksPage} />
       <Route path="/support" component={SupportPage} />
+      <Route path="/historier" component={CaseStudyPage} />
       <Route path="/logos" component={Logos} />
       <Route component={NotFound} />
     </Switch>
