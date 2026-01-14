@@ -22,78 +22,82 @@ export function ComparisonTable() {
 
         <div className="max-w-5xl mx-auto">
           <div className="max-w-5xl mx-auto">
-            <Table className="border-separate border-spacing-y-3">
-              <TableHeader>
-                <TableRow className="bg-[#1C1C1C] hover:bg-[#1C1C1C] border-none shadow-lg rounded-2xl">
-                  <TableHead className="w-[35%] text-[#D4AF37] font-serif text-xl pl-8 py-6 rounded-l-2xl border-none">Egenskaper</TableHead>
-                  <TableHead className="w-[35%] text-center py-6 border-none">
-                    <div className="flex flex-col items-center gap-1">
-                       <div className="flex items-center gap-2 justify-center">
-                         <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
-                         <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
-                       </div>
-                       <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Best i Test 2026</span>
-                    </div>
-                  </TableHead>
-                  <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-6 rounded-r-2xl border-none">Standard</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {[
-                  { label: "Betakaroten kilde", royal: "Naturlig & Potent", standard: "Ofte syntetisk", highlight: true },
-                  { label: "Tilsatt Biotin (Hår)", royal: true, standard: false },
-                  { label: "Tilsatt Sink (Hud)", royal: true, standard: false },
-                  { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap },
-                  { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf },
-                  { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels" },
-                  { label: "Terningkast", royal: "6", standard: "3-4", isRating: true },
-                ].map((row, idx) => (
-                  <TableRow 
-                    key={idx} 
-                    className={`shadow-sm transition-all duration-300 hover:scale-[1.01] hover:shadow-md border-none ${
-                      idx % 2 === 0 
-                        ? "bg-white" 
-                        : "bg-[#F9F7F0]"
-                    }`}
-                  >
-                    <TableCell className="font-medium text-stone-700 text-lg pl-8 py-5 rounded-l-2xl border-none">
-                      <div className="flex items-center gap-3">
-                        {row.icon && <row.icon className="w-4 h-4 text-[#D4AF37]" />}
-                        {row.label}
+            {/* Card wrapper for the whole table to make it solid */}
+            <div className="bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden relative">
+              
+              {/* Highlight column background */}
+              <div className="absolute top-0 bottom-0 left-[35%] w-[35%] bg-[#F9F7F0] border-x border-[#D4AF37]/10 pointer-events-none z-0" />
+
+              <Table className="relative z-10 border-collapse">
+                <TableHeader>
+                  <TableRow className="bg-[#1C1C1C] hover:bg-[#1C1C1C] border-none">
+                    <TableHead className="w-[35%] text-[#D4AF37] font-serif text-xl pl-8 py-8 border-none">Egenskaper</TableHead>
+                    <TableHead className="w-[35%] text-center py-8 border-none bg-[#2A2A2A] relative overflow-hidden">
+                       <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50" />
+                       <div className="flex flex-col items-center gap-1 relative z-10">
+                         <div className="flex items-center gap-2 justify-center">
+                           <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
+                           <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
+                         </div>
+                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Best i Test 2026</span>
                       </div>
-                    </TableCell>
-                    
-                    {/* Royal Tan Column */}
-                    <TableCell className="text-center py-5 bg-[#D4AF37]/5 border-none">
-                      {typeof row.royal === 'boolean' ? (
-                        <div className="flex justify-center">
-                          <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md transform group-hover:scale-110 transition-transform duration-300">
-                            <Check className="w-5 h-5 text-[#D4AF37]" />
-                          </div>
-                        </div>
-                      ) : (
-                        <span className={`font-bold ${row.isRating ? "text-4xl text-[#1C1C1C] font-serif" : "text-[#1C1C1C] text-lg"}`}>
-                          {row.royal}
-                        </span>
-                      )}
-                    </TableCell>
-                    
-                    {/* Standard Column */}
-                    <TableCell className="text-center py-5 text-stone-400 rounded-r-2xl border-none">
-                      {typeof row.standard === 'boolean' ? (
-                        row.standard ? (
-                          <Check className="mx-auto w-6 h-6 text-stone-400" />
-                        ) : (
-                          <X className="mx-auto w-6 h-6 text-stone-300 opacity-40" />
-                        )
-                      ) : (
-                        <span className="text-stone-400 font-light text-lg">{row.standard}</span>
-                      )}
-                    </TableCell>
+                    </TableHead>
+                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Standard</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {[
+                    { label: "Betakaroten kilde", royal: "Naturlig & Potent", standard: "Ofte syntetisk", highlight: true },
+                    { label: "Tilsatt Biotin (Hår)", royal: true, standard: false },
+                    { label: "Tilsatt Sink (Hud)", royal: true, standard: false },
+                    { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap },
+                    { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf },
+                    { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels" },
+                    { label: "Terningkast", royal: "6", standard: "3-4", isRating: true },
+                  ].map((row, idx) => (
+                    <TableRow 
+                      key={idx} 
+                      className="border-b border-stone-100 hover:bg-stone-50 transition-colors duration-200 group"
+                    >
+                      <TableCell className="font-medium text-stone-700 text-lg pl-8 py-6 border-r border-stone-100">
+                        <div className="flex items-center gap-3">
+                          {row.icon && <row.icon className="w-5 h-5 text-[#D4AF37]" />}
+                          {row.label}
+                        </div>
+                      </TableCell>
+                      
+                      {/* Royal Tan Column */}
+                      <TableCell className="text-center py-6 bg-[#D4AF37]/5 border-x border-[#D4AF37]/10 group-hover:bg-[#D4AF37]/10 transition-colors">
+                        {typeof row.royal === 'boolean' ? (
+                          <div className="flex justify-center">
+                            <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                              <Check className="w-5 h-5 text-[#D4AF37]" />
+                            </div>
+                          </div>
+                        ) : (
+                          <span className={`font-bold ${row.isRating ? "text-4xl text-[#1C1C1C] font-serif" : "text-[#1C1C1C] text-lg"}`}>
+                            {row.royal}
+                          </span>
+                        )}
+                      </TableCell>
+                      
+                      {/* Standard Column */}
+                      <TableCell className="text-center py-6 border-l border-stone-100">
+                        {typeof row.standard === 'boolean' ? (
+                          row.standard ? (
+                            <Check className="mx-auto w-6 h-6 text-stone-400" />
+                          ) : (
+                            <X className="mx-auto w-6 h-6 text-red-300/70" />
+                          )
+                        ) : (
+                          <span className="text-stone-400 font-light text-lg">{row.standard}</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
         </div>
         </div>
       </div>
