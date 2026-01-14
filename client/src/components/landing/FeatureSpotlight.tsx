@@ -3,7 +3,7 @@ import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
 
 export function FeatureSpotlight() {
   return (
-    <section className="py-24 bg-white overflow-hidden">
+    <section className="py-24 bg-white overflow-hidden" id="benefits">
       <div className="container mx-auto px-4">
         <div className="grid md:grid-cols-2 gap-16 items-center">
           <motion.div 

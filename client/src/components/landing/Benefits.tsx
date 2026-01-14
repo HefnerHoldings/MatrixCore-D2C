@@ -15,7 +15,7 @@ const featureImages = [tanImage, beautyImage, absorptionImage];
 
 export function Benefits() {
   return (
-    <section className="py-24 bg-white overflow-hidden" id="benefits">
+    <section className="py-24 bg-white overflow-hidden">
       <div className="container mx-auto px-4">
         <div className="flex flex-col gap-32"> 
           {productConfig.features.slice(1).map((feature, idx) => {
