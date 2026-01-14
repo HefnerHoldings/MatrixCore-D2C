@@ -36,27 +36,6 @@ export function IngredientsPanel() {
                  </div>
               </div>
               
-              <Card className="overflow-hidden border border-stone-200 shadow-xl shadow-stone-200/50 bg-white">
-                <Table>
-                  <TableHeader className="bg-stone-100/50">
-                    <TableRow className="hover:bg-transparent border-b-stone-100">
-                      <TableHead className="w-[60%] font-serif text-lg text-stone-800 py-4">Aktiv Ingrediens</TableHead>
-                      <TableHead className="font-serif text-lg text-stone-800 text-right py-4">Mengde</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {productConfig.activeIngredients.map((ing, idx) => (
-                      <TableRow key={idx} className="hover:bg-stone-50 border-b-stone-100 transition-colors">
-                        <TableCell className="font-medium text-stone-700 text-base py-4">{ing.name}</TableCell>
-                        <TableCell className="text-right font-mono text-stone-600 text-sm py-4">{ing.amount}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                <div className="p-4 bg-stone-50 text-xs text-stone-500 border-t border-stone-100 font-mono">
-                  * % av referanseinntak
-                </div>
-              </Card>
             </div>
             
             <div className="space-y-10">
