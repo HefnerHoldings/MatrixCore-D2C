@@ -7,6 +7,7 @@ import { Link } from "wouter";
 import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
 import sofieImage from "@assets/generated_images/young_nordic_woman_outdoor_cafe_portrait.png";
 import lisaImage from "@assets/generated_images/professional_nordic_woman_city_portrait.png";
+import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 const stories = [
@@ -20,6 +21,17 @@ const stories = [
     summary: "Trebarnsmoren slet med soleksem hele livet. Et betakaroten-tilskudd endret alt.",
     quote: "Det føles nesten som medisin for huden min. Jeg trodde aldri jeg skulle få oppleve å bli så brun.",
     featured: true
+  },
+  {
+    id: "lene",
+    name: "Lene Angelica Nilsen",
+    age: 32,
+    location: "Oslo",
+    image: leneImage,
+    headline: "Derfor velger jeg Royal Tan",
+    summary: "Influenceren har testet mange betakaroten-produkter. Valget falt på Royal Tan.",
+    quote: "Jeg ser på Royal Tan som et multiprodukt – det hjelper mot soleksem, gir meg brunfarge, og styrker hår, negler og hud.",
+    featured: false
   },
   {
     id: "sofie",
@@ -130,7 +142,7 @@ export default function StoriesPage() {
         {/* Other Stories Grid */}
         <section className="container mx-auto px-4 max-w-6xl mb-24">
           <h3 className="text-2xl font-serif text-[#1C1C1C] mb-8 text-center">Flere suksesshistorier</h3>
-          <div className="grid md:grid-cols-2 gap-8">
+          <div className="grid md:grid-cols-3 gap-6">
             {stories.slice(1).map((story, idx) => (
               <motion.div
                 key={story.id}
@@ -139,25 +151,39 @@ export default function StoriesPage() {
                 transition={{ delay: 0.4 + idx * 0.1 }}
                 className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-lg hover:shadow-xl transition-shadow group"
               >
-                <div className="relative aspect-[4/3] overflow-hidden">
-                  <img 
-                    src={story.image} 
-                    alt={story.name} 
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-                <div className="p-6">
-                  <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
-                    <MapPin size={12} />
-                    <span>{story.location}</span>
-                  </div>
-                  <h4 className="text-xl font-serif text-[#1C1C1C] mb-2">{story.name}, {story.age}</h4>
-                  <p className="text-[#D4AF37] font-medium mb-3">"{story.headline}"</p>
-                  <p className="text-stone-600 text-sm mb-4">{story.summary}</p>
-                  <div className="flex items-center gap-1 text-[#D4AF37]">
-                    {[...Array(5)].map((_, i) => <Star key={i} size={14} fill="currentColor" />)}
-                  </div>
-                </div>
+                <Link href={`/historier/${story.id}`}>
+                  <a className="block">
+                    <div className="relative aspect-[3/4] overflow-hidden">
+                      <img 
+                        src={story.image} 
+                        alt={story.name} 
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                      {story.id === "lene" && (
+                        <div className="absolute top-4 left-4 bg-[#D4AF37] text-black px-3 py-1 rounded-full text-xs font-bold uppercase">
+                          Influencer
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-5">
+                      <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
+                        <MapPin size={12} />
+                        <span>{story.location}</span>
+                      </div>
+                      <h4 className="text-lg font-serif text-[#1C1C1C] mb-1">{story.name}, {story.age}</h4>
+                      <p className="text-[#D4AF37] font-medium text-sm mb-2">"{story.headline}"</p>
+                      <p className="text-stone-600 text-xs mb-3 line-clamp-2">{story.summary}</p>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1 text-[#D4AF37]">
+                          {[...Array(5)].map((_, i) => <Star key={i} size={12} fill="currentColor" />)}
+                        </div>
+                        <span className="text-xs text-stone-400 group-hover:text-[#D4AF37] transition-colors flex items-center gap-1">
+                          Les mer <ArrowRight size={12} />
+                        </span>
+                      </div>
+                    </div>
+                  </a>
+                </Link>
               </motion.div>
             ))}
           </div>

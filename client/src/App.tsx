@@ -10,6 +10,7 @@ import HowItWorksPage from "@/pages/how-it-works";
 import SupportPage from "@/pages/support";
 import StoriesPage from "@/pages/stories";
 import CaseStudyPage from "@/pages/case-study";
+import StoryLenePage from "@/pages/story-lene";
 import Logos from "@/pages/logos";
 
 function Router() {
@@ -21,6 +22,7 @@ function Router() {
       <Route path="/support" component={SupportPage} />
       <Route path="/historier" component={StoriesPage} />
       <Route path="/historier/marianne" component={CaseStudyPage} />
+      <Route path="/historier/lene" component={StoryLenePage} />
       <Route path="/logos" component={Logos} />
       <Route component={NotFound} />
     </Switch>
