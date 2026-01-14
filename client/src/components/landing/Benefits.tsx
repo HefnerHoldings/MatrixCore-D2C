@@ -22,8 +22,8 @@ export function Benefits() {
       <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
       <div className="container mx-auto px-4 relative z-10">
         <div className="text-center max-w-2xl mx-auto mb-20">
-          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Total Skjønnhet</span>
-          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Opplev forskjellen</h2>
+          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Hvorfor oss</span>
+          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Unike fordeler</h2>
           <p className="text-stone-600 text-lg font-light leading-relaxed">Royal Tan er ikke bare betakaroten. Det er en komplett skjønnhetsprodukt designet for perfeksjon.</p>
         </div>
 
