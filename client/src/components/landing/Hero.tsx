@@ -53,7 +53,7 @@ export function Hero() {
             className="relative flex justify-center"
           >
              {/* Product Image Stage */}
-            <div className="relative z-10 w-full max-w-sm aspect-square flex items-center justify-center">
+            <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center">
                <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
                <img 
                  src={bottleImage} 
