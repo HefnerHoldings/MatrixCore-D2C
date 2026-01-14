@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { 
   Search, 
   HelpCircle, 
@@ -101,6 +102,12 @@ export default function SupportPage() {
 
   return (
     <div className="min-h-screen bg-stone-50 font-sans selection:bg-[#D4AF37]/30 selection:text-black">
+      <SEOHead 
+        title="Kundeservice og support - Royal Tan betakaroten"
+        description="Finn svar på vanlige spørsmål om Royal Tan abonnement, levering, betaling og produktet. Kontakt vår kundeservice for personlig hjelp."
+        keywords="Royal Tan kundeservice, betakaroten abonnement, oppsigelse, levering, retur, kontakt"
+        canonicalPath="/support"
+      />
       <Header />
       
       <main className="pt-32 pb-20">
