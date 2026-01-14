@@ -13,7 +13,7 @@ import {
   Star,
   Users
 } from "lucide-react";
-import sandBackgroundVideo from "@assets/generated_videos/calm_ocean_waves_washing_over_golden_sand_beach_top_down_view.mp4";
+import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 export default function BenefitsPage() {
