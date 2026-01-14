@@ -15,54 +15,66 @@ const featureImages = [tanImage, beautyImage, absorptionImage];
 
 export function Benefits() {
   return (
-    <section className="py-24 relative overflow-hidden bg-[#FDFCF8]" id="benefits">
-      {/* Decorative background elements */}
-      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/20 to-transparent" />
-      <div className="absolute -left-64 top-1/2 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="container mx-auto px-4 relative z-10">
-        <div className="text-center max-w-2xl mx-auto mb-16">
-           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Total Skjønnhet</span>
-           <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C]">Komplett effekt</h2>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+    <section className="py-24 bg-white overflow-hidden" id="benefits">
+      <div className="container mx-auto px-4">
+        <div className="flex flex-col gap-32"> 
           {productConfig.features.slice(1).map((feature, idx) => {
             const Icon = icons[feature.icon] || Sun;
-            // Use correct image index (offset by 1 because we sliced)
+            // featureImages has 3 images.
+            // slice(1) takes index 1 and 2 from features.
+            // corresponding images are at index 1 and 2.
             const imageIndex = idx + 1;
             
-            return (
-              <motion.div 
-                key={idx}
-                initial={{ opacity: 0, y: 30 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, delay: idx * 0.15 }}
-                viewport={{ once: true }}
-                className="bg-white rounded-3xl border border-stone-100 shadow-xl shadow-stone-200/50 hover:border-[#D4AF37]/50 transition-all duration-500 group relative overflow-hidden hover:-translate-y-2 flex flex-col"
-              >
-                {/* Feature Image */}
-                <div className="h-64 relative overflow-hidden">
-                  <div className="absolute inset-0 bg-stone-200 animate-pulse" /> {/* Placeholder while loading */}
-                  <img 
-                    src={featureImages[imageIndex]} 
-                    alt={feature.title} 
-                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-white via-transparent to-transparent opacity-40" />
-                </div>
+            // Alternating logic:
+            // FeatureSpotlight (feature 0) was Text Left, Image Right.
+            // So next one (idx=0 here, feature 1) should be Image Left, Text Right.
+            // One after (idx=1 here, feature 2) should be Text Left, Image Right.
+            
+            const isImageLeft = idx % 2 === 0;
 
-                <div className="p-8 relative z-10 flex-1 flex flex-col">
-                  {/* Hover shine effect */}
-                  <div className="absolute inset-0 bg-gradient-to-tr from-[#D4AF37]/0 via-[#D4AF37]/5 to-[#D4AF37]/0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
-                  
-                  <div className="-mt-16 mb-6 w-16 h-16 bg-[#FDFCF8] rounded-2xl flex items-center justify-center shadow-lg border border-stone-100 group-hover:scale-110 group-hover:border-[#D4AF37] group-hover:bg-[#1C1C1C] transition-all duration-300 relative z-10">
-                    <Icon className="w-8 h-8 text-[#D4AF37] group-hover:text-[#D4AF37] transition-colors duration-300" />
-                  </div>
-                  
-                  <h3 className="text-2xl font-serif text-[#1C1C1C] mb-4 relative z-10 group-hover:text-[#D4AF37] transition-colors">{feature.title}</h3>
-                  <p className="text-stone-600 leading-relaxed text-lg font-light relative z-10">{feature.description}</p>
-                </div>
-              </motion.div>
+            return (
+              <div key={idx} className="grid md:grid-cols-2 gap-16 items-center">
+                 {/* Text Content */}
+                 <motion.div 
+                    initial={{ opacity: 0, x: isImageLeft ? 50 : -50 }}
+                    whileInView={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.8 }}
+                    viewport={{ once: true }}
+                    className={`order-2 ${isImageLeft ? 'md:order-2' : 'md:order-1'}`}
+                  >
+                     <div className="flex items-center gap-4 mb-6">
+                        <div className="w-12 h-12 bg-[#FDFCF8] rounded-xl flex items-center justify-center shadow-lg border border-stone-100">
+                            <Icon className="w-6 h-6 text-[#D4AF37]" />
+                        </div>
+                        <h3 className="text-3xl md:text-4xl font-serif text-[#1C1C1C]">{feature.title}</h3>
+                    </div>
+                    
+                    <p className="text-stone-600 text-lg font-light leading-relaxed mb-8">
+                      {feature.description}
+                    </p>
+                 </motion.div>
+
+                 {/* Image Content */}
+                 <motion.div 
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    whileInView={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.8 }}
+                    viewport={{ once: true }}
+                    className={`order-1 ${isImageLeft ? 'md:order-1' : 'md:order-2'} relative`}
+                  >
+                    <div className="aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl relative">
+                      <img 
+                        src={featureImages[imageIndex]} 
+                        alt={feature.title} 
+                        className="w-full h-full object-cover hover:scale-105 transition-transform duration-700"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
+                    </div>
+                    
+                    {/* Decorative element */}
+                     <div className={`absolute -bottom-10 w-64 h-64 bg-[#D4AF37]/10 rounded-full blur-3xl -z-10 ${isImageLeft ? '-left-10' : '-right-10'}`} />
+                  </motion.div>
+              </div>
             );
           })}
         </div>
