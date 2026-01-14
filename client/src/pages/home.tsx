@@ -2,7 +2,6 @@ import { Hero } from "@/components/landing/Hero";
 import { TrustBar } from "@/components/landing/TrustBar";
 import { Benefits } from "@/components/landing/Benefits";
 import { HowItWorks } from "@/components/landing/HowItWorks";
-import { IngredientsPanel } from "@/components/landing/IngredientsPanel";
 import { Reviews } from "@/components/landing/Reviews";
 import { FAQ } from "@/components/landing/FAQ";
 import { ComplianceBlock } from "@/components/landing/ComplianceBlock";
@@ -35,7 +34,6 @@ export default function Home() {
           <span className="text-xl font-serif font-bold text-primary tracking-wider">ROYAL TAN</span>
           <div className="hidden md:flex gap-6 text-sm font-medium text-muted-foreground">
             <a href="#comparison" className="hover:text-primary transition-colors">Testresultat</a>
-            <a href="#ingredients" className="hover:text-primary transition-colors">Ingredienser</a>
             <a href="#reviews" className="hover:text-primary transition-colors">Omtaler</a>
           </div>
         </div>
@@ -49,7 +47,6 @@ export default function Home() {
         <Benefits />
         <DailyRoutineCTA />
         <ImageCTA />
-        <IngredientsPanel />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
         <FAQ />
