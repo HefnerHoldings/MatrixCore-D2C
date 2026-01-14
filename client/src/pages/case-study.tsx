@@ -3,7 +3,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { Quote, ArrowRight, Sun, Calendar, CheckCircle2 } from "lucide-react";
-import marianneImage from "@assets/generated_images/natural_outdoor_portrait_of_tanned_scandinavian_woman.png";
+import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 export default function CaseStudyPage() {
