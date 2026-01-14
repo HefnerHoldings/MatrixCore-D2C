@@ -23,7 +23,7 @@ export function ComparisonTable() {
         <div className="max-w-5xl mx-auto">
           <div className="max-w-5xl mx-auto">
             {/* Card wrapper for the whole table to make it solid */}
-            <div className="bg-white rounded-3xl shadow-2xl border border-stone-200 overflow-hidden relative">
+            <div className="bg-white shadow-2xl border border-stone-200 relative">
               
               {/* Highlight column background */}
               <div className="absolute top-0 bottom-0 left-[35%] w-[35%] bg-[#F9F7F0] border-x border-[#D4AF37]/10 pointer-events-none z-0" />
