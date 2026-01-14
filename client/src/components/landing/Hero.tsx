@@ -50,7 +50,7 @@ export function Hero() {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8 }}
-            className="relative flex justify-center order-2 md:order-1"
+            className="relative flex justify-center"
           >
              {/* Product Image Stage */}
             <div className="relative z-10 w-full max-w-sm aspect-square flex items-center justify-center">
@@ -67,7 +67,7 @@ export function Hero() {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.2 }}
-            className="space-y-8 order-1 md:order-2"
+            className="space-y-8"
           >
             <div className="bg-card/80 backdrop-blur-sm border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden">
               <div className="absolute top-0 right-0 p-4 opacity-10 text-primary">
