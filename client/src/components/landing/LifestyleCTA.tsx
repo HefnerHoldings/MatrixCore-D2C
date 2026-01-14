@@ -19,9 +19,7 @@ export function LifestyleCTA() {
           </div>
           
           <div className="w-full md:w-1/2 order-1 md:order-2">
-            <h2 className="text-3xl md:text-5xl font-serif text-stone-900 mb-6">
-              Del hemmeligheten med en venn
-            </h2>
+            <h2 className="text-3xl md:text-5xl font-serif text-stone-900 mb-6">Oppdag hemmeligheten, prøv i dag!</h2>
             <p className="text-stone-600 text-lg mb-8 leading-relaxed">
               Ti tusenvis av nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - vi er her for deg.
             </p>
