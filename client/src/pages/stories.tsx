@@ -129,10 +129,8 @@ export default function StoriesPage() {
                     "{stories[0].quote}"
                   </p>
                 </blockquote>
-                <Link href="/historier/marianne">
-                  <a className="inline-flex items-center gap-2 bg-[#D4AF37] text-black px-6 py-3 rounded-full font-bold hover:bg-white transition-colors w-fit">
-                    Les hele historien <ArrowRight size={18} />
-                  </a>
+                <Link href="/historier/marianne" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black px-6 py-3 rounded-full font-bold hover:bg-white transition-colors w-fit">
+                  Les hele historien <ArrowRight size={18} />
                 </Link>
               </div>
             </div>
@@ -144,47 +142,44 @@ export default function StoriesPage() {
           <h3 className="text-2xl font-serif text-[#1C1C1C] mb-8 text-center">Flere suksesshistorier</h3>
           <div className="grid md:grid-cols-3 gap-6">
             {stories.slice(1).map((story, idx) => (
-              <motion.div
-                key={story.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 + idx * 0.1 }}
-                className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-lg hover:shadow-xl transition-shadow group"
-              >
-                <Link href={`/historier/${story.id}`}>
-                  <a className="block">
-                    <div className="relative aspect-[3/4] overflow-hidden">
-                      <img 
-                        src={story.image} 
-                        alt={story.name} 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      {story.id === "lene" && (
-                        <div className="absolute top-4 left-4 bg-[#D4AF37] text-black px-3 py-1 rounded-full text-xs font-bold uppercase">
-                          Influencer
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-5">
-                      <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
-                        <MapPin size={12} />
-                        <span>{story.location}</span>
+              <Link key={story.id} href={`/historier/${story.id}`}>
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.4 + idx * 0.1 }}
+                  className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-lg hover:shadow-xl transition-shadow group cursor-pointer"
+                >
+                  <div className="relative aspect-[3/4] overflow-hidden">
+                    <img 
+                      src={story.image} 
+                      alt={story.name} 
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    {story.id === "lene" && (
+                      <div className="absolute top-4 left-4 bg-[#D4AF37] text-black px-3 py-1 rounded-full text-xs font-bold uppercase">
+                        Influencer
                       </div>
-                      <h4 className="text-lg font-serif text-[#1C1C1C] mb-1">{story.name}, {story.age}</h4>
-                      <p className="text-[#D4AF37] font-medium text-sm mb-2">"{story.headline}"</p>
-                      <p className="text-stone-600 text-xs mb-3 line-clamp-2">{story.summary}</p>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1 text-[#D4AF37]">
-                          {[...Array(5)].map((_, i) => <Star key={i} size={12} fill="currentColor" />)}
-                        </div>
-                        <span className="text-xs text-stone-400 group-hover:text-[#D4AF37] transition-colors flex items-center gap-1">
-                          Les mer <ArrowRight size={12} />
-                        </span>
-                      </div>
+                    )}
+                  </div>
+                  <div className="p-5">
+                    <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
+                      <MapPin size={12} />
+                      <span>{story.location}</span>
                     </div>
-                  </a>
-                </Link>
-              </motion.div>
+                    <h4 className="text-lg font-serif text-[#1C1C1C] mb-1">{story.name}, {story.age}</h4>
+                    <p className="text-[#D4AF37] font-medium text-sm mb-2">"{story.headline}"</p>
+                    <p className="text-stone-600 text-xs mb-3 line-clamp-2">{story.summary}</p>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1 text-[#D4AF37]">
+                        {[...Array(5)].map((_, i) => <Star key={i} size={12} fill="currentColor" />)}
+                      </div>
+                      <span className="text-xs text-stone-400 group-hover:text-[#D4AF37] transition-colors flex items-center gap-1">
+                        Les mer <ArrowRight size={12} />
+                      </span>
+                    </div>
+                  </div>
+                </motion.div>
+              </Link>
             ))}
           </div>
         </section>
