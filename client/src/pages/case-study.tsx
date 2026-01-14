@@ -66,12 +66,12 @@ export default function CaseStudyPage() {
 
         {/* Article Content */}
         <section className="container mx-auto px-4 max-w-3xl mb-24">
-          <div className="prose prose-lg prose-stone mx-auto">
-            <p className="lead text-2xl font-serif text-[#1C1C1C] leading-relaxed mb-8">
+          <div className="mx-auto">
+            <p className="text-2xl font-serif text-[#1C1C1C] leading-relaxed mb-8">
               For mange er sommeren årets høydepunkt, men for Marianne Svendsen fra Vormedal var den lenge forbundet med frustrasjon. 
             </p>
 
-            <p className="mb-8">
+            <p className="text-lg text-stone-700 leading-relaxed mb-8">
               – Jeg har slitt med sensitiv hud og soleksem nesten hele livet. Det begynte alltid med små, røde prikker som klødde infernalsk. Ofte våknet jeg om natten av at det klødde sånn. Konsekvensen var at jeg måtte holde meg unna solen, og dermed fikk jeg heller aldri noe farge, forteller 36-åringen.
             </p>
 
@@ -83,22 +83,22 @@ export default function CaseStudyPage() {
             </div>
 
             <h3 className="text-2xl font-bold text-[#1C1C1C] mb-4 mt-12">Vendepunktet kom før påske</h3>
-            <p className="mb-6">
+            <p className="text-lg text-stone-700 leading-relaxed mb-6">
               Marianne hadde nesten gitt opp håpet om å få den gylne sommergløden, da hun kom over en annonse for Royal Tan. Skeptisk, men villig til å prøve alt, bestilte hun sin første pakke rett før påsken for et par år siden.
             </p>
-            <p className="mb-8">
+            <p className="text-lg text-stone-700 leading-relaxed mb-8">
               – Jeg tenkte at det ikke kunne skade å prøve. Jeg begynte å ta tablettene et par uker før solen virkelig begynte å ta, og merket raskt en endring.
             </p>
 
-            <p className="mb-8">
+            <p className="text-lg text-stone-700 leading-relaxed mb-8">
               Resultatet lot ikke vente på seg. For første gang på så lenge hun kunne huske, reagerte ikke huden negativt på solstrålene. I stedet for røde prikker og kløe, kom fargen.
             </p>
 
             <h3 className="text-2xl font-bold text-[#1C1C1C] mb-4 mt-12">Gyllenbrun på rekordtid</h3>
-            <p className="mb-6">
+            <p className="text-lg text-stone-700 leading-relaxed mb-6">
               – Nå blir jeg brun på rekordtid! Og det beste av alt er fargen – den er dyp og gyllen, ikke oransje som jeg har sett med andre produkter. Jeg føler meg så mye freshere, sier Marianne entusiastisk.
             </p>
-            <p className="mb-8">
+            <p className="text-lg text-stone-700 leading-relaxed mb-8">
               Hemmeligheten bak Royal Tan ligger i kombinasjonen av ingredienser. Produktet inneholder betakaroten fra sort gulrot («Black Carrot»), som er kjent for å gi en dypere og mer naturlig fargetone enn tradisjonell betakaroten. I tillegg er det tilsatt kobber, som bidrar til normal hudpigmentering, samt sink, biotin og kollagen som styrker huden.
             </p>
 
@@ -137,13 +137,13 @@ export default function CaseStudyPage() {
             </div>
 
             <h3 className="text-2xl font-bold text-[#1C1C1C] mb-4 mt-12">Bruker det året rundt</h3>
-            <p className="mb-6">
+            <p className="text-lg text-stone-700 leading-relaxed mb-6">
               I dag er Royal Tan en fast del av morgenrutinen til Marianne. Hun tar to tabletter hver dag, hele året.
             </p>
-            <p className="mb-8">
+            <p className="text-lg text-stone-700 leading-relaxed mb-8">
               – Jeg tør nesten ikke slutte! Det gir meg en trygghet, og jeg føler at huden min tåler mye mer. I tillegg får jeg mange komplimenter for gløden min, selv om vinteren, smiler hun.
             </p>
-            <p>
+            <p className="text-lg text-stone-700 leading-relaxed">
               Hennes råd til andre som sliter med sensitiv hud eller bare ønsker en finere farge er enkelt:
               <br/><br/>
               – Prøv det. Start gjerne litt før sesongen, så er huden klar når solen kommer. For meg har det vært redningen.
