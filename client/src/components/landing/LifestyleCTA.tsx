@@ -47,7 +47,7 @@ export function LifestyleCTA() {
             <div className="mt-10">
               <BuyModal>
                 <Button variant="outline" size="lg" className="border-stone-300 text-stone-700 hover:bg-stone-50 hover:text-stone-900 h-14 px-8 text-lg rounded-full border-2">
-                  Bli med i klubben
+                  Kom i gang nå
                 </Button>
               </BuyModal>
             </div>
