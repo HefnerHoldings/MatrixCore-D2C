@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
 import lifestyleImage from "@assets/_DSC4688_1768364192863.jpg";
+import { Trophy, ShieldCheck } from "lucide-react";
 
 export function LifestyleCTA() {
   return (
@@ -26,18 +27,22 @@ export function LifestyleCTA() {
             
             <div className="space-y-6">
               <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center text-[#D4AF37] font-bold text-xl shrink-0">1</div>
+                <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center text-[#D4AF37] shrink-0">
+                  <Trophy size={20} />
+                </div>
                 <div>
-                  <h3 className="font-serif text-xl text-stone-900 mb-1">Rask levering</h3>
-                  <p className="text-stone-500">Vi sender samme dag hvis du bestiller før kl 14.</p>
+                  <h3 className="font-serif text-xl text-stone-900 mb-1">Best i Test 2026</h3>
+                  <p className="text-stone-500">Kåret til markedets beste betakaroten for dyp og varig farge.</p>
                 </div>
               </div>
               
               <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center text-[#D4AF37] font-bold text-xl shrink-0">2</div>
+                <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center text-[#D4AF37] shrink-0">
+                  <ShieldCheck size={20} />
+                </div>
                 <div>
-                  <h3 className="font-serif text-xl text-stone-900 mb-1">Fornøydgaranti</h3>
-                  <p className="text-stone-500">Er du ikke fornøyd, får du pengene tilbake. Enkelt og greit.</p>
+                  <h3 className="font-serif text-xl text-stone-900 mb-1">Prøv helt risikofritt</h3>
+                  <p className="text-stone-500">Vi gir deg pengene tilbake om du ikke er 100% fornøyd med resultatet.</p>
                 </div>
               </div>
             </div>
