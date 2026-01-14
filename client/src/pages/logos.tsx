@@ -405,39 +405,69 @@ export default function Logos() {
             </div>
           </div>
 
-          {/* 29. Circle Lock (Original) */}
+          {/* 29. Circle Lock (Gold/Refined) */}
           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
-             <div className={`w-32 h-32 rounded-full border-4 border-[#D4AF37] flex items-center justify-center overflow-hidden bg-white`}>
-                <span className="font-serif text-9xl text-[#D4AF37] translate-y-4">R</span>
-                <span className="font-serif text-9xl text-stone-200 translate-y-4 -ml-8 mix-blend-multiply">T</span>
+             <div className="w-32 h-32 relative">
+               <svg viewBox="0 0 100 100" className="w-full h-full">
+                 <circle cx="50" cy="50" r="46" fill="none" stroke="#D4AF37" strokeWidth="3" />
+                 <defs>
+                   <clipPath id="circle-clip">
+                     <circle cx="50" cy="50" r="46" />
+                   </clipPath>
+                 </defs>
+                 <g clipPath="url(#circle-clip)">
+                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#C0C0C0" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
+                 </g>
+               </svg>
              </div>
             <div className="text-center">
               <h3 className="font-bold text-stone-900">29. Circle Lock (Gold)</h3>
-              <p className="text-sm text-stone-500">Original gold on white.</p>
+              <p className="text-sm text-stone-500">Refined alignment and cut.</p>
             </div>
           </div>
 
-          {/* 29b. Circle Lock (Dark) */}
+          {/* 29b. Circle Lock (Dark/Refined) */}
           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
-             <div className={`w-32 h-32 rounded-full border-4 border-[#1C1C1C] flex items-center justify-center overflow-hidden bg-white`}>
-                <span className="font-serif text-9xl translate-y-4 text-[#d4af37]">R</span>
-                <span className="font-serif text-9xl translate-y-4 -ml-8 mix-blend-multiply text-[#1c1c1c]">T</span>
+             <div className="w-32 h-32 relative">
+               <svg viewBox="0 0 100 100" className="w-full h-full">
+                 <circle cx="50" cy="50" r="46" fill="none" stroke="#1C1C1C" strokeWidth="4" />
+                 <defs>
+                   <clipPath id="circle-clip-dark">
+                     <circle cx="50" cy="50" r="46" />
+                   </clipPath>
+                 </defs>
+                 <g clipPath="url(#circle-clip-dark)">
+                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#1C1C1C" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
+                 </g>
+               </svg>
              </div>
             <div className="text-center">
               <h3 className="font-bold text-stone-900">29b. Circle Lock (Dark)</h3>
-              <p className="text-sm text-stone-500">High contrast black definition.</p>
+              <p className="text-sm text-stone-500">Sharper contrast and definition.</p>
             </div>
           </div>
 
-          {/* 29c. Circle Lock (White) */}
+          {/* 29c. Circle Lock (White/Refined) */}
           <div className="bg-[#1C1C1C] p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
-             <div className={`w-32 h-32 rounded-full border-4 border-white flex items-center justify-center overflow-hidden bg-[#1C1C1C]`}>
-                <span className="font-serif text-9xl translate-y-4 text-[#d4af37]">R</span>
-                <span className="font-serif text-9xl translate-y-4 -ml-8 text-[#ffffff]">T</span>
+             <div className="w-32 h-32 relative">
+               <svg viewBox="0 0 100 100" className="w-full h-full">
+                 <circle cx="50" cy="50" r="46" fill="none" stroke="white" strokeWidth="4" />
+                 <defs>
+                   <clipPath id="circle-clip-white">
+                     <circle cx="50" cy="50" r="46" />
+                   </clipPath>
+                 </defs>
+                 <g clipPath="url(#circle-clip-white)">
+                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="white" textAnchor="middle" style={{ opacity: 0.9 }}>T</text>
+                 </g>
+               </svg>
              </div>
             <div className="text-center">
               <h3 className="font-bold text-white">29c. Circle Lock (White)</h3>
-              <p className="text-sm text-stone-400">For dark backgrounds/reversed.</p>
+              <p className="text-sm text-stone-400">Optimized for dark mode.</p>
             </div>
           </div>
 
