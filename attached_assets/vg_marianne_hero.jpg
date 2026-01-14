@@ -1,0 +1,440 @@
+
+<!DOCTYPE html>
+<html lang="nb">
+    <head>
+        <meta charset="UTF-8" />
+        <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>VGError: 400 Bad Request</title>
+        <style>
+            :root {
+                --brand-color: #db0000;
+            }
+
+            html {
+                background-color: var(--brand-color);
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                letter-spacing: 0em;
+            }
+
+            body {
+                color: #fefefe;
+                font-family: 'Helvetica Neue', Helvetica, sans-serif;
+                font-size: 16px;
+                margin: 0px;
+                overflow-wrap: break-word;
+                margin-top: 0px;
+                margin-bottom: 0px;
+                max-width: 920px;
+                width: 100%;
+                line-height: 1.4;
+            }
+
+            h1 {
+                font-weight: 600;
+                font-size: 30px;
+                margin: 0px;
+            }
+
+            p {
+                margin: 0px;
+                margin-top: 12px;
+            }
+
+            .error-middle {
+                display: block;
+                color: white;
+                padding: 1em;
+                padding-top: 28px;
+                max-width: 100%;
+            }
+
+            .error-content {
+                padding: 28px;
+                background-color: white;
+                color: #1c1d1f;
+                border-radius: 12px;
+                margin-top: 28px;
+                display: flex;
+                flex-direction: column;
+                gap: 24px;
+                max-width: 100%;
+            }
+
+            .homepage-button {
+                display: inline;
+                all: unset;
+                cursor: pointer;
+                border: var(--brand-color) 2px solid;
+                background-color: transparent;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                padding-left: 20px;
+                padding-right: 20px;
+                border-radius: 30px;
+                color: var(--brand-color);
+                font-weight: 600;
+                max-width: max-content;
+            }
+
+            .contact-button {
+                display: inline;
+                all: unset;
+                cursor: pointer;
+                border: var(--brand-color) 2px solid;
+                background-color: var(--brand-color);
+                padding-top: 10px;
+                padding-bottom: 10px;
+                padding-left: 20px;
+                padding-right: 20px;
+                border-radius: 30px;
+                color: white;
+                font-weight: 600;
+                max-width: max-content;
+            }
+
+            .button-holder {
+                display: flex;
+                flex-direction: row;
+                gap: 24px;
+                row-gap: 12px;
+                flex-wrap: wrap;
+            }
+
+            .error-code-pill {
+                border: none;
+                background-color: white;
+                font-size: 18px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                border-radius: 24px;
+                color: var(--brand-color);
+                font-weight: 700;
+            }
+
+            .error-header {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+            }
+
+            .error-info {
+                border: 1px solid #e0e0e0;
+                width: 100%;
+                border-radius: 6px;
+                margin-top: 6px;
+            }
+
+            .error-info-row {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                padding-right: 20px;
+                padding-left: 20px;
+                color: rgb(85, 85, 85);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 16px;
+            }
+
+            .error-info > *:not(:last-child) {
+                border-bottom: 1px solid #e0e0e0;
+            }
+
+            .error-info-value {
+                text-align: right;
+                flex: 1;
+                overflow-wrap: break-word;
+                min-width: 0;
+            }
+
+            .error-info-name {
+                flex: 0;
+                min-width: 150px;
+            }
+
+            @media (max-width: 680px) {
+                .error-info-row {
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    padding-right: 18px;
+                    padding-left: 18px;
+                    color: rgb(85, 85, 85);
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: space-between;
+                    align-items: start;
+                    gap: 0px;
+                }
+
+                .error-info-value {
+                    text-align: left;
+                    overflow-wrap: break-word; /* or use word-wrap: break-word; */
+                    word-break: break-all; /* Added for better compatibility */
+                }
+
+                .error-info-name {
+                    min-width: 0px;
+                    font-weight: 600;
+                    color: rgb(60, 60, 60);
+                }
+
+                .error-header {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 24px;
+                    margin-top: 8px;
+                    margin-bottom: 12px;
+                    justify-content: center;
+                    align-items: center;
+                }
+
+                .error-code-pill {
+                    font-size: 16px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                }
+
+                h1 {
+                    font-size: 26px;
+                }
+            }
+        </style>
+        <meta http-equiv="refresh" content="45">
+        <script src="https://tcf.vg.no/vg.js"></script>
+    </head>
+    <body>
+        <div class="error-middle">
+            <div class="error-header">
+                <svg
+                    id="vg-logo"
+                    width="136"
+                    height="28"
+                    viewBox="0 0 80 16"
+                    fill="currentColor"
+                    xmlns="http://www.w3.org/2000/svg"
+                >
+                    <path
+                        d="M80 13.333A2.667 2.667 0 0 1 77.333 16H46.667A2.667 2.667 0 0 1 44 13.333V2.667A2.667 2.667 0 0 1 46.667 0h30.666A2.667 2.667 0 0 1 80 2.667V4H68.8v-.534a1.6 1.6 0 0 0-1.6-1.6H56.8a1.6 1.6 0 0 0-1.6 1.6v9.067a1.6 1.6 0 0 0 1.6 1.6h10.4a1.6 1.6 0 0 0 1.6-1.6V9.067H62V7.2h18v6.133ZM13.813 16 0 0h13.281l7.969 9.6L29.219 0H42.5L28.687 16H13.813Z"
+                    ></path>
+                </svg>
+                <svg
+                    id="e24-logo"
+                    style="display: none"
+                    fill="currentColor"
+                    width="90"
+                    height="46"
+                    viewBox="0 0 270 136"
+                    xmlns="http://www.w3.org/2000/svg"
+                >
+                    <path
+                        d="M223.39 91.96H235.27V72.4H223.39V59.44H196.99V72.4H167.95V72.16C191.95 62.8 204.31 46.72 204.31 28.96V24.76H176.71V28.6C176.71 47.08 169.99 63.4 154.15 72.4V91.96H196.51V111.64H223.39V91.96ZM0.549805 111.64H70.8698V91.96H27.4298V77.92H61.5098V58.24H27.4298V44.44H70.1498V24.76H0.549805V111.64V111.64ZM123.3 51.04C123.3 62.68 106.02 76.36 76.8598 91.96V111.64H149.58V91.96H97.4998V91.72C131.34 82.84 150.66 68.92 150.66 51.28V48.04C150.66 31.84 137.58 23.2 115.62 23.2H113.34C89.0998 23.2 77.3398 33.16 77.3398 53.92V61H103.98V53.92C103.98 45.88 107.58 41.92 114.42 41.92C120.3 41.92 123.3 45.16 123.3 50.8V51.04V51.04ZM260.71 135.64H269.35V0.759995H260.71V135.64Z"
+                    ></path>
+                </svg>
+            </div>
+
+            <div class="error-content">
+                <div>
+                    <h1>Å nei! Noe gikk galt...</h1>
+                    <!-- To ensure that tests do not fail, include the status formatted in a specific way -->
+                    <!-- Error 400 Bad Request -->
+                    <p>
+                        En feil har dukket opp, så flaut! Prøv igjen, om denne feilen fortsatt
+                        oppstår så må du gjerne kontakte oss slik at vi kan hjelpe deg.
+                    </p>
+                </div>
+
+                <div class="button-holder">
+                    <a href="mailto:webmaster@vg.no" id="contact-button" class="contact-button">
+                        Kontakt oss </a
+                    ><a href="./" id="homepage-button" class="homepage-button">Gå til forsiden</a>
+                </div>
+                <div class="error-info">
+                    <div class="error-info-row">
+                        <div class="error-info-name">Host</div>
+                        <div id="info-host" class="error-info-value">
+                            static.vg.no
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">URL</div>
+                        <div id="info-pathname" class="error-info-value">
+                            /v2/images/f9a8b125-243a-4991-81a5-38da9eabe272?fit=crop&format=jpg&h=1267&w=1900
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Referer</div>
+                        <div id="info-referer" class="error-info-value">
+                            
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Error Code</div>
+                        <div id="error-code" class="error-info-value">
+                            400 - Bad Request
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Time</div>
+                        <div id="info-date-time" class="error-info-value">Wed, 14 Jan 2026 17:55:50 GMT</div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Client IP</div>
+                        <div id="info-client-ip" class="error-info-value">
+                            34.55.143.33
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Country</div>
+                        <div id="info-client-country" class="error-info-value">
+                            United States
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Network</div>
+                        <div id="info-client-network" class="error-info-value">
+                            396982
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">SP_ID</div>
+                        <div id="info-client-network" class="error-info-value">
+                            
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">User Agent</div>
+                        <div id="info-user-agent" class="error-info-value">
+                            Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">X-VG-Device</div>
+                        <div class="error-info-value">
+                            pc
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">TLS</div>
+                        <div class="error-info-value">
+                            
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Cache</div>
+                        <div class="error-info-value">
+                            varnish-pro-5d4697f4c7-jd9qr
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Backend</div>
+                        <div class="error-info-value">
+                            not_resolved
+                        </div>
+                    </div>
+                    <div class="error-info-row">
+                        <div class="error-info-name">Random Refresh</div>
+                        <div class="error-info-value">
+                            45
+                        </div>
+                    </div>
+
+                    <div class="error-info-row">
+                        <div class="error-info-name">Clue</div>
+                        <div class="error-info-value">
+                            aHR0cHM6Ly9kaXNjb3JkLmdnL3Znbm8gb2cgc2kgJ2Vycm9ybmVzZXInCgo=
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <script type="application/javascript">
+            // Add Pulse
+            (function (w, d, n, t, s, a, b) {
+                w[n] =
+                    w[n] ||
+                    function () {
+                        (window[n].q = window[n].q || []).push(arguments);
+                    };
+                a = d.createElement(t);
+                b = document.getElementsByTagName(t)[0];
+                a.async = 1;
+                a.src = s;
+                b.parentNode.insertBefore(a, b);
+            })(window, document, 'pulse', 'script', '//sdk.pulse.schibsted.com/versioned/3/pulse.min.js');
+
+            // Email used for the contact button
+            var email = 'webmaster@vg.no';
+
+            // Get all elements with the class "error-info-row"
+            var errorInfoRows = document.getElementsByClassName('error-info-row');
+
+            // Create an empty object to store the result
+            var result = {};
+
+            // Iterate over the error-info-row elements
+            for (var i = 0; i < errorInfoRows.length; i++) {
+                var row = errorInfoRows[i];
+
+                // Get the child elements with the respective classes
+                var nameElement = row.getElementsByClassName('error-info-name')[0];
+                var valueElement = row.getElementsByClassName('error-info-value')[0];
+
+                // Extract the text content from the child elements
+                var name = nameElement.textContent.trim();
+                var value = valueElement.textContent.trim();
+
+                // Assign the value directly to the key in the result object
+                result[name] = value;
+            }
+
+            // Error info
+            const errorCode =  "400"
+            const errorReason = "Bad Request"
+
+            // Connect Pulse and send tracking event
+            pulse('init', 'vg', {
+                nativeJwe: window.hermesJwe,
+                altEventHandler: window.pulseEventHandler,
+                useBeacon: true,
+                autoCreateConsents: true,
+                requireAdvertisingOptIn: true,
+            });
+            pulse('update', {
+                object: { type: 'Page', id: `error-${errorCode}`, name: `Error page: ${errorCode} - ${errorReason}`, errorData: result },
+            });
+            pulse('trackPageView');
+
+            // Convert the resulting object into a string that can be used for email
+            var str = '';
+            for (var key in result) {
+                if (result.hasOwnProperty(key)) {
+                    str += '%0D%0A' + key + ': ' + result[key];
+                }
+            }
+
+            if (
+                result['Host'].toLowerCase().includes('e24') ||
+                result['URL'].toLowerCase().includes('e24errortest')
+            ) {
+                document.getElementById('vg-logo').style.display = 'none';
+                document.getElementById('e24-logo').style.display = 'block';
+                document.documentElement.style.setProperty('--brand-color', '#1d1d1d');
+                email = 'utvikling@e24.no';
+            }
+
+            document.getElementById(
+                'contact-button'
+            ).href = `mailto:${email}?subject=Feilmelding på ${result['Host']}: ${result['Error Code']}&body=Fortell mer om problemet her (eksempel hva du forventet å se):  %0D%0A%0D%0A${str}`;
+        </script>
+    </body>
+</html>
+        
