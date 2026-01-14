@@ -67,7 +67,7 @@ export function Header() {
         <div className="container mx-auto px-4 flex justify-between items-center h-full">
            <span className="hidden md:inline text-white/40">Norskprodusert kvalitet</span>
            <span>
-             <span className="text-[#D4AF37]">Best i Test 2026</span> — Gratis frakt på alle ordre over 500,-
+             <span className="text-[#D4AF37]">Premium Ingredients</span> — Gratis frakt på alle ordre over 500,-
            </span>
            <span className="hidden md:inline text-white/40">100% Fornøydgaranti</span>
         </div>
