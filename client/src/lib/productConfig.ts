@@ -66,16 +66,32 @@ export const productConfig = {
 
   faq: [
     {
-      question: "Hvorfor vant Royal Tan 'Best i Test'?",
-      answer: "Royal Tan skiller seg ut med sin 'High-Absorption' formulering og tillegg av skjønnhetsvitaminer som Biotin og Sink. Panelet la vekt på den raske effekten og den dype fargetonen man oppnår sammenlignet med billigere alternativer."
+      question: "Hvordan tar jeg Royal Tan?",
+      answer: "Anbefalt dose er 1-2 tabletter daglig. Svelges hel med et glass vann. For best opptak av de fettløselige vitaminene, anbefaler vi å ta tablettene i forbindelse med et måltid."
     },
     {
-      question: "Hvordan skiller den seg fra vanlige betakaroten?",
-      answer: "Mange konkurrenter bruker syntetisk betakaroten. Royal Tan bruker naturlige kilder og har tilsatt ingredienser som støtter både hår og negler, noe som gjør det til et komplett skjønnhetsprodukt."
+      question: "Hvor lenge før soling bør jeg starte?",
+      answer: "Vi anbefaler å starte med Royal Tan 2-4 uker før du skal eksponeres for sterk sol. Dette gir kroppen tid til å bygge opp lagrene av betakaroten for optimal beskyttelse og farge."
     },
     {
-      question: "Er det trygt å bruke over tid?",
-      answer: "Ja, Royal Tan følger alle EU-regler for kosttilskudd og inneholder trygge doser. Det er perfekt for langvarig bruk."
+      question: "Blir jeg oransje av Royal Tan?",
+      answer: "Nei. Royal Tan bruker naturlig betakaroten fra 'Gold Source' kilder og inneholder 'Black Carrot' ekstrakt som gir en dyp, gyllen brunfarge, ikke den oransje tonen man ofte forbinder med billigere, syntetiske alternativer."
+    },
+    {
+      question: "Hjelper det mot soleksem?",
+      answer: "Mange av våre kunder rapporterer om betydelig bedring av soleksem ved bruk av Royal Tan. Betakaroten fungerer som en naturlig solbeskyttelse innenfra, men erstatter ikke solkrem."
+    },
+    {
+      question: "Kan jeg bruke Royal Tan hele året?",
+      answer: "Ja, absolutt! Mange bruker Royal Tan gjennom hele året for å opprettholde en sunn glød, spesielt gjennom vinterhalvåret når huden ofte blir blek og gusten."
+    },
+    {
+      question: "Inneholder det allergener?",
+      answer: "Royal Tan er fritt for gluten, laktose, sukker og gelatin. Det er 100% vegansk og produsert under strenge kvalitetskrav."
+    },
+    {
+      question: "Er det trygt for gravide og ammende?",
+      answer: "Selv om ingrediensene er naturlige, anbefaler vi alltid at gravide og ammende rådfører seg med lege før bruk av kosttilskudd, for å være på den sikre siden."
     }
   ],
   
