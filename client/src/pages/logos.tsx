@@ -432,7 +432,7 @@ export default function Logos() {
           {/* 29c. Circle Lock (White) */}
           <div className="bg-[#1C1C1C] p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
              <div className={`w-32 h-32 rounded-full border-4 border-white flex items-center justify-center overflow-hidden bg-[#1C1C1C]`}>
-                <span className="font-serif text-9xl text-white translate-y-4">R</span>
+                <span className="font-serif text-9xl translate-y-4 text-[#d4af37]">R</span>
                 <span className="font-serif text-9xl text-white/30 translate-y-4 -ml-8">T</span>
              </div>
             <div className="text-center">
@@ -456,6 +456,5 @@ export default function Logos() {
 
       </div>
     </div>
-
   );
 }
