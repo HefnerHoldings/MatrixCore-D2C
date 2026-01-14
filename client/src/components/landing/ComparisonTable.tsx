@@ -44,12 +44,12 @@ export function ComparisonTable() {
                 </TableHeader>
                 <TableBody>
                   {[
-                    { label: "Betakaroten kilde", royal: "Naturlig & Potent", standard: "Ofte syntetisk", highlight: true },
-                    { label: "Tilsatt Biotin (Hår)", royal: true, standard: false },
-                    { label: "Tilsatt Sink (Hud)", royal: true, standard: false },
-                    { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap },
-                    { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf },
-                    { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels" },
+                    { label: "Betakaroten kilde", royal: "Naturlig & Potent", standard: "Ofte syntetisk", highlight: true, isRating: false },
+                    { label: "Tilsatt Biotin (Hår)", royal: true, standard: false, isRating: false },
+                    { label: "Tilsatt Sink (Hud)", royal: true, standard: false, isRating: false },
+                    { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap, isRating: false },
+                    { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf, isRating: false },
+                    { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels", isRating: false },
                   ].map((row, idx) => (
                     <TableRow 
                       key={idx} 
