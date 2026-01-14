@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { 
@@ -14,7 +14,8 @@ import {
   Edit,
   Trash2,
   TrendingUp,
-  Search
+  Search,
+  LogOut
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import AdminLogin from "./login";
 
 interface Article {
   id: string;
@@ -89,8 +91,23 @@ export default function AdminDashboard() {
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [, setLocation] = useLocation();
   
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    fetch("/api/admin/session")
+      .then(res => res.json())
+      .then(data => setIsAuthenticated(data.isAdmin))
+      .catch(() => setIsAuthenticated(false));
+  }, []);
+
+  const handleLogout = async () => {
+    await fetch("/api/admin/logout", { method: "POST" });
+    setIsAuthenticated(false);
+    setLocation("/admin");
+  };
 
   const { data: stats } = useQuery<Stats>({
     queryKey: ["stats"],
@@ -98,6 +115,7 @@ export default function AdminDashboard() {
       const res = await fetch("/api/stats");
       return res.json();
     },
+    enabled: isAuthenticated === true,
   });
 
   const { data: articles } = useQuery<Article[]>({
@@ -236,17 +254,29 @@ export default function AdminDashboard() {
     { id: "categories" as const, label: "Kategorier", icon: Tag },
   ];
 
+  if (isAuthenticated === null) {
+    return (
+      <div className="min-h-screen bg-[#1C1C1C] flex items-center justify-center">
+        <div className="animate-pulse text-white">Laster...</div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <AdminLogin onLogin={() => setIsAuthenticated(true)} />;
+  }
+
   return (
     <div className="min-h-screen bg-stone-100 font-sans">
       <div className="flex">
-        <aside className="w-64 bg-[#1C1C1C] min-h-screen p-6 fixed">
+        <aside className="w-64 bg-[#1C1C1C] min-h-screen p-6 fixed flex flex-col">
           <Link href="/">
             <h1 className="text-xl font-serif text-white mb-8">
               <span className="text-[#D4AF37]">Royal Tan</span> Admin
             </h1>
           </Link>
           
-          <nav className="space-y-2">
+          <nav className="space-y-2 flex-1">
             {tabs.map(tab => (
               <button
                 key={tab.id}
@@ -263,6 +293,15 @@ export default function AdminDashboard() {
               </button>
             ))}
           </nav>
+          
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left text-stone-400 hover:text-white hover:bg-white/10 transition-all mt-auto"
+            data-testid="button-logout"
+          >
+            <LogOut size={18} />
+            Logg ut
+          </button>
         </aside>
 
         <main className="ml-64 flex-1 p-8">
