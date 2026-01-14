@@ -1,0 +1,644 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { motion } from "framer-motion";
+import { 
+  LayoutDashboard, 
+  FileText, 
+  Sparkles, 
+  Tag, 
+  Settings,
+  Plus,
+  Eye,
+  Clock,
+  CheckCircle,
+  Edit,
+  Trash2,
+  TrendingUp,
+  Search
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { 
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Link } from "wouter";
+
+interface Article {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  content: string;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+  keywords?: string | null;
+  status: string;
+  publishedAt: string | null;
+  scheduledAt: string | null;
+  createdAt: string;
+  views: number;
+  categoryId: string | null;
+}
+
+interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+}
+
+interface Stats {
+  totalArticles: number;
+  publishedArticles: number;
+  draftArticles: number;
+  scheduledArticles: number;
+  totalViews: number;
+}
+
+interface GeneratedArticle {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string;
+  suggestedCategory: string;
+}
+
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories";
+
+export default function AdminDashboard() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedArticle, setGeneratedArticle] = useState<GeneratedArticle | null>(null);
+  const [keyword, setKeyword] = useState("");
+  const [articleLength, setArticleLength] = useState<"short" | "medium" | "long">("medium");
+  const [editingArticle, setEditingArticle] = useState<Article | null>(null);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategorySlug, setNewCategorySlug] = useState("");
+  
+  const queryClient = useQueryClient();
+
+  const { data: stats } = useQuery<Stats>({
+    queryKey: ["stats"],
+    queryFn: async () => {
+      const res = await fetch("/api/stats");
+      return res.json();
+    },
+  });
+
+  const { data: articles } = useQuery<Article[]>({
+    queryKey: ["articles"],
+    queryFn: async () => {
+      const res = await fetch("/api/articles");
+      return res.json();
+    },
+  });
+
+  const { data: categories } = useQuery<Category[]>({
+    queryKey: ["categories"],
+    queryFn: async () => {
+      const res = await fetch("/api/categories");
+      return res.json();
+    },
+  });
+
+  const createArticleMutation = useMutation({
+    mutationFn: async (article: Partial<Article>) => {
+      const res = await fetch("/api/articles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(article),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setGeneratedArticle(null);
+    },
+  });
+
+  const updateArticleMutation = useMutation({
+    mutationFn: async ({ id, ...data }: Partial<Article> & { id: string }) => {
+      const res = await fetch(`/api/articles/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      setEditingArticle(null);
+    },
+  });
+
+  const deleteArticleMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await fetch(`/api/articles/${id}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+
+  const publishArticleMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/articles/${id}/publish`, { method: "POST" });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+
+  const createCategoryMutation = useMutation({
+    mutationFn: async (category: { name: string; slug: string }) => {
+      const res = await fetch("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(category),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
+      setNewCategoryName("");
+      setNewCategorySlug("");
+    },
+  });
+
+  const handleGenerateArticle = async () => {
+    if (!keyword.trim()) return;
+    
+    setIsGenerating(true);
+    try {
+      const res = await fetch("/api/ai/generate-article", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword, length: articleLength }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setGeneratedArticle(data);
+      } else {
+        alert(data.error || "Kunne ikke generere artikkel");
+      }
+    } catch (error) {
+      alert("Noe gikk galt");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSaveGeneratedArticle = (status: "draft" | "published") => {
+    if (!generatedArticle) return;
+    
+    const matchingCategory = categories?.find(
+      c => c.slug === generatedArticle.suggestedCategory.toLowerCase().replace(/\s+/g, "-")
+    );
+    
+    createArticleMutation.mutate({
+      title: generatedArticle.title,
+      slug: generatedArticle.slug,
+      excerpt: generatedArticle.excerpt,
+      content: generatedArticle.content,
+      metaTitle: generatedArticle.metaTitle,
+      metaDescription: generatedArticle.metaDescription,
+      keywords: generatedArticle.keywords,
+      categoryId: matchingCategory?.id || null,
+      status,
+      publishedAt: status === "published" ? new Date().toISOString() : null,
+    });
+  };
+
+  const tabs = [
+    { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
+    { id: "articles" as const, label: "Artikler", icon: FileText },
+    { id: "generate" as const, label: "Generer", icon: Sparkles },
+    { id: "keywords" as const, label: "Søkeord", icon: Search },
+    { id: "categories" as const, label: "Kategorier", icon: Tag },
+  ];
+
+  return (
+    <div className="min-h-screen bg-stone-100 font-sans">
+      <div className="flex">
+        <aside className="w-64 bg-[#1C1C1C] min-h-screen p-6 fixed">
+          <Link href="/">
+            <h1 className="text-xl font-serif text-white mb-8">
+              <span className="text-[#D4AF37]">Royal Tan</span> Admin
+            </h1>
+          </Link>
+          
+          <nav className="space-y-2">
+            {tabs.map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
+                  activeTab === tab.id 
+                    ? "bg-[#D4AF37] text-black font-medium" 
+                    : "text-stone-400 hover:text-white hover:bg-white/10"
+                }`}
+                data-testid={`button-tab-${tab.id}`}
+              >
+                <tab.icon size={18} />
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="ml-64 flex-1 p-8">
+          {activeTab === "dashboard" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Dashboard</h2>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-stone-500 text-sm">Totalt artikler</span>
+                    <FileText size={20} className="text-[#D4AF37]" />
+                  </div>
+                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-total-articles">
+                    {stats?.totalArticles || 0}
+                  </p>
+                </div>
+                
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-stone-500 text-sm">Publisert</span>
+                    <CheckCircle size={20} className="text-green-500" />
+                  </div>
+                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-published-articles">
+                    {stats?.publishedArticles || 0}
+                  </p>
+                </div>
+                
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-stone-500 text-sm">Utkast</span>
+                    <Edit size={20} className="text-orange-500" />
+                  </div>
+                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-draft-articles">
+                    {stats?.draftArticles || 0}
+                  </p>
+                </div>
+                
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-stone-500 text-sm">Totale visninger</span>
+                    <TrendingUp size={20} className="text-blue-500" />
+                  </div>
+                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-total-views">
+                    {stats?.totalViews || 0}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl p-6 shadow-sm">
+                <h3 className="font-medium text-[#1C1C1C] mb-4">Siste artikler</h3>
+                <div className="space-y-3">
+                  {articles?.slice(0, 5).map(article => (
+                    <div key={article.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0">
+                      <div>
+                        <p className="font-medium text-[#1C1C1C]">{article.title}</p>
+                        <p className="text-sm text-stone-500">
+                          {new Date(article.createdAt).toLocaleDateString("nb-NO")}
+                        </p>
+                      </div>
+                      <span className={`px-2 py-1 rounded text-xs font-medium ${
+                        article.status === "published" 
+                          ? "bg-green-100 text-green-700"
+                          : article.status === "scheduled"
+                          ? "bg-blue-100 text-blue-700"
+                          : "bg-stone-100 text-stone-700"
+                      }`}>
+                        {article.status === "published" ? "Publisert" : article.status === "scheduled" ? "Planlagt" : "Utkast"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {activeTab === "articles" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <div className="flex items-center justify-between mb-8">
+                <h2 className="text-2xl font-serif text-[#1C1C1C]">Artikler</h2>
+                <Button 
+                  onClick={() => setActiveTab("generate")}
+                  className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                  data-testid="button-new-article"
+                >
+                  <Plus size={16} className="mr-2" />
+                  Ny artikkel
+                </Button>
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+                <table className="w-full">
+                  <thead className="bg-stone-50 border-b border-stone-200">
+                    <tr>
+                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Tittel</th>
+                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Status</th>
+                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Visninger</th>
+                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Dato</th>
+                      <th className="text-right px-6 py-4 text-sm font-medium text-stone-600">Handlinger</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {articles?.map(article => (
+                      <tr key={article.id} className="border-b border-stone-100 last:border-0 hover:bg-stone-50">
+                        <td className="px-6 py-4">
+                          <p className="font-medium text-[#1C1C1C]">{article.title}</p>
+                          <p className="text-sm text-stone-500">/{article.slug}</p>
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2 py-1 rounded text-xs font-medium ${
+                            article.status === "published" 
+                              ? "bg-green-100 text-green-700"
+                              : article.status === "scheduled"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-stone-100 text-stone-700"
+                          }`}>
+                            {article.status === "published" ? "Publisert" : article.status === "scheduled" ? "Planlagt" : "Utkast"}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-stone-600">{article.views}</td>
+                        <td className="px-6 py-4 text-stone-600">
+                          {new Date(article.createdAt).toLocaleDateString("nb-NO")}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <a 
+                              href={`/${article.slug}`} 
+                              target="_blank"
+                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors"
+                              data-testid={`button-view-${article.id}`}
+                            >
+                              <Eye size={16} />
+                            </a>
+                            {article.status === "draft" && (
+                              <button
+                                onClick={() => publishArticleMutation.mutate(article.id)}
+                                className="p-2 text-stone-400 hover:text-green-600 transition-colors"
+                                data-testid={`button-publish-${article.id}`}
+                              >
+                                <CheckCircle size={16} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => deleteArticleMutation.mutate(article.id)}
+                              className="p-2 text-stone-400 hover:text-red-600 transition-colors"
+                              data-testid={`button-delete-${article.id}`}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          )}
+
+          {activeTab === "generate" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Generer artikkel med AI</h2>
+              
+              <div className="grid lg:grid-cols-2 gap-8">
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <h3 className="font-medium text-[#1C1C1C] mb-4">Innstillinger</h3>
+                  
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">
+                        Hovedsøkeord *
+                      </label>
+                      <Input
+                        value={keyword}
+                        onChange={(e) => setKeyword(e.target.value)}
+                        placeholder="f.eks. betakaroten mot soleksem"
+                        data-testid="input-keyword"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">
+                        Artikkellengde
+                      </label>
+                      <Select value={articleLength} onValueChange={(v) => setArticleLength(v as any)}>
+                        <SelectTrigger data-testid="select-length">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="short">Kort (800-1200 ord)</SelectItem>
+                          <SelectItem value="medium">Medium (1500-2000 ord)</SelectItem>
+                          <SelectItem value="long">Lang (2500-3500 ord)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <Button
+                      onClick={handleGenerateArticle}
+                      disabled={isGenerating || !keyword.trim()}
+                      className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                      data-testid="button-generate"
+                    >
+                      {isGenerating ? (
+                        <>
+                          <Sparkles size={16} className="mr-2 animate-spin" />
+                          Genererer...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={16} className="mr-2" />
+                          Generer artikkel
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                {generatedArticle && (
+                  <div className="bg-white rounded-xl p-6 shadow-sm">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="font-medium text-[#1C1C1C]">Forhåndsvisning</h3>
+                      <div className="flex gap-2">
+                        <Button
+                          onClick={() => handleSaveGeneratedArticle("draft")}
+                          variant="outline"
+                          size="sm"
+                          data-testid="button-save-draft"
+                        >
+                          Lagre som utkast
+                        </Button>
+                        <Button
+                          onClick={() => handleSaveGeneratedArticle("published")}
+                          size="sm"
+                          className="bg-green-600 hover:bg-green-700 text-white"
+                          data-testid="button-publish-now"
+                        >
+                          Publiser nå
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <label className="text-xs text-stone-500 uppercase">Tittel</label>
+                        <p className="font-serif text-lg text-[#1C1C1C]">{generatedArticle.title}</p>
+                      </div>
+                      
+                      <div>
+                        <label className="text-xs text-stone-500 uppercase">URL</label>
+                        <p className="text-stone-600">/{generatedArticle.slug}</p>
+                      </div>
+                      
+                      <div>
+                        <label className="text-xs text-stone-500 uppercase">Sammendrag</label>
+                        <p className="text-stone-600">{generatedArticle.excerpt}</p>
+                      </div>
+                      
+                      <div>
+                        <label className="text-xs text-stone-500 uppercase">Kategori</label>
+                        <p className="text-stone-600">{generatedArticle.suggestedCategory}</p>
+                      </div>
+                      
+                      <div>
+                        <label className="text-xs text-stone-500 uppercase">Innhold (forhåndsvisning)</label>
+                        <div 
+                          className="prose prose-sm max-w-none mt-2 max-h-64 overflow-y-auto border border-stone-200 rounded-lg p-4"
+                          dangerouslySetInnerHTML={{ __html: generatedArticle.content.slice(0, 1500) + "..." }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+
+          {activeTab === "keywords" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Søkeordforslag</h2>
+              <div className="bg-white rounded-xl p-6 shadow-sm">
+                <p className="text-stone-500">Søkeordanalyse kommer snart...</p>
+              </div>
+            </motion.div>
+          )}
+
+          {activeTab === "categories" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Kategorier</h2>
+              
+              <div className="grid lg:grid-cols-2 gap-8">
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <h3 className="font-medium text-[#1C1C1C] mb-4">Ny kategori</h3>
+                  
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">Navn</label>
+                      <Input
+                        value={newCategoryName}
+                        onChange={(e) => {
+                          setNewCategoryName(e.target.value);
+                          setNewCategorySlug(e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""));
+                        }}
+                        placeholder="f.eks. Hudpleie"
+                        data-testid="input-category-name"
+                      />
+                    </div>
+                    
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">Slug (URL)</label>
+                      <Input
+                        value={newCategorySlug}
+                        onChange={(e) => setNewCategorySlug(e.target.value)}
+                        placeholder="f.eks. hudpleie"
+                        data-testid="input-category-slug"
+                      />
+                    </div>
+                    
+                    <Button
+                      onClick={() => createCategoryMutation.mutate({ name: newCategoryName, slug: newCategorySlug })}
+                      disabled={!newCategoryName.trim() || !newCategorySlug.trim()}
+                      className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                      data-testid="button-create-category"
+                    >
+                      Opprett kategori
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <h3 className="font-medium text-[#1C1C1C] mb-4">Eksisterende kategorier</h3>
+                  
+                  {categories && categories.length > 0 ? (
+                    <div className="space-y-2">
+                      {categories.map(category => (
+                        <div 
+                          key={category.id} 
+                          className="flex items-center justify-between p-3 bg-stone-50 rounded-lg"
+                        >
+                          <div>
+                            <p className="font-medium text-[#1C1C1C]">{category.name}</p>
+                            <p className="text-sm text-stone-500">/{category.slug}</p>
+                          </div>
+                          <a 
+                            href={`/${category.slug}`}
+                            target="_blank"
+                            className="text-[#D4AF37] hover:underline text-sm"
+                          >
+                            Se artikler
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-stone-500">Ingen kategorier opprettet ennå.</p>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

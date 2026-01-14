@@ -1,0 +1,130 @@
+import Anthropic from '@anthropic-ai/sdk';
+
+const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
+
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY,
+});
+
+export interface ArticleGenerationRequest {
+  keyword: string;
+  targetAudience?: string;
+  tone?: string;
+  length?: "short" | "medium" | "long";
+  additionalContext?: string;
+}
+
+export interface GeneratedArticle {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string;
+  suggestedCategory: string;
+}
+
+export async function generateArticle(request: ArticleGenerationRequest): Promise<GeneratedArticle> {
+  const lengthGuide = {
+    short: "800-1200 ord",
+    medium: "1500-2000 ord", 
+    long: "2500-3500 ord"
+  };
+
+  const prompt = `Du er en ekspert SEO-innholdsskribent for et norsk kosttilskuddselskap som selger betakaroten-produkter under merket "Royal Tan". 
+
+Skriv en høykvalitets, SEO-optimalisert artikkel på norsk basert på følgende:
+
+**Hovedsøkeord:** ${request.keyword}
+**Målgruppe:** ${request.targetAudience || "Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet"}
+**Tone:** ${request.tone || "Informativ, profesjonell men vennlig, vitenskapelig troverdig"}
+**Lengde:** ${lengthGuide[request.length || "medium"]}
+${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}` : ""}
+
+**Viktige retningslinjer:**
+- Skriv for norsk marked og bruk naturlig norsk språk (bokmål)
+- Inkluder relevante LSI-søkeord naturlig i teksten
+- Bruk H2 og H3 overskrifter for god struktur
+- Inkluder faktabasert informasjon om betakaroten der relevant
+- Unngå medisinske påstander - følg EFSA-godkjente helsepåstander
+- Gjør innholdet engasjerende og verdifullt for leseren
+- Nevn Royal Tan naturlig der det passer, men ikke for salgspreget
+
+Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
+{
+  "title": "Fengslende tittel med hovedsøkeord",
+  "slug": "seo-vennlig-url-slug",
+  "excerpt": "Kort sammendrag på 150-200 tegn",
+  "content": "Full artikkel med HTML-formatering (h2, h3, p, ul, li, strong, em)",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn med hovedsøkeord",
+  "keywords": "kommaseparerte søkeord",
+  "suggestedCategory": "foreslått kategori fra: hudpleie, solbrunhet, kosthold, vitenskap, livsstil"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse AI-respons som JSON");
+  }
+
+  return JSON.parse(jsonMatch[0]) as GeneratedArticle;
+}
+
+export async function generateKeywordSuggestions(topic: string, count: number = 10): Promise<string[]> {
+  const prompt = `Du er en SEO-ekspert som hjelper et norsk betakaroten-kosttilskuddselskap (Royal Tan) med å finne søkeord.
+
+Generer ${count} søkeordforslag relatert til: "${topic}"
+
+Fokuser på:
+- Norske søkeord (bokmål)
+- Long-tail søkeord med lavere konkurranse
+- Spørsmål folk søker etter
+- Sesongbaserte søkeord (sol, sommer, brun)
+- Relaterte emner (hudpleie, vitamin A, kosttilskudd)
+
+Returner kun en JSON-array med søkeordene, ingen forklaring:
+["søkeord 1", "søkeord 2", ...]`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 1024,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse søkeordforslag");
+  }
+
+  return JSON.parse(jsonMatch[0]) as string[];
+}
+
+export async function improveArticle(content: string, instructions: string): Promise<string> {
+  const prompt = `Du er en ekspert innholdsredaktør. Forbedre følgende artikkel basert på instruksjonene.
+
+**Instruksjoner:** ${instructions}
+
+**Artikkel:**
+${content}
+
+Returner kun den forbedrede artikkelen med HTML-formatering, ingen ekstra kommentarer.`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  return message.content[0].type === 'text' ? message.content[0].text : '';
+}

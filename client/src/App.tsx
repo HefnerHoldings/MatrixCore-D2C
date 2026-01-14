@@ -12,6 +12,21 @@ import StoriesPage from "@/pages/stories";
 import CaseStudyPage from "@/pages/case-study";
 import StoryLenePage from "@/pages/story-lene";
 import Logos from "@/pages/logos";
+import AdminDashboard from "@/pages/admin/index";
+import ArticlePage from "@/pages/article";
+import CategoryPage from "@/pages/category";
+
+const STATIC_ROUTES = [
+  "/",
+  "/fordeler",
+  "/slik-fungerer-det",
+  "/support",
+  "/historier",
+  "/historier/marianne",
+  "/historier/lene",
+  "/logos",
+  "/admin",
+];
 
 function Router() {
   return (
@@ -24,9 +39,75 @@ function Router() {
       <Route path="/historier/marianne" component={CaseStudyPage} />
       <Route path="/historier/lene" component={StoryLenePage} />
       <Route path="/logos" component={Logos} />
+      <Route path="/admin" component={AdminDashboard} />
+      <Route path="/:slug">
+        {(params) => {
+          if (STATIC_ROUTES.includes(`/${params.slug}`)) {
+            return <NotFound />;
+          }
+          return <DynamicRoute slug={params.slug} />;
+        }}
+      </Route>
       <Route component={NotFound} />
     </Switch>
   );
+}
+
+function DynamicRoute({ slug }: { slug: string }) {
+  return <ArticleOrCategoryPage slug={slug} />;
+}
+
+function ArticleOrCategoryPage({ slug }: { slug: string }) {
+  const { data: article, isLoading: articleLoading } = useArticleBySlug(slug);
+  const { data: category, isLoading: categoryLoading } = useCategoryBySlug(slug);
+  
+  if (articleLoading || categoryLoading) {
+    return <LoadingPage />;
+  }
+  
+  if (article) {
+    return <ArticlePage />;
+  }
+  
+  if (category) {
+    return <CategoryPage />;
+  }
+  
+  return <NotFound />;
+}
+
+function LoadingPage() {
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="animate-pulse text-stone-500">Laster...</div>
+    </div>
+  );
+}
+
+import { useQuery } from "@tanstack/react-query";
+
+function useArticleBySlug(slug: string) {
+  return useQuery({
+    queryKey: ["article-check", slug],
+    queryFn: async () => {
+      const res = await fetch(`/api/articles/by-slug/${slug}`);
+      if (!res.ok) return null;
+      return res.json();
+    },
+    retry: false,
+  });
+}
+
+function useCategoryBySlug(slug: string) {
+  return useQuery({
+    queryKey: ["category-check", slug],
+    queryFn: async () => {
+      const res = await fetch(`/api/categories/${slug}`);
+      if (!res.ok) return null;
+      return res.json();
+    },
+    retry: false,
+  });
 }
 
 function App() {
