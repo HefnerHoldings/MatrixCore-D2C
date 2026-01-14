@@ -23,7 +23,7 @@ export function LifestyleCTA() {
               Del hemmeligheten med en venn
             </h2>
             <p className="text-stone-600 text-lg mb-8 leading-relaxed">
-              Tusenvis av fornøyde kunder har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - vi er her for deg.
+              Ti tusenvis av nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - vi er her for deg.
             </p>
             
             <div className="space-y-6">
