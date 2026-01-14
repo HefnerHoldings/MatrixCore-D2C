@@ -12,9 +12,9 @@ export function ComparisonTable() {
       <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
       <div className="container mx-auto px-4 relative z-10">
         <div className="text-center mb-16">
-          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Et første klasse valg til fornuftig pris</span>
-          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Derfor vinner Royal Tan</h2>
-          <p className="text-stone-600 text-lg max-w-2xl mx-auto font-light leading-relaxed">Vi har sammenlignet Royal Tan med markedets populære betakarotenprodukter. Forskjellen er ikke bare synlig – den er vitenskapelig.</p>
+          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Kvalitet du merker</span>
+          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Hvorfor velge Royal Tan?</h2>
+          <p className="text-stone-600 text-lg max-w-2xl mx-auto font-light leading-relaxed">Vi har sammenlignet Royal Tan med vanlige alternativer. Forskjellen ligger i sammensetningen.</p>
         </div>
 
         <div className="max-w-5xl mx-auto">
@@ -36,10 +36,10 @@ export function ComparisonTable() {
                            <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
                            <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
                          </div>
-                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Best i Test 2026</span>
+                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Premium Edition</span>
                       </div>
                     </TableHead>
-                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Standard</TableHead>
+                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Vanlige kosttilskudd</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -50,7 +50,6 @@ export function ComparisonTable() {
                     { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap },
                     { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf },
                     { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels" },
-                    { label: "Terningkast", royal: "6", standard: "3-4", isRating: true },
                   ].map((row, idx) => (
                     <TableRow 
                       key={idx} 

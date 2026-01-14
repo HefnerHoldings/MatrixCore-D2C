@@ -1,7 +1,7 @@
 export const productConfig = {
   brandName: "Royal Tan",
   productName: "Royal Tan",
-  tagline: "Best i Test 2026: Den ultimate betakaroten-opplevelsen",
+  tagline: "Opplev den gylne standarden innen hudpleie",
   price: 349,
   currency: "kr",
   servingsPerContainer: 60,
@@ -21,7 +21,7 @@ export const productConfig = {
     { label: "Premium Quality", icon: "Star" },
     { label: "Hair & Skin", icon: "Sparkles" },
     { label: "Vegan Friendly", icon: "Leaf" },
-    { label: "Best i Test 2026", icon: "Trophy" }
+    { label: "High Potency", icon: "Zap" }
   ],
   
   manufacturingNotes: "Utviklet av VitaPura med fokus på 'Deep & Golden Tan'.",
@@ -97,19 +97,19 @@ export const productConfig = {
   
   reviews: [
     {
-      name: "Journalist Anne B.",
+      name: "Camilla R.",
       rating: 5,
-      text: "Etter å ha testet 10 ulike merker er konklusjonen klar: Royal Tan gir den fineste gløden uten å se oransje ut. En soleklar vinner."
+      text: "Jeg har prøvd mange typer betakaroten, men Royal Tan er den første som faktisk gir en dyp brunfarge uten oransje skjær. Elsker at den også gjør huden mykere!"
     },
     {
       name: "Silje, Hudpleier",
       rating: 5,
-      text: "Jeg anbefaler Royal Tan til alle mine kunder. Kombinasjonen med Biotin gjør underverker for huden."
+      text: "Jeg anbefaler Royal Tan til alle mine kunder. Kombinasjonen med Biotin gjør underverker for huden og gir en fantastisk glød."
     },
     {
-      name: "Testpanelet 2026",
+      name: "Marie L.",
       rating: 5,
-      text: "Best på effekt, best på innhold, og definitivt best design. Royal Tan er årets favoritt."
+      text: "Fantastisk produkt! Fikk raskt farge i syden, og den holdt seg lenge etter at jeg kom hjem. Pluss for at tablettene er lette å svelge."
     }
   ],
 
