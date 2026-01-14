@@ -52,7 +52,6 @@ export function Header() {
     { label: 'Fordeler', path: '/fordeler' },
     { label: 'Slik fungerer det', path: '/slik-fungerer-det' },
     { label: 'Support', path: '/support' },
-    { label: 'Omtaler', id: 'reviews' },
     { label: 'FAQ', id: 'faq' }
   ];
 
