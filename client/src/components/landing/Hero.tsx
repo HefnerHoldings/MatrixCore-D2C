@@ -35,7 +35,7 @@ export function Hero() {
           </motion.div>
           
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
-            <span className="text-foreground">Vi har testet markedet:</span><br/>
+            <span className="text-foreground text-[40px] font-extralight">Vi har testet de mest populære betakaroten produktene:</span><br/>
             Her er årets soleklare vinner
           </h1>
 
