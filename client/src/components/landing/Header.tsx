@@ -59,10 +59,16 @@ export function Header() {
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           >
              <div className={cn(
-               "w-10 h-10 rounded-full flex items-center justify-center font-serif font-bold text-xl transition-colors duration-300",
-               isScrolled || mobileMenuOpen ? "bg-[#1C1C1C] text-[#D4AF37]" : "bg-white text-[#1C1C1C]"
+               "w-12 h-12 rounded-full border-[1.5px] border-[#D4AF37] flex items-center justify-center overflow-hidden font-serif font-bold text-xl transition-all duration-300 relative shrink-0",
+               isScrolled || mobileMenuOpen ? "bg-white" : "bg-black/20 backdrop-blur-sm"
              )}>
-                R
+                <span className="font-serif text-2xl font-bold text-[#D4AF37] translate-y-[2px] translate-x-[2px] z-10">R</span>
+                <span className={cn(
+                  "font-serif text-2xl font-bold translate-y-[2px] -ml-[6px] transition-colors",
+                  isScrolled || mobileMenuOpen 
+                    ? "text-stone-300 mix-blend-multiply" 
+                    : "text-white/60 mix-blend-overlay"
+                )}>T</span>
              </div>
              <div className="flex flex-col">
                <span className={cn(
