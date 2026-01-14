@@ -21,24 +21,21 @@ export function ComparisonTable() {
         </div>
 
         <div className="max-w-5xl mx-auto">
-          <div className="relative overflow-hidden rounded-2xl border border-stone-200 shadow-2xl bg-white">
-            {/* Column Highlight for Royal Tan */}
-            <div className="absolute inset-y-0 left-[35%] w-[35%] bg-[#F9F7F0] border-x border-[#D4AF37]/20 pointer-events-none" />
-            
-            <Table className="relative z-10">
+          <div className="max-w-5xl mx-auto">
+            <Table className="border-separate border-spacing-y-3">
               <TableHeader>
-                <TableRow className="border-b border-stone-200 hover:bg-transparent">
-                  <TableHead className="w-[35%] text-stone-900 font-serif text-xl pl-8 py-8">Egenskaper</TableHead>
-                  <TableHead className="w-[35%] text-center py-8">
-                    <div className="flex flex-col items-center gap-2">
-                       <div className="flex items-center gap-2">
-                         <span className="text-2xl font-serif text-[#1C1C1C] font-bold">Royal Tan</span>
+                <TableRow className="bg-[#1C1C1C] hover:bg-[#1C1C1C] border-none shadow-lg rounded-2xl">
+                  <TableHead className="w-[35%] text-[#D4AF37] font-serif text-xl pl-8 py-6 rounded-l-2xl border-none">Egenskaper</TableHead>
+                  <TableHead className="w-[35%] text-center py-6 border-none">
+                    <div className="flex flex-col items-center gap-1">
+                       <div className="flex items-center gap-2 justify-center">
+                         <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
                          <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
                        </div>
-                       <span className="bg-[#1C1C1C] text-[#D4AF37] text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">Best i Test 2026</span>
+                       <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Best i Test 2026</span>
                     </div>
                   </TableHead>
-                  <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8">Standard</TableHead>
+                  <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-6 rounded-r-2xl border-none">Standard</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -53,17 +50,21 @@ export function ComparisonTable() {
                 ].map((row, idx) => (
                   <TableRow 
                     key={idx} 
-                    className={`border-b border-stone-100 hover:bg-stone-50 transition-colors duration-300 ${idx === 6 ? "border-none" : ""}`}
+                    className={`shadow-sm transition-all duration-300 hover:scale-[1.01] hover:shadow-md border-none ${
+                      idx % 2 === 0 
+                        ? "bg-white" 
+                        : "bg-[#F9F7F0]"
+                    }`}
                   >
-                    <TableCell className="font-medium text-stone-700 text-lg pl-8 py-6">
+                    <TableCell className="font-medium text-stone-700 text-lg pl-8 py-5 rounded-l-2xl border-none">
                       <div className="flex items-center gap-3">
-                        {row.icon && <row.icon className="w-4 h-4 text-stone-400" />}
+                        {row.icon && <row.icon className="w-4 h-4 text-[#D4AF37]" />}
                         {row.label}
                       </div>
                     </TableCell>
                     
                     {/* Royal Tan Column */}
-                    <TableCell className="text-center py-6">
+                    <TableCell className="text-center py-5 bg-[#D4AF37]/5 border-none">
                       {typeof row.royal === 'boolean' ? (
                         <div className="flex justify-center">
                           <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md transform group-hover:scale-110 transition-transform duration-300">
@@ -78,7 +79,7 @@ export function ComparisonTable() {
                     </TableCell>
                     
                     {/* Standard Column */}
-                    <TableCell className="text-center py-6 text-stone-400">
+                    <TableCell className="text-center py-5 text-stone-400 rounded-r-2xl border-none">
                       {typeof row.standard === 'boolean' ? (
                         row.standard ? (
                           <Check className="mx-auto w-6 h-6 text-stone-400" />
@@ -93,7 +94,7 @@ export function ComparisonTable() {
                 ))}
               </TableBody>
             </Table>
-          </div>
+        </div>
         </div>
       </div>
     </section>
