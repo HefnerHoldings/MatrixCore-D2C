@@ -1,54 +1,48 @@
 import { motion } from "framer-motion";
 import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
+import { ArrowRight } from "lucide-react";
 
 export function FeatureSpotlight() {
   return (
-    <section className="py-24 bg-white overflow-hidden" id="benefits">
+    <section className="bg-white overflow-hidden pt-24 pb-0" id="benefits">
       <div className="container mx-auto px-4">
-        <div className="grid md:grid-cols-2 gap-16 items-center">
+        <div className="grid md:grid-cols-2 min-h-[600px]">
+          {/* Text Content - Left */}
           <motion.div 
             initial={{ opacity: 0, x: -50 }}
             whileInView={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8 }}
             viewport={{ once: true }}
-            className="order-2 md:order-1"
+            className="order-2 md:order-1 flex flex-col justify-center p-8 md:p-20 bg-[#FDFCF8]"
           >
-            <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Opplev forskjellen</span>
-            <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">
+            <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-6 block">Opplev forskjellen</span>
+            <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6 leading-tight">
               Royal Tan er ikke bare betakaroten.
             </h2>
             <p className="text-stone-600 text-lg font-light leading-relaxed mb-8">
-              Det er en komplett skjønnhetsprodukt designet for perfeksjon.
+              Det er en komplett skjønnhetsprodukt designet for perfeksjon. Den unike formuleringen er designet for å gi en dypere og mer varig glød.
             </p>
-
-            <div className="bg-[#FDFCF8] border border-stone-100 p-8 rounded-2xl shadow-lg relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-[#D4AF37]/5 rounded-full -mr-16 -mt-16 blur-3xl group-hover:bg-[#D4AF37]/10 transition-colors" />
-              
-              <h3 className="text-2xl font-serif text-[#1C1C1C] mb-4">Deep & Golden Tan</h3>
-              <p className="text-stone-600 leading-relaxed font-light">
-                Den unike formuleringen i Royal Tan er designet for å gi en dypere og mer varig glød enn tradisjonelle betakaroten-tilskudd.
-              </p>
+            
+            <div className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
+              <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Les mer om teknologien</span>
+              <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
             </div>
           </motion.div>
 
+          {/* Image Content - Right */}
           <motion.div 
-            initial={{ opacity: 0, scale: 0.9 }}
+            initial={{ opacity: 0, scale: 0.95 }}
             whileInView={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8 }}
             viewport={{ once: true }}
-            className="order-1 md:order-2 relative"
+            className="order-1 md:order-2 relative h-full min-h-[400px]"
           >
-            <div className="aspect-[4/5] rounded-2xl overflow-hidden shadow-2xl relative">
-              <img 
-                src={tanImage} 
-                alt="Deep and Golden Tan" 
-                className="w-full h-full object-cover hover:scale-105 transition-transform duration-700"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
-            </div>
-            
-            {/* Decorative element */}
-            <div className="absolute -bottom-10 -right-10 w-64 h-64 bg-[#D4AF37]/10 rounded-full blur-3xl -z-10" />
+            <img 
+              src={tanImage} 
+              alt="Deep and Golden Tan" 
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />
           </motion.div>
         </div>
       </div>
