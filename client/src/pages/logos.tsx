@@ -1,5 +1,5 @@
 import React from "react";
-import { Sun, Shield, Leaf, Hexagon, Star, Sparkles } from "lucide-react";
+import { Sun, Shield, Leaf, Hexagon, Star, Sparkles, Crown, Diamond, Droplet, Circle, Infinity, Award, CheckCircle, Zap, Globe, Flame, Heart, Target, Anchor, Feather } from "lucide-react";
 
 export default function Logos() {
   const bgDark = "bg-[#1C1C1C]";
@@ -13,285 +13,276 @@ export default function Logos() {
       <div className="container mx-auto max-w-6xl">
         <div className="mb-12 text-center">
           <h1 className="text-4xl font-serif text-stone-900 mb-4">Logo Concepts: Royal Tan</h1>
-          <p className="text-stone-600">Exploration of "RT" monogram in circular motifs.</p>
+          <p className="text-stone-600 mb-8">Part 1: Monograms ("RT")</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-12">
-          {/* Concept 1: Classic Minimalist */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border-2 ${borderGold} flex items-center justify-center`}>
-              <span className={`font-serif text-4xl tracking-widest ${gold}`}>RT</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">1. Classic Minimalist</h3>
-              <p className="text-sm text-stone-500">Thin stroke, elegant serif, generous spacing.</p>
-            </div>
-          </div>
-
-          {/* Concept 2: Solid Gold Luxury */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full ${goldBg} flex items-center justify-center shadow-lg shadow-yellow-900/20`}>
-              <span className="font-serif text-4xl tracking-wider text-white">RT</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">2. Solid Gold Luxury</h3>
-              <p className="text-sm text-stone-500">High impact, premium gold fill, white text.</p>
-            </div>
-          </div>
-
-          {/* Concept 3: Midnight Premium */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full ${bgDark} flex items-center justify-center border border-stone-800`}>
-              <span className={`font-serif text-4xl tracking-widest ${gold}`}>RT</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">3. Midnight Premium</h3>
-              <p className="text-sm text-stone-500">Dark background, gold foil text effect.</p>
-            </div>
-          </div>
-
-          {/* Concept 4: Intertwined Monogram */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border ${borderGold} flex items-center justify-center relative`}>
-              <span className={`font-serif text-5xl absolute ml-[-1rem] mt-[-0.5rem] ${gold} opacity-90`}>R</span>
-              <span className={`font-serif text-5xl absolute ml-[1rem] mt-[0.5rem] ${gold} opacity-90`}>T</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">4. Intertwined Monogram</h3>
-              <p className="text-sm text-stone-500">Overlapping characters creating depth.</p>
-            </div>
-          </div>
-
-          {/* Concept 5: Double Ring Seal */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border-4 double ${borderGold} flex items-center justify-center p-1`}>
-              <div className={`w-full h-full rounded-full border border-stone-200 flex items-center justify-center`}>
-                <span className={`font-serif text-3xl font-bold ${gold}`}>RT</span>
-              </div>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">5. Double Ring Seal</h3>
-              <p className="text-sm text-stone-500">Traditional seal look with double borders.</p>
-            </div>
-          </div>
-
-          {/* Concept 6: Modern Geometric */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border-4 ${borderGold} flex items-center justify-center`}>
-              <span className={`font-sans text-4xl font-light tracking-tighter ${gold}`}>RT</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">6. Modern Geometric</h3>
-              <p className="text-sm text-stone-500">Thicker stroke, clean sans-serif type.</p>
-            </div>
-          </div>
-
-          {/* Concept 7: Vintage Badge */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border ${borderGold} flex flex-col items-center justify-center relative`}>
-               <span className="text-[0.5rem] uppercase tracking-[0.2em] text-stone-400 absolute top-6">Est.</span>
-              <span className={`font-serif text-4xl ${gold}`}>RT</span>
-              <span className="text-[0.5rem] uppercase tracking-[0.2em] text-stone-400 absolute bottom-6">2026</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">7. Vintage Badge</h3>
-              <p className="text-sm text-stone-500">With establishment date and fine details.</p>
-            </div>
-          </div>
-
-           {/* Concept 8: The "Royal" Crown */}
-           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border ${borderGold} flex flex-col items-center justify-center gap-1`}>
-              {/* Simple Crown Icon SVG */}
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="text-[#D4AF37]">
-                <path d="M5 16L3 5L8.5 10L12 4L15.5 10L21 5L19 16H5ZM5 16V19H19V16H5Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-              <span className={`font-serif text-3xl ${gold}`}>RT</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">8. The Royal</h3>
-              <p className="text-sm text-stone-500">Incorporating a minimalist crown element.</p>
-            </div>
-          </div>
-
-          {/* Concept 9: Typographic Play */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full bg-stone-50 border ${borderGold} flex items-center justify-center overflow-hidden`}>
-              <span className={`font-serif text-6xl italic ${gold} -ml-1`}>R</span>
-              <span className={`font-serif text-6xl italic text-stone-900 -ml-2`}>T</span>
-            </div>
-            <div className="text-center">
-              <h3 className="font-bold text-stone-900">9. Typographic Play</h3>
-              <p className="text-sm text-stone-500">Mixed colors and italic emphasis.</p>
-            </div>
-          </div>
-
-          {/* Concept 10: Full Lockup Preview */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-             <div className="flex flex-col items-center gap-4">
-                <div className={`w-20 h-20 rounded-full border-2 ${borderGold} flex items-center justify-center`}>
-                  <span className={`font-serif text-2xl tracking-widest ${gold}`}>RT</span>
-                </div>
-                <div className="text-center">
-                    <h2 className="font-serif text-3xl text-stone-900 tracking-wide">ROYAL TAN</h2>
-                    <p className="text-xs tracking-[0.3em] uppercase text-stone-500 mt-2">Best in Test 2026</p>
-                </div>
+        {/* Original Monograms (Keeping these for reference, collapsed visually or just kept) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-24 opacity-60 hover:opacity-100 transition-opacity">
+           {/* Showing a few key ones from before to save space, but keeping the component structure valid */}
+           <div className="bg-white p-6 rounded-xl shadow-sm flex flex-col items-center">
+             <div className={`w-20 h-20 rounded-full border-2 ${borderGold} flex items-center justify-center`}>
+               <span className={`font-serif text-2xl tracking-widest ${gold}`}>RT</span>
              </div>
-             <div className="text-center mt-4 border-t pt-4 w-full">
-              <h3 className="font-bold text-stone-900">10. Full Lockup</h3>
-              <p className="text-sm text-stone-500">How the "Classic Minimalist" mark sits with the full brand name.</p>
+             <p className="text-xs text-stone-400 mt-4">1. Classic Minimalist</p>
+           </div>
+           <div className="bg-white p-6 rounded-xl shadow-sm flex flex-col items-center">
+             <div className={`w-20 h-20 rounded-full ${goldBg} flex items-center justify-center`}>
+               <span className="font-serif text-2xl tracking-wider text-white">RT</span>
+             </div>
+             <p className="text-xs text-stone-400 mt-4">2. Solid Luxury</p>
+           </div>
+           <div className="bg-white p-6 rounded-xl shadow-sm flex flex-col items-center">
+             <div className={`w-20 h-20 rounded-full ${bgDark} flex items-center justify-center border border-stone-800`}>
+               <span className={`font-serif text-2xl tracking-widest ${gold}`}>RT</span>
+             </div>
+             <p className="text-xs text-stone-400 mt-4">3. Midnight</p>
+           </div>
+           <div className="bg-white p-6 rounded-xl shadow-sm flex flex-col items-center">
+             <div className={`w-20 h-20 rounded-full border ${borderGold} flex items-center justify-center relative`}>
+               <span className={`font-serif text-3xl absolute ml-[-0.5rem] mt-[-0.25rem] ${gold} opacity-90`}>R</span>
+               <span className={`font-serif text-3xl absolute ml-[0.5rem] mt-[0.25rem] ${gold} opacity-90`}>T</span>
+             </div>
+             <p className="text-xs text-stone-400 mt-4">4. Intertwined</p>
+           </div>
+        </div>
+
+        <div className="mb-12 text-center border-t border-stone-200 pt-12">
+          <h2 className="text-3xl font-serif text-stone-900 mb-4">Part 2: Pure Graphical Icons</h2>
+          <p className="text-stone-600">No text. Focusing on symbols: Sun, Crown, Premium, Nature, Beta-Carotene.</p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
+          
+          {/* 1. The Royal Sun */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+            <div className={`w-32 h-32 rounded-full border border-stone-100 flex items-center justify-center relative`}>
+              <Sun className="text-[#D4AF37] w-20 h-20" strokeWidth={1} />
+              <Crown className="text-[#D4AF37] w-8 h-8 absolute -top-1 bg-white px-1" strokeWidth={1.5} fill="white" />
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">1. Royal Sun</h3>
+              <p className="text-sm text-stone-500">Classic sun with a crown crest.</p>
             </div>
           </div>
 
-           {/* Concept 11: Sunburst Ring */}
-           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border-2 border-dashed ${borderGold} flex items-center justify-center relative`}>
-              <Sun className={`absolute w-full h-full p-1 opacity-20 ${gold}`} strokeWidth={1} />
-              <span className={`font-serif text-4xl ${gold} relative z-10`}>RT</span>
+          {/* 2. Golden Drop */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+            <div className={`w-32 h-32 flex items-center justify-center`}>
+               <svg viewBox="0 0 24 24" className="w-20 h-20 text-[#D4AF37]" fill="currentColor" fillOpacity="0.2">
+                 <path d="M12 2L12 2C12 2 4.5 10 4.5 16C4.5 20.1421 7.85786 23.5 12 23.5C16.1421 23.5 19.5 20.1421 19.5 16C19.5 10 12 2 12 2Z" stroke="currentColor" strokeWidth="1"/>
+               </svg>
             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">11. Sunburst Ring</h3>
-              <p className="text-sm text-stone-500">Subtle sun rays evoking summer/tanning.</p>
+              <h3 className="font-bold text-stone-900">2. Golden Essence</h3>
+              <p className="text-sm text-stone-500">Represents the potent oil/supplement.</p>
             </div>
           </div>
 
-          {/* Concept 12: Natural Leaf */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border ${borderGold} flex items-center justify-center relative overflow-hidden`}>
-               <Leaf className={`absolute -bottom-2 -right-2 w-16 h-16 text-[#D4AF37]/20`} />
-              <span className={`font-serif text-4xl ${gold} z-10`}>RT</span>
+          {/* 3. The Diamond */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+            <div className={`w-32 h-32 rounded-full bg-[#1C1C1C] flex items-center justify-center`}>
+              <Diamond className="text-[#D4AF37] w-14 h-14" strokeWidth={1} />
             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">12. Natural Touch</h3>
-              <p className="text-sm text-stone-500">Leaf element suggesting natural ingredients.</p>
+              <h3 className="font-bold text-stone-900">3. Premium Gem</h3>
+              <p className="text-sm text-stone-500">Symbolizing high-end luxury value.</p>
             </div>
           </div>
 
-          {/* Concept 13: Hexagon Science */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 flex items-center justify-center relative`}>
-              <Hexagon className={`w-32 h-32 ${gold}`} strokeWidth={1.5} />
-              <span className={`font-serif text-4xl ${gold} absolute`}>RT</span>
-            </div>
+          {/* 4. Abstract Sunrise */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border-2 ${borderGold} flex items-center justify-center overflow-hidden relative`}>
+                <div className="absolute w-full h-1/2 bg-[#D4AF37] bottom-0 opacity-80"></div>
+                <div className="absolute w-16 h-16 bg-[#D4AF37] rounded-full bottom-8 blur-xl opacity-50"></div>
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">13. Scientific Hex</h3>
-              <p className="text-sm text-stone-500">Hexagon shape suggesting formula/science.</p>
+              <h3 className="font-bold text-stone-900">4. Horizon Glow</h3>
+              <p className="text-sm text-stone-500">Minimalist sunset over water.</p>
             </div>
           </div>
 
-          {/* Concept 14: Stencil Modern */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full bg-stone-900 flex items-center justify-center border-4 ${borderGold}`}>
-              <span className={`font-sans text-4xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-[#D4AF37] to-[#AA8C2C]`}>RT</span>
-            </div>
+          {/* 5. The Molecular B */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className="relative w-24 h-24">
+                <Hexagon className="absolute top-0 left-0 w-16 h-16 text-[#D4AF37]" strokeWidth={1} />
+                <Hexagon className="absolute bottom-0 right-0 w-16 h-16 text-[#D4AF37] fill-[#D4AF37]/10" strokeWidth={1} />
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">14. Stencil Modern</h3>
-              <p className="text-sm text-stone-500">Bold, industrial stencil look.</p>
+              <h3 className="font-bold text-stone-900">5. Molecular Pair</h3>
+              <p className="text-sm text-stone-500">Connecting cells/beta-carotene structure.</p>
             </div>
           </div>
 
-          {/* Concept 15: Star Quality */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full border ${borderGold} flex flex-col items-center justify-center gap-2`}>
-              <div className="flex gap-1">
-                 <Star size={12} className={`${gold} fill-current`} />
-                 <Star size={16} className={`${gold} fill-current`} />
-                 <Star size={12} className={`${gold} fill-current`} />
-              </div>
-              <span className={`font-serif text-3xl ${gold}`}>RT</span>
-            </div>
+          {/* 6. Laurel Wreath */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center text-[#D4AF37]`}>
+                <Award className="w-20 h-20" strokeWidth={1} />
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">15. Star Quality</h3>
-              <p className="text-sm text-stone-500">5-star rating/premium quality metaphor.</p>
+              <h3 className="font-bold text-stone-900">6. The Winner</h3>
+              <p className="text-sm text-stone-500">Direct reference to "Best in Test".</p>
             </div>
           </div>
 
-          {/* Concept 16: Shield Protection */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 flex items-center justify-center relative`}>
-               <Shield className={`w-28 h-28 ${gold}`} strokeWidth={1} />
-               <span className={`font-serif text-3xl ${gold} absolute pt-2`}>RT</span>
-            </div>
+          {/* 7. Solar Shield */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className="relative w-24 h-24 flex items-center justify-center">
+                <Shield className="w-20 h-20 text-[#D4AF37]" strokeWidth={1} />
+                <Sun className="w-8 h-8 text-[#D4AF37] absolute fill-current" />
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">16. Shield</h3>
-              <p className="text-sm text-stone-500">Representing skin protection.</p>
+              <h3 className="font-bold text-stone-900">7. Protected Glow</h3>
+              <p className="text-sm text-stone-500">Safety and tanning combined.</p>
             </div>
           </div>
 
-          {/* Concept 17: Gradient Ring */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full p-[2px] bg-gradient-to-tr from-[#D4AF37] via-[#FDFCF8] to-[#D4AF37] flex items-center justify-center`}>
-              <div className="w-full h-full bg-white rounded-full flex items-center justify-center">
-                 <span className={`font-serif text-4xl bg-clip-text text-transparent bg-gradient-to-tr from-[#D4AF37] to-[#8a701f]`}>RT</span>
-              </div>
-            </div>
+          {/* 8. The Spiral */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border border-stone-100 flex items-center justify-center`}>
+                <svg width="80" height="80" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M50 50C50 50 55 20 80 50C105 80 50 95 50 95C50 95 -5 80 20 50C45 20 50 50 50 50Z" stroke="#D4AF37" strokeWidth="2" />
+                  <circle cx="50" cy="50" r="10" fill="#D4AF37" />
+                </svg>
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">17. Gradient Flow</h3>
-              <p className="text-sm text-stone-500">Metallic gradient effects on ring and text.</p>
+              <h3 className="font-bold text-stone-900">8. Golden Spiral</h3>
+              <p className="text-sm text-stone-500">Infinite loop of care and beauty.</p>
             </div>
           </div>
 
-          {/* Concept 18: Dot Matrix */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-             <div className={`w-32 h-32 rounded-full border ${borderGold} flex items-center justify-center`}>
-                <div className="grid grid-cols-3 gap-1">
-                   {/* R */}
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                </div>
-                <div className="w-4"></div>
-                <div className="grid grid-cols-3 gap-1">
-                   {/* T */}
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
-                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
-                </div>
-            </div>
+          {/* 9. Minimalist Crown */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full bg-[#D4AF37] flex items-center justify-center text-white`}>
+                <Crown className="w-16 h-16" strokeWidth={1.5} />
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">18. Tech Dots</h3>
-              <p className="text-sm text-stone-500">Abstract representation using points.</p>
+              <h3 className="font-bold text-stone-900">9. Icon Royal</h3>
+              <p className="text-sm text-stone-500">Bold, solid crown symbol.</p>
             </div>
           </div>
 
-           {/* Concept 19: Sparkle */}
-           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full bg-[#D4AF37]/10 flex items-center justify-center relative`}>
-              <Sparkles className={`absolute top-6 right-8 text-[#D4AF37]`} size={20} />
-              <span className={`font-serif text-4xl ${gold}`}>RT</span>
-            </div>
+          {/* 10. The Sparkle */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center relative`}>
+                <Sparkles className="w-24 h-24 text-[#D4AF37]" strokeWidth={0.5} />
+                <Star className="w-8 h-8 text-[#D4AF37] absolute fill-current" />
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">19. Sparkle</h3>
-              <p className="text-sm text-stone-500">Soft background with shine element.</p>
+              <h3 className="font-bold text-stone-900">10. Radiance</h3>
+              <p className="text-sm text-stone-500">Pure glowing effect.</p>
             </div>
           </div>
 
-           {/* Concept 20: Negative Space */}
-           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
-            <div className={`w-32 h-32 rounded-full ${goldBg} flex items-center justify-center`}>
-              <span className="font-serif text-4xl font-bold text-white tracking-tighter" style={{mixBlendMode: 'overlay'}}>rt</span>
-            </div>
+           {/* 11. Beta 'B' */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border-2 ${borderGold} flex items-center justify-center`}>
+                <span className="font-serif text-6xl text-[#D4AF37] italic font-bold">B</span>
+             </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">20. Lowercase Bold</h3>
-              <p className="text-sm text-stone-500">Lowercase letters for approachable luxury.</p>
+              <h3 className="font-bold text-stone-900">11. The Beta B</h3>
+              <p className="text-sm text-stone-500">Standing for Betakaroten/Beauty.</p>
+            </div>
+          </div>
+
+           {/* 12. Eclipse */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full bg-[#1C1C1C] flex items-center justify-center relative overflow-hidden`}>
+                <div className="w-24 h-24 rounded-full bg-[#D4AF37] absolute -right-8"></div>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">12. Eclipse</h3>
+              <p className="text-sm text-stone-500">Premium mystery and contrast.</p>
+            </div>
+          </div>
+
+           {/* 13. Sun Rays */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <div className="w-4 h-4 rounded-full bg-[#D4AF37]"></div>
+                <div className="absolute w-24 h-24 border border-[#D4AF37] rounded-full opacity-50 animate-pulse"></div>
+                <div className="absolute w-32 h-32 border border-[#D4AF37] rounded-full opacity-20"></div>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">13. Radiation</h3>
+              <p className="text-sm text-stone-500">Waves of light emanating out.</p>
+            </div>
+          </div>
+
+           {/* 14. The Leaf */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-tr-[3rem] rounded-bl-[3rem] bg-[#D4AF37] flex items-center justify-center`}>
+                <Leaf className="text-white w-14 h-14" />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">14. Organic Shape</h3>
+              <p className="text-sm text-stone-500">Abstract leaf shape container.</p>
+            </div>
+          </div>
+
+           {/* 15. Globe/World */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <Globe className="w-20 h-20 text-[#D4AF37]" strokeWidth={1} />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">15. Universal Beauty</h3>
+              <p className="text-sm text-stone-500">International standard.</p>
+            </div>
+          </div>
+
+           {/* 16. The Flame */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center border-2 border-[#D4AF37] rounded-full`}>
+                <Flame className="w-16 h-16 text-[#D4AF37] fill-[#D4AF37]/20" strokeWidth={1.5} />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">16. Inner Fire</h3>
+              <p className="text-sm text-stone-500">Metabolism and burning energy.</p>
+            </div>
+          </div>
+
+           {/* 17. Heart of Gold */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <Heart className="w-20 h-20 text-[#D4AF37]" strokeWidth={1} />
+                <div className="absolute w-20 h-20 bg-[#D4AF37]/10 blur-xl rounded-full"></div>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">17. Self Love</h3>
+              <p className="text-sm text-stone-500">Care and health focus.</p>
+            </div>
+          </div>
+
+           {/* 18. Target/Focus */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <Target className="w-20 h-20 text-[#D4AF37]" strokeWidth={1} />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">18. Precision</h3>
+              <p className="text-sm text-stone-500">Targeted results.</p>
+            </div>
+          </div>
+
+           {/* 19. Infinity */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <Infinity className="w-24 h-24 text-[#D4AF37]" strokeWidth={1} />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">19. Timeless</h3>
+              <p className="text-sm text-stone-500">Everlasting tan.</p>
+            </div>
+          </div>
+
+           {/* 20. Anchor */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <Anchor className="w-20 h-20 text-[#D4AF37]" strokeWidth={1} />
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">20. Deep Base</h3>
+              <p className="text-sm text-stone-500">Deep, lasting foundation.</p>
             </div>
           </div>
 
