@@ -62,7 +62,7 @@ export function Hero() {
                initial={{ opacity: 0, x: 20 }}
                animate={{ opacity: 1, x: 0 }}
                transition={{ duration: 0.8, delay: 0.5 }}
-               className="absolute -right-4 md:-right-48 bottom-0 md:bottom-12 z-40 max-w-[280px] md:max-w-sm"
+               className="absolute -right-4 md:-right-64 bottom-0 md:bottom-4 z-40 max-w-[280px] md:max-w-sm"
              >
                 <div className="bg-[#1C1C1C]/95 backdrop-blur-xl border border-[#D4AF37]/30 p-6 rounded-2xl relative overflow-hidden group hover:border-[#D4AF37]/50 transition-all duration-500 shadow-2xl shadow-[#D4AF37]/10 text-left">
                   <div className="absolute top-0 right-0 p-4 opacity-10 text-[#D4AF37] group-hover:opacity-20 transition-opacity">
