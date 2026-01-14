@@ -100,7 +100,7 @@ export function Hero() {
           <div className="flex flex-col sm:flex-row gap-4 items-center">
             <BuyModal>
               <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
-                Kjøp Testvinneren - {productConfig.price},-
+                Kjøp vinneren - 40% rabatt
                 <ArrowRight className="ml-2 w-5 h-5" />
               </Button>
             </BuyModal>
