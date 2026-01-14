@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
+import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw, Star, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png"; 
+import bottleImage from "@assets/_DSC4440_1768376431325.jpg"; 
 
 export function OrderSection() {
   const [step, setStep] = useState<"phone" | "details">("phone");
@@ -59,20 +59,16 @@ export function OrderSection() {
                  <span className="text-[10px] uppercase tracking-widest opacity-80">Rabatt</span>
                </div>
 
-               <div className="flex-1 flex flex-col items-center justify-center relative">
-                 {/* Background decorative text */}
-                 <div className="absolute inset-0 flex items-center justify-center overflow-hidden pointer-events-none opacity-[0.03]">
-                   <span className="text-[200px] font-serif leading-none rotate-90 whitespace-nowrap">ROYAL</span>
-                 </div>
-
+               <div className="flex-1 flex flex-col items-center justify-center relative my-8">
+                 <div className="absolute inset-0 bg-[#D4AF37]/5 rounded-full blur-3xl transform scale-75" />
                  <img 
                    src={bottleImage} 
                    alt="Royal Tan Bottle" 
-                   className="w-full max-w-[280px] object-contain hover:scale-105 transition-transform duration-700 relative z-10 drop-shadow-2xl"
+                   className="w-full h-auto object-cover rounded-2xl shadow-xl hover:scale-[1.02] transition-transform duration-700 relative z-10"
                  />
                </div>
 
-               <div className="mt-8 space-y-6 relative z-10">
+               <div className="space-y-6 relative z-10">
                  <div className="text-center space-y-2">
                    <h3 className="font-serif text-3xl text-[#1C1C1C]">Royal Tan™</h3>
                    <div className="flex items-center justify-center gap-3">
@@ -83,16 +79,16 @@ export function OrderSection() {
                  </div>
 
                  <div className="space-y-3 bg-white p-6 rounded-2xl shadow-sm border border-stone-100">
-                   <div className="flex items-center gap-3 text-sm text-stone-700">
-                     <div className="bg-[#D4AF37]/10 p-1 rounded-full"><Check size={14} className="text-[#D4AF37]" /></div>
-                     <span>Ingen bindingstid – avslutt når som helst</span>
+                   <div className="flex items-center gap-3 text-sm text-stone-700 font-medium">
+                     <div className="bg-[#D4AF37]/10 p-1.5 rounded-full"><Star size={14} className="text-[#D4AF37] fill-[#D4AF37]" /></div>
+                     <span>Dyp og varig brunfarge</span>
                    </div>
                    <div className="flex items-center gap-3 text-sm text-stone-700">
-                     <div className="bg-[#D4AF37]/10 p-1 rounded-full"><ShieldCheck size={14} className="text-[#D4AF37]" /></div>
-                     <span>30 dagers åpent kjøp</span>
+                     <div className="bg-[#D4AF37]/10 p-1.5 rounded-full"><ShieldCheck size={14} className="text-[#D4AF37]" /></div>
+                     <span>Ingen bindingstid</span>
                    </div>
                    <div className="flex items-center gap-3 text-sm text-stone-700">
-                     <div className="bg-[#D4AF37]/10 p-1 rounded-full"><Truck size={14} className="text-[#D4AF37]" /></div>
+                     <div className="bg-[#D4AF37]/10 p-1.5 rounded-full"><Truck size={14} className="text-[#D4AF37]" /></div>
                      <span>Levert rett hjem i postkassen</span>
                    </div>
                  </div>
