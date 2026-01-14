@@ -420,7 +420,7 @@ export default function Logos() {
           {/* 29b. Circle Lock (Dark) */}
           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
              <div className={`w-32 h-32 rounded-full border-4 border-[#1C1C1C] flex items-center justify-center overflow-hidden bg-white`}>
-                <span className="font-serif text-9xl text-[#1C1C1C] translate-y-4">R</span>
+                <span className="font-serif text-9xl translate-y-4 text-[#d4af37]">R</span>
                 <span className="font-serif text-9xl text-stone-300 translate-y-4 -ml-8 mix-blend-multiply">T</span>
              </div>
             <div className="text-center">
