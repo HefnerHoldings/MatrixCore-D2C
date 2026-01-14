@@ -2,8 +2,8 @@ import { productConfig } from "@/lib/productConfig";
 import { Sun, Shield, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
-import beautyImage from "@assets/generated_images/healthy_hair_and_skin_beauty_portrait.png";
-import absorptionImage from "@assets/generated_images/abstract_golden_molecules_absorption.png";
+import beautyImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.png";
+import absorptionImage from "@assets/generated_images/natural_beta_carotene_ingredients.png";
 
 const icons: Record<string, any> = {
   Sun,
