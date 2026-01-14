@@ -20,9 +20,7 @@ export function DailyRoutineCTA() {
               Din daglige rutine
             </div>
             
-            <h2 className="text-3xl md:text-4xl font-serif text-stone-900 mb-6">
-              Én tablett om dagen er nok
-            </h2>
+            <h2 className="text-3xl md:text-4xl font-serif text-stone-900 mb-6">Én til to tabletter om dagen er nok</h2>
             
             <p className="text-stone-600 text-lg mb-8 leading-relaxed">Glem klissete selvbruning og skadelig solarium. Royal Tan er utviklet for å passe sømløst inn i din rutine. Ta én til to tabletter med et glass vann, og la ingrediensene jobbe innenfra. Om du til vanlig kan bli uvell av kosttilskudd, ta tablettene rett etter mat. </p>
             
