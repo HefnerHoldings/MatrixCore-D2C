@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import productBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png"; 
+import sandBackground from "@assets/generated_images/golden_sand_beach_with_ocean_wave_foam_washing_up.png";
 
 export function OrderSection() {
   const [step, setStep] = useState<"phone" | "details">("phone");
@@ -51,15 +52,22 @@ export function OrderSection() {
           <div className="grid lg:grid-cols-2 gap-0">
             
             {/* Left Side - Product Image */}
-            <div className="bg-[#F5F5F0] p-12 lg:p-16 flex items-center justify-center relative border-r border-stone-100">
+            <div className="bg-[#F5F5F0] p-12 lg:p-16 flex items-center justify-center relative border-r border-stone-100 overflow-hidden">
                {/* 40% Badge */}
                <div className="absolute top-12 left-12 bg-white/90 backdrop-blur-sm px-5 py-3 rounded-xl shadow-lg border border-stone-100 z-20">
                  <span className="block text-3xl font-bold text-[#1C1C1C] leading-none">-40%</span>
                  <span className="text-[10px] font-bold text-[#D4AF37] uppercase tracking-widest">Rabatt</span>
                </div>
                
-               {/* Decorative Background */}
-               <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.15)_0%,transparent_70%)]" />
+               {/* Decorative Background - Sand */}
+               <div className="absolute inset-0 z-0">
+                 <img 
+                   src={sandBackground} 
+                   alt="Sand Texture" 
+                   className="w-full h-full object-cover opacity-80"
+                 />
+                 <div className="absolute inset-0 bg-white/30 backdrop-blur-[1px]" />
+               </div>
 
                <img 
                  src={productBoxImage} 
