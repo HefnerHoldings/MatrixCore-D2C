@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
-import ingredientsImage from "@assets/generated_images/golden_oil_droplets_macro_photography.png";
+import ingredientsImage from "@assets/_DSC8867_1768362468566.jpg";
 
 export function IngredientsPanel() {
   return (
@@ -22,14 +22,17 @@ export function IngredientsPanel() {
                 Sammensatt av markedets reneste ingredienser for maksimal effekt på hud, hår og negler.
               </p>
 
-              <div className="mb-8 rounded-xl overflow-hidden shadow-2xl border border-primary/20 aspect-video relative group">
+              <div className="mb-8 rounded-xl overflow-hidden shadow-2xl border border-primary/20 aspect-[4/5] relative group">
                  <img 
                     src={ingredientsImage} 
-                    alt="Golden oil droplets" 
+                    alt="Royal Tan Tablets" 
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                  />
-                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex items-end p-6">
-                    <p className="text-white font-serif italic text-lg">"Renhet du kan se. Effekt du kan føle."</p>
+                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-transparent flex items-end p-8">
+                    <div>
+                        <p className="text-primary font-serif italic text-xl mb-2">"60 høykonsentrerte tabletter"</p>
+                        <p className="text-white/80 text-sm">Nok til 2 måneders forbruk</p>
+                    </div>
                  </div>
               </div>
               
