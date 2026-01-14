@@ -1,17 +1,29 @@
 import { productConfig } from "@/lib/productConfig";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Check, X } from "lucide-react";
+import sandBg from "@assets/generated_images/black_volcanic_sand_with_gold_dust.png";
 
 export function ComparisonTable() {
   return (
-    <section className="py-20 bg-background">
-      <div className="container mx-auto px-4">
+    <section className="py-24 relative overflow-hidden">
+       {/* Background Image */}
+       <div 
+        className="absolute inset-0 z-0 opacity-30"
+        style={{
+            backgroundImage: `url(${sandBg})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+        }}
+      />
+      <div className="absolute inset-0 bg-background/90 z-0" />
+
+      <div className="container mx-auto px-4 relative z-10">
         <div className="text-center mb-12">
           <h2 className="text-3xl md:text-4xl font-serif text-primary mb-4">Derfor vinner Royal Tan</h2>
           <p className="text-muted-foreground">Vi har sammenlignet markedets ledende alternativer.</p>
         </div>
 
-        <div className="max-w-3xl mx-auto overflow-hidden rounded-xl border border-primary/30 shadow-2xl shadow-primary/5">
+        <div className="max-w-3xl mx-auto overflow-hidden rounded-xl border border-primary/30 shadow-2xl shadow-primary/5 bg-black/40 backdrop-blur-sm">
           <Table>
             <TableHeader className="bg-secondary/50">
               <TableRow className="border-b-primary/20 hover:bg-transparent">
