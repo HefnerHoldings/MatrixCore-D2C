@@ -45,10 +45,10 @@ export default function Home() {
         <Hero />
         <TrustBar />
         <div id="comparison"><ComparisonTable /></div>
-        <ImageCTA />
+        <HowItWorks />
         <Benefits />
         <DailyRoutineCTA />
-        <HowItWorks />
+        <ImageCTA />
         <IngredientsPanel />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
