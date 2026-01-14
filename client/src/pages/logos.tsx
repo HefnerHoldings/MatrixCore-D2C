@@ -1,4 +1,5 @@
 import React from "react";
+import { Sun, Shield, Leaf, Hexagon, Star, Sparkles } from "lucide-react";
 
 export default function Logos() {
   const bgDark = "bg-[#1C1C1C]";
@@ -126,7 +127,7 @@ export default function Logos() {
           </div>
 
           {/* Concept 10: Full Lockup Preview */}
-          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 md:col-span-2 lg:col-span-3">
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
              <div className="flex flex-col items-center gap-4">
                 <div className={`w-20 h-20 rounded-full border-2 ${borderGold} flex items-center justify-center`}>
                   <span className={`font-serif text-2xl tracking-widest ${gold}`}>RT</span>
@@ -139,6 +140,158 @@ export default function Logos() {
              <div className="text-center mt-4 border-t pt-4 w-full">
               <h3 className="font-bold text-stone-900">10. Full Lockup</h3>
               <p className="text-sm text-stone-500">How the "Classic Minimalist" mark sits with the full brand name.</p>
+            </div>
+          </div>
+
+           {/* Concept 11: Sunburst Ring */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full border-2 border-dashed ${borderGold} flex items-center justify-center relative`}>
+              <Sun className={`absolute w-full h-full p-1 opacity-20 ${gold}`} strokeWidth={1} />
+              <span className={`font-serif text-4xl ${gold} relative z-10`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">11. Sunburst Ring</h3>
+              <p className="text-sm text-stone-500">Subtle sun rays evoking summer/tanning.</p>
+            </div>
+          </div>
+
+          {/* Concept 12: Natural Leaf */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full border ${borderGold} flex items-center justify-center relative overflow-hidden`}>
+               <Leaf className={`absolute -bottom-2 -right-2 w-16 h-16 text-[#D4AF37]/20`} />
+              <span className={`font-serif text-4xl ${gold} z-10`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">12. Natural Touch</h3>
+              <p className="text-sm text-stone-500">Leaf element suggesting natural ingredients.</p>
+            </div>
+          </div>
+
+          {/* Concept 13: Hexagon Science */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 flex items-center justify-center relative`}>
+              <Hexagon className={`w-32 h-32 ${gold}`} strokeWidth={1.5} />
+              <span className={`font-serif text-4xl ${gold} absolute`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">13. Scientific Hex</h3>
+              <p className="text-sm text-stone-500">Hexagon shape suggesting formula/science.</p>
+            </div>
+          </div>
+
+          {/* Concept 14: Stencil Modern */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full bg-stone-900 flex items-center justify-center border-4 ${borderGold}`}>
+              <span className={`font-sans text-4xl font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-[#D4AF37] to-[#AA8C2C]`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">14. Stencil Modern</h3>
+              <p className="text-sm text-stone-500">Bold, industrial stencil look.</p>
+            </div>
+          </div>
+
+          {/* Concept 15: Star Quality */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full border ${borderGold} flex flex-col items-center justify-center gap-2`}>
+              <div className="flex gap-1">
+                 <Star size={12} className={`${gold} fill-current`} />
+                 <Star size={16} className={`${gold} fill-current`} />
+                 <Star size={12} className={`${gold} fill-current`} />
+              </div>
+              <span className={`font-serif text-3xl ${gold}`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">15. Star Quality</h3>
+              <p className="text-sm text-stone-500">5-star rating/premium quality metaphor.</p>
+            </div>
+          </div>
+
+          {/* Concept 16: Shield Protection */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 flex items-center justify-center relative`}>
+               <Shield className={`w-28 h-28 ${gold}`} strokeWidth={1} />
+               <span className={`font-serif text-3xl ${gold} absolute pt-2`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">16. Shield</h3>
+              <p className="text-sm text-stone-500">Representing skin protection.</p>
+            </div>
+          </div>
+
+          {/* Concept 17: Gradient Ring */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full p-[2px] bg-gradient-to-tr from-[#D4AF37] via-[#FDFCF8] to-[#D4AF37] flex items-center justify-center`}>
+              <div className="w-full h-full bg-white rounded-full flex items-center justify-center">
+                 <span className={`font-serif text-4xl bg-clip-text text-transparent bg-gradient-to-tr from-[#D4AF37] to-[#8a701f]`}>RT</span>
+              </div>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">17. Gradient Flow</h3>
+              <p className="text-sm text-stone-500">Metallic gradient effects on ring and text.</p>
+            </div>
+          </div>
+
+          {/* Concept 18: Dot Matrix */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+             <div className={`w-32 h-32 rounded-full border ${borderGold} flex items-center justify-center`}>
+                <div className="grid grid-cols-3 gap-1">
+                   {/* R */}
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                </div>
+                <div className="w-4"></div>
+                <div className="grid grid-cols-3 gap-1">
+                   {/* T */}
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full ${goldBg}`}></div>
+                   <div className={`w-1.5 h-1.5 rounded-full bg-stone-200`}></div>
+                </div>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">18. Tech Dots</h3>
+              <p className="text-sm text-stone-500">Abstract representation using points.</p>
+            </div>
+          </div>
+
+           {/* Concept 19: Sparkle */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full bg-[#D4AF37]/10 flex items-center justify-center relative`}>
+              <Sparkles className={`absolute top-6 right-8 text-[#D4AF37]`} size={20} />
+              <span className={`font-serif text-4xl ${gold}`}>RT</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">19. Sparkle</h3>
+              <p className="text-sm text-stone-500">Soft background with shine element.</p>
+            </div>
+          </div>
+
+           {/* Concept 20: Negative Space */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6">
+            <div className={`w-32 h-32 rounded-full ${goldBg} flex items-center justify-center`}>
+              <span className="font-serif text-4xl font-bold text-white tracking-tighter" style={{mixBlendMode: 'overlay'}}>rt</span>
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">20. Lowercase Bold</h3>
+              <p className="text-sm text-stone-500">Lowercase letters for approachable luxury.</p>
             </div>
           </div>
 
