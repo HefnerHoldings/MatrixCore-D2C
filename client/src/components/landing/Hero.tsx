@@ -116,12 +116,23 @@ export function Hero() {
             Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
           </p>
 
-          <BuyModal>
-            <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
-              Kjøp Testvinneren - {productConfig.price},-
-              <ArrowRight className="ml-2 w-5 h-5" />
+          <div className="flex flex-col sm:flex-row gap-4 items-center">
+            <BuyModal>
+              <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
+                Kjøp Testvinneren - {productConfig.price},-
+                <ArrowRight className="ml-2 w-5 h-5" />
+              </Button>
+            </BuyModal>
+
+            <Button 
+              size="lg" 
+              variant="outline"
+              className="border-primary/50 text-primary hover:bg-primary/10 hover:text-primary font-medium h-14 px-8 text-lg rounded-full transition-all duration-300 w-full sm:w-auto"
+              onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              Om Royal Tan
             </Button>
-          </BuyModal>
+          </div>
         </div>
       </div>
     </section>

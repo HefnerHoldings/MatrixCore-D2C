@@ -4,7 +4,7 @@ import beachBg from "@assets/generated_images/luxury_beach_club_sunset_backgroun
 
 export function HowItWorks() {
   return (
-    <section className="py-24 relative overflow-hidden bg-[#FDFCF8] border-t border-stone-200">
+    <section className="py-24 relative overflow-hidden bg-[#FDFCF8] border-t border-stone-200" id="how-it-works">
       <div className="container mx-auto px-4 relative z-10">
         <div className="text-center max-w-2xl mx-auto mb-20">
           <h2 className="text-3xl md:text-4xl font-serif text-stone-900 mb-4">Slik fungerer Royal Tan</h2>
