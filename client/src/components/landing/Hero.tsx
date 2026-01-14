@@ -12,7 +12,7 @@ export function Hero() {
     <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-background">
       {/* Background Decor - Luxury Gold Glows */}
       <div 
-        className="absolute inset-0 z-0 opacity-40 mix-blend-screen"
+        className="absolute inset-0 z-0 opacity-20"
         style={{
             backgroundImage: `url(${heroBg})`,
             backgroundSize: 'cover',
