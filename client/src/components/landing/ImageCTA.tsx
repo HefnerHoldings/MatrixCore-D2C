@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
 import { ArrowRight } from "lucide-react";
-import ctaImage from "@assets/_DSC8809psd_copy_1768364342548.jpg";
+import ctaImage from "@assets/stock_images/woman_with_beautiful_f1f82cbb.jpg";
 
 export function ImageCTA() {
   return (
