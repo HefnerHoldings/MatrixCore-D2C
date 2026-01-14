@@ -15,6 +15,12 @@ import {
 } from "lucide-react";
 import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
+import bgCarrot from "@assets/generated_images/abstract_black_carrot_and_beta_carotene_liquid_texture.png";
+import bgCopper from "@assets/generated_images/abstract_copper_mineral_molecular_texture.png";
+import bgCollagen from "@assets/generated_images/abstract_collagen_fiber_and_hydration_texture.png";
+import bgZinc from "@assets/generated_images/abstract_zinc_and_biotin_crystal_structure.png";
+import bgVitaminCE from "@assets/generated_images/abstract_vitamin_c_and_e_antioxidant_cell_structure.png";
+import bgVitaminB from "@assets/generated_images/abstract_b-vitamin_energy_metabolism_texture.png";
 
 export default function BenefitsPage() {
   const ingredients = [
@@ -25,7 +31,8 @@ export default function BenefitsPage() {
       description: "Omdannes til vitamin A i kroppen og stimulerer pigmentproduksjonen (melanin). Kilden fra sort gulrot motvirker den oransje tonen mange frykter.",
       efsa: "Bidrar til å opprettholde normal hud.",
       icon: Sun,
-      color: "bg-orange-100 text-orange-600"
+      color: "bg-orange-100/80 text-orange-700",
+      bgImage: bgCarrot
     },
     {
       name: "Kobber",
@@ -34,7 +41,8 @@ export default function BenefitsPage() {
       description: "Et essensielt mineral som spiller en nøkkelrolle i kroppens produksjon av melanin – pigmentet som gjør huden brun.",
       efsa: "Bidrar til normal hudpigmentering.",
       icon: Sparkles,
-      color: "bg-yellow-100 text-yellow-700"
+      color: "bg-amber-100/80 text-amber-800",
+      bgImage: bgCopper
     },
     {
       name: "Kollagen",
@@ -43,7 +51,8 @@ export default function BenefitsPage() {
       description: "Hudens viktigste byggestein. Hjelper med å holde huden stram, fuktig og ungdommelig, og motvirker aldringstegn.",
       efsa: "Strukturell byggestein for hudens styrke.",
       icon: Droplets,
-      color: "bg-blue-100 text-blue-600"
+      color: "bg-blue-100/80 text-blue-700",
+      bgImage: bgCollagen
     },
     {
       name: "Sink & Biotin",
@@ -52,7 +61,8 @@ export default function BenefitsPage() {
       description: "Den ultimate kombinasjonen for skjønnhet. Styrker håret fra roten og gjør neglene mindre utsatt for å knekke.",
       efsa: "Bidrar til å opprettholde normalt hår og negler.",
       icon: ShieldCheck,
-      color: "bg-purple-100 text-purple-600"
+      color: "bg-purple-100/80 text-purple-700",
+      bgImage: bgZinc
     },
     {
       name: "Vitamin C & E",
@@ -61,7 +71,8 @@ export default function BenefitsPage() {
       description: "Beskytter cellene mot oksidativt stress (frie radikaler) fra UV-stråling, som er hovedårsaken til tidlig aldring av huden.",
       efsa: "Beskytter cellene mot oksidativt stress.",
       icon: ShieldCheck,
-      color: "bg-green-100 text-green-600"
+      color: "bg-green-100/80 text-green-700",
+      bgImage: bgVitaminCE
     },
     {
       name: "B-Vitaminer",
@@ -70,7 +81,8 @@ export default function BenefitsPage() {
       description: "Inneholder B1, B2, B3, B5, B6, B12 og Folsyre som jobber sammen for sunn hud og normal energiomsetning.",
       efsa: "Bidrar til å redusere tretthet og utmattelse.",
       icon: Clock,
-      color: "bg-pink-100 text-pink-600"
+      color: "bg-pink-100/80 text-pink-700",
+      bgImage: bgVitaminB
     }
   ];
 
@@ -188,19 +200,29 @@ export default function BenefitsPage() {
                       viewport={{ once: true, margin: "-100px" }}
                       className="group bg-white p-8 md:p-10 rounded-[2rem] shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
                     >
+                      {/* Ingredient Background Image */}
+                      <div className="absolute inset-0 z-0">
+                         <img 
+                           src={item.bgImage} 
+                           alt="" 
+                           className="w-full h-full object-cover opacity-[0.03] group-hover:opacity-[0.08] transition-opacity duration-700 scale-110 group-hover:scale-100"
+                         />
+                         <div className="absolute inset-0 bg-gradient-to-l from-white/90 via-white/80 to-white/95" />
+                      </div>
+
                       {/* Hover Gradient Background */}
-                      <div className="absolute inset-0 bg-gradient-to-br from-[#D4AF37]/0 via-[#D4AF37]/0 to-[#D4AF37]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#D4AF37]/0 via-[#D4AF37]/0 to-[#D4AF37]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-0" />
                       
                       <div className="relative z-10 flex flex-col md:flex-row gap-8 items-start">
                         {/* Icon Box */}
-                        <div className={`w-16 h-16 rounded-2xl ${item.color} flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500 shadow-inner`}>
+                        <div className={`w-16 h-16 rounded-2xl ${item.color} flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500 shadow-inner backdrop-blur-sm`}>
                           <item.icon size={32} />
                         </div>
                         
                         <div className="flex-1">
                           <div className="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-2">
                             <h3 className="text-2xl font-bold text-[#1C1C1C] font-serif">{item.name}</h3>
-                            <span className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-[10px] font-bold text-stone-500 uppercase tracking-wider">
+                            <span className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-[10px] font-bold text-stone-500 uppercase tracking-wider group-hover:bg-white group-hover:shadow-sm transition-all">
                               {item.source}
                             </span>
                           </div>
@@ -211,7 +233,7 @@ export default function BenefitsPage() {
                             {item.description}
                           </p>
 
-                          <div className="bg-stone-50 rounded-xl p-4 border border-stone-100 group-hover:bg-white/80 transition-colors">
+                          <div className="bg-stone-50/50 backdrop-blur-sm rounded-xl p-4 border border-stone-100 group-hover:bg-white/80 transition-colors">
                             <div className="flex items-start gap-3">
                               <div className="bg-green-100 p-1 rounded-full mt-0.5">
                                 <CheckCircle2 size={12} className="text-green-600" />
