@@ -287,7 +287,151 @@ export default function Logos() {
           </div>
 
         </div>
+
+        <div className="mb-12 text-center border-t border-stone-200 pt-12 mt-12">
+          <h2 className="text-3xl font-serif text-stone-900 mb-4">Part 3: Creative R+T Integrations</h2>
+          <p className="text-stone-600">Merging the letters R and T into unique shapes and marks.</p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 pb-24">
+
+          {/* 21. Shared Spine */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  {/* R loop */}
+                  <path d="M40 20 H60 C75 20 75 50 60 50 H40 V20 Z" stroke="#D4AF37" strokeWidth="6" strokeLinecap="square" />
+                  {/* T bar */}
+                  <path d="M20 20 H80" stroke="#D4AF37" strokeWidth="6" strokeLinecap="square" />
+                  {/* Shared vertical line */}
+                  <path d="M40 20 V90" stroke="#D4AF37" strokeWidth="6" strokeLinecap="square" />
+                  {/* R leg */}
+                  <path d="M60 50 L75 90" stroke="#D4AF37" strokeWidth="6" strokeLinecap="square" />
+                </svg>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">21. The Pillar</h3>
+              <p className="text-sm text-stone-500">Shared vertical spine creating stability.</p>
+            </div>
+          </div>
+
+          {/* 22. The Modern Ligature */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+               <span className="font-serif text-8xl text-[#D4AF37] tracking-tighter" style={{ fontFamily: 'Times New Roman, serif' }}>R<span className="-ml-4 italic">T</span></span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">22. Classic Ligature</h3>
+              <p className="text-sm text-stone-500">Elegant connection between serif letters.</p>
+            </div>
+          </div>
+
+          {/* 23. Continuous Line */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M25 25 H75 M50 25 V85 M50 55 H65 C75 55 75 25 65 25" stroke="#D4AF37" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M50 55 L75 85" stroke="#D4AF37" strokeWidth="4" strokeLinecap="round" />
+                </svg>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">23. Mono Line</h3>
+              <p className="text-sm text-stone-500">One continuous stroke forming both.</p>
+            </div>
+          </div>
+
+          {/* 24. Negative Space T */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 bg-[#D4AF37] rounded-lg flex items-center justify-center`}>
+                <span className="font-sans text-8xl font-black text-[#D4AF37] bg-white mix-blend-screen px-2">R</span>
+                {/* Visual trickery - T cut out of R or box */}
+                <div className="absolute w-12 h-4 bg-white top-8 right-8 mix-blend-overlay"></div>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">24. Negative Block</h3>
+              <p className="text-sm text-stone-500">Bold block letter.</p>
+            </div>
+          </div>
+
+          {/* 25. The Curve */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M30 80 V20 H70 C85 20 85 50 70 50 H30" stroke="#D4AF37" strokeWidth="5" />
+                  <path d="M50 50 V80" stroke="#D4AF37" strokeWidth="5" />
+                  <path d="M50 80 H80" stroke="#D4AF37" strokeWidth="5" />
+                </svg>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">25. Geometric Path</h3>
+              <p className="text-sm text-stone-500">Modern tech-inspired path.</p>
+            </div>
+          </div>
+
+          {/* 26. Mirror R */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <div className="flex">
+                   <span className="font-serif text-7xl text-[#D4AF37] scale-x-[-1]">R</span>
+                   <span className="font-serif text-7xl text-[#D4AF37] -ml-2">T</span>
+                </div>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">26. Reflection</h3>
+              <p className="text-sm text-stone-500">Mirrored R creating symmetry with T.</p>
+            </div>
+          </div>
+
+          {/* 27. The Crowned R */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center relative`}>
+                <span className="font-serif text-8xl text-[#D4AF37]">R</span>
+                <span className="font-serif text-4xl text-[#D4AF37] absolute top-2 right-4">T</span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">27. Superscript</h3>
+              <p className="text-sm text-stone-500">Mathematical power notation.</p>
+            </div>
+          </div>
+
+           {/* 28. Stencil Fusion */}
+           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+               <span className="font-sans text-8xl font-black text-[#D4AF37] tracking-tighter" style={{ letterSpacing: '-0.15em' }}>RT</span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">28. Bold Fusion</h3>
+              <p className="text-sm text-stone-500">Letters merging into one block.</p>
+            </div>
+          </div>
+
+          {/* 29. Circle Lock */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border-4 border-[#D4AF37] flex items-center justify-center overflow-hidden`}>
+                <span className="font-serif text-9xl text-[#D4AF37] translate-y-4">R</span>
+                <span className="font-serif text-9xl text-stone-200 translate-y-4 -ml-8 mix-blend-multiply">T</span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">29. Circle Lock</h3>
+              <p className="text-sm text-stone-500">Cropped letters in a circle.</p>
+            </div>
+          </div>
+
+          {/* 30. The Signature */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 flex items-center justify-center`}>
+                <span className="font-serif text-7xl italic text-[#D4AF37]" style={{ fontFamily: 'cursive' }}>R<span className="text-5xl">oyal</span>T<span className="text-5xl">an</span></span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">30. Signature</h3>
+              <p className="text-sm text-stone-500">Handwritten personal touch.</p>
+            </div>
+          </div>
+
+        </div>
+
       </div>
     </div>
+
   );
 }
