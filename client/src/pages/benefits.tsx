@@ -13,7 +13,7 @@ import {
   Star,
   Users
 } from "lucide-react";
-import sandBackground from "@assets/generated_images/golden_sand_beach_with_ocean_wave_foam_washing_up.png";
+import sandBackgroundVideo from "@assets/generated_videos/calm_ocean_waves_washing_over_golden_sand_beach_top_down_view.mp4";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 export default function BenefitsPage() {
@@ -82,12 +82,15 @@ export default function BenefitsPage() {
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden">
           <div className="absolute inset-0 z-0">
-             <img 
-               src={sandBackground} 
-               alt="Background" 
-               className="w-full h-full object-cover opacity-30"
+             <video 
+               src={sandBackgroundVideo} 
+               autoPlay
+               loop
+               muted
+               playsInline
+               className="w-full h-full object-cover opacity-60"
              />
-             <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-white/50 to-white" />
+             <div className="absolute inset-0 bg-gradient-to-b from-white/90 via-white/40 to-white" />
           </div>
 
           <div className="container mx-auto px-4 relative z-10 text-center">
