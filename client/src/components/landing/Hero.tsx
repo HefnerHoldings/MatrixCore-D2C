@@ -79,30 +79,30 @@ export function Hero() {
           >
             <div className="flex flex-col sm:flex-row gap-4 pt-4 order-1 md:order-2">
               <BuyModal>
-                <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-sm shadow-[0_0_20px_rgba(184,134,11,0.4)] hover:shadow-[0_0_30px_rgba(184,134,11,0.6)] transition-all duration-300 w-full sm:w-auto">
+                <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
                   Kjøp Testvinneren - {productConfig.price},-
                   <ArrowRight className="ml-2 w-5 h-5" />
                 </Button>
               </BuyModal>
             </div>
 
-            <div className="bg-card/80 backdrop-blur-sm border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden order-2 md:order-1">
-              <div className="absolute top-0 right-0 p-4 opacity-10 text-primary">
-                <Quote size={120} />
+            <div className="bg-black/40 backdrop-blur-xl border border-primary/20 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-primary/40 transition-colors duration-500">
+              <div className="absolute top-0 right-0 p-6 opacity-10 text-primary group-hover:opacity-20 transition-opacity">
+                <Quote size={80} />
               </div>
               
-              <h3 className="text-2xl font-serif text-primary mb-4">"En klasse for seg selv"</h3>
-              <p className="text-muted-foreground text-lg mb-6 italic relative z-10">
-                "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter. Tilleggseffekten på hår og hud gjør dette til et 'must-have' i skjønnhetsrutinen."
+              <h3 className="text-2xl font-serif text-primary mb-4 relative z-10">"En klasse for seg selv"</h3>
+              <p className="text-white/80 text-lg mb-8 italic relative z-10 leading-relaxed">
+                "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter."
               </p>
               
-              <div className="flex items-center gap-4 border-t border-primary/10 pt-6">
-                <div className="w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center text-primary font-serif font-bold text-xl">
+              <div className="flex items-center gap-5 border-t border-white/10 pt-6">
+                <div className="w-14 h-14 bg-primary rounded-lg rotate-3 flex items-center justify-center text-black font-serif font-bold text-2xl shadow-lg shadow-primary/20">
                   6
                 </div>
                 <div>
-                  <p className="font-bold text-foreground">Terningkast 6</p>
-                  <p className="text-sm text-muted-foreground">Testpanelet, Januar 2026</p>
+                  <p className="font-bold text-white text-lg">Terningkast 6</p>
+                  <p className="text-sm text-white/50 uppercase tracking-wider font-medium">Testpanelet, 2026</p>
                 </div>
               </div>
             </div>
