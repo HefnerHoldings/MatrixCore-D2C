@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Star, Trophy, Quote } from "lucide-react";
 // Using the provided image asset
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
-import heroBg from "@assets/generated_images/happy_fit_woman_in_bikini_holding_royal_tan_bottle.png";
+import heroBg from "@assets/generated_images/woman_holding_black_bottle_with_gold_cap.png";
 
 export function Hero() {
   return (
