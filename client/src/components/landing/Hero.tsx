@@ -25,69 +25,6 @@ export function Hero() {
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
       <div className="container mx-auto px-4 relative z-10">
-        <div className="grid md:grid-cols-1 gap-12 items-center max-w-6xl mx-auto mb-16">
-          
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8 }}
-            className="relative flex justify-center hidden"
-          >
-             {/* Product Image Stage */}
-            <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center">
-               <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
-               {/* Mobile Image (Bottle Only) */}
-               <img 
-                 src={mobileBottleImage} 
-                 alt="Royal Tan Bottle" 
-                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 md:hidden block"
-               />
-               {/* Desktop Image (Bottle + Box) */}
-               <img 
-                 src={bottleImage} 
-                 alt="Royal Tan Bottle and Box" 
-                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 hidden md:block"
-               />
-            </div>
-          </motion.div>
-          
-          <motion.div 
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, delay: 0.2 }}
-            className="flex flex-col md:flex-row gap-8 items-center justify-center"
-          >
-            <div className="bg-[#1C1C1C]/95 backdrop-blur-xl border border-[#D4AF37]/30 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-[#D4AF37]/50 transition-all duration-500 max-w-md shadow-2xl shadow-[#D4AF37]/10">
-              <div className="absolute top-0 right-0 p-6 opacity-10 text-[#D4AF37] group-hover:opacity-20 transition-opacity">
-                <Quote size={80} />
-              </div>
-              
-              <div className="flex flex-col relative z-10">
-                <h3 className="text-2xl font-serif text-[#D4AF37] mb-4">"En klasse for seg selv"</h3>
-                <p className="text-white/90 text-lg mb-8 italic leading-relaxed font-light">
-                  "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter."
-                </p>
-                
-                <div className="flex items-center gap-5 border-t border-white/10 pt-6 mt-auto">
-                  <div className="w-16 h-16 bg-gradient-to-br from-[#D4AF37] to-[#B8860B] rounded-lg flex flex-col items-center justify-center text-black shadow-lg shadow-[#D4AF37]/20 relative overflow-hidden group-hover:scale-105 transition-transform duration-300">
-                    <div className="absolute inset-0 bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
-                    <span className="font-serif font-bold text-3xl leading-none">6</span>
-                  </div>
-                  <div>
-                    <p className="font-bold text-[#D4AF37] text-lg uppercase tracking-wide">Terningkast 6</p>
-                    <p className="text-sm text-white/50 font-medium">Testpanelet, 2026</p>
-                  </div>
-                </div>
-              </div>
-              
-              {/* Badge Effect */}
-              <div className="absolute -top-12 -left-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
-              <div className="absolute -bottom-12 -right-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
-            </div>
-          </motion.div>
-
-        </div>
-
         <div className="flex flex-col items-center text-center mt-8 mb-16">
            <motion.div 
             initial={{ opacity: 0, y: -20 }}
@@ -105,6 +42,8 @@ export function Hero() {
 
           <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center mb-8">
              <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
+             
+             {/* Product Image */}
              {/* Mobile Image (Bottle Only) */}
              <img 
                src={mobileBottleImage} 
@@ -117,6 +56,42 @@ export function Hero() {
                alt="Royal Tan Bottle and Box" 
                className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 hidden md:block"
              />
+
+             {/* Winner Badge - Positioned to the right of the product image */}
+             <motion.div 
+               initial={{ opacity: 0, x: 20 }}
+               animate={{ opacity: 1, x: 0 }}
+               transition={{ duration: 0.8, delay: 0.5 }}
+               className="absolute -right-4 md:-right-24 bottom-0 md:bottom-12 z-40 max-w-[280px] md:max-w-sm"
+             >
+                <div className="bg-[#1C1C1C]/95 backdrop-blur-xl border border-[#D4AF37]/30 p-6 rounded-2xl relative overflow-hidden group hover:border-[#D4AF37]/50 transition-all duration-500 shadow-2xl shadow-[#D4AF37]/10 text-left">
+                  <div className="absolute top-0 right-0 p-4 opacity-10 text-[#D4AF37] group-hover:opacity-20 transition-opacity">
+                    <Quote size={60} />
+                  </div>
+                  
+                  <div className="flex flex-col relative z-10">
+                    <h3 className="text-xl font-serif text-[#D4AF37] mb-3">"En klasse for seg selv"</h3>
+                    <p className="text-white/90 text-sm mb-6 italic leading-relaxed font-light">
+                      "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter."
+                    </p>
+                    
+                    <div className="flex items-center gap-4 border-t border-white/10 pt-4 mt-auto">
+                      <div className="w-12 h-12 bg-gradient-to-br from-[#D4AF37] to-[#B8860B] rounded-lg flex flex-col items-center justify-center text-black shadow-lg shadow-[#D4AF37]/20 relative overflow-hidden group-hover:scale-105 transition-transform duration-300">
+                        <div className="absolute inset-0 bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+                        <span className="font-serif font-bold text-2xl leading-none">6</span>
+                      </div>
+                      <div>
+                        <p className="font-bold text-[#D4AF37] text-base uppercase tracking-wide">Terningkast 6</p>
+                        <p className="text-xs text-white/50 font-medium">Testpanelet, 2026</p>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {/* Badge Effect */}
+                  <div className="absolute -top-12 -left-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+                  <div className="absolute -bottom-12 -right-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+                </div>
+             </motion.div>
           </div>
 
           <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto mb-8">
