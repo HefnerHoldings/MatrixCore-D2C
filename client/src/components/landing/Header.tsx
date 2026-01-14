@@ -89,8 +89,7 @@ export function Header() {
             onClick={() => setLocation('/')}
           >
              <div className={cn(
-               "w-12 h-12 rounded-full flex items-center justify-center overflow-hidden transition-all duration-300 relative shrink-0",
-               isScrolled || mobileMenuOpen ? "bg-white" : "bg-black/20 backdrop-blur-sm"
+               "w-12 h-12 rounded-full flex items-center justify-center overflow-hidden transition-all duration-300 relative shrink-0"
              )}>
                 <svg viewBox="0 0 100 100" className="w-full h-full">
                  <defs>
