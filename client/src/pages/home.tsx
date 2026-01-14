@@ -50,7 +50,6 @@ export default function Home() {
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
         <FAQ />
-        <ComplianceBlock />
       </main>
 
       <Footer />
