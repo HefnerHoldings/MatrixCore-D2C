@@ -75,9 +75,9 @@ export function Hero() {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.2 }}
-            className="space-y-8"
+            className="flex flex-col gap-8"
           >
-            <div className="flex flex-col sm:flex-row gap-4 pt-4">
+            <div className="flex flex-col sm:flex-row gap-4 pt-4 order-1 md:order-2">
               <BuyModal>
                 <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-sm shadow-[0_0_20px_rgba(184,134,11,0.4)] hover:shadow-[0_0_30px_rgba(184,134,11,0.6)] transition-all duration-300 w-full sm:w-auto">
                   Kjøp Testvinneren - {productConfig.price},-
@@ -86,7 +86,7 @@ export function Hero() {
               </BuyModal>
             </div>
 
-            <div className="bg-card/80 backdrop-blur-sm border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden">
+            <div className="bg-card/80 backdrop-blur-sm border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden order-2 md:order-1">
               <div className="absolute top-0 right-0 p-4 opacity-10 text-primary">
                 <Quote size={120} />
               </div>
