@@ -26,13 +26,10 @@ export function TrustBar() {
                    <div className="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-px h-8 bg-gradient-to-b from-transparent via-white/20 to-transparent" />
                  )}
                  
-                <div className="p-2.5 bg-white/5 rounded-full border border-white/10 group-hover:border-[#D4AF37]/50 group-hover:bg-[#D4AF37]/10 transition-all duration-300 shadow-inner shadow-black/50">
-                  <Icon className="w-5 h-5 text-[#D4AF37] group-hover:text-white transition-colors duration-300" />
+                <div className="p-2 bg-white/5 rounded-full border border-white/10 group-hover:border-[#D4AF37]/50 group-hover:bg-[#D4AF37]/10 transition-all duration-300 shadow-inner shadow-black/50">
+                  <Icon className="w-4 h-4 text-[#D4AF37] group-hover:text-white transition-colors duration-300" />
                 </div>
-                <div className="flex flex-col">
-                   <span className="text-[10px] text-white/40 uppercase tracking-[0.2em] leading-none mb-1">Feature</span>
-                   <span className="text-sm font-serif text-[#FDFCF8] tracking-wide whitespace-nowrap group-hover:text-[#D4AF37] transition-colors duration-300">{flag.label}</span>
-                </div>
+                <span className="text-sm md:text-base font-serif text-[#FDFCF8] tracking-wide whitespace-nowrap group-hover:text-[#D4AF37] transition-colors duration-300">{flag.label}</span>
               </div>
             );
           })}
