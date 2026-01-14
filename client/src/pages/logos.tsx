@@ -416,8 +416,8 @@ export default function Logos() {
                    </clipPath>
                  </defs>
                  <g clipPath="url(#circle-clip)">
-                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
-                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#C0C0C0" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
+                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#C0C0C0" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
                  </g>
                </svg>
              </div>
@@ -438,8 +438,8 @@ export default function Logos() {
                    </clipPath>
                  </defs>
                  <g clipPath="url(#circle-clip-dark)">
-                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
-                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#1C1C1C" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
+                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#1C1C1C" textAnchor="middle" style={{ mixBlendMode: 'multiply' }}>T</text>
                  </g>
                </svg>
              </div>
@@ -460,8 +460,8 @@ export default function Logos() {
                    </clipPath>
                  </defs>
                  <g clipPath="url(#circle-clip-white)">
-                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
-                   <text x="72" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="white" textAnchor="middle" style={{ opacity: 0.9 }}>T</text>
+                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="72" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="white" textAnchor="middle" style={{ opacity: 0.9 }}>T</text>
                  </g>
                </svg>
              </div>
