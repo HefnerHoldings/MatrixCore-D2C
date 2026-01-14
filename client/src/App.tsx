@@ -58,18 +58,18 @@ function DynamicRoute({ slug }: { slug: string }) {
 }
 
 function ArticleOrCategoryPage({ slug }: { slug: string }) {
-  const { data: article, isLoading: articleLoading } = useArticleBySlug(slug);
-  const { data: category, isLoading: categoryLoading } = useCategoryBySlug(slug);
+  const { data: articleCheck, isLoading: articleLoading } = useArticleExists(slug);
+  const { data: categoryCheck, isLoading: categoryLoading } = useCategoryExists(slug);
   
   if (articleLoading || categoryLoading) {
     return <LoadingPage />;
   }
   
-  if (article) {
+  if (articleCheck?.exists) {
     return <ArticlePage />;
   }
   
-  if (category) {
+  if (categoryCheck?.exists) {
     return <CategoryPage />;
   }
   
@@ -86,24 +86,24 @@ function LoadingPage() {
 
 import { useQuery } from "@tanstack/react-query";
 
-function useArticleBySlug(slug: string) {
+function useArticleExists(slug: string) {
   return useQuery({
-    queryKey: ["article-check", slug],
+    queryKey: ["article-exists", slug],
     queryFn: async () => {
-      const res = await fetch(`/api/articles/by-slug/${slug}`);
-      if (!res.ok) return null;
+      const res = await fetch(`/api/articles/exists/${slug}`);
+      if (!res.ok) return { exists: false };
       return res.json();
     },
     retry: false,
   });
 }
 
-function useCategoryBySlug(slug: string) {
+function useCategoryExists(slug: string) {
   return useQuery({
-    queryKey: ["category-check", slug],
+    queryKey: ["category-exists", slug],
     queryFn: async () => {
-      const res = await fetch(`/api/categories/${slug}`);
-      if (!res.ok) return null;
+      const res = await fetch(`/api/categories/exists/${slug}`);
+      if (!res.ok) return { exists: false };
       return res.json();
     },
     retry: false,
