@@ -21,15 +21,16 @@ export function Benefits() {
       <div className="absolute -left-64 top-1/2 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
       <div className="container mx-auto px-4 relative z-10">
-        <div className="text-center max-w-2xl mx-auto mb-20">
-          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Total Skjønnhet</span>
-          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Opplev forskjellen</h2>
-          <p className="text-stone-600 text-lg font-light leading-relaxed">Royal Tan er ikke bare betakaroten. Det er en komplett skjønnhetsprodukt designet for perfeksjon.</p>
+        <div className="text-center max-w-2xl mx-auto mb-16">
+           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Total Skjønnhet</span>
+           <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C]">Komplett effekt</h2>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {productConfig.features.map((feature, idx) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+          {productConfig.features.slice(1).map((feature, idx) => {
             const Icon = icons[feature.icon] || Sun;
+            // Use correct image index (offset by 1 because we sliced)
+            const imageIndex = idx + 1;
+            
             return (
               <motion.div 
                 key={idx}
@@ -43,7 +44,7 @@ export function Benefits() {
                 <div className="h-64 relative overflow-hidden">
                   <div className="absolute inset-0 bg-stone-200 animate-pulse" /> {/* Placeholder while loading */}
                   <img 
-                    src={featureImages[idx]} 
+                    src={featureImages[imageIndex]} 
                     alt={feature.title} 
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
                   />
