@@ -15,12 +15,12 @@ import {
 } from "lucide-react";
 import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
-import bgCarrot from "@assets/generated_images/abstract_black_carrot_and_beta_carotene_liquid_texture.png";
-import bgCopper from "@assets/generated_images/abstract_copper_mineral_molecular_texture.png";
-import bgCollagen from "@assets/generated_images/abstract_collagen_fiber_and_hydration_texture.png";
-import bgZinc from "@assets/generated_images/abstract_zinc_and_biotin_crystal_structure.png";
-import bgVitaminCE from "@assets/generated_images/abstract_vitamin_c_and_e_antioxidant_cell_structure.png";
-import bgVitaminB from "@assets/generated_images/abstract_b-vitamin_energy_metabolism_texture.png";
+import bgCarrot from "@assets/generated_images/luxury_black_carrot_betacarotene_texture.png";
+import bgCopper from "@assets/generated_images/luxury_copper_mineral_texture.png";
+import bgCollagen from "@assets/generated_images/luxury_collagen_hydration_texture.png";
+import bgZinc from "@assets/generated_images/luxury_zinc_and_biotin_texture.png";
+import bgVitaminCE from "@assets/generated_images/luxury_vitamin_c_and_e_texture.png";
+import bgVitaminB from "@assets/generated_images/luxury_vitamin_b_complex_texture.png";
 
 export default function BenefitsPage() {
   const ingredients = [
