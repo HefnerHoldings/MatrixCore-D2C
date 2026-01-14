@@ -70,10 +70,10 @@ export function Header() {
                    </clipPath>
                  </defs>
                  <g clipPath="url(#header-logo-clip)">
-                   <text x="35" y="75" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
                    <text 
                      x="72" 
-                     y="75" 
+                     y="88" 
                      fontFamily="Times New Roman, serif" 
                      fontSize="85" 
                      fill={isScrolled || mobileMenuOpen ? "#1C1C1C" : "#E5E5E5"} 
