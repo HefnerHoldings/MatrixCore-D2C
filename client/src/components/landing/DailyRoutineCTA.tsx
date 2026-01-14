@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
-import routineImage from "@assets/generated_images/morning_beauty_routine_glass_of_water_vitamins.png";
+import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 import { Check, Clock, Droplets, Sun, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 

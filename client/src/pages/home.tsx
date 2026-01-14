@@ -12,6 +12,8 @@ import { ComparisonTable } from "@/components/landing/ComparisonTable";
 import { ImageCTA } from "@/components/landing/ImageCTA";
 import { LifestyleCTA } from "@/components/landing/LifestyleCTA";
 import { DailyRoutineCTA } from "@/components/landing/DailyRoutineCTA";
+import { OrderSection } from "@/components/landing/OrderSection";
+import { TabletShowcase } from "@/components/landing/TabletShowcase";
 import { motion, useScroll, useSpring } from "framer-motion";
 
 import { Header } from "@/components/landing/Header";
@@ -42,7 +44,9 @@ export default function Home() {
         <FeatureSpotlight />
         <Benefits />
         <DailyRoutineCTA />
+        <TabletShowcase />
         <ImageCTA />
+        <OrderSection />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
         <FAQ />
