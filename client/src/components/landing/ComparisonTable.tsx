@@ -21,19 +21,21 @@ export function ComparisonTable() {
         </div>
 
         <div className="max-w-5xl mx-auto">
-          <div className="relative overflow-hidden rounded-3xl border border-[#D4AF37]/30 shadow-2xl shadow-[#D4AF37]/10 bg-white">
-            <Table>
+          <div className="relative overflow-hidden rounded-2xl border border-stone-200 shadow-2xl bg-white">
+            {/* Column Highlight for Royal Tan */}
+            <div className="absolute inset-y-0 left-[35%] w-[35%] bg-[#F9F7F0] border-x border-[#D4AF37]/20 pointer-events-none" />
+            
+            <Table className="relative z-10">
               <TableHeader>
-                <TableRow className="border-b border-[#D4AF37]/20 hover:bg-transparent">
-                  <TableHead className="w-[35%] text-[#1C1C1C] font-serif text-xl pl-8 py-8">Egenskaper</TableHead>
-                  <TableHead className="w-[35%] text-center relative py-8">
-                    <div className="absolute inset-0 bg-[#D4AF37]/10 border-x border-[#D4AF37]/20" />
-                    <span className="relative z-10 text-[#B8860B] font-bold text-2xl tracking-wide flex items-center justify-center gap-2 drop-shadow-sm">
-                      Royal Tan
-                      <ShieldCheck className="w-6 h-6" />
-                    </span>
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 bg-[#D4AF37] text-black text-[11px] font-bold px-4 py-1.5 rounded-b-lg uppercase tracking-widest shadow-lg">
-                      Best i Test
+                <TableRow className="border-b border-stone-200 hover:bg-transparent">
+                  <TableHead className="w-[35%] text-stone-900 font-serif text-xl pl-8 py-8">Egenskaper</TableHead>
+                  <TableHead className="w-[35%] text-center py-8">
+                    <div className="flex flex-col items-center gap-2">
+                       <div className="flex items-center gap-2">
+                         <span className="text-2xl font-serif text-[#1C1C1C] font-bold">Royal Tan</span>
+                         <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
+                       </div>
+                       <span className="bg-[#1C1C1C] text-[#D4AF37] text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">Best i Test 2026</span>
                     </div>
                   </TableHead>
                   <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8">Standard</TableHead>
@@ -51,25 +53,25 @@ export function ComparisonTable() {
                 ].map((row, idx) => (
                   <TableRow 
                     key={idx} 
-                    className={`border-b border-[#D4AF37]/10 hover:bg-[#D4AF37]/5 transition-colors duration-300 ${idx % 2 === 0 ? "bg-stone-50/50" : "bg-white"}`}
+                    className={`border-b border-stone-100 hover:bg-stone-50 transition-colors duration-300 ${idx === 6 ? "border-none" : ""}`}
                   >
-                    <TableCell className="font-medium text-[#1C1C1C] text-lg pl-8 py-6">
+                    <TableCell className="font-medium text-stone-700 text-lg pl-8 py-6">
                       <div className="flex items-center gap-3">
-                        {row.icon && <row.icon className="w-5 h-5 text-[#D4AF37]" />}
+                        {row.icon && <row.icon className="w-4 h-4 text-stone-400" />}
                         {row.label}
                       </div>
                     </TableCell>
                     
                     {/* Royal Tan Column */}
-                    <TableCell className="text-center relative py-6 bg-[#D4AF37]/10 border-x border-[#D4AF37]/20">
+                    <TableCell className="text-center py-6">
                       {typeof row.royal === 'boolean' ? (
                         <div className="flex justify-center">
-                          <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shadow-lg shadow-[#D4AF37]/30 transform group-hover:scale-110 transition-transform duration-300">
-                            <Check className="w-6 h-6 text-white" />
+                          <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md transform group-hover:scale-110 transition-transform duration-300">
+                            <Check className="w-5 h-5 text-[#D4AF37]" />
                           </div>
                         </div>
                       ) : (
-                        <span className={`font-bold ${row.isRating ? "text-5xl text-[#D4AF37] font-serif drop-shadow-md" : "text-[#B8860B] text-xl"}`}>
+                        <span className={`font-bold ${row.isRating ? "text-4xl text-[#1C1C1C] font-serif" : "text-[#1C1C1C] text-lg"}`}>
                           {row.royal}
                         </span>
                       )}
