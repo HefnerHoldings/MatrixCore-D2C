@@ -63,14 +63,31 @@ export function Header() {
                isScrolled || mobileMenuOpen ? "bg-white" : "bg-black/20 backdrop-blur-sm"
              )}>
                 <svg viewBox="0 0 100 100" className="w-full h-full">
-                 <circle cx="50" cy="50" r="46" fill="none" stroke="#D4AF37" strokeWidth="4" />
                  <defs>
+                   <linearGradient id="gold-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#BF953F">
+                        <animate attributeName="stop-color" values="#BF953F; #FCF6BA; #BF953F" dur="4s" repeatCount="indefinite" />
+                      </stop>
+                      <stop offset="25%" stopColor="#FCF6BA">
+                        <animate attributeName="stop-color" values="#FCF6BA; #B38728; #FCF6BA" dur="4s" repeatCount="indefinite" />
+                      </stop>
+                      <stop offset="50%" stopColor="#B38728">
+                         <animate attributeName="stop-color" values="#B38728; #FBF5B7; #B38728" dur="4s" repeatCount="indefinite" />
+                      </stop>
+                      <stop offset="75%" stopColor="#FBF5B7">
+                         <animate attributeName="stop-color" values="#FBF5B7; #AA771C; #FBF5B7" dur="4s" repeatCount="indefinite" />
+                      </stop>
+                      <stop offset="100%" stopColor="#AA771C">
+                         <animate attributeName="stop-color" values="#AA771C; #BF953F; #AA771C" dur="4s" repeatCount="indefinite" />
+                      </stop>
+                   </linearGradient>
                    <clipPath id="header-logo-clip">
                      <circle cx="50" cy="50" r="46" />
                    </clipPath>
                  </defs>
+                 <circle cx="50" cy="50" r="46" fill="none" stroke="url(#gold-gradient)" strokeWidth="4" />
                  <g clipPath="url(#header-logo-clip)">
-                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="#D4AF37" textAnchor="middle">R</text>
+                   <text x="35" y="88" fontFamily="Times New Roman, serif" fontSize="85" fill="url(#gold-gradient)" textAnchor="middle">R</text>
                    <text 
                      x="72" 
                      y="88" 
