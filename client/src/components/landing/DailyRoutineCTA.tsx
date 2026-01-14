@@ -24,9 +24,7 @@ export function DailyRoutineCTA() {
               Én tablett om dagen er nok
             </h2>
             
-            <p className="text-stone-600 text-lg mb-8 leading-relaxed">
-              Glem klissete selvbruning og skadelig solarium. Royal Tan er utviklet for å passe sømløst inn i din morgenrutine. Ta én tablett med et glass vann, og la ingrediensene jobbe innenfra.
-            </p>
+            <p className="text-stone-600 text-lg mb-8 leading-relaxed">Glem klissete selvbruning og skadelig solarium. Royal Tan er utviklet for å passe sømløst inn i din rutine. Ta én til to tabletter med et glass vann, og la ingrediensene jobbe innenfra. Om du til vanlig kan bli uvell av kosttilskudd, ta tablettene rett etter mat. </p>
             
             <BuyModal>
               <Button className="bg-stone-900 hover:bg-stone-800 text-white h-12 px-8 rounded-full self-start shadow-lg shadow-stone-900/20">
