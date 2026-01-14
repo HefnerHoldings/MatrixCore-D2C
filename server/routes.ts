@@ -3,11 +3,18 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle } from "./anthropic";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
+import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  setupAuth(app);
+
+  app.post("/api/admin/login", adminLogin);
+  app.post("/api/admin/logout", adminLogout);
+  app.get("/api/admin/session", checkAdminSession);
 
   app.get("/api/categories", async (req, res) => {
     try {
@@ -30,7 +37,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/categories", async (req, res) => {
+  app.post("/api/categories", requireAdmin, async (req, res) => {
     try {
       const parsed = insertCategorySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -43,7 +50,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/categories/:id", async (req, res) => {
+  app.put("/api/categories/:id", requireAdmin, async (req, res) => {
     try {
       const category = await storage.updateCategory(req.params.id, req.body);
       if (!category) {
@@ -55,7 +62,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/categories/:id", async (req, res) => {
+  app.delete("/api/categories/:id", requireAdmin, async (req, res) => {
     try {
       await storage.deleteCategory(req.params.id);
       res.status(204).send();
@@ -130,7 +137,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/articles", async (req, res) => {
+  app.post("/api/articles", requireAdmin, async (req, res) => {
     try {
       const parsed = insertArticleSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -143,7 +150,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/articles/:id", async (req, res) => {
+  app.put("/api/articles/:id", requireAdmin, async (req, res) => {
     try {
       const article = await storage.updateArticle(req.params.id, req.body);
       if (!article) {
@@ -155,7 +162,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/articles/:id", async (req, res) => {
+  app.delete("/api/articles/:id", requireAdmin, async (req, res) => {
     try {
       await storage.deleteArticle(req.params.id);
       res.status(204).send();
@@ -164,7 +171,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/articles/:id/publish", async (req, res) => {
+  app.post("/api/articles/:id/publish", requireAdmin, async (req, res) => {
     try {
       const article = await storage.updateArticle(req.params.id, {
         status: "published",
@@ -176,7 +183,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/articles/:id/schedule", async (req, res) => {
+  app.post("/api/articles/:id/schedule", requireAdmin, async (req, res) => {
     try {
       const { scheduledAt } = req.body;
       const article = await storage.updateArticle(req.params.id, {
@@ -189,7 +196,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/generate-article", async (req, res) => {
+  app.post("/api/ai/generate-article", requireAdmin, async (req, res) => {
     try {
       const { keyword, targetAudience, tone, length, additionalContext } = req.body;
       if (!keyword) {
@@ -203,7 +210,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/generate-keywords", async (req, res) => {
+  app.post("/api/ai/generate-keywords", requireAdmin, async (req, res) => {
     try {
       const { topic, count } = req.body;
       if (!topic) {
@@ -217,7 +224,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/ai/improve-article", async (req, res) => {
+  app.post("/api/ai/improve-article", requireAdmin, async (req, res) => {
     try {
       const { content, instructions } = req.body;
       if (!content || !instructions) {
@@ -231,7 +238,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/keywords", async (req, res) => {
+  app.get("/api/keywords", requireAdmin, async (req, res) => {
     try {
       const { used } = req.query;
       const keywords = await storage.getKeywordSuggestions({
@@ -243,7 +250,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/keywords", async (req, res) => {
+  app.post("/api/keywords", requireAdmin, async (req, res) => {
     try {
       const parsed = insertKeywordSuggestionSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -256,7 +263,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/keywords/:id/use", async (req, res) => {
+  app.post("/api/keywords/:id/use", requireAdmin, async (req, res) => {
     try {
       await storage.markKeywordAsUsed(req.params.id);
       res.status(204).send();
@@ -265,7 +272,7 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/keywords/:id", async (req, res) => {
+  app.delete("/api/keywords/:id", requireAdmin, async (req, res) => {
     try {
       await storage.deleteKeywordSuggestion(req.params.id);
       res.status(204).send();
@@ -283,7 +290,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/publish-scheduled", async (req, res) => {
+  app.post("/api/publish-scheduled", requireAdmin, async (req, res) => {
     try {
       const count = await storage.publishScheduledArticles();
       res.json({ published: count });
