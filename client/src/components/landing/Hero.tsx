@@ -25,13 +25,13 @@ export function Hero() {
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
       <div className="container mx-auto px-4 relative z-10">
-        <div className="grid md:grid-cols-2 gap-12 items-center max-w-6xl mx-auto mb-16">
+        <div className="grid md:grid-cols-1 gap-12 items-center max-w-6xl mx-auto mb-16">
           
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8 }}
-            className="relative flex justify-center"
+            className="relative flex justify-center hidden"
           >
              {/* Product Image Stage */}
             <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center">
@@ -55,7 +55,7 @@ export function Hero() {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.2 }}
-            className="flex flex-col gap-8"
+            className="flex flex-col md:flex-row gap-8 items-center justify-center"
           >
             <div className="flex flex-col sm:flex-row gap-4 pt-4 order-1 md:order-2">
               <BuyModal>
@@ -104,6 +104,22 @@ export function Hero() {
             <span className="text-foreground">Vi har testet markedet:</span><br/>
             Her er årets soleklare vinner
           </h1>
+
+          <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center mb-8">
+             <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
+             {/* Mobile Image (Bottle Only) */}
+             <img 
+               src={mobileBottleImage} 
+               alt="Royal Tan Bottle" 
+               className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 md:hidden block"
+             />
+             {/* Desktop Image (Bottle + Box) */}
+             <img 
+               src={bottleImage} 
+               alt="Royal Tan Bottle and Box" 
+               className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 hidden md:block"
+             />
+          </div>
 
           <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
             Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
