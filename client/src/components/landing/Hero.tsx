@@ -5,20 +5,21 @@ import { motion } from "framer-motion";
 import { ArrowRight, Star, Trophy, Quote } from "lucide-react";
 // Using the provided image asset
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
-import heroBg from "@assets/generated_images/luxury_black_and_gold_abstract_background.png";
+import heroBg from "@assets/generated_images/fit_model_in_bikini_holding_black_bottle.png";
 
 export function Hero() {
   return (
     <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-background">
       {/* Background Decor - Luxury Gold Glows */}
       <div 
-        className="absolute inset-0 z-0 opacity-20"
+        className="absolute inset-0 z-0 opacity-40"
         style={{
             backgroundImage: `url(${heroBg})`,
             backgroundSize: 'cover',
-            backgroundPosition: 'center',
+            backgroundPosition: 'center 20%',
         }}
       />
+      <div className="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-transparent z-0" />
       <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-b from-primary/10 to-transparent -z-10 rounded-bl-[200px] opacity-50" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
