@@ -152,7 +152,12 @@ export async function registerRoutes(
 
   app.put("/api/articles/:id", requireAdmin, async (req, res) => {
     try {
-      const article = await storage.updateArticle(req.params.id, req.body);
+      const updateSchema = insertArticleSchema.partial();
+      const parsed = updateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const article = await storage.updateArticle(req.params.id, parsed.data);
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
@@ -298,6 +303,18 @@ export async function registerRoutes(
       res.status(500).json({ error: "Kunne ikke publisere planlagte artikler" });
     }
   });
+
+  // Automatic scheduled publishing - check every minute
+  setInterval(async () => {
+    try {
+      const count = await storage.publishScheduledArticles();
+      if (count > 0) {
+        console.log(`[scheduler] Published ${count} scheduled article(s)`);
+      }
+    } catch (error) {
+      console.error("[scheduler] Error publishing scheduled articles:", error);
+    }
+  }, 60000);
 
   return httpServer;
 }

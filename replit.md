@@ -4,9 +4,19 @@
 
 This is a high-converting e-commerce landing page for Royal Tan, a premium beta-carotene dietary supplement sold in Norway. The application is built as a single-product funnel with a luxury dark/gold aesthetic, targeting the Norwegian market. The site promotes a subscription-based supplement that supports skin health and natural skin tone, with careful attention to regulatory compliance for health claims.
 
+**NEW: AI Content Management System** - The site now includes a secure admin panel with Anthropic Claude integration for automated Norwegian article generation to drive organic traffic through SEO-optimized content.
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
+
+## Recent Changes
+
+- **2026-01-14**: Added complete keyword suggestion system with AI-powered keyword generation
+- **2026-01-14**: Implemented admin authentication with session-based security
+- **2026-01-14**: Protected all mutation endpoints (articles, categories, AI generation, keywords)
+- **2026-01-14**: Added breadcrumb navigation to article pages
+- **2026-01-14**: Built article and category pages with dynamic routing
 
 ## System Architecture
 
@@ -24,13 +34,14 @@ Preferred communication style: Simple, everyday language.
 - **API Pattern**: RESTful with `/api` prefix
 - **Development**: tsx for TypeScript execution
 - **Production Build**: esbuild bundling to CommonJS
+- **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema Location**: `shared/schema.ts`
 - **Migrations**: Drizzle Kit with `db:push` command
-- **Current Schema**: Basic users table (extensible for orders/subscriptions)
-- **Development Storage**: In-memory storage class for rapid prototyping
+- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions
+- **Session Storage**: memorystore for development
 
 ### Design System
 - **Theme**: Dark background with gold (#D4AF37) accents
@@ -39,11 +50,30 @@ Preferred communication style: Simple, everyday language.
 - **Path Aliases**: `@/` for client/src, `@shared/` for shared, `@assets/` for attached_assets
 
 ### Page Structure
-- **Home**: Full landing page with hero, trust bar, comparison, how-it-works, reviews, FAQ
-- **Benefits**: Detailed ingredient breakdown with EFSA health claims
-- **How It Works**: Step-by-step usage guide with science breakdown
-- **Stories**: Customer testimonials and case studies
-- **Support**: FAQ and customer service information
+
+#### Marketing Pages
+- **Home** (`/`): Full landing page with hero, trust bar, comparison, how-it-works, reviews, FAQ
+- **Benefits** (`/fordeler`): Detailed ingredient breakdown with EFSA health claims
+- **How It Works** (`/slik-fungerer-det`): Step-by-step usage guide with science breakdown
+- **Stories** (`/historier`): Customer testimonials and case studies
+- **Support** (`/kundeservice`): FAQ and customer service information
+
+#### Content Management System
+- **Admin Dashboard** (`/admin`): Protected admin panel with login
+- **Articles** (`/:slug`): Dynamic article pages with SEO metadata
+- **Categories** (`/:kategorinavn`): Category listing pages
+
+### Admin Panel Features
+- **Dashboard**: Article statistics and overview
+- **Articles**: Full CRUD with publish/schedule functionality
+- **AI Generator**: Claude-powered article generation (short/medium/long)
+- **Keywords**: AI keyword suggestions with save/use tracking
+- **Categories**: Category management for content organization
+
+### Authentication & Security
+- **Session-based auth**: Express-session with memorystore
+- **Environment variables**: ADMIN_USERNAME, ADMIN_PASSWORD, SESSION_SECRET
+- **Protected endpoints**: All mutation routes (POST/PUT/DELETE) require admin session
 
 ### Compliance Considerations
 The site sells dietary supplements in Norway and must avoid medical claims. The `productConfig.ts` contains compliance flags and approved language patterns. Health claims follow EFSA guidelines (e.g., "bidrar til normal hudpigmentering").
