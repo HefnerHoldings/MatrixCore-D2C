@@ -94,7 +94,7 @@ export function Hero() {
           </div>
 
           <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto mb-8">
-            Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
+            Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra Vita Pura leverer den dypeste, mest naturlige gløden.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-4 items-center">
