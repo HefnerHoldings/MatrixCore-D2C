@@ -10,6 +10,8 @@ export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
+  const isHome = location === '/';
+  const useDarkText = isScrolled || mobileMenuOpen || !isHome;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -121,7 +123,7 @@ export function Header() {
                      y="88" 
                      fontFamily="Times New Roman, serif" 
                      fontSize="85" 
-                     fill={isScrolled || mobileMenuOpen ? "#1C1C1C" : "#E5E5E5"} 
+                     fill={useDarkText ? "#1C1C1C" : "#E5E5E5"} 
                      textAnchor="middle" 
                      style={{ mixBlendMode: 'multiply' }}
                    >T</text>
@@ -131,13 +133,13 @@ export function Header() {
              <div className="flex flex-col">
                <span className={cn(
                  "text-xl font-serif font-bold tracking-wider leading-none transition-colors", 
-                 isScrolled || mobileMenuOpen ? "text-[#1C1C1C]" : "text-[#1C1C1C] md:text-white"
+                 useDarkText ? "text-[#1C1C1C]" : "text-[#1C1C1C] md:text-white"
                )}>
                 ROYAL TAN
                </span>
                <span className={cn(
                  "text-[8px] uppercase tracking-[0.3em] font-medium opacity-60 leading-none mt-1",
-                 isScrolled || mobileMenuOpen ? "text-stone-500" : "text-stone-600 md:text-white/80"
+                 useDarkText ? "text-stone-500" : "text-stone-600 md:text-white/80"
                )}>by Vita Pura</span>
              </div>
           </div>
@@ -150,7 +152,7 @@ export function Header() {
                  onClick={() => handleNavigation(item)}
                  className={cn(
                    "text-sm font-medium transition-colors uppercase tracking-wider hover:text-[#D4AF37] relative group py-2",
-                   isScrolled ? "text-stone-600" : "text-white/90"
+                   useDarkText ? "text-stone-600" : "text-white/90"
                  )}
                >
                  {item.label}
@@ -166,7 +168,7 @@ export function Header() {
                 size="sm" 
                 className={cn(
                   "hidden md:flex items-center gap-2 rounded-full px-6 transition-all duration-300",
-                  isScrolled 
+                  useDarkText 
                     ? "bg-[#1C1C1C] hover:bg-[#1C1C1C]/90 text-white" 
                     : "bg-[#FDFCF8] hover:bg-white text-[#1C1C1C]"
                 )}
@@ -179,7 +181,7 @@ export function Header() {
             <button 
               className={cn(
                 "md:hidden p-2 transition-colors",
-                isScrolled || mobileMenuOpen ? "text-[#1C1C1C]" : "text-white"
+                useDarkText ? "text-[#1C1C1C]" : "text-white"
               )}
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             >
