@@ -144,47 +144,103 @@ export default function BenefitsPage() {
           </div>
         </section>
 
-        {/* INGREDIENT BREAKDOWN */}
-        <section className="py-24 bg-stone-50">
+        {/* INGREDIENT BREAKDOWN - HIGH END REDESIGN */}
+        <section className="py-24 bg-stone-50" id="ingredients">
           <div className="container mx-auto px-4">
-            <div className="text-center mb-16">
-              <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-4">Vitenskapen bak gløden</h2>
-              <p className="text-stone-600">Sammensatt av ernæringseksperter for maksimalt opptak og effekt.</p>
-            </div>
-
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
-              {ingredients.map((item, idx) => (
+            <div className="flex flex-col lg:flex-row gap-16 max-w-7xl mx-auto">
+              
+              {/* Sticky Left Column */}
+              <div className="lg:w-1/3 lg:h-[calc(100vh-100px)] lg:sticky lg:top-24 flex flex-col justify-center">
                 <motion.div
-                  key={item.name}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.1 }}
+                  initial={{ opacity: 0, x: -20 }}
+                  whileInView={{ opacity: 1, x: 0 }}
                   viewport={{ once: true }}
-                  className="bg-white p-8 rounded-2xl shadow-sm border border-stone-100 hover:shadow-md transition-shadow group"
                 >
-                  <div className={`w-12 h-12 rounded-xl ${item.color} flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300`}>
-                    <item.icon size={24} />
-                  </div>
-                  
-                  <div className="flex items-baseline justify-between mb-2">
-                    <h3 className="text-xl font-bold text-[#1C1C1C]">{item.name}</h3>
-                    <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">{item.source}</span>
-                  </div>
-                  
-                  <p className="text-[#D4AF37] font-medium mb-4 text-sm">{item.benefit}</p>
-                  
-                  <p className="text-stone-600 text-sm leading-relaxed mb-6 border-b border-stone-100 pb-6">
-                    {item.description}
+                  <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Formuleringen</span>
+                  <h2 className="text-4xl md:text-5xl font-serif text-[#1C1C1C] mb-6 leading-tight">
+                    Vitenskapen <br/> bak <span className="italic text-[#D4AF37]">gløden</span>
+                  </h2>
+                  <p className="text-stone-600 mb-8 text-lg leading-relaxed">
+                    Vi har samlet markedets mest potente ingredienser i én tablett. Sammensatt av ernæringseksperter for maksimalt opptak og dokumentert effekt.
                   </p>
-
-                  <div className="flex items-start gap-2">
-                    <CheckCircle2 size={14} className="text-green-500 shrink-0 mt-0.5" />
-                    <p className="text-xs text-stone-400 italic">
-                      EFSA-påstand: {item.efsa}
-                    </p>
+                  
+                  <div className="hidden lg:block">
+                    <button 
+                      onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                      className="bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-sm tracking-widest uppercase hover:bg-[#D4AF37] transition-all duration-300 shadow-xl hover:shadow-2xl hover:-translate-y-1 flex items-center gap-2"
+                    >
+                      Start din reise <ArrowRight size={16} />
+                    </button>
+                    <p className="mt-4 text-xs text-stone-400">14 dagers angrerett • Fri frakt</p>
                   </div>
                 </motion.div>
-              ))}
+              </div>
+
+              {/* Scrollable Right Column */}
+              <div className="lg:w-2/3">
+                <div className="grid gap-6">
+                  {ingredients.map((item, idx) => (
+                    <motion.div
+                      key={item.name}
+                      initial={{ opacity: 0, y: 30 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.1, duration: 0.5 }}
+                      viewport={{ once: true, margin: "-100px" }}
+                      className="group bg-white p-8 md:p-10 rounded-[2rem] shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
+                    >
+                      {/* Hover Gradient Background */}
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#D4AF37]/0 via-[#D4AF37]/0 to-[#D4AF37]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                      
+                      <div className="relative z-10 flex flex-col md:flex-row gap-8 items-start">
+                        {/* Icon Box */}
+                        <div className={`w-16 h-16 rounded-2xl ${item.color} flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500 shadow-inner`}>
+                          <item.icon size={32} />
+                        </div>
+                        
+                        <div className="flex-1">
+                          <div className="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-2">
+                            <h3 className="text-2xl font-bold text-[#1C1C1C] font-serif">{item.name}</h3>
+                            <span className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-[10px] font-bold text-stone-500 uppercase tracking-wider">
+                              {item.source}
+                            </span>
+                          </div>
+                          
+                          <p className="text-[#D4AF37] font-bold mb-3 text-sm uppercase tracking-wide">{item.benefit}</p>
+                          
+                          <p className="text-stone-600 leading-relaxed mb-6">
+                            {item.description}
+                          </p>
+
+                          <div className="bg-stone-50 rounded-xl p-4 border border-stone-100 group-hover:bg-white/80 transition-colors">
+                            <div className="flex items-start gap-3">
+                              <div className="bg-green-100 p-1 rounded-full mt-0.5">
+                                <CheckCircle2 size={12} className="text-green-600" />
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-bold text-stone-400 uppercase block mb-0.5">Offisiell helsepåstand (EFSA)</span>
+                                <p className="text-xs font-medium text-stone-700 italic">
+                                  "{item.efsa}"
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+                
+                {/* Mobile CTA */}
+                <div className="mt-12 lg:hidden text-center">
+                  <button 
+                    onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                    className="w-full bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-sm tracking-widest uppercase hover:bg-[#D4AF37] transition-all duration-300 shadow-xl"
+                  >
+                    Bestill Nå
+                  </button>
+                </div>
+              </div>
+
             </div>
           </div>
         </section>
