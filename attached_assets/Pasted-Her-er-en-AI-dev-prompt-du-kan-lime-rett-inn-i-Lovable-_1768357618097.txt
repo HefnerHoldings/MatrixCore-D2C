@@ -1,0 +1,114 @@
+Her er en **AI dev prompt** du kan lime rett inn i Lovable / Cursor / Devin / hvilken som helst “build me a site”-agent. Den er laget for å selge betakaroten *uten å tråkke i ulovlige “brunfarge/sol”-claims*, og med fokus på konvertering.
+
+```txt
+ROLE
+You are a senior full-stack engineer + conversion-focused UX designer. Build a high-converting, legally safe ecommerce product landing page for a beta-carotene dietary supplement. The site must avoid any medical claims or “tanning / faster tan / melanin / sun protection” promises. Use compliance-first language.
+
+PROJECT
+Create a responsive, fast product landing page for a beta-carotene supplement (dietary supplement). Single-product funnel style with optional cart/checkout button (can be stubbed). Must be production-ready.
+
+TECH
+- Next.js (App Router) + TypeScript
+- TailwindCSS
+- Component approach with clean structure
+- SEO: title, meta description, OpenGraph, schema.org Product JSON-LD
+- Performance: optimized images, lazy load, minimal JS
+- Accessibility: proper headings, contrast, keyboard navigation
+- Analytics hooks: add placeholders for GTM / Meta Pixel events
+
+DESIGN DIRECTION
+- Clean “premium wellness / clean beauty” look
+- Large whitespace, clear typography
+- One warm accent color (amber/terracotta) used sparingly
+- Sticky CTA bar on mobile (“Buy now” + price)
+- Trust elements: EU-made/GMP/vegan/third-party tested (ONLY show if true; otherwise render as optional toggles in config)
+
+CONTENT + COMPLIANCE RULES (IMPORTANT)
+- Do NOT claim: “gets you tan”, “faster tan”, “increases melanin”, “sun protection”, “SPF”, “prevents sunburn”, “treats skin conditions”
+- Do NOT make medical claims.
+- Use cautious language: “supports”, “contributes”, “helps maintain” only where appropriate.
+- Include a disclaimer: “Kosttilskudd bør ikke erstatte et variert kosthold… anbefalt døgndose bør ikke overskrides… oppbevares utilgjengelig for barn.”
+- Include a “What we can’t promise” section that explicitly states it’s not sun protection and results vary.
+
+PRODUCT CONFIG (make editable in one file)
+Create a config object to control:
+- brandName
+- productName
+- price
+- currency
+- servingsPerContainer
+- dosageText
+- activeIngredients (beta-carotene amount + any additional vitamins/minerals)
+- otherIngredients
+- dietaryFlags (vegan, gluten-free etc)
+- manufacturingNotes (EU, GMP)
+- shippingInfo
+- guarantees (e.g., 30-day return)
+- FAQ items
+- reviews (name, rating, text; no before/after tanning)
+- compliance toggles (show/hide claims section, show/hide disclaimer)
+
+PAGE STRUCTURE (sections)
+1) Hero (above fold)
+   - Headline: focus on “daily support” and “antioxidant / vitamin support” (no tanning)
+   - Subheadline: what it is + who it’s for
+   - Product image placeholder
+   - Primary CTA (“Kjøp nå”) + secondary CTA (“Les ingredienser”)
+   - Trust bar
+2) Benefits (3–5 cards) written in compliance-safe language
+3) How it works (3 steps with icons)
+4) Ingredients + Supplement Facts style panel
+   - Show beta-carotene mg per daily dose prominently
+   - Full ingredient list
+   - Allergen/dietary info
+5) Usage & expectations
+   - When to take, how long, what to expect (no promises)
+6) Reviews (social proof)
+7) FAQ
+8) Compliance & transparency
+   - “What we can say / can’t say”
+   - Disclaimer block
+9) Footer
+   - Contact placeholders, policies, org info placeholders
+
+COPY REQUIREMENTS
+Write Norwegian (Bokmål). Keep copy short, concrete, premium. Avoid fluff. Use skepticism-friendly tone: transparent and specific. Add microcopy near CTA: “Ingen solbeskyttelse. Resultater varierer.”
+
+FUNCTIONAL REQUIREMENTS
+- “Buy now” button opens a modal with:
+  - quantity selector
+  - price calc
+  - “Proceed to checkout” (can be a link placeholder / /checkout)
+- Sticky mobile CTA bar with price + button
+- Smooth scroll to sections
+- Basic form for email capture (“Få oppdateringer og tilbud”) with client-side validation (no backend needed)
+
+FILES TO OUTPUT
+- /app/page.tsx (main page)
+- /app/layout.tsx (meta + global)
+- /components/* (Hero, TrustBar, Benefits, IngredientsPanel, Reviews, FAQ, ComplianceBlock, StickyCTA, BuyModal)
+- /lib/productConfig.ts (single source of truth)
+- /lib/seo.ts (JSON-LD schema generator)
+- /public placeholders (use simple placeholder images, no external downloads)
+
+QUALITY BAR
+- Must compile without errors.
+- Clean code with comments only where necessary.
+- No dead code.
+- No claim violations.
+- Use semantic HTML. 
+
+DELIVERABLE
+Return the full code for all files. Also include a short “How to edit config” note at the end.
+
+START NOW.
+```
+
+Hvis du vil gjøre dette *enda mer treffsikkert* (og mer konverterende), så kan du gi meg disse 6 feltene og jeg tilpasser prompten med ferdig copy som matcher produktet ditt:
+
+* Produktnavn + merke
+* Dose betakaroten (mg) + ev. andre aktive
+* Antall kapsler / dager per boks
+* Pris + frakt/levering
+* 3–5 “trust points” som er 100% sanne (EU/GMP/vegansk/testet osv.)
+* Målgruppe (kvinner/menn, hudfokus, “solsesong”, osv.)
