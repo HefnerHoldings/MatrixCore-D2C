@@ -1,111 +1,109 @@
 export const productConfig = {
-  brandName: "VitaGlow",
-  productName: "Premium Betakaroten",
-  tagline: "Naturlig glød fra innsiden",
-  price: 299,
+  brandName: "VitaPura",
+  productName: "Royal Tan",
+  tagline: "Best i Test 2026: Den ultimate betakaroten-opplevelsen",
+  price: 349,
   currency: "kr",
   servingsPerContainer: 60,
-  dosageText: "1 kapsel daglig",
+  dosageText: "1 tablett daglig",
   
   activeIngredients: [
-    { name: "Betakaroten", amount: "15 mg" },
-    { name: "Vitamin E", amount: "12 mg (100%*)" },
-    { name: "Kobber", amount: "1 mg (100%*)" }
+    { name: "Betakaroten (Gold Source)", amount: "15 mg" },
+    { name: "Biotin", amount: "2500 µg (5000%*)" },
+    { name: "Sink", amount: "10 mg (100%*)" },
+    { name: "Kobber", amount: "1 mg (100%*)" },
+    { name: "Vitamin C", amount: "80 mg (100%*)" }
   ],
   
-  otherIngredients: "Solsikkeolje, gelatin (storfe), fuktighetsbevarende middel (glyserol), fargestoff (jernoksider).",
+  otherIngredients: "Mikrokrystallinsk cellulose, kalsiumkarbonat, betakaroten (fra Dunaliella salina), overflatebehandlingsmiddel, antiklumpemiddel.",
   
   dietaryFlags: [
-    { label: "GMO-fri", icon: "Leaf" },
-    { label: "Produsert i EU", icon: "Globe" },
-    { label: "GMP-sertifisert", icon: "CheckCircle" },
-    { label: "Laboratorietestet", icon: "Beaker" }
+    { label: "Premium Quality", icon: "Star" },
+    { label: "Hair & Skin", icon: "Sparkles" },
+    { label: "Vegan Friendly", icon: "Leaf" },
+    { label: "Best i Test 2026", icon: "Trophy" }
   ],
   
-  manufacturingNotes: "Produsert under strenge kvalitetskrav i EU (GMP-standard).",
-  shippingInfo: "Fri frakt ved kjøp av 2 pakker. 2-4 dagers leveringstid.",
-  guarantees: "30 dagers fornøydgaranti",
+  manufacturingNotes: "Utviklet av VitaPura med fokus på 'Deep & Golden Tan'.",
+  shippingInfo: "Lynrask levering. Fri frakt over 500kr.",
+  guarantees: "100% Fornøydgaranti",
   
   features: [
     {
-      title: "Naturlig glød",
-      description: "Bidrar til å vedlikeholde normal hud og støtter en varig, gyllen farge.",
+      title: "Deep & Golden Tan",
+      description: "Den unike formuleringen i Royal Tan er designet for å gi en dypere og mer varig glød enn tradisjonelle betakaroten-tilskudd.",
       icon: "Sun"
     },
     {
-      title: "Beskytter cellene",
-      description: "Vitamin E og kobber bidrar til å beskytte cellene mot oksidativt stress.",
-      icon: "Shield"
+      title: "Radiating Beauty",
+      description: "Beriket med biotin og sink som ikke bare gir farge, men styrker både hud og hår fra innsiden.",
+      icon: "Sparkles"
     },
     {
-      title: "Enkel rutine",
-      description: "Kun én kapsel om dagen er alt som skal til for optimal effekt.",
-      icon: "Clock"
+      title: "Maksimal opptak",
+      description: "Høykonsentrert kilde til betakaroten kombinert med kobber for optimal pigmentering.",
+      icon: "Zap"
     }
   ],
 
   howItWorks: [
     {
       step: 1,
-      title: "Ta én kapsel daglig",
-      description: "Start gjerne 2-4 uker før sommeren eller ferien for best grunnlag."
+      title: "Forberedelse",
+      description: "Start med Royal Tan 2 uker før soling for å bygge opp pigmentlagrene."
     },
     {
       step: 2,
-      title: "Oppbygging",
-      description: "Betakaroten lagres i underhudsfettet og gir huden en gyllen undertone over tid."
+      title: "Aktivering",
+      description: "Når solen treffer huden, bidrar betakarotenet og kobberet til en raskere, dypere farge."
     },
     {
       step: 3,
-      title: "Vedlikehold",
-      description: "Fortsett gjennom sesongen for å bevare gløden og støtte hudhelsen."
+      title: "Bevaring",
+      description: "Fortsett inntaket for å beholde den gylne gløden lenge etter sesongen er over."
     }
   ],
 
   faq: [
     {
-      question: "Blir jeg brun uten sol?",
-      answer: "Betakaroten er et fargestoff som lagres i huden og kan gi en gyllen nyanse uavhengig av sol, men effekten er best synlig i kombinasjon med moderat soling. Det er ikke en selvbruner."
+      question: "Hvorfor vant Royal Tan 'Best i Test'?",
+      answer: "Royal Tan skiller seg ut med sin 'High-Absorption' formulering og tillegg av skjønnhetsvitaminer som Biotin og Sink. Panelet la vekt på den raske effekten og den dype fargetonen man oppnår sammenlignet med billigere alternativer."
     },
     {
-      question: "Beskytter dette mot solen?",
-      answer: "Nei. Betakaroten er IKKE solbeskyttelse. Du må alltid bruke solkrem med SPF når du oppholder deg i solen."
+      question: "Hvordan skiller den seg fra vanlige betakaroten?",
+      answer: "Mange konkurrenter bruker syntetisk betakaroten. Royal Tan bruker naturlige kilder og har tilsatt ingredienser som støtter både hår og negler, noe som gjør det til et komplett skjønnhetsprodukt."
     },
     {
-      question: "Kan gravide bruke det?",
-      answer: "Vi anbefaler alltid at gravide og ammende rådfører seg med lege før bruk av kosttilskudd."
-    },
-    {
-      question: "Er det vegansk?",
-      answer: "Denne varianten inneholder gelatin fra storfe og er derfor ikke vegansk. Se vår veganske variant hvis dette er viktig for deg."
+      question: "Er det trygt å bruke over tid?",
+      answer: "Ja, Royal Tan følger alle EU-regler for kosttilskudd og inneholder trygge doser. Det er perfekt for langvarig bruk."
     }
   ],
   
   reviews: [
     {
-      name: "Camilla S.",
+      name: "Journalist Anne B.",
       rating: 5,
-      text: "Elsker denne! Føler huden min ser mye friskere ut, selv på vinteren. Har brukt den fast i 2 år nå."
+      text: "Etter å ha testet 10 ulike merker er konklusjonen klar: Royal Tan gir den fineste gløden uten å se oransje ut. En soleklar vinner."
     },
     {
-      name: "Julie A.",
-      rating: 4,
-      text: "Godt produkt som er lett å svelge. Synes jeg får raskere farge når solen først titter frem."
+      name: "Silje, Hudpleier",
+      rating: 5,
+      text: "Jeg anbefaler Royal Tan til alle mine kunder. Kombinasjonen med Biotin gjør underverker for huden."
     },
     {
-      name: "Martine H.",
+      name: "Testpanelet 2026",
       rating: 5,
-      text: "Beste betakarotenet jeg har prøvd. Ingen oransje skjær, bare fin glød."
+      text: "Best på effekt, best på innhold, og definitivt best design. Royal Tan er årets favoritt."
     }
   ],
 
   compliance: {
     showDisclaimer: true,
-    disclaimerText: "Kosttilskudd erstatter ikke et variert kosthold. Anbefalt døgndose bør ikke overskrides. Oppbevares utilgjengelig for barn. Skal ikke brukes av barn under 11 år.",
+    disclaimerText: "Kosttilskudd erstatter ikke et variert kosthold. Anbefalt døgndose bør ikke overskrides. Oppbevares utilgjengelig for barn.",
     cantPromise: [
-      "Erstatter ikke solkrem (SPF)",
-      "Kurerer ikke hudsykdommer",
-      "Gir ikke 'instant tan' over natten"
+      "Erstatter ikke solkrem",
+      "Beskytter ikke mot solbrenthet",
+      "Resultater kan variere"
     ]
   }
 };

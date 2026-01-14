@@ -9,42 +9,36 @@
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   
-  /* Warm, Clean Beauty Palette */
-  --color-background: hsl(30 33% 98%); /* Warm off-white #FAF8F6 */
-  --color-foreground: hsl(20 10% 20%); /* Soft charcoal */
+  /* Luxury Dark / Gold Palette - Royal Tan */
+  --color-background: hsl(0 0% 5%); /* Almost black */
+  --color-foreground: hsl(45 20% 95%); /* Off-white text */
   
-  --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(20 10% 20%);
+  --color-card: hsl(0 0% 8%);
+  --color-card-foreground: hsl(45 20% 95%);
   
-  --color-popover: hsl(0 0% 100%);
-  --color-popover-foreground: hsl(20 10% 20%);
+  --color-popover: hsl(0 0% 8%);
+  --color-popover-foreground: hsl(45 20% 95%);
   
-  /* Terracotta / Amber Accents */
-  --color-primary: hsl(18 80% 55%); /* Terracotta */
-  --color-primary-foreground: hsl(0 0% 100%);
+  /* Gold Accents */
+  --color-primary: hsl(42 75% 55%); /* Rich Gold */
+  --color-primary-foreground: hsl(0 0% 0%); /* Black text on gold */
   
-  --color-secondary: hsl(30 20% 92%); /* Warm beige */
-  --color-secondary-foreground: hsl(20 10% 20%);
+  --color-secondary: hsl(0 0% 12%); /* Dark Grey */
+  --color-secondary-foreground: hsl(45 20% 90%);
   
-  --color-muted: hsl(30 15% 90%);
-  --color-muted-foreground: hsl(20 5% 45%);
+  --color-muted: hsl(0 0% 15%);
+  --color-muted-foreground: hsl(0 0% 60%);
   
-  --color-accent: hsl(18 80% 96%); /* Light peach/terracotta tint */
-  --color-accent-foreground: hsl(18 80% 40%);
+  --color-accent: hsl(42 75% 55%); /* Gold */
+  --color-accent-foreground: hsl(0 0% 0%);
   
-  --color-destructive: hsl(0 84% 60%);
+  --color-destructive: hsl(0 62% 30%);
   --color-destructive-foreground: hsl(0 0% 98%);
   
-  --color-border: hsl(30 10% 85%);
-  --color-input: hsl(30 10% 85%);
-  --color-ring: hsl(18 80% 55%);
+  --color-border: hsl(42 30% 20%); /* Subtle gold border */
+  --color-input: hsl(0 0% 15%);
+  --color-ring: hsl(42 75% 55%);
   
-  --color-chart-1: hsl(18 80% 55%);
-  --color-chart-2: hsl(35 60% 50%);
-  --color-chart-3: hsl(160 40% 40%);
-  --color-chart-4: hsl(30 20% 80%);
-  --color-chart-5: hsl(20 10% 20%);
-
   --font-sans: 'DM Sans', sans-serif;
   --font-serif: 'Playfair Display', serif;
   
@@ -59,6 +53,6 @@
     @apply font-sans antialiased bg-background text-foreground;
   }
   h1, h2, h3, h4, h5, h6 {
-    @apply font-serif tracking-tight;
+    @apply font-serif tracking-tight text-primary;
   }
 }
