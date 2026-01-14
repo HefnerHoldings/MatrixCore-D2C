@@ -1,6 +1,7 @@
 import { productConfig } from "@/lib/productConfig";
 import { Sun, Shield, Zap } from "lucide-react";
 import { motion } from "framer-motion";
+import skinBg from "@assets/generated_images/sunlit_skin_texture_golden_hour.png";
 
 const icons: Record<string, any> = {
   Sun,
@@ -11,6 +12,15 @@ const icons: Record<string, any> = {
 export function Benefits() {
   return (
     <section className="py-24 bg-background relative overflow-hidden border-t border-primary/10">
+      {/* Background with skin texture overlay */}
+      <div 
+        className="absolute inset-0 z-0 opacity-10 mix-blend-overlay grayscale"
+        style={{
+            backgroundImage: `url(${skinBg})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+        }}
+      />
       {/* Subtle gold glow */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[radial-gradient(circle_at_center,rgba(184,134,11,0.15),transparent_70%)] pointer-events-none blur-3xl" />
 
@@ -30,7 +40,7 @@ export function Benefits() {
                 whileInView={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, delay: idx * 0.1 }}
                 viewport={{ once: true }}
-                className="bg-card/50 backdrop-blur-sm p-8 rounded-xl border border-primary/10 hover:border-primary/40 transition-all duration-300 hover:bg-card/80 group"
+                className="bg-card/70 backdrop-blur-md p-8 rounded-xl border border-primary/10 hover:border-primary/40 transition-all duration-300 hover:bg-card/90 group shadow-lg"
               >
                 <div className="w-16 h-16 bg-gradient-to-br from-primary/20 to-transparent rounded-full flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300 border border-primary/20">
                   <Icon className="w-8 h-8 text-primary drop-shadow-[0_0_10px_rgba(184,134,11,0.5)]" />

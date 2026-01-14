@@ -5,15 +5,24 @@ import { motion } from "framer-motion";
 import { ArrowRight, Star, Trophy, Quote } from "lucide-react";
 // Using the provided image asset
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
+import heroBg from "@assets/generated_images/luxury_black_and_gold_abstract_background.png";
 
 export function Hero() {
   return (
     <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-background">
       {/* Background Decor - Luxury Gold Glows */}
+      <div 
+        className="absolute inset-0 z-0 opacity-40 mix-blend-screen"
+        style={{
+            backgroundImage: `url(${heroBg})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+        }}
+      />
       <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-b from-primary/10 to-transparent -z-10 rounded-bl-[200px] opacity-50" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 relative z-10">
         <div className="flex flex-col items-center text-center mb-16">
            <motion.div 
             initial={{ opacity: 0, y: -20 }}
@@ -24,7 +33,7 @@ export function Hero() {
             <span className="text-sm font-bold tracking-widest uppercase">Kåret til Best i Test 2026</span>
           </motion.div>
           
-          <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto">
+          <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
             <span className="text-foreground">Vi har testet markedet:</span><br/>
             Her er årets soleklare vinner
           </h1>
@@ -59,7 +68,7 @@ export function Hero() {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="space-y-8 order-1 md:order-2"
           >
-            <div className="bg-card border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden">
+            <div className="bg-card/80 backdrop-blur-sm border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden">
               <div className="absolute top-0 right-0 p-4 opacity-10 text-primary">
                 <Quote size={120} />
               </div>
