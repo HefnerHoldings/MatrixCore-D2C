@@ -12,7 +12,9 @@ import {
   ChevronDown, 
   ChevronUp, 
   MessageCircle,
-  FileText
+  FileText,
+  AlertTriangle,
+  RotateCcw
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
@@ -26,51 +28,66 @@ export default function SupportPage() {
   const categories = [
     { id: "all", label: "Alle temaer", icon: HelpCircle },
     { id: "subscription", label: "Abonnement", icon: RefreshCw },
-    { id: "shipping", label: "Levering", icon: Truck },
+    { id: "shipping", label: "Levering & Retur", icon: Truck },
     { id: "payment", label: "Betaling", icon: CreditCard },
     { id: "product", label: "Produktet", icon: FileText },
   ];
 
   const faqs = [
     {
-      question: "Hvordan sier jeg opp abonnementet?",
-      answer: "Abonnementet har ingen bindingstid. Du kan si opp ved å sende en e-post til kundeservice@vitapura.no. Husk at oppsigelsesfristen er 14 dager etter fakturadato. Oppsigelsen må være mottatt før denne fristen for å stoppe neste forsendelse.",
+      question: "Kan jeg bestille enkeltprodukt uten abonnement?",
+      answer: "Produktene selges kun som abonnement, men uten bindingstid. Hvis du ikke ønsker flere pakker etter første bestilling, må du si opp innen 14 dager fra fakturadato.",
       category: "subscription"
     },
     {
-      question: "Kan jeg pause abonnementet?",
-      answer: "Ja, det er mulig å pause abonnementet hvis du for eksempel skal på ferie eller har nok tabletter. Send en e-post til kundeservice@vitapura.no i god tid før neste utsendelse, så hjelper vi deg.",
+      question: "Hvordan sier jeg opp abonnementet?",
+      answer: "Oppsigelse må skje innen 14 dager etter fakturadato. Du kan si opp ved å sende e-post til support@vitapura.com. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering før abonnementet opphører.",
+      category: "subscription"
+    },
+    {
+      question: "Jeg bestilte samme produkt to ganger, har jeg to abonnement?",
+      answer: "Nei, det er kun mulig å ha ett abonnement per kunde, per produkt. Hvis du har registrert lik informasjon (navn, adresse, e-post, tlf) på begge bestillingene, vil systemet kun registrere ett aktivt abonnement.",
+      category: "subscription"
+    },
+    {
+      question: "Hvorfor fikk jeg en pakke etter jeg sa opp?",
+      answer: "Vi har en oppsigelsesfrist på 14 dager etter fakturadato. Hvis oppsigelsen kom etter denne fristen, eller ordren allerede var klargjort for utsendelse, kan du motta en siste leveranse. Denne leveransen må betales i henhold til vilkårene.",
       category: "subscription"
     },
     {
       question: "Hvor lang er leveringstiden?",
-      answer: "Første pakke leveres normalt innen 2 uker etter bestilling. Påfølgende abonnementspakker sendes automatisk slik at du ikke går tom. Levering skjer med Posten/HeltHjem direkte til din postkasse.",
+      answer: "Første pakke har inntil 2 ukers leveringstid. Påfølgende pakker i abonnementet sendes ut med 80-90 dagers mellomrom (da hver pakke inneholder 90 dagers forbruk), slik at du mottar ny pakke før du går tom. Normal leveringstid etter utsendelse er 3-10 dager.",
       category: "shipping"
     },
     {
-      question: "Hvordan fungerer betalingen?",
-      answer: "Du mottar faktura med hver forsendelse. Denne har vanligvis 14 dagers betalingsfrist. Vi bruker eksterne partnere (Collectio/Finans2) for fakturaoppfølging, så det er viktig å betale innen fristen for å unngå purregebyr.",
+      question: "Jeg har ikke mottatt ordrebekreftelse?",
+      answer: "Ordrebekreftelse sendes automatisk til e-posten du oppga. Sjekk spam/søppelpost. Hvis du kom til 'takk for kjøpet'-siden, er bestillingen registrert. Kontakt oss hvis du trenger en ny kopi.",
+      category: "shipping"
+    },
+    {
+      question: "Pakken kommer ikke frem, hva gjør jeg?",
+      answer: "Hvis pakken ikke dukker opp, kan det skyldes at postkassen var full, låst eller dårlig merket. Du plikter å gi beskjed til oss om savnet leveranse innen rimelig tid, ellers vil betalingskravet opprettholdes. Sjekk også at du har registrert korrekt adresse.",
+      category: "shipping"
+    },
+    {
+      question: "Kan jeg angre kjøpet?",
+      answer: "Du har 14 dagers ubetinget angrerett på den første forsendelsen. Pakken må returneres intakt i original emballasje, og du må dekke returporto. Angreretten gjelder kun ved avtaleinngåelse (første pakke), ikke på videre abonnementspakker.",
+      category: "subscription"
+    },
+    {
+      question: "Hvor sender jeg retur?",
+      answer: "Returer sendes til: Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. Husk at retur av pakker utenfor angrerett (f.eks. ved nektet mottak eller uavhentet pakke) medfører et returgebyr på 150 kr.",
+      category: "shipping"
+    },
+    {
+      question: "Hvordan betaler jeg?",
+      answer: "Produktet sendes alltid sammen med faktura. Du kan velge kortbetaling (automatisk trekk via Stripe) eller faktura (via Finans2/Riverty Norway AS). Fakturaen må betales innen forfallsdato for å unngå purregebyr på 70 kr.",
       category: "payment"
     },
     {
-      question: "Har jeg angrerett?",
-      answer: "Ja, du har 14 dagers ubetinget angrerett på den første forsendelsen (velkomstpakken). For å benytte angreretten må pakken returneres uåpnet og i original emballasje sammen med utfylt angrerettskjema. Du må selv dekke returporto.",
-      category: "subscription"
-    },
-    {
-      question: "Kan jeg returnere senere pakker?",
-      answer: "Angreretten gjelder kun ved inngåelse av avtalen (første pakke). De påfølgende pakkene i abonnementet er identiske ytelser som ikke utløser ny angrerett. Husk derfor å si opp innen fristen hvis du ikke ønsker flere pakker.",
-      category: "subscription"
-    },
-    {
-      question: "Hva gjør jeg ved adresseendring?",
-      answer: "Det er viktig at du melder fra om ny adresse så snart som mulig til kundeservice@vitapura.no. Posten ettersender ikke automatisk pakker uten sporing, så du er selv ansvarlig for at vi har riktig adresse.",
+      question: "Adresseendring",
+      answer: "Du må melde adresseendring til oss så raskt som mulig på support@vitapura.com. Kostnader ved forsendelser sendt til feil adresse (f.eks. portogebyr på 79 kr for ny utsendelse) må dekkes av deg som kunde.",
       category: "shipping"
-    },
-    {
-      question: "Er produktet trygt for alle?",
-      answer: "Royal Tan er et trygt kosttilskudd produsert etter strenge norske standarder. Vi anbefaler likevel at gravide, ammende og personer under 18 år rådfører seg med lege før bruk. Det samme gjelder hvis du bruker reseptbelagte medisiner.",
-      category: "product"
     }
   ];
 
@@ -89,22 +106,38 @@ export default function SupportPage() {
       <main className="pt-32 pb-20">
         
         {/* HERO SEARCH SECTION */}
-        <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center rounded-b-[3rem] shadow-xl mb-12">
-          <div className="max-w-3xl mx-auto">
+        <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center rounded-b-[3rem] shadow-xl mb-12 relative overflow-hidden">
+          {/* Abstract background elements */}
+          <div className="absolute top-0 left-0 w-full h-full overflow-hidden opacity-10 pointer-events-none">
+            <div className="absolute -top-20 -left-20 w-96 h-96 bg-[#D4AF37] rounded-full blur-[100px]" />
+            <div className="absolute top-1/2 right-0 w-64 h-64 bg-stone-500 rounded-full blur-[80px]" />
+          </div>
+
+          <div className="max-w-3xl mx-auto relative z-10">
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest mb-6"
+            >
+              <HelpCircle size={14} />
+              <span>Kundesenter</span>
+            </motion.div>
+
             <motion.h1 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="text-3xl md:text-5xl font-serif mb-6"
+              transition={{ delay: 0.1 }}
+              className="text-3xl md:text-5xl font-serif mb-6 leading-tight"
             >
               Hvordan kan vi hjelpe deg?
             </motion.h1>
             <motion.p 
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="text-gray-400 mb-10 text-lg"
+              transition={{ delay: 0.2 }}
+              className="text-stone-300 mb-10 text-lg max-w-xl mx-auto"
             >
-              Søk i våre artikler eller velg en kategori nedenfor for å finne svar raskt.
+              Søk i våre artikler eller velg en kategori nedenfor for å finne svar på dine spørsmål om abonnement, levering og produkt.
             </motion.p>
             
             <motion.div 
@@ -113,13 +146,13 @@ export default function SupportPage() {
               transition={{ delay: 0.2 }}
               className="relative max-w-xl mx-auto"
             >
-              <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-gray-500">
+              <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-stone-500">
                 <Search size={20} />
               </div>
               <Input 
                 type="text" 
                 placeholder="Søk etter spørsmål (f.eks. 'oppsigelse', 'faktura')..." 
-                className="pl-12 h-14 bg-white/10 border-white/10 text-white placeholder:text-gray-500 rounded-full focus-visible:ring-[#D4AF37] focus-visible:bg-white/20 transition-all text-lg"
+                className="pl-12 h-14 bg-white/10 border-white/10 text-white placeholder:text-stone-500 rounded-full focus-visible:ring-[#D4AF37] focus-visible:bg-white/20 transition-all text-lg shadow-2xl backdrop-blur-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -150,7 +183,7 @@ export default function SupportPage() {
           </div>
 
           {/* FAQ LIST */}
-          <div className="space-y-4 mb-20">
+          <div className="space-y-4 mb-20 min-h-[400px]">
             {filteredFaqs.length > 0 ? (
               filteredFaqs.map((faq, index) => (
                 <motion.div 
@@ -158,13 +191,13 @@ export default function SupportPage() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
-                  className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+                  className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group"
                 >
                   <button
                     onClick={() => setOpenFaqIndex(openFaqIndex === index ? null : index)}
                     className="w-full text-left px-6 py-5 flex justify-between items-center gap-4 hover:bg-stone-50 transition-colors"
                   >
-                    <span className="font-bold text-[#1C1C1C] text-lg">{faq.question}</span>
+                    <span className="font-bold text-[#1C1C1C] text-lg group-hover:text-[#D4AF37] transition-colors">{faq.question}</span>
                     {openFaqIndex === index ? (
                       <ChevronUp className="text-[#D4AF37] shrink-0" />
                     ) : (
@@ -179,7 +212,7 @@ export default function SupportPage() {
                         exit={{ height: 0, opacity: 0 }}
                         className="overflow-hidden"
                       >
-                        <div className="px-6 pb-6 pt-2 text-stone-600 leading-relaxed border-t border-stone-100">
+                        <div className="px-6 pb-6 pt-2 text-stone-600 leading-relaxed border-t border-stone-100 max-w-3xl">
                           {faq.answer}
                         </div>
                       </motion.div>
@@ -188,44 +221,80 @@ export default function SupportPage() {
                 </motion.div>
               ))
             ) : (
-              <div className="text-center py-12 text-stone-500">
-                <p>Ingen treff på søket ditt. Prøv et annet ord eller se kontaktinformasjon under.</p>
+              <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-stone-300">
+                <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4 text-stone-400">
+                  <Search size={24} />
+                </div>
+                <h3 className="text-lg font-bold text-[#1C1C1C] mb-2">Ingen treff</h3>
+                <p className="text-stone-500">Vi fant ingen artikler som matchet søket ditt. Prøv et annet nøkkelord.</p>
               </div>
             )}
           </div>
 
+          {/* IMPORTANT NOTICES */}
+          <div className="grid md:grid-cols-2 gap-6 mb-20">
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-6 flex gap-4">
+              <AlertTriangle className="text-amber-600 shrink-0 mt-1" />
+              <div>
+                <h3 className="font-bold text-amber-900 mb-1">Angrerett & Retur</h3>
+                <p className="text-sm text-amber-800/80 leading-relaxed">
+                  Du har 14 dagers angrerett på første pakke. Videre abonnementspakker har ingen angrerett, og retur av disse uten avtale medfører gebyr.
+                </p>
+              </div>
+            </div>
+            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-6 flex gap-4">
+              <RotateCcw className="text-blue-600 shrink-0 mt-1" />
+              <div>
+                <h3 className="font-bold text-blue-900 mb-1">Oppsigelsesfrist</h3>
+                <p className="text-sm text-blue-800/80 leading-relaxed">
+                  Husk å si opp abonnementet innen 14 dager etter fakturadato for å unngå neste forsendelse. Ingen bindingstid.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* CONTACT INFO */}
-          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12 text-center">
-            <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Fant du ikke svar?</h2>
-            <p className="text-stone-600 mb-10 max-w-2xl mx-auto">
-              Vårt kundeserviceteam står klare til å hjelpe deg. Vi svarer vanligvis innen 24 timer på hverdager.
-            </p>
-            
-            <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform">
-                <div className="w-12 h-12 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                  <Mail size={24} />
+          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12 text-center relative overflow-hidden">
+             {/* Decorative circles */}
+            <div className="absolute -left-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+            <div className="absolute -right-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+
+            <div className="relative z-10">
+              <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Fant du ikke svar?</h2>
+              <p className="text-stone-600 mb-10 max-w-2xl mx-auto">
+                Vårt kundeserviceteam står klare til å hjelpe deg. Vennligst ha kundenummeret ditt klart hvis henvendelsen gjelder en eksisterende ordre.
+              </p>
+              
+              <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+                <div className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md">
+                  <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                    <Mail size={28} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send oss en e-post</h3>
+                    <a href="mailto:support@vitapura.com" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg">
+                      support@vitapura.com
+                    </a>
+                    <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Oppsigelser & Retur</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-[#1C1C1C] mb-1">E-post</h3>
-                  <a href="mailto:kundeservice@vitapura.no" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4">
-                    kundeservice@vitapura.no
-                  </a>
-                  <p className="text-xs text-stone-400 mt-2">Best for oppsigelser & adresseendring</p>
+
+                <div className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md">
+                  <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                    <Phone size={28} />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring oss</h3>
+                    <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold">
+                      37 00 59 23
+                    </a>
+                    <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Man–Tors: 09:00–15:00</p>
+                  </div>
                 </div>
               </div>
-
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform">
-                <div className="w-12 h-12 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                  <Phone size={24} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-[#1C1C1C] mb-1">Telefon</h3>
-                  <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-mono text-lg">
-                    +47 37 00 59 23
-                  </a>
-                  <p className="text-xs text-stone-400 mt-2">Man–Tors: 09:00–15:00</p>
-                </div>
+              
+              <div className="mt-12 pt-8 border-t border-[#D4AF37]/10 text-xs text-stone-400">
+                <p>Vita Pura AS • Bjørumsvegen 15, 4820 Froland • Org.nr: 919 511 427</p>
               </div>
             </div>
           </div>
