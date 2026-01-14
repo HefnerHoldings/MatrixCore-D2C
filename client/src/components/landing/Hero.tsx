@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Star, Trophy, Quote } from "lucide-react";
 // Using the provided image asset
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
+import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroBg from "@assets/generated_images/woman_holding_black_bottle_with_gold_cap.png";
 
 export function Hero() {
@@ -55,10 +56,17 @@ export function Hero() {
              {/* Product Image Stage */}
             <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center">
                <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
+               {/* Mobile Image (Bottle Only) */}
+               <img 
+                 src={mobileBottleImage} 
+                 alt="Royal Tan Bottle" 
+                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 md:hidden block"
+               />
+               {/* Desktop Image (Bottle + Box) */}
                <img 
                  src={bottleImage} 
                  alt="Royal Tan Bottle and Box" 
-                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700"
+                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700 hidden md:block"
                />
             </div>
           </motion.div>
