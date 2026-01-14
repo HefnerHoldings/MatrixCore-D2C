@@ -1,5 +1,5 @@
 export const productConfig = {
-  brandName: "VitaPura",
+  brandName: "Royal Tan",
   productName: "Royal Tan",
   tagline: "Best i Test 2026: Den ultimate betakaroten-opplevelsen",
   price: 349,
