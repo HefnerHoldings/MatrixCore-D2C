@@ -78,14 +78,32 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/articles/exists/:slug", async (req, res) => {
+    try {
+      const article = await storage.getArticleBySlug(req.params.slug);
+      res.json({ exists: !!article });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke sjekke artikkel" });
+    }
+  });
+
+  app.get("/api/categories/exists/:slug", async (req, res) => {
+    try {
+      const category = await storage.getCategoryBySlug(req.params.slug);
+      res.json({ exists: !!category });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke sjekke kategori" });
+    }
+  });
+
   app.get("/api/articles/by-slug/:slug", async (req, res) => {
     try {
       const article = await storage.getArticleBySlug(req.params.slug);
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
-      await storage.incrementArticleViews(article.id);
-      res.json(article);
+      const updatedViews = await storage.incrementArticleViews(article.id);
+      res.json({ ...article, views: updatedViews });
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke hente artikkel" });
     }

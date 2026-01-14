@@ -25,7 +25,7 @@ export interface IStorage {
   createArticle(article: InsertArticle): Promise<Article>;
   updateArticle(id: string, article: Partial<InsertArticle>): Promise<Article | undefined>;
   deleteArticle(id: string): Promise<boolean>;
-  incrementArticleViews(id: string): Promise<void>;
+  incrementArticleViews(id: string): Promise<number>;
   getScheduledArticles(): Promise<Article[]>;
   publishScheduledArticles(): Promise<number>;
   
@@ -145,10 +145,12 @@ export class DatabaseStorage implements IStorage {
     return true;
   }
 
-  async incrementArticleViews(id: string): Promise<void> {
-    await db.update(articles)
+  async incrementArticleViews(id: string): Promise<number> {
+    const [updated] = await db.update(articles)
       .set({ views: sql`${articles.views} + 1` })
-      .where(eq(articles.id, id));
+      .where(eq(articles.id, id))
+      .returning({ views: articles.views });
+    return updated?.views || 0;
   }
 
   async getScheduledArticles(): Promise<Article[]> {

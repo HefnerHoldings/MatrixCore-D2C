@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
-import { Calendar, Clock, Eye, ArrowLeft, Tag } from "lucide-react";
+import { Calendar, Clock, Eye, ChevronRight, Tag, Home } from "lucide-react";
 import { Link } from "wouter";
 
 interface Article {
@@ -110,14 +110,46 @@ export default function ArticlePage() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
           >
-            <Link 
-              href="/" 
-              className="inline-flex items-center gap-2 text-stone-500 hover:text-[#D4AF37] transition-colors mb-8"
-              data-testid="link-back-home"
+            <nav 
+              aria-label="Breadcrumb" 
+              className="mb-8"
+              data-testid="nav-breadcrumb"
             >
-              <ArrowLeft size={16} />
-              Tilbake
-            </Link>
+              <ol className="flex items-center gap-2 text-sm text-stone-500">
+                <li>
+                  <Link 
+                    href="/" 
+                    className="inline-flex items-center gap-1 hover:text-[#D4AF37] transition-colors"
+                    data-testid="link-breadcrumb-home"
+                  >
+                    <Home size={14} />
+                    Hjem
+                  </Link>
+                </li>
+                <li className="flex items-center">
+                  <ChevronRight size={14} className="text-stone-400" />
+                </li>
+                {category ? (
+                  <>
+                    <li>
+                      <Link 
+                        href={`/${category.slug}`}
+                        className="hover:text-[#D4AF37] transition-colors"
+                        data-testid={`link-breadcrumb-category-${category.slug}`}
+                      >
+                        {category.name}
+                      </Link>
+                    </li>
+                    <li className="flex items-center">
+                      <ChevronRight size={14} className="text-stone-400" />
+                    </li>
+                  </>
+                ) : null}
+                <li className="text-[#1C1C1C] font-medium truncate max-w-xs" aria-current="page">
+                  {article.title}
+                </li>
+              </ol>
+            </nav>
 
             {category && (
               <Link 
