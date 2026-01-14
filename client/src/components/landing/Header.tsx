@@ -42,7 +42,6 @@ export function Header() {
            <span className="hidden md:inline text-white/40">100% Fornøydgaranti</span>
         </div>
       </div>
-
       {/* Main Navbar */}
       <div
         className={cn(
@@ -110,9 +109,7 @@ export function Header() {
                <span className={cn(
                  "text-[8px] uppercase tracking-[0.3em] font-medium opacity-60 leading-none mt-1",
                  isScrolled || mobileMenuOpen ? "text-stone-500" : "text-stone-600 md:text-white/80"
-               )}>
-                 Vita Pura
-               </span>
+               )}>by Vita Pura</span>
              </div>
           </div>
 
@@ -168,7 +165,6 @@ export function Header() {
           </div>
         </div>
       </div>
-
       {/* Mobile Menu */}
       <AnimatePresence>
         {mobileMenuOpen && (
