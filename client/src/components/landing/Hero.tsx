@@ -24,7 +24,7 @@ export function Hero() {
       <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-b from-primary/10 to-transparent -z-10 rounded-bl-[200px] opacity-50" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
       <div className="container mx-auto px-4 relative z-10">
-        <div className="flex flex-col items-center text-center mt-[-60px] mb-[-60px]">
+        <div className="flex flex-col items-center text-center mt-[-40px] mb-[-40px]">
            <motion.div 
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
