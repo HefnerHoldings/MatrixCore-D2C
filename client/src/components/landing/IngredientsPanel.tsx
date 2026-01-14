@@ -8,6 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
+import ingredientsImage from "@assets/generated_images/golden_oil_droplets_macro_photography.png";
 
 export function IngredientsPanel() {
   return (
@@ -20,6 +21,17 @@ export function IngredientsPanel() {
               <p className="text-muted-foreground mb-8 text-lg">
                 Sammensatt av markedets reneste ingredienser for maksimal effekt på hud, hår og negler.
               </p>
+
+              <div className="mb-8 rounded-xl overflow-hidden shadow-2xl border border-primary/20 aspect-video relative group">
+                 <img 
+                    src={ingredientsImage} 
+                    alt="Golden oil droplets" 
+                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                 />
+                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent flex items-end p-6">
+                    <p className="text-white font-serif italic text-lg">"Renhet du kan se. Effekt du kan føle."</p>
+                 </div>
+              </div>
               
               <Card className="overflow-hidden border border-primary/20 shadow-2xl shadow-black bg-card/50 backdrop-blur-sm">
                 <Table>
