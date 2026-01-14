@@ -3,7 +3,7 @@ import { Sun, Shield, Zap } from "lucide-react";
 import { motion } from "framer-motion";
 import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
 import beautyImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.png";
-import absorptionImage from "@assets/generated_images/natural_beta_carotene_ingredients.png";
+import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
 
 const icons: Record<string, any> = {
   Sun,
