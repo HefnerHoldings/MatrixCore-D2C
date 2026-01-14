@@ -25,27 +25,7 @@ export function Hero() {
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
       <div className="container mx-auto px-4 relative z-10">
-        <div className="flex flex-col items-center text-center mb-16">
-           <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary border border-primary/40 mb-6 backdrop-blur-sm"
-          >
-            <Trophy className="w-4 h-4" />
-            <span className="text-sm font-bold tracking-widest uppercase">Kåret til Best i Test 2026</span>
-          </motion.div>
-          
-          <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
-            <span className="text-foreground">Vi har testet markedet:</span><br/>
-            Her er årets soleklare vinner
-          </h1>
-
-          <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
-            Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
-          </p>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-12 items-center max-w-6xl mx-auto">
+        <div className="grid md:grid-cols-2 gap-12 items-center max-w-6xl mx-auto mb-16">
           
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
@@ -108,6 +88,26 @@ export function Hero() {
             </div>
           </motion.div>
 
+        </div>
+
+        <div className="flex flex-col items-center text-center mt-8 mb-16">
+           <motion.div 
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary border border-primary/40 mb-6 backdrop-blur-sm"
+          >
+            <Trophy className="w-4 h-4" />
+            <span className="text-sm font-bold tracking-widest uppercase">Kåret til Best i Test 2026</span>
+          </motion.div>
+          
+          <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
+            <span className="text-foreground">Vi har testet markedet:</span><br/>
+            Her er årets soleklare vinner
+          </h1>
+
+          <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
+            Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
+          </p>
         </div>
       </div>
     </section>
