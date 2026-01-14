@@ -9,6 +9,9 @@ import { ComplianceBlock } from "@/components/landing/ComplianceBlock";
 import { Footer } from "@/components/landing/Footer";
 import { StickyCTA } from "@/components/landing/StickyCTA";
 import { ComparisonTable } from "@/components/landing/ComparisonTable";
+import { ImageCTA } from "@/components/landing/ImageCTA";
+import { LifestyleCTA } from "@/components/landing/LifestyleCTA";
+import { DailyRoutineCTA } from "@/components/landing/DailyRoutineCTA";
 import { motion, useScroll, useSpring } from "framer-motion";
 
 export default function Home() {
@@ -41,10 +44,13 @@ export default function Home() {
       <main>
         <Hero />
         <TrustBar />
+        <ImageCTA />
         <div id="comparison"><ComparisonTable /></div>
         <Benefits />
+        <DailyRoutineCTA />
         <HowItWorks />
         <IngredientsPanel />
+        <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
         <FAQ />
         <ComplianceBlock />

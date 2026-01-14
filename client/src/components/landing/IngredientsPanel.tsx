@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Card } from "@/components/ui/card";
-import ingredientsImage from "@assets/_DSC8867_1768362468566.jpg";
+import ingredientsImage from "@assets/_DSC8711_1768364342544.jpg";
 
 export function IngredientsPanel() {
   return (
