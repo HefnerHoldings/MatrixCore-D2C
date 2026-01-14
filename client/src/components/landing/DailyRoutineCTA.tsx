@@ -30,11 +30,11 @@ export function DailyRoutineCTA() {
             </div>
 
             <div className="inline-block px-4 py-1.5 rounded-full bg-[#D4AF37]/10 text-[#D4AF37] font-bold text-xs tracking-widest uppercase mb-6 self-start relative z-10">
-              Din daglige rutine
+              Total Skjønnhet
             </div>
             
             <h2 className="text-3xl md:text-5xl font-serif text-stone-900 mb-6 relative z-10 leading-tight">
-              Én til to tabletter <br/>om dagen er nok
+              Opplev forskjellen
             </h2>
             
             <p className="text-stone-600 text-lg mb-8 leading-relaxed relative z-10">
