@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
+import { SEOHead } from "@/components/SEOHead";
 import { 
   Sun, 
   ShieldCheck, 
@@ -123,6 +124,12 @@ export default function HowItWorksPage() {
 
   return (
     <div className="min-h-screen bg-stone-50 font-sans selection:bg-[#D4AF37]/30 selection:text-black">
+      <SEOHead 
+        title="Slik fungerer betakaroten - Vitenskap bak naturlig solbrun hud"
+        description="Lær hvordan betakaroten gir deg naturlig gylden brunfarge. Forstå vitenskapen bak Royal Tan, dosering og når du kan forvente resultater. Ta 2 tabletter daglig."
+        keywords="hvordan virker betakaroten, betakaroten dosering, betakaroten effekt, naturlig brunfarge vitenskap, Royal Tan hvordan"
+        canonicalPath="/slik-fungerer-det"
+      />
       <Header />
       
       <main>

@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
+import { SEOHead } from "@/components/SEOHead";
 import { Quote, ArrowRight, Sun, Calendar, CheckCircle2, MapPin, Star } from "lucide-react";
 import { Link } from "wouter";
 import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
@@ -60,6 +61,12 @@ const stories = [
 export default function StoriesPage() {
   return (
     <div className="min-h-screen bg-white font-sans selection:bg-[#D4AF37]/30 selection:text-black">
+      <SEOHead 
+        title="Kundehistorier - Ekte erfaringer med betakaroten fra Royal Tan"
+        description="Les ekte historier fra nordmenn som har oppnådd naturlig brunfarge med Royal Tan betakaroten. Marianne, Lene, Sofie og Lisa deler sine erfaringer."
+        keywords="betakaroten erfaringer, Royal Tan anmeldelser, kundehistorier betakaroten, soleksem løsning, naturlig brunfarge"
+        canonicalPath="/historier"
+      />
       <Header />
       
       <main className="pt-32">

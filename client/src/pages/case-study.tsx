@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
+import { SEOHead } from "@/components/SEOHead";
 import { Quote, ArrowRight, Sun, Calendar, CheckCircle2 } from "lucide-react";
 import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
@@ -9,6 +10,15 @@ import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 export default function CaseStudyPage() {
   return (
     <div className="min-h-screen bg-white font-sans selection:bg-[#D4AF37]/30 selection:text-black">
+      <SEOHead 
+        title="Mariannes historie - Fra soleksem til naturlig brunfarge med betakaroten"
+        description="Marianne (36) slet med soleksem hele livet. Les hvordan Royal Tan betakaroten endret alt, og hvordan hun nå blir brun på rekordtid."
+        keywords="soleksem løsning, betakaroten mot soleksem, Marianne betakaroten, Royal Tan erfaring, naturlig brunfarge"
+        canonicalPath="/historier/marianne"
+        ogType="article"
+        articlePublishedTime="2025-03-15"
+        articleAuthor="Royal Tan"
+      />
       <Header />
       
       <main className="pt-32">

@@ -14,6 +14,7 @@ import { LifestyleCTA } from "@/components/landing/LifestyleCTA";
 import { DailyRoutineCTA } from "@/components/landing/DailyRoutineCTA";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { motion, useScroll, useSpring } from "framer-motion";
+import { SEOHead } from "@/components/SEOHead";
 
 import { Header } from "@/components/landing/Header";
 
@@ -27,6 +28,13 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans selection:bg-primary/30 selection:text-primary-foreground">
+      <SEOHead 
+        title="Betakaroten - Norges beste kosttilskudd for naturlig solbrun hud"
+        description="Oppdag Norges mest effektive betakaroten-tilskudd. Naturlig gylden brunfarge, styrket hud og hår. 21 aktive ingredienser inkludert Black Carrot. Gratis frakt og 40% velkomstrabatt."
+        keywords="betakaroten, beste betakaroten, betakaroten kosttilskudd, naturlig betakaroten, betakaroten for solbrun, Royal Tan, betakaroten Norge, solbrun uten sol"
+        canonicalPath="/"
+      />
+      
       {/* Scroll Progress Bar */}
       <motion.div
         className="fixed top-0 left-0 right-0 h-1 bg-primary z-[60] origin-left shadow-[0_0_10px_var(--color-primary)]"

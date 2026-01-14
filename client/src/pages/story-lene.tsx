@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
+import { SEOHead } from "@/components/SEOHead";
 import { Quote, ArrowRight, Sun, CheckCircle2, Sparkles, Droplets, Shield } from "lucide-react";
 import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
@@ -9,6 +10,15 @@ import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 export default function StoryLenePage() {
   return (
     <div className="min-h-screen bg-white font-sans selection:bg-[#D4AF37]/30 selection:text-black">
+      <SEOHead 
+        title="Lene Angelicas valg - Influencerens foretrukne betakaroten"
+        description="Influenceren Lene Angelica Nilsen har testet mange betakaroten-produkter. Les hvorfor hun valgte Royal Tan for solbrunhet, hår, hud og negler."
+        keywords="Lene Angelica betakaroten, influencer Royal Tan, beste betakaroten test, solbrunhet influencer"
+        canonicalPath="/historier/lene"
+        ogType="article"
+        articlePublishedTime="2025-04-10"
+        articleAuthor="Royal Tan"
+      />
       <Header />
       
       <main className="pt-32">
