@@ -11,58 +11,58 @@ import { Card } from "@/components/ui/card";
 
 export function IngredientsPanel() {
   return (
-    <section className="py-20 bg-background" id="ingredients">
+    <section className="py-24 bg-background relative" id="ingredients">
       <div className="container mx-auto px-4">
-        <div className="max-w-4xl mx-auto">
-          <div className="grid md:grid-cols-2 gap-12 items-start">
+        <div className="max-w-5xl mx-auto">
+          <div className="grid md:grid-cols-2 gap-16 items-start">
             <div>
-              <h2 className="text-3xl font-serif text-foreground mb-6">Næringsinnhold</h2>
-              <p className="text-muted-foreground mb-8">
-                Sammensatt av høykvalitets ingredienser for optimalt opptak.
+              <h2 className="text-4xl font-serif text-primary mb-6">Premium Innhold</h2>
+              <p className="text-muted-foreground mb-8 text-lg">
+                Sammensatt av markedets reneste ingredienser for maksimal effekt på hud, hår og negler.
               </p>
               
-              <Card className="overflow-hidden border-none shadow-md bg-white">
+              <Card className="overflow-hidden border border-primary/20 shadow-2xl shadow-black bg-card/50 backdrop-blur-sm">
                 <Table>
-                  <TableHeader className="bg-secondary/50">
-                    <TableRow className="hover:bg-transparent border-b-border">
-                      <TableHead className="w-[50%] font-medium text-foreground">Ingrediens</TableHead>
-                      <TableHead className="font-medium text-foreground text-right">Per dagsdose (1 kapsel)</TableHead>
+                  <TableHeader className="bg-primary/10">
+                    <TableRow className="hover:bg-transparent border-b-primary/20">
+                      <TableHead className="w-[60%] font-serif text-lg text-primary py-4">Aktiv Ingrediens</TableHead>
+                      <TableHead className="font-serif text-lg text-primary text-right py-4">Mengde</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {productConfig.activeIngredients.map((ing, idx) => (
-                      <TableRow key={idx} className="hover:bg-transparent border-b-border/50">
-                        <TableCell className="font-medium text-foreground/80">{ing.name}</TableCell>
-                        <TableCell className="text-right font-mono text-muted-foreground">{ing.amount}</TableCell>
+                      <TableRow key={idx} className="hover:bg-primary/5 border-b-primary/10 transition-colors">
+                        <TableCell className="font-medium text-foreground text-base py-4">{ing.name}</TableCell>
+                        <TableCell className="text-right font-mono text-primary/80 text-sm py-4">{ing.amount}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-                <div className="p-4 bg-secondary/20 text-xs text-muted-foreground border-t border-border/50">
+                <div className="p-4 bg-primary/5 text-xs text-muted-foreground border-t border-primary/10 font-mono">
                   * % av referanseinntak
                 </div>
               </Card>
             </div>
             
-            <div className="space-y-8">
-              <div>
-                <h3 className="text-lg font-serif text-foreground mb-3">Ingredienser</h3>
-                <p className="text-muted-foreground text-sm leading-relaxed border-l-2 border-primary/30 pl-4">
+            <div className="space-y-10">
+              <div className="bg-card p-8 rounded-xl border border-primary/10 shadow-lg">
+                <h3 className="text-xl font-serif text-foreground mb-4">Ingredienser</h3>
+                <p className="text-muted-foreground text-sm leading-relaxed pl-4 border-l-2 border-primary/40">
                   {productConfig.otherIngredients}
                 </p>
               </div>
               
-              <div>
-                <h3 className="text-lg font-serif text-foreground mb-3">Allergiinformasjon</h3>
+              <div className="bg-card p-8 rounded-xl border border-primary/10 shadow-lg">
+                <h3 className="text-xl font-serif text-foreground mb-4">Allergi & Trygghet</h3>
                 <p className="text-muted-foreground text-sm">
-                  Produktet inneholder ingen kjente allergener utover de nevnt i ingredienslisten.
-                  Fri for gluten, laktose og sukker.
+                  Royal Tan er fri for gluten, laktose og sukker. Produktet er produsert under streng GMP-standard i EU.
                 </p>
               </div>
               
-              <div className="bg-primary/5 p-6 rounded-lg border border-primary/10">
-                <h3 className="text-lg font-serif text-primary mb-2">Anbefalt bruk</h3>
-                <p className="text-foreground/80">{productConfig.dosageText}. Svelges hel med vann, gjerne i forbindelse med et måltid.</p>
+              <div className="bg-primary/10 p-8 rounded-xl border border-primary/30 relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-20 h-20 bg-primary/20 blur-2xl rounded-full -mr-10 -mt-10" />
+                <h3 className="text-xl font-serif text-primary mb-3">Anbefalt dosering</h3>
+                <p className="text-foreground/90 font-medium">{productConfig.dosageText}. <span className="text-muted-foreground font-normal">Svelges hel med vann, gjerne i forbindelse med et måltid for best opptak.</span></p>
               </div>
             </div>
           </div>

@@ -10,7 +10,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Plus, Minus, Check } from "lucide-react";
+import { Plus, Minus, Check, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
@@ -35,37 +35,37 @@ export function BuyModal({ children, className }: { children: React.ReactNode; c
       <DialogTrigger asChild>
         <span className={className}>{children}</span>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md bg-white">
+      <DialogContent className="sm:max-w-md bg-card border border-primary/20 shadow-2xl shadow-primary/10">
         <DialogHeader>
-          <DialogTitle className="font-serif text-2xl">{productConfig.productName}</DialogTitle>
-          <DialogDescription>
-            Velg antall pakker. En pakke inneholder {productConfig.servingsPerContainer} dagsdoser.
+          <DialogTitle className="font-serif text-3xl text-primary">{productConfig.productName}</DialogTitle>
+          <DialogDescription className="text-muted-foreground">
+            Velg antall pakker. Én pakke inneholder {productConfig.servingsPerContainer} dagsdoser for maksimal effekt.
           </DialogDescription>
         </DialogHeader>
 
         <div className="py-6">
-          <div className="flex items-center justify-between p-4 bg-secondary/20 rounded-lg mb-6 border border-secondary">
+          <div className="flex items-center justify-between p-6 bg-secondary/50 rounded-xl mb-6 border border-primary/10">
             <div className="space-y-1">
-              <span className="text-sm font-medium text-muted-foreground block">Din pris</span>
-              <span className="text-3xl font-bold text-foreground font-serif">
+              <span className="text-sm font-medium text-muted-foreground block uppercase tracking-wider">Din Total</span>
+              <span className="text-4xl font-serif text-foreground">
                 {price},-
               </span>
             </div>
             
-            <div className="flex items-center gap-4 bg-white rounded-full border border-border px-2 py-1 shadow-sm">
+            <div className="flex items-center gap-4 bg-background rounded-full border border-primary/20 px-3 py-2 shadow-inner">
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="h-8 w-8 rounded-full hover:bg-secondary"
+                className="h-8 w-8 rounded-full hover:bg-primary/20 text-foreground"
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
               >
                 <Minus className="w-4 h-4" />
               </Button>
-              <span className="w-8 text-center font-medium tabular-nums">{quantity}</span>
+              <span className="w-8 text-center font-bold tabular-nums text-lg text-primary">{quantity}</span>
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="h-8 w-8 rounded-full hover:bg-secondary"
+                className="h-8 w-8 rounded-full hover:bg-primary/20 text-foreground"
                 onClick={() => setQuantity(quantity + 1)}
               >
                 <Plus className="w-4 h-4" />
@@ -73,31 +73,35 @@ export function BuyModal({ children, className }: { children: React.ReactNode; c
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-3">
              <div className={cn(
-               "flex items-center gap-2 text-sm p-2 rounded transition-colors",
-               isFreeShipping ? "text-green-700 bg-green-50" : "text-muted-foreground"
+               "flex items-center gap-3 text-sm p-3 rounded-lg transition-colors border",
+               isFreeShipping 
+                 ? "text-foreground bg-primary/10 border-primary/30" 
+                 : "text-muted-foreground border-transparent"
              )}>
                 <div className={cn(
-                  "w-4 h-4 rounded-full border flex items-center justify-center",
-                  isFreeShipping ? "border-green-600 bg-green-600 text-white" : "border-gray-300"
+                  "w-5 h-5 rounded-full border flex items-center justify-center",
+                  isFreeShipping ? "border-primary bg-primary text-black" : "border-gray-500"
                 )}>
                   {isFreeShipping && <Check className="w-3 h-3" />}
                 </div>
-                <span>Fri frakt (Kjøp 2 eller flere)</span>
+                <span className="font-medium">Fri frakt (Kjøp 2 eller flere)</span>
              </div>
              
-             <div className="flex items-center gap-2 text-sm text-foreground/80 p-2">
-                <div className="w-4 h-4 rounded-full border border-green-600 bg-green-600 text-white flex items-center justify-center">
-                  <Check className="w-3 h-3" />
-                </div>
-                <span>På lager - sendes i dag</span>
+             <div className="flex items-center gap-3 text-sm text-foreground/80 p-2">
+                <Truck className="w-5 h-5 text-primary" />
+                <span>Lynrask levering: 1-3 dager</span>
+             </div>
+             <div className="flex items-center gap-3 text-sm text-foreground/80 p-2">
+                <ShieldCheck className="w-5 h-5 text-primary" />
+                <span>30 dagers åpent kjøp</span>
              </div>
           </div>
         </div>
 
         <DialogFooter className="sm:justify-start">
-          <Button onClick={handleBuy} className="w-full bg-primary hover:bg-primary/90 text-white text-lg py-6 shadow-md hover:shadow-lg transition-all">
+          <Button onClick={handleBuy} className="w-full bg-primary hover:bg-primary/90 text-black font-bold text-lg py-7 shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all rounded-lg uppercase tracking-wide">
             Gå til kassen
           </Button>
         </DialogFooter>
