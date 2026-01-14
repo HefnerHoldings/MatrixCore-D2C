@@ -405,15 +405,39 @@ export default function Logos() {
             </div>
           </div>
 
-          {/* 29. Circle Lock */}
+          {/* 29. Circle Lock (Original) */}
           <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
-             <div className={`w-32 h-32 rounded-full border-4 border-[#D4AF37] flex items-center justify-center overflow-hidden`}>
+             <div className={`w-32 h-32 rounded-full border-4 border-[#D4AF37] flex items-center justify-center overflow-hidden bg-white`}>
                 <span className="font-serif text-9xl text-[#D4AF37] translate-y-4">R</span>
                 <span className="font-serif text-9xl text-stone-200 translate-y-4 -ml-8 mix-blend-multiply">T</span>
              </div>
             <div className="text-center">
-              <h3 className="font-bold text-stone-900">29. Circle Lock</h3>
-              <p className="text-sm text-stone-500">Cropped letters in a circle.</p>
+              <h3 className="font-bold text-stone-900">29. Circle Lock (Gold)</h3>
+              <p className="text-sm text-stone-500">Original gold on white.</p>
+            </div>
+          </div>
+
+          {/* 29b. Circle Lock (Dark) */}
+          <div className="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border-4 border-[#1C1C1C] flex items-center justify-center overflow-hidden bg-white`}>
+                <span className="font-serif text-9xl text-[#1C1C1C] translate-y-4">R</span>
+                <span className="font-serif text-9xl text-stone-300 translate-y-4 -ml-8 mix-blend-multiply">T</span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-stone-900">29b. Circle Lock (Dark)</h3>
+              <p className="text-sm text-stone-500">High contrast black definition.</p>
+            </div>
+          </div>
+
+          {/* 29c. Circle Lock (White) */}
+          <div className="bg-[#1C1C1C] p-8 rounded-xl shadow-sm flex flex-col items-center gap-6 group hover:shadow-md transition-shadow">
+             <div className={`w-32 h-32 rounded-full border-4 border-white flex items-center justify-center overflow-hidden bg-[#1C1C1C]`}>
+                <span className="font-serif text-9xl text-white translate-y-4">R</span>
+                <span className="font-serif text-9xl text-white/30 translate-y-4 -ml-8">T</span>
+             </div>
+            <div className="text-center">
+              <h3 className="font-bold text-white">29c. Circle Lock (White)</h3>
+              <p className="text-sm text-stone-400">For dark backgrounds/reversed.</p>
             </div>
           </div>
 
