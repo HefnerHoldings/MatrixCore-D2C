@@ -10,7 +10,7 @@ import heroBg from "@assets/generated_images/woman_holding_black_bottle_with_gol
 
 export function Hero() {
   return (
-    <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-background">
+    <section className="relative pt-32 pb-20 md:pt-32 md:pb-32 overflow-hidden bg-background">
       {/* Background Decor - Luxury Gold Glows */}
       <div 
         className="absolute inset-0 z-0 opacity-40"
@@ -25,7 +25,7 @@ export function Hero() {
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
       <div className="container mx-auto px-4 relative z-10">
-        <div className="flex flex-col items-center text-center mb-16">
+        <div className="flex flex-col items-center text-center mb-12">
            <motion.div 
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -77,7 +77,7 @@ export function Hero() {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="flex flex-col gap-8"
           >
-            <div className="flex flex-col sm:flex-row gap-4 pt-4 order-1 md:order-2">
+            <div className="flex flex-col sm:flex-row gap-4 pt-4">
               <BuyModal>
                 <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
                   Kjøp Testvinneren - {productConfig.price},-
@@ -86,7 +86,7 @@ export function Hero() {
               </BuyModal>
             </div>
 
-            <div className="bg-black/40 backdrop-blur-xl border border-primary/20 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-primary/40 transition-colors duration-500">
+            <div className="bg-black/40 backdrop-blur-xl border border-primary/20 p-8 rounded-2xl relative overflow-hidden group hover:border-primary/40 transition-colors duration-500">
               <div className="absolute top-0 right-0 p-6 opacity-10 text-primary group-hover:opacity-20 transition-opacity">
                 <Quote size={80} />
               </div>
