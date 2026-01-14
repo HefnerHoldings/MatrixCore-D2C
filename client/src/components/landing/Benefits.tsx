@@ -42,19 +42,22 @@ export function Benefits() {
                     viewport={{ once: true }}
                     className={`order-2 ${isImageLeft ? 'md:order-2' : 'md:order-1'}`}
                   >
-                     <div className="bg-[#FDFCF8] border border-stone-100 p-8 md:p-12 rounded-2xl shadow-lg relative overflow-hidden group hover:border-[#D4AF37]/30 transition-colors">
+                     <div className="mb-8">
+                        <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-3 block">Premium Egenskap</span>
+                        <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] leading-tight">{feature.title}</h2>
+                     </div>
+
+                     <div className="bg-[#FDFCF8] border border-stone-100 p-8 rounded-2xl shadow-lg relative overflow-hidden group hover:border-[#D4AF37]/30 transition-colors">
                         <div className="absolute top-0 right-0 w-32 h-32 bg-[#D4AF37]/5 rounded-full -mr-16 -mt-16 blur-3xl group-hover:bg-[#D4AF37]/10 transition-colors" />
                         
-                        <div className="flex items-center gap-4 mb-6 relative z-10">
-                            <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-sm border border-stone-100 group-hover:scale-110 transition-transform duration-300">
-                                <Icon className="w-6 h-6 text-[#D4AF37]" />
+                        <div className="flex gap-5 items-start relative z-10">
+                            <div className="shrink-0 w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-sm border border-stone-100 group-hover:scale-110 transition-transform duration-300">
+                                <Icon className="w-5 h-5 text-[#D4AF37]" />
                             </div>
-                            <h3 className="text-2xl md:text-3xl font-serif text-[#1C1C1C]">{feature.title}</h3>
+                            <p className="text-stone-600 text-lg font-light leading-relaxed pt-1">
+                              {feature.description}
+                            </p>
                         </div>
-                        
-                        <p className="text-stone-600 text-lg font-light leading-relaxed relative z-10">
-                          {feature.description}
-                        </p>
                      </div>
                  </motion.div>
 
