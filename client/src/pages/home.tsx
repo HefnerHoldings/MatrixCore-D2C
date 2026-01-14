@@ -44,8 +44,8 @@ export default function Home() {
       <main>
         <Hero />
         <TrustBar />
-        <ImageCTA />
         <div id="comparison"><ComparisonTable /></div>
+        <ImageCTA />
         <Benefits />
         <DailyRoutineCTA />
         <HowItWorks />
