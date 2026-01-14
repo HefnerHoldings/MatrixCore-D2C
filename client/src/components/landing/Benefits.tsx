@@ -20,12 +20,11 @@ export function Benefits() {
       <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/20 to-transparent" />
       <div className="absolute -left-64 top-1/2 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
-
       <div className="container mx-auto px-4 relative z-10">
         <div className="text-center max-w-2xl mx-auto mb-20">
           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Total Skjønnhet</span>
           <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Opplev forskjellen</h2>
-          <p className="text-stone-600 text-lg font-light leading-relaxed">Royal Tan er ikke bare betakaroten. Det er en komplett skjønnhetskur designet for perfeksjon.</p>
+          <p className="text-stone-600 text-lg font-light leading-relaxed">Royal Tan er ikke bare betakaroten. Det er en komplett skjønnhetsprodukt designet for perfeksjon.</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
