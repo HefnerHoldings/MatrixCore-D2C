@@ -1,21 +1,21 @@
 import { productConfig } from "@/lib/productConfig";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Check, X } from "lucide-react";
-import sandBg from "@assets/generated_images/black_volcanic_sand_with_gold_dust.png";
+import sandBg from "@assets/_DSC8700_1768362384400.jpg";
 
 export function ComparisonTable() {
   return (
     <section className="py-24 relative overflow-hidden">
        {/* Background Image */}
        <div 
-        className="absolute inset-0 z-0 opacity-30"
+        className="absolute inset-0 z-0 opacity-20 mix-blend-overlay"
         style={{
             backgroundImage: `url(${sandBg})`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
         }}
       />
-      <div className="absolute inset-0 bg-background/90 z-0" />
+      <div className="absolute inset-0 bg-background/95 z-0" />
 
       <div className="container mx-auto px-4 relative z-10">
         <div className="text-center mb-12">
