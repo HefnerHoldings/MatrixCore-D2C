@@ -4,10 +4,12 @@ import { BuyModal } from "./BuyModal";
 import { cn } from "@/lib/utils";
 import { Menu, X, ShoppingBag } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLocation } from "wouter";
 
 export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [location, setLocation] = useLocation();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -17,13 +19,40 @@ export function Header() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const scrollToSection = (id: string) => {
+  const handleNavigation = (item: { label: string, id?: string, path?: string }) => {
     setMobileMenuOpen(false);
-    const element = document.getElementById(id);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth" });
+    
+    if (item.path) {
+      setLocation(item.path);
+      return;
+    }
+
+    if (item.id) {
+      if (location !== '/') {
+        setLocation('/');
+        // Use a small timeout to allow navigation to complete before scrolling
+        setTimeout(() => {
+          const element = document.getElementById(item.id!);
+          if (element) {
+            element.scrollIntoView({ behavior: "smooth" });
+          }
+        }, 100);
+      } else {
+        const element = document.getElementById(item.id);
+        if (element) {
+          element.scrollIntoView({ behavior: "smooth" });
+        }
+      }
     }
   };
+
+  const navItems = [
+    { label: 'Fordeler', path: '/fordeler' },
+    { label: 'Slik fungerer det', id: 'how-it-works' },
+    { label: 'Testresultat', id: 'comparison' },
+    { label: 'Omtaler', id: 'reviews' },
+    { label: 'FAQ', id: 'faq' }
+  ];
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 flex flex-col font-sans">
@@ -55,7 +84,7 @@ export function Header() {
           {/* Logo */}
           <div 
             className="flex items-center gap-3 cursor-pointer group"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            onClick={() => setLocation('/')}
           >
              <div className={cn(
                "w-12 h-12 rounded-full flex items-center justify-center overflow-hidden transition-all duration-300 relative shrink-0",
@@ -115,16 +144,10 @@ export function Header() {
 
           {/* Desktop Nav */}
           <nav className="hidden md:flex items-center gap-10">
-            {[
-              { label: 'Fordeler', id: 'benefits' },
-              { label: 'Slik fungerer det', id: 'how-it-works' },
-              { label: 'Testresultat', id: 'comparison' },
-              { label: 'Omtaler', id: 'reviews' },
-              { label: 'FAQ', id: 'faq' }
-            ].map((item) => (
+            {navItems.map((item) => (
                <button 
-                 key={item.id}
-                 onClick={() => scrollToSection(item.id)}
+                 key={item.label}
+                 onClick={() => handleNavigation(item)}
                  className={cn(
                    "text-sm font-medium transition-colors uppercase tracking-wider hover:text-[#D4AF37] relative group py-2",
                    isScrolled ? "text-stone-600" : "text-white/90"
@@ -175,16 +198,10 @@ export function Header() {
             className="bg-white border-b border-stone-100 overflow-hidden md:hidden shadow-xl"
           >
              <div className="container mx-auto px-4 py-6 flex flex-col gap-4">
-              {[
-                { label: 'Fordeler', id: 'benefits' },
-                { label: 'Slik fungerer det', id: 'how-it-works' },
-                { label: 'Testresultat', id: 'comparison' },
-                { label: 'Omtaler', id: 'reviews' },
-                { label: 'FAQ', id: 'faq' }
-              ].map((item) => (
+              {navItems.map((item) => (
                  <button 
-                   key={item.id}
-                   onClick={() => scrollToSection(item.id)}
+                   key={item.label}
+                   onClick={() => handleNavigation(item)}
                    className="text-left py-3 text-stone-800 font-serif text-lg border-b border-stone-50 last:border-0 flex justify-between items-center group"
                  >
                    {item.label}
