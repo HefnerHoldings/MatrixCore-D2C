@@ -57,15 +57,6 @@ export function Hero() {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="flex flex-col md:flex-row gap-8 items-center justify-center"
           >
-            <div className="flex flex-col sm:flex-row gap-4 pt-4 order-1 md:order-2">
-              <BuyModal>
-                <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
-                  Kjøp Testvinneren - {productConfig.price},-
-                  <ArrowRight className="ml-2 w-5 h-5" />
-                </Button>
-              </BuyModal>
-            </div>
-
             <div className="bg-black/40 backdrop-blur-xl border border-primary/20 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-primary/40 transition-colors duration-500">
               <div className="absolute top-0 right-0 p-6 opacity-10 text-primary group-hover:opacity-20 transition-opacity">
                 <Quote size={80} />
@@ -121,9 +112,16 @@ export function Hero() {
              />
           </div>
 
-          <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
+          <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto mb-8">
             Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
           </p>
+
+          <BuyModal>
+            <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-full shadow-[0_0_20px_rgba(184,134,11,0.3)] hover:shadow-[0_0_30px_rgba(184,134,11,0.5)] transition-all duration-300 w-full sm:w-auto">
+              Kjøp Testvinneren - {productConfig.price},-
+              <ArrowRight className="ml-2 w-5 h-5" />
+            </Button>
+          </BuyModal>
         </div>
       </div>
     </section>
