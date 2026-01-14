@@ -51,7 +51,7 @@ export function Header() {
   const navItems = [
     { label: 'Fordeler', path: '/fordeler' },
     { label: 'Slik fungerer det', path: '/slik-fungerer-det' },
-    { label: 'Service', path: '/service' },
+    { label: 'Support', path: '/support' },
     { label: 'Testresultat', id: 'comparison' },
     { label: 'Omtaler', id: 'reviews' },
     { label: 'FAQ', id: 'faq' }
