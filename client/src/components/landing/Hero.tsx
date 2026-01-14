@@ -2,88 +2,92 @@ import { productConfig } from "@/lib/productConfig";
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
 import { motion } from "framer-motion";
-import { ArrowRight, Star } from "lucide-react";
-// Import the generated image using the alias
-import bottleImage from "@assets/generated_images/premium_beta-carotene_supplement_bottle_mockup.png";
+import { ArrowRight, Star, Trophy, Quote } from "lucide-react";
+// Using the provided image asset
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 
 export function Hero() {
   return (
-    <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden">
-      {/* Background Decor */}
-      <div className="absolute top-0 right-0 w-1/2 h-full bg-secondary/30 -z-10 rounded-bl-[100px]" />
-      <div className="absolute top-20 left-10 w-64 h-64 bg-primary/5 rounded-full blur-3xl -z-10" />
+    <section className="relative pt-32 pb-20 md:pt-48 md:pb-32 overflow-hidden bg-background">
+      {/* Background Decor - Luxury Gold Glows */}
+      <div className="absolute top-0 right-0 w-2/3 h-full bg-gradient-to-b from-primary/10 to-transparent -z-10 rounded-bl-[200px] opacity-50" />
+      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/20 rounded-full blur-[100px] -z-10" />
 
       <div className="container mx-auto px-4">
-        <div className="grid md:grid-cols-2 gap-12 items-center">
-          
-          <motion.div 
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8, ease: "easeOut" }}
-            className="space-y-8"
+        <div className="flex flex-col items-center text-center mb-16">
+           <motion.div 
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary border border-primary/40 mb-6 backdrop-blur-sm"
           >
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/20">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
-              </span>
-              <span className="text-xs font-bold tracking-wider uppercase">Best i test 2026</span>
-            </div>
-            
-            <h1 className="text-5xl md:text-7xl font-serif leading-[1.1] text-foreground">
-              {productConfig.tagline}
-            </h1>
-            
-            <p className="text-xl text-muted-foreground leading-relaxed max-w-lg">
-              Gi huden din den beste starten på sesongen. {productConfig.productName} støtter hudens naturlige pigmentering og beskytter mot oksidativt stress.
-            </p>
-            
-            <div className="flex flex-col sm:flex-row gap-4 items-start pt-4">
-              <BuyModal>
-                <Button size="lg" className="bg-primary hover:bg-primary/90 text-white h-14 px-8 text-lg rounded-full shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
-                  Kjøp nå - {productConfig.price},-
-                  <ArrowRight className="ml-2 w-5 h-5" />
-                </Button>
-              </BuyModal>
-              
-              <Button variant="ghost" size="lg" className="h-14 px-8 text-foreground/80 hover:bg-secondary/50 rounded-full" onClick={() => document.getElementById('ingredients')?.scrollIntoView({ behavior: 'smooth' })}>
-                Les ingredienser
-              </Button>
-            </div>
-            
-            <div className="flex items-center gap-4 pt-4 text-sm text-muted-foreground">
-              <div className="flex -space-x-2">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="w-8 h-8 rounded-full border-2 border-background bg-gray-200" />
-                ))}
-              </div>
-              <div className="flex flex-col">
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <Star key={i} className="w-3 h-3 fill-primary text-primary" />
-                  ))}
-                </div>
-                <span>Elsket av 1000+ kunder</span>
-              </div>
-            </div>
+            <Trophy className="w-4 h-4" />
+            <span className="text-sm font-bold tracking-widest uppercase">Kåret til Best i Test 2026</span>
           </motion.div>
+          
+          <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto">
+            <span className="text-foreground">Vi har testet markedet:</span><br/>
+            Her er årets soleklare vinner
+          </h1>
+
+          <p className="text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto">
+            Etter å ha vurdert effekt, ingredienser og resultat, er det ingen tvil. <span className="text-primary font-medium">Royal Tan</span> fra {productConfig.brandName} leverer den dypeste, mest naturlige gløden.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-12 items-center max-w-6xl mx-auto">
           
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8, delay: 0.2 }}
-            className="relative flex justify-center"
+            transition={{ duration: 0.8 }}
+            className="relative flex justify-center order-2 md:order-1"
           >
-            <div className="relative z-10 w-full max-w-md aspect-[4/5] md:aspect-square flex items-center justify-center">
+             {/* Product Image Stage */}
+            <div className="relative z-10 w-full max-w-sm aspect-square flex items-center justify-center">
+               <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent z-20 rounded-full blur-xl opacity-40"></div>
                <img 
                  src={bottleImage} 
-                 alt="Premium Beta Carotene Bottle" 
-                 className="object-contain w-full h-full drop-shadow-2xl hover:scale-105 transition-transform duration-700"
+                 alt="Royal Tan Bottle and Box" 
+                 className="object-contain w-full h-full drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] z-30 hover:scale-105 transition-transform duration-700"
                />
             </div>
-            
-            {/* Abstract blobs behind image */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120%] h-[120%] bg-secondary/40 rounded-full blur-3xl -z-10" />
+          </motion.div>
+          
+          <motion.div 
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.8, delay: 0.2 }}
+            className="space-y-8 order-1 md:order-2"
+          >
+            <div className="bg-card border border-primary/20 p-8 rounded-2xl shadow-2xl relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 opacity-10 text-primary">
+                <Quote size={120} />
+              </div>
+              
+              <h3 className="text-2xl font-serif text-primary mb-4">"En klasse for seg selv"</h3>
+              <p className="text-muted-foreground text-lg mb-6 italic relative z-10">
+                "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter. Tilleggseffekten på hår og hud gjør dette til et 'must-have' i skjønnhetsrutinen."
+              </p>
+              
+              <div className="flex items-center gap-4 border-t border-primary/10 pt-6">
+                <div className="w-12 h-12 bg-primary/20 rounded-full flex items-center justify-center text-primary font-serif font-bold text-xl">
+                  6
+                </div>
+                <div>
+                  <p className="font-bold text-foreground">Terningkast 6</p>
+                  <p className="text-sm text-muted-foreground">Testpanelet, Januar 2026</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-4 pt-4">
+              <BuyModal>
+                <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-medium h-14 px-8 text-lg rounded-sm shadow-[0_0_20px_rgba(184,134,11,0.4)] hover:shadow-[0_0_30px_rgba(184,134,11,0.6)] transition-all duration-300 w-full sm:w-auto">
+                  Kjøp Testvinneren - {productConfig.price},-
+                  <ArrowRight className="ml-2 w-5 h-5" />
+                </Button>
+              </BuyModal>
+            </div>
           </motion.div>
 
         </div>
