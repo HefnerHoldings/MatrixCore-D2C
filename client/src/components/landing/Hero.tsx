@@ -57,25 +57,32 @@ export function Hero() {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="flex flex-col md:flex-row gap-8 items-center justify-center"
           >
-            <div className="bg-black/40 backdrop-blur-xl border border-primary/20 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-primary/40 transition-colors duration-500">
-              <div className="absolute top-0 right-0 p-6 opacity-10 text-primary group-hover:opacity-20 transition-opacity">
+            <div className="bg-[#1C1C1C]/95 backdrop-blur-xl border border-[#D4AF37]/30 p-8 rounded-2xl relative overflow-hidden order-2 md:order-1 group hover:border-[#D4AF37]/50 transition-all duration-500 max-w-md shadow-2xl shadow-[#D4AF37]/10">
+              <div className="absolute top-0 right-0 p-6 opacity-10 text-[#D4AF37] group-hover:opacity-20 transition-opacity">
                 <Quote size={80} />
               </div>
               
-              <h3 className="text-2xl font-serif text-primary mb-4 relative z-10">"En klasse for seg selv"</h3>
-              <p className="text-white/80 text-lg mb-8 italic relative z-10 leading-relaxed">
-                "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter."
-              </p>
-              
-              <div className="flex items-center gap-5 border-t border-white/10 pt-6">
-                <div className="w-14 h-14 bg-primary rounded-lg rotate-3 flex items-center justify-center text-black font-serif font-bold text-2xl shadow-lg shadow-primary/20">
-                  6
-                </div>
-                <div>
-                  <p className="font-bold text-white text-lg">Terningkast 6</p>
-                  <p className="text-sm text-white/50 uppercase tracking-wider font-medium">Testpanelet, 2026</p>
+              <div className="flex flex-col relative z-10">
+                <h3 className="text-2xl font-serif text-[#D4AF37] mb-4">"En klasse for seg selv"</h3>
+                <p className="text-white/90 text-lg mb-8 italic leading-relaxed font-light">
+                  "Mens andre produkter ofte lover mer enn de holder, leverer Royal Tan faktisk den gylne, dype fargen vi alle er ute etter."
+                </p>
+                
+                <div className="flex items-center gap-5 border-t border-white/10 pt-6 mt-auto">
+                  <div className="w-16 h-16 bg-gradient-to-br from-[#D4AF37] to-[#B8860B] rounded-lg flex flex-col items-center justify-center text-black shadow-lg shadow-[#D4AF37]/20 relative overflow-hidden group-hover:scale-105 transition-transform duration-300">
+                    <div className="absolute inset-0 bg-white/20 skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+                    <span className="font-serif font-bold text-3xl leading-none">6</span>
+                  </div>
+                  <div>
+                    <p className="font-bold text-[#D4AF37] text-lg uppercase tracking-wide">Terningkast 6</p>
+                    <p className="text-sm text-white/50 font-medium">Testpanelet, 2026</p>
+                  </div>
                 </div>
               </div>
+              
+              {/* Badge Effect */}
+              <div className="absolute -top-12 -left-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+              <div className="absolute -bottom-12 -right-12 w-24 h-24 bg-[#D4AF37]/10 rounded-full blur-2xl" />
             </div>
           </motion.div>
 
