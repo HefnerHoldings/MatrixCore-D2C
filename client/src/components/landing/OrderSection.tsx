@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import productBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png"; 
-import sandBackground from "@assets/generated_images/golden_sand_beach_with_ocean_wave_foam_washing_up.png";
+import sandBackground from "@assets/generated_images/luxury_golden_sand_texture.png";
 
 export function OrderSection() {
   const [step, setStep] = useState<"phone" | "details">("phone");
