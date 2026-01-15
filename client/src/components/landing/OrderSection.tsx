@@ -53,10 +53,16 @@ export function OrderSection() {
             
             {/* Left Side - Product Image */}
             <div className="bg-[#F5F5F0] p-12 lg:p-16 flex items-center justify-center relative border-r border-stone-100 overflow-hidden">
-               {/* 40% Badge */}
-               <div className="absolute top-12 left-12 bg-white/90 backdrop-blur-sm px-5 py-3 rounded-xl shadow-lg border border-stone-100 z-20">
-                 <span className="block text-3xl font-bold text-[#1C1C1C] leading-none">-40%</span>
-                 <span className="text-[10px] font-bold text-[#D4AF37] uppercase tracking-widest">Rabatt</span>
+               {/* 40% Badge - Premium Circular Design */}
+               <div className="absolute top-8 left-8 z-20">
+                 <div className="relative">
+                   <div className="w-24 h-24 rounded-full bg-gradient-to-br from-[#D4AF37] via-[#E5C76B] to-[#C4A030] shadow-xl flex flex-col items-center justify-center transform -rotate-12 hover:rotate-0 transition-transform duration-500">
+                     <span className="text-white text-3xl font-black leading-none drop-shadow-md">40%</span>
+                     <span className="text-white/90 text-[10px] font-bold uppercase tracking-wider mt-0.5">Rabatt</span>
+                   </div>
+                   <div className="absolute inset-0 rounded-full border-2 border-white/30 pointer-events-none" />
+                   <div className="absolute -inset-1 rounded-full border border-[#D4AF37]/20 pointer-events-none" />
+                 </div>
                </div>
                
                {/* Decorative Background - Sand */}
