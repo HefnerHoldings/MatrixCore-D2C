@@ -37,29 +37,21 @@ export function Footer() {
         </div>
       </div>
       
-      {/* Compliance Block - Full Width Section */}
+      {/* Compliance Block - Compact */}
       {productConfig.compliance.showDisclaimer && (
-        <div className="w-full bg-[#0A0A0A] border-y border-white/5 py-12">
+        <div className="w-full bg-[#0A0A0A] border-y border-white/5 py-4">
           <div className="container mx-auto px-4">
-            <div className="flex flex-col md:flex-row gap-8 items-start max-w-5xl mx-auto">
-              <AlertCircle className="w-6 h-6 text-primary shrink-0 mt-1" />
-              <div className="text-sm text-gray-400 space-y-6 w-full">
-                <div className="space-y-2">
-                  <p className="font-serif font-bold text-white text-lg">Viktig informasjon</p>
-                  <p className="leading-relaxed max-w-2xl">{productConfig.compliance.disclaimerText}</p>
-                </div>
-                <div className="pt-6 border-t border-white/5 w-full">
-                  <p className="font-medium text-white mb-3">Presisering av effekt:</p>
-                  <ul className="grid md:grid-cols-2 gap-x-8 gap-y-3">
-                    {productConfig.compliance.cantPromise.map((item, idx) => (
-                      <li key={idx} className="flex items-center gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary/50" />
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+            <div className="flex items-center gap-3 text-xs text-gray-500">
+              <AlertCircle className="w-4 h-4 text-gray-600 shrink-0" />
+              <p>
+                <span className="text-gray-400">{productConfig.compliance.disclaimerText}</span>
+                <span className="mx-2">•</span>
+                {productConfig.compliance.cantPromise.map((item, idx) => (
+                  <span key={idx}>
+                    {item}{idx < productConfig.compliance.cantPromise.length - 1 ? " • " : ""}
+                  </span>
+                ))}
+              </p>
             </div>
           </div>
         </div>
