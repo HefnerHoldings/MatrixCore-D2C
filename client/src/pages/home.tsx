@@ -48,9 +48,9 @@ export default function Home() {
         <TrustBar />
         <div id="comparison"><ComparisonTable /></div>
         <HowItWorks />
+        <DailyRoutineCTA />
         <FeatureSpotlight />
         <Benefits />
-        <DailyRoutineCTA />
         <ImageCTA />
         <OrderSection />
         <LifestyleCTA />
