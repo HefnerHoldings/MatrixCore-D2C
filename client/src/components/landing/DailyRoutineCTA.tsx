@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 export function DailyRoutineCTA() {
   return (
     <div className="bg-white overflow-hidden pb-24">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 pt-[50px] pb-[50px]">
         <div className="grid md:grid-cols-2 min-h-[600px]">
           {/* Image Content - Left */}
           <motion.div 
