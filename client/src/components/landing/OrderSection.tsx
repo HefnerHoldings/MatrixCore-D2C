@@ -48,7 +48,7 @@ export function OrderSection() {
   return (
     <section className="py-24 bg-[#F9F8F6] border-t border-stone-200" id="order">
       <div className="container mx-auto px-4 max-w-6xl">
-        <div className="bg-white rounded-[2rem] shadow-xl shadow-stone-200/50 overflow-hidden border border-stone-100">
+        <div className="bg-white rounded-lg shadow-xl shadow-stone-200/50 overflow-hidden border border-stone-100">
           <div className="grid lg:grid-cols-2 gap-0">
             
             {/* Left Side - Product Image */}
