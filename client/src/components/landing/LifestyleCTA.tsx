@@ -14,7 +14,7 @@ export function LifestyleCTA() {
             <div className="absolute -left-20 -bottom-20 w-72 h-72 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none" />
             <div className="absolute -right-10 -top-10 w-64 h-64 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
             
-            <div className="relative rounded-[2.5rem] overflow-hidden shadow-2xl shadow-stone-200/50 aspect-[4/5] group border border-stone-100/50">
+            <div className="relative rounded-lg overflow-hidden shadow-2xl shadow-stone-200/50 aspect-[4/5] group border border-stone-100/50">
               <img 
                 src={lifestyleImage} 
                 alt="Sharing Royal Tan" 
