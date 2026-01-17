@@ -49,8 +49,8 @@ export function Header() {
   };
 
   const navItems = [
-    { label: 'Fordeler', path: '/fordeler' },
-    { label: 'Slik fungerer det', path: '/slik-fungerer-det' },
+    { label: 'Slik fungerer det', path: '/fordeler' },
+    { label: 'Virkestoffer', path: '/slik-fungerer-det' },
     { label: 'Historier', path: '/historier' },
     { label: 'Support', path: '/support' },
     { label: 'FAQ', id: 'faq' }
