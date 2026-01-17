@@ -90,9 +90,9 @@ export default function BenefitsPage() {
   return (
     <div className="min-h-screen bg-white font-sans selection:bg-[#D4AF37]/30 selection:text-black">
       <SEOHead 
-        title="Betakaroten fordeler - 21 aktive ingredienser for hud, hår og negler"
-        description="Oppdag alle fordelene med Royal Tan betakaroten. Fra Black Carrot for naturlig brunfarge til kollagen, sink og biotin for sterkere hår og negler. Vitenskapelig dokumentert."
-        keywords="betakaroten fordeler, betakaroten ingredienser, black carrot, kollagen kosttilskudd, biotin hår, sink hud, naturlig brunfarge"
+        title="Slik fungerer Royal Tan - 21 aktive ingredienser for hud, hår og negler"
+        description="Oppdag hvordan Royal Tan betakaroten fungerer. Fra Black Carrot for naturlig brunfarge til kollagen, sink og biotin for sterkere hår og negler. Vitenskapelig dokumentert."
+        keywords="slik fungerer betakaroten, betakaroten ingredienser, black carrot, kollagen kosttilskudd, biotin hår, sink hud, naturlig brunfarge"
         canonicalPath="/fordeler"
       />
       <Header />

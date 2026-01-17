@@ -125,9 +125,9 @@ export default function HowItWorksPage() {
   return (
     <div className="min-h-screen bg-stone-50 font-sans selection:bg-[#D4AF37]/30 selection:text-black">
       <SEOHead 
-        title="Slik fungerer betakaroten - Vitenskap bak naturlig solbrun hud"
-        description="Lær hvordan betakaroten gir deg naturlig gylden brunfarge. Forstå vitenskapen bak Royal Tan, dosering og når du kan forvente resultater. Ta 2 tabletter daglig."
-        keywords="hvordan virker betakaroten, betakaroten dosering, betakaroten effekt, naturlig brunfarge vitenskap, Royal Tan hvordan"
+        title="Virkestoffer i Royal Tan - Vitenskap bak naturlig solbrun hud"
+        description="Se alle virkestoffene i Royal Tan. Forstå vitenskapen bak betakaroten, dosering og når du kan forvente resultater. Ta 2 tabletter daglig."
+        keywords="virkestoffer betakaroten, betakaroten dosering, betakaroten effekt, naturlig brunfarge vitenskap, Royal Tan ingredienser"
         canonicalPath="/slik-fungerer-det"
       />
       <Header />
@@ -153,7 +153,7 @@ export default function HowItWorksPage() {
                 animate={{ opacity: 1, y: 0 }}
                 className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block"
               >
-                Slik fungerer det
+                Virkestoffer
               </motion.span>
               <motion.h1 
                 initial={{ opacity: 0, y: 20 }}
