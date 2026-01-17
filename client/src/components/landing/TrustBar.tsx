@@ -11,25 +11,22 @@ const icons: Record<string, any> = {
 
 export function TrustBar() {
   return (
-    <div className="w-full bg-[#1C1C1C] border-y border-[#D4AF37]/20 py-6 relative z-20 overflow-hidden">
-      {/* Background sheen effect */}
-      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-[#D4AF37]/5 to-transparent skew-x-12 translate-x-[-100%] animate-[shimmer_8s_infinite]" />
+    <div className="w-full bg-gradient-to-r from-[#1A1A1A] via-[#1C1C1C] to-[#1A1A1A] py-5 relative z-20 overflow-hidden">
+      {/* Top gold accent line */}
+      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
+      {/* Bottom gold accent line */}
+      <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D4AF37]/50 to-transparent" />
       
       <div className="container mx-auto px-4">
-        <div className="flex flex-wrap justify-between items-center max-w-6xl mx-auto">
+        <div className="flex justify-center items-center gap-6 md:gap-12 lg:gap-16 flex-wrap">
           {productConfig.dietaryFlags.map((flag, idx) => {
             const Icon = icons[flag.icon] || CheckCircle;
             return (
-              <div key={idx} className="flex items-center gap-4 group relative px-6 py-2">
-                 {/* Divider lines between items, hidden on mobile and last item */}
-                 {idx !== 0 && (
-                   <div className="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-px h-8 bg-gradient-to-b from-transparent via-white/20 to-transparent" />
-                 )}
-                 
-                <div className="p-2 bg-white/5 rounded-full border border-white/10 group-hover:border-[#D4AF37]/50 group-hover:bg-[#D4AF37]/10 transition-all duration-300 shadow-inner shadow-black/50">
-                  <Icon className="w-4 h-4 text-[#D4AF37] group-hover:text-white transition-colors duration-300" />
+              <div key={idx} className="flex items-center gap-2.5 group">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#D4AF37] to-[#B8963A] flex items-center justify-center shadow-lg shadow-[#D4AF37]/20 group-hover:shadow-[#D4AF37]/40 transition-shadow duration-300">
+                  <Icon className="w-4 h-4 text-[#1C1C1C]" />
                 </div>
-                <span className="text-sm md:text-base font-serif text-[#FDFCF8] tracking-wide whitespace-nowrap group-hover:text-[#D4AF37] transition-colors duration-300">{flag.label}</span>
+                <span className="text-sm font-medium text-white/90 tracking-wide whitespace-nowrap">{flag.label}</span>
               </div>
             );
           })}
