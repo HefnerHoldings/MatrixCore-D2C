@@ -36,7 +36,7 @@ export function ComparisonTable() {
                            <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
                            <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
                          </div>
-                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">Premium Edition</span>
+                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider text-left">bY vITA pURA</span>
                       </div>
                     </TableHead>
                     <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Vanlige kosttilskudd</TableHead>
