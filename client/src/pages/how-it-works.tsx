@@ -142,7 +142,7 @@ export default function HowItWorksPage() {
                loop
                muted
                playsInline
-               className="w-full h-full object-cover grayscale"
+               className="w-full h-full object-cover sepia"
              />
           </div>
           
