@@ -39,7 +39,7 @@ export function ComparisonTable() {
                          <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider text-left">bY vITA pURA</span>
                       </div>
                     </TableHead>
-                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Vanlige kosttilskudd</TableHead>
+                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Vanlige Betakaroten</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
