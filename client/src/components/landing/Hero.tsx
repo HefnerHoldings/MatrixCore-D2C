@@ -31,12 +31,13 @@ export function Hero() {
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary border border-primary/40 mb-6 backdrop-blur-sm"
           >
             <Sparkles className="w-4 h-4" />
-            <span className="text-sm font-bold tracking-widest uppercase">Avansert Hudpleie & Betakaroten</span>
+            <span className="text-sm font-bold tracking-widest uppercase">Over 50 000 fornøyde kunder</span>
           </motion.div>
           
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
-            <span className="text-foreground text-[40px] font-normal">Vitenskapen bak</span><br/>
-            den perfekte gløden
+            <span className="block text-foreground text-3xl md:text-4xl font-normal mb-2">Slik får du</span>
+            den gylne sommergløden<br/>
+            <span className="text-foreground text-2xl md:text-3xl font-light italic">– hele året</span>
           </h1>
 
           <div className="relative z-10 w-full max-w-lg aspect-square flex items-center justify-center mb-8">
