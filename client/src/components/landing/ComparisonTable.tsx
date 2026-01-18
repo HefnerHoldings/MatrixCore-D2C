@@ -1,101 +1,115 @@
-import { productConfig } from "@/lib/productConfig";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Check, X, ShieldCheck, Zap, Leaf } from "lucide-react";
+import { Check, X, Sparkles, Droplets, Heart, Zap, Leaf, Award } from "lucide-react";
 import { motion } from "framer-motion";
+
+const comparisonData = [
+  { label: "Betakaroten styrke", royal: "20mg (sterkest)", standard: "7-12mg", icon: Sparkles },
+  { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
+  { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
+  { label: "21 aktive virkestoffer", royal: true, standard: false, icon: Zap },
+  { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
+  { label: "100% vegansk", royal: true, standard: "Varierende", icon: Leaf },
+];
 
 export function ComparisonTable() {
   return (
-    <section className="py-24 relative overflow-hidden bg-[#FDFCF8]" id="comparison">
-      {/* Decor elements */}
-      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/20 to-transparent" />
-      <div className="absolute -left-64 top-1/2 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -right-64 bottom-0 w-96 h-96 bg-[#D4AF37]/5 rounded-full blur-3xl pointer-events-none" />
+    <section className="py-20 md:py-28 relative overflow-hidden bg-gradient-to-b from-white to-[#FDFCF8]" id="comparison">
       <div className="container mx-auto px-4 relative z-10">
-        <div className="text-center mb-16">
-          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Kvalitet du merker</span>
-          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6">Hvorfor velge Royal Tan?</h2>
-          <p className="text-stone-600 text-lg max-w-2xl mx-auto font-light leading-relaxed">Vi har sammenlignet Royal Tan med vanlige alternativer. Forskjellen ligger i sammensetningen.</p>
-        </div>
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="text-center mb-14"
+        >
+          <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block">Sammenligning</span>
+          <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-5">Hvorfor velge Royal Tan?</h2>
+          <p className="text-stone-500 text-lg max-w-xl mx-auto">Se hva som skiller oss fra vanlige betakarotentilskudd.</p>
+        </motion.div>
 
-        <div className="max-w-5xl mx-auto">
-          <div className="max-w-5xl mx-auto">
-            {/* Card wrapper for the whole table to make it solid */}
-            <div className="bg-white shadow-2xl border border-stone-200 relative rounded-t-xl overflow-hidden">
-              
-              {/* Highlight column background */}
-              <div className="absolute top-0 bottom-0 left-[35%] w-[35%] bg-[#F9F7F0] border-x border-[#D4AF37]/10 pointer-events-none z-0" />
-
-              <Table className="relative z-10 border-collapse">
-                <TableHeader>
-                  <TableRow className="bg-[#1C1C1C] hover:bg-[#1C1C1C] border-none">
-                    <TableHead className="w-[35%] text-[#D4AF37] font-serif text-xl pl-8 py-8 border-none">Egenskaper</TableHead>
-                    <TableHead className="w-[35%] text-center py-8 border-none bg-[#2A2A2A] relative overflow-hidden">
-                       <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50" />
-                       <div className="flex flex-col items-center gap-1 relative z-10">
-                         <div className="flex items-center gap-2 justify-center">
-                           <span className="text-2xl font-serif text-white font-bold">Royal Tan</span>
-                           <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
-                         </div>
-                         <span className="text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider text-left">bY vITA pURA</span>
-                      </div>
-                    </TableHead>
-                    <TableHead className="w-[30%] text-center text-stone-400 font-serif text-xl py-8 border-none">Vanlige Betakaroten</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {[
-                    { label: "Betakaroten kilde", royal: "Naturlig & Potent", standard: "Ofte syntetisk", highlight: true, isRating: false },
-                    { label: "Tilsatt Biotin (Hår)", royal: true, standard: false, isRating: false },
-                    { label: "Tilsatt Sink (Hud)", royal: true, standard: false, isRating: false },
-                    { label: "Deep & Golden Tan™ effekt", royal: true, standard: false, icon: Zap, isRating: false },
-                    { label: "Vegansk & Cruelty Free", royal: true, standard: "Varierende", icon: Leaf, isRating: false },
-                    { label: "Opptak i kroppen", royal: "Høy biotilgjengelighet", standard: "Lav/Middels", isRating: false },
-                  ].map((row, idx) => (
-                    <TableRow 
-                      key={idx} 
-                      className="border-b border-stone-100 hover:bg-stone-50 transition-colors duration-200 group"
-                    >
-                      <TableCell className="font-medium text-stone-700 text-lg pl-8 py-6 border-r border-stone-100">
-                        <div className="flex items-center gap-3">
-                          {row.icon && <row.icon className="w-5 h-5 text-[#D4AF37]" />}
-                          {row.label}
-                        </div>
-                      </TableCell>
-                      
-                      {/* Royal Tan Column */}
-                      <TableCell className="text-center py-6 bg-[#D4AF37]/5 border-x border-[#D4AF37]/10 group-hover:bg-[#D4AF37]/10 transition-colors">
-                        {typeof row.royal === 'boolean' ? (
-                          <div className="flex justify-center">
-                            <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md transform group-hover:scale-110 transition-transform duration-300">
-                              <Check className="w-5 h-5 text-[#D4AF37]" />
-                            </div>
-                          </div>
-                        ) : (
-                          <span className={`font-bold ${row.isRating ? "text-4xl text-[#1C1C1C] font-serif" : "text-[#1C1C1C] text-lg"}`}>
-                            {row.royal}
-                          </span>
-                        )}
-                      </TableCell>
-                      
-                      {/* Standard Column */}
-                      <TableCell className="text-center py-6 border-l border-stone-100">
-                        {typeof row.standard === 'boolean' ? (
-                          row.standard ? (
-                            <Check className="mx-auto w-6 h-6 text-stone-400" />
-                          ) : (
-                            <X className="mx-auto w-6 h-6 text-red-300/70" />
-                          )
-                        ) : (
-                          <span className="text-stone-400 font-light text-lg">{row.standard}</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+        <motion.div 
+          initial={{ opacity: 0, y: 30 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ delay: 0.1 }}
+          className="max-w-4xl mx-auto"
+        >
+          <div className="bg-white rounded-2xl shadow-xl border border-stone-100 overflow-hidden">
+            {/* Header */}
+            <div className="grid grid-cols-12 bg-[#1C1C1C]">
+              <div className="col-span-6 md:col-span-5 p-5 md:p-6">
+                <span className="text-stone-400 text-sm font-medium">Egenskap</span>
+              </div>
+              <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-gradient-to-br from-[#D4AF37]/20 to-[#D4AF37]/5 border-x border-[#D4AF37]/20 text-center">
+                <div className="flex flex-col items-center">
+                  <span className="text-white font-serif text-lg md:text-xl font-bold">Royal Tan</span>
+                  <span className="text-[#D4AF37] text-[9px] uppercase tracking-widest mt-0.5">Premium</span>
+                </div>
+              </div>
+              <div className="col-span-3 p-5 md:p-6 text-center">
+                <span className="text-stone-500 text-sm">Andre</span>
+              </div>
             </div>
-        </div>
-        </div>
+
+            {/* Rows */}
+            <div className="divide-y divide-stone-100">
+              {comparisonData.map((row, idx) => (
+                <motion.div 
+                  key={idx}
+                  initial={{ opacity: 0, x: -10 }}
+                  whileInView={{ opacity: 1, x: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: idx * 0.05 }}
+                  className="grid grid-cols-12 group hover:bg-stone-50/50 transition-colors"
+                >
+                  <div className="col-span-6 md:col-span-5 p-5 md:p-6 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-lg bg-[#D4AF37]/10 flex items-center justify-center shrink-0">
+                      <row.icon className="w-4 h-4 text-[#D4AF37]" />
+                    </div>
+                    <span className="text-stone-700 font-medium text-sm md:text-base">{row.label}</span>
+                  </div>
+                  
+                  <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#D4AF37]/5 border-x border-[#D4AF37]/10 flex items-center justify-center">
+                    {typeof row.royal === 'boolean' ? (
+                      <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+                        <Check className="w-4 h-4 text-[#D4AF37]" />
+                      </div>
+                    ) : (
+                      <span className="text-[#1C1C1C] font-bold text-sm md:text-base text-center">{row.royal}</span>
+                    )}
+                  </div>
+                  
+                  <div className="col-span-3 p-5 md:p-6 flex items-center justify-center">
+                    {typeof row.standard === 'boolean' ? (
+                      row.standard ? (
+                        <Check className="w-5 h-5 text-stone-400" />
+                      ) : (
+                        <X className="w-5 h-5 text-stone-300" />
+                      )
+                    ) : (
+                      <span className="text-stone-400 text-sm text-center">{row.standard}</span>
+                    )}
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+
+            {/* Bottom CTA row */}
+            <div className="grid grid-cols-12 bg-gradient-to-r from-[#1C1C1C] to-[#2A2A2A]">
+              <div className="col-span-6 md:col-span-5 p-5 md:p-6">
+                <span className="text-stone-400 text-sm">Vår anbefaling</span>
+              </div>
+              <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#D4AF37]/20 border-x border-[#D4AF37]/30 flex items-center justify-center">
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-[#D4AF37]" />
+                  <span className="text-white font-bold text-sm md:text-base">Best i test</span>
+                </div>
+              </div>
+              <div className="col-span-3 p-5 md:p-6 flex items-center justify-center">
+                <span className="text-stone-500 text-sm">—</span>
+              </div>
+            </div>
+          </div>
+        </motion.div>
       </div>
     </section>
   );
