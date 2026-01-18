@@ -275,59 +275,70 @@ export default function BenefitsPage() {
           </div>
         </section>
 
-        {/* PRODUCT SHOWCASE (Replacing TabletShowcase with something more integrated) */}
-        <section className="py-24 bg-white overflow-hidden">
+        {/* PRODUCT SHOWCASE - Premium Dark Design */}
+        <section className="py-24 bg-gradient-to-b from-[#1C1C1C] via-[#252525] to-[#1C1C1C] overflow-hidden relative">
+          {/* Decorative elements */}
+          <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
+          <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
+          
           <div className="container mx-auto px-4">
-            <div className="flex flex-col md:flex-row items-center gap-16 max-w-6xl mx-auto">
-              <div className="w-full md:w-1/2 relative">
-                <div className="absolute inset-0 bg-[#D4AF37]/5 rounded-full blur-3xl transform scale-90" />
+            <div className="flex flex-col lg:flex-row items-center gap-16 max-w-6xl mx-auto">
+              <motion.div 
+                initial={{ opacity: 0, x: -40 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.7 }}
+                viewport={{ once: true }}
+                className="w-full lg:w-1/2 relative"
+              >
+                {/* Gold glow effect */}
+                <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-[100px] transform scale-75" />
+                <div className="absolute inset-0 bg-[#D4AF37]/10 rounded-full blur-[60px] transform scale-90" />
                 <img 
                   src={tabletImage} 
                   alt="Royal Tan Tablet" 
-                  className="relative z-10 w-full max-w-md mx-auto rounded-3xl shadow-2xl rotate-3 hover:rotate-0 transition-transform duration-700"
+                  className="relative z-10 w-full max-w-md mx-auto rounded-3xl shadow-2xl shadow-black/40 hover:scale-105 transition-transform duration-700"
                 />
-              </div>
+              </motion.div>
               
-              <div className="w-full md:w-1/2 space-y-8">
+              <motion.div 
+                initial={{ opacity: 0, x: 40 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.7, delay: 0.2 }}
+                viewport={{ once: true }}
+                className="w-full lg:w-1/2 space-y-8"
+              >
                 <div>
-                   <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm block mb-2">Hvorfor velge oss?</span>
-                   <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] leading-tight">
-                     En enklere vei til <br/>drømmehud
+                   <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs block mb-3">Hvorfor velge oss?</span>
+                   <h2 className="text-3xl md:text-5xl font-serif text-white leading-tight">
+                     En enklere vei til <br/><span className="text-[#D4AF37]">drømmehud</span>
                    </h2>
                 </div>
 
-                <div className="space-y-6">
-                  <div className="flex gap-4">
-                    <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center shrink-0 text-[#1C1C1C] font-bold text-xl font-serif">1</div>
-                    <div>
-                      <h4 className="font-bold text-[#1C1C1C] mb-1">Kun 1 tablett daglig</h4>
-                      <p className="text-stone-600 text-sm">Glem kompliserte rutiner. En liten tablett om dagen er alt som skal til for å dekke dagsbehovet.</p>
+                <div className="space-y-5">
+                  {[
+                    { num: "01", title: "Kun 1 tablett daglig", desc: "Glem kompliserte rutiner. En liten tablett om dagen er alt som skal til for å dekke dagsbehovet." },
+                    { num: "02", title: "Synlig effekt på 4 uker", desc: "De fleste av våre kunder rapporterer om en dypere glød og mykere hud allerede etter første måned." },
+                    { num: "03", title: "Trygghet i hver pakke", desc: "Produsert under strenge kvalitetskrav i Norge. Ingen skjulte tilsetningsstoffer." }
+                  ].map((item, idx) => (
+                    <div key={idx} className="group flex gap-5 p-4 rounded-xl bg-white/5 border border-[#D4AF37]/10 hover:border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-all duration-300">
+                      <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 text-[#1C1C1C] font-bold text-sm font-mono shadow-lg shadow-[#D4AF37]/20">
+                        {item.num}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-white mb-1 group-hover:text-[#D4AF37] transition-colors">{item.title}</h4>
+                        <p className="text-stone-400 text-sm leading-relaxed">{item.desc}</p>
+                      </div>
                     </div>
-                  </div>
-                  
-                  <div className="flex gap-4">
-                    <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center shrink-0 text-[#1C1C1C] font-bold text-xl font-serif">2</div>
-                    <div>
-                      <h4 className="font-bold text-[#1C1C1C] mb-1">Synlig effekt på 4 uker</h4>
-                      <p className="text-stone-600 text-sm">De fleste av våre kunder rapporterer om en dypere glød og mykere hud allerede etter første måned.</p>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-4">
-                    <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center shrink-0 text-[#1C1C1C] font-bold text-xl font-serif">3</div>
-                    <div>
-                      <h4 className="font-bold text-[#1C1C1C] mb-1">Trygghet i hver pakke</h4>
-                      <p className="text-stone-600 text-sm">Produsert under strenge kvalitetskrav i Norge. Ingen skjulte tilsetningsstoffer.</p>
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
                 <div className="pt-4">
-                  <button onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-2 text-[#1C1C1C] font-bold border-b-2 border-[#D4AF37] pb-1 hover:text-[#D4AF37] transition-colors">
-                    Bestill din prøvepakke i dag <ArrowRight size={18} />
+                  <button onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-3 bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-[#1C1C1C] font-bold px-8 py-4 rounded-full hover:shadow-lg hover:shadow-[#D4AF37]/30 transition-all duration-300 group">
+                    Bestill din prøvepakke i dag 
+                    <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
                   </button>
                 </div>
-              </div>
+              </motion.div>
             </div>
           </div>
         </section>
