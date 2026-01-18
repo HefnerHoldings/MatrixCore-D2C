@@ -4,9 +4,9 @@ import { SEOHead } from "@/components/SEOHead";
 import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, FlaskConical } from "lucide-react";
 import { Link } from "wouter";
-import { BuyModal } from "@/components/landing/BuyModal";
 import { Button } from "@/components/ui/button";
 import heroImage from "@assets/generated_images/golden_beta-carotene_science_visual.png";
+import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
   return (
@@ -265,28 +265,7 @@ export default function Teknologi() {
           </div>
         </section>
 
-        {/* CTA */}
-        <section className="py-16 md:py-20 bg-[#1C1C1C] text-white">
-          <div className="container mx-auto px-4 max-w-2xl text-center">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-            >
-              <h2 className="font-serif text-3xl md:text-4xl mb-4">
-                Klar til å prøve <span className="text-[#D4AF37]">Royal Tan?</span>
-              </h2>
-              <p className="text-stone-400 mb-8">
-                Start din reise mot en naturlig, gyllen glød i dag. 40% rabatt på første pakke.
-              </p>
-              <BuyModal>
-                <Button size="lg" className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold h-14 px-10 text-lg rounded-full">
-                  Bestill nå – 179,-
-                </Button>
-              </BuyModal>
-            </motion.div>
-          </div>
-        </section>
+        <OrderSection />
       </main>
       
       <Footer />
