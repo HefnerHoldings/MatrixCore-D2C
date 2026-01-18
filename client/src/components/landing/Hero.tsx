@@ -103,17 +103,17 @@ export function Hero() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.2 }}
-              className="relative z-10 w-full max-w-[280px] lg:max-w-[320px]"
+              className="relative z-10 w-full max-w-[320px] lg:max-w-[400px]"
             >
               <img 
                 src={mobileBottleImage} 
                 alt="Royal Tan Bottle" 
-                className="object-contain w-full h-auto max-h-[320px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
+                className="object-contain w-full h-auto max-h-[380px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
               />
               <img 
                 src={bottleImage} 
                 alt="Royal Tan Bottle and Box" 
-                className="object-contain w-full h-auto max-h-[380px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
+                className="object-contain w-full h-auto max-h-[480px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
               />
             </motion.div>
 
