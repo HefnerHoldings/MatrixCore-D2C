@@ -10,6 +10,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check } from "luci
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import productImage from "@assets/HWO_RT_flaske_og_boks_jpg_1768358433221.jpg";
 
 export default function Bestill() {
   const [step, setStep] = useState<"phone" | "details" | "success">("phone");
@@ -202,7 +203,7 @@ export default function Bestill() {
             >
               <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-[100px] scale-75" />
               <img 
-                src="https://royaltan.no/wp-content/uploads/2024/10/Royal-Tan-for-deep-golden-tan.png" 
+                src={productImage} 
                 alt="Royal Tan produkt" 
                 className="relative z-10 w-full max-w-sm lg:max-w-md drop-shadow-2xl"
               />
