@@ -2,6 +2,7 @@ import { Hero } from "@/components/landing/Hero";
 import { TrustBar } from "@/components/landing/TrustBar";
 import { Benefits } from "@/components/landing/Benefits";
 import { FeatureSpotlight } from "@/components/landing/FeatureSpotlight";
+import { RoutineSpotlight } from "@/components/landing/RoutineSpotlight";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { Reviews } from "@/components/landing/Reviews";
 import { FAQ } from "@/components/landing/FAQ";
@@ -50,6 +51,7 @@ export default function Home() {
         <HowItWorks />
         <DailyRoutineCTA />
         <FeatureSpotlight />
+        <RoutineSpotlight />
         <Benefits />
         <ImageCTA />
         <OrderSection />
