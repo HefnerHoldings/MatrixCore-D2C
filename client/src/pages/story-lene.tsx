@@ -203,7 +203,6 @@ export default function StoryLenePage() {
             <p className="text-stone-600 mb-8 max-w-xl mx-auto">
               Gjør som Lene Angelica – bestill din første pakke i dag og få 40% velkomstrabatt.
             </p>
-            <p className="mt-4 text-xs text-stone-400">14 dagers angrerett • Ingen bindingstid • Levering 2-4 dager</p>
           </div>
         </section>
 
