@@ -9,7 +9,11 @@ import {
   type PageView, type InsertPageView, pageViews,
   type Conversion, type InsertConversion, conversions,
   type PageSeo, type InsertPageSeo, pageSeo,
-  type Order, type InsertOrder, orders
+  type Order, type InsertOrder, orders,
+  type KeywordRanking, type InsertKeywordRanking, keywordRankings,
+  type FunnelEvent, type InsertFunnelEvent, funnelEvents,
+  type AiRecommendation, type InsertAiRecommendation, aiRecommendations,
+  type ArticleSeoAnalysis, type InsertArticleSeoAnalysis, articleSeoAnalysis
 } from "@shared/schema";
 
 export interface IStorage {
@@ -72,6 +76,41 @@ export interface IStorage {
   getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
   getOrderById(id: string): Promise<Order | undefined>;
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
+  getOrderStats(days?: number): Promise<{
+    totalOrders: number;
+    completedOrders: number;
+    failedOrders: number;
+    totalRevenue: number;
+    averageOrderValue: number;
+    ordersBySource: { source: string; count: number; revenue: number }[];
+    ordersByStatus: { status: string; count: number }[];
+  }>;
+
+  // Funnel Events
+  createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent>;
+  getFunnelStats(days?: number): Promise<{
+    landing: number;
+    productView: number;
+    checkoutStart: number;
+    checkoutComplete: number;
+    dropOffRates: { step: string; rate: number }[];
+  }>;
+
+  // Keyword Rankings
+  createKeywordRanking(ranking: InsertKeywordRanking): Promise<KeywordRanking>;
+  getKeywordRankings(): Promise<KeywordRanking[]>;
+  getKeywordRankingHistory(keyword: string, days?: number): Promise<KeywordRanking[]>;
+
+  // AI Recommendations
+  createAiRecommendation(rec: InsertAiRecommendation): Promise<AiRecommendation>;
+  getAiRecommendations(section?: string): Promise<AiRecommendation[]>;
+  updateAiRecommendationStatus(id: string, status: string): Promise<AiRecommendation | undefined>;
+  dismissAiRecommendation(id: string): Promise<void>;
+
+  // Article SEO Analysis
+  createArticleSeoAnalysis(analysis: InsertArticleSeoAnalysis): Promise<ArticleSeoAnalysis>;
+  getArticleSeoAnalysis(articleId: string): Promise<ArticleSeoAnalysis | undefined>;
+  getAllArticleSeoAnalyses(): Promise<ArticleSeoAnalysis[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -447,6 +486,182 @@ export class DatabaseStorage implements IStorage {
   async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
     const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
     return updated;
+  }
+
+  async getOrderStats(days: number = 30): Promise<{
+    totalOrders: number;
+    completedOrders: number;
+    failedOrders: number;
+    totalRevenue: number;
+    averageOrderValue: number;
+    ordersBySource: { source: string; count: number; revenue: number }[];
+    ordersByStatus: { status: string; count: number }[];
+  }> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+
+    const allOrders = await this.getOrders({ startDate });
+    
+    const completedOrders = allOrders.filter(o => o.status === "completed");
+    const failedOrders = allOrders.filter(o => o.status === "failed");
+    const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+    const averageOrderValue = completedOrders.length > 0 ? totalRevenue / completedOrders.length : 0;
+
+    const sourceStats: Record<string, { count: number; revenue: number }> = {};
+    allOrders.forEach(order => {
+      const source = order.utmSource || "direct";
+      if (!sourceStats[source]) {
+        sourceStats[source] = { count: 0, revenue: 0 };
+      }
+      sourceStats[source].count++;
+      if (order.status === "completed") {
+        sourceStats[source].revenue += order.orderValue || 0;
+      }
+    });
+
+    const statusCounts: Record<string, number> = {};
+    allOrders.forEach(order => {
+      const status = order.status || "pending";
+      statusCounts[status] = (statusCounts[status] || 0) + 1;
+    });
+
+    return {
+      totalOrders: allOrders.length,
+      completedOrders: completedOrders.length,
+      failedOrders: failedOrders.length,
+      totalRevenue,
+      averageOrderValue: Math.round(averageOrderValue),
+      ordersBySource: Object.entries(sourceStats)
+        .map(([source, data]) => ({ source, ...data }))
+        .sort((a, b) => b.count - a.count),
+      ordersByStatus: Object.entries(statusCounts)
+        .map(([status, count]) => ({ status, count }))
+        .sort((a, b) => b.count - a.count),
+    };
+  }
+
+  // Funnel Events
+  async createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent> {
+    const [newEvent] = await db.insert(funnelEvents).values(event).returning();
+    return newEvent;
+  }
+
+  async getFunnelStats(days: number = 30): Promise<{
+    landing: number;
+    productView: number;
+    checkoutStart: number;
+    checkoutComplete: number;
+    dropOffRates: { step: string; rate: number }[];
+  }> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+
+    const events = await db.select().from(funnelEvents)
+      .where(gte(funnelEvents.createdAt, startDate));
+
+    const stepCounts = {
+      landing: events.filter(e => e.step === "landing").length,
+      productView: events.filter(e => e.step === "product_view").length,
+      checkoutStart: events.filter(e => e.step === "checkout_start").length,
+      checkoutComplete: events.filter(e => e.step === "checkout_complete").length,
+    };
+
+    const dropOffRates = [
+      { 
+        step: "Landing → Produkt", 
+        rate: stepCounts.landing > 0 ? Math.round((1 - stepCounts.productView / stepCounts.landing) * 100) : 0 
+      },
+      { 
+        step: "Produkt → Bestilling", 
+        rate: stepCounts.productView > 0 ? Math.round((1 - stepCounts.checkoutStart / stepCounts.productView) * 100) : 0 
+      },
+      { 
+        step: "Bestilling → Fullført", 
+        rate: stepCounts.checkoutStart > 0 ? Math.round((1 - stepCounts.checkoutComplete / stepCounts.checkoutStart) * 100) : 0 
+      },
+    ];
+
+    return { ...stepCounts, dropOffRates };
+  }
+
+  // Keyword Rankings
+  async createKeywordRanking(ranking: InsertKeywordRanking): Promise<KeywordRanking> {
+    const [newRanking] = await db.insert(keywordRankings).values(ranking).returning();
+    return newRanking;
+  }
+
+  async getKeywordRankings(): Promise<KeywordRanking[]> {
+    return db.select().from(keywordRankings).orderBy(desc(keywordRankings.checkedAt));
+  }
+
+  async getKeywordRankingHistory(keyword: string, days: number = 30): Promise<KeywordRanking[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    
+    return db.select().from(keywordRankings)
+      .where(and(
+        eq(keywordRankings.keyword, keyword),
+        gte(keywordRankings.checkedAt, startDate)
+      ))
+      .orderBy(desc(keywordRankings.checkedAt));
+  }
+
+  // AI Recommendations
+  async createAiRecommendation(rec: InsertAiRecommendation): Promise<AiRecommendation> {
+    const [newRec] = await db.insert(aiRecommendations).values(rec).returning();
+    return newRec;
+  }
+
+  async getAiRecommendations(section?: string): Promise<AiRecommendation[]> {
+    if (section) {
+      return db.select().from(aiRecommendations)
+        .where(and(
+          eq(aiRecommendations.section, section),
+          eq(aiRecommendations.status, "pending")
+        ))
+        .orderBy(desc(aiRecommendations.createdAt));
+    }
+    return db.select().from(aiRecommendations)
+      .where(eq(aiRecommendations.status, "pending"))
+      .orderBy(desc(aiRecommendations.createdAt));
+  }
+
+  async updateAiRecommendationStatus(id: string, status: string): Promise<AiRecommendation | undefined> {
+    const [updated] = await db.update(aiRecommendations)
+      .set({ status, appliedAt: status === "applied" ? new Date() : null })
+      .where(eq(aiRecommendations.id, id))
+      .returning();
+    return updated;
+  }
+
+  async dismissAiRecommendation(id: string): Promise<void> {
+    await db.update(aiRecommendations)
+      .set({ status: "dismissed" })
+      .where(eq(aiRecommendations.id, id));
+  }
+
+  // Article SEO Analysis
+  async createArticleSeoAnalysis(analysis: InsertArticleSeoAnalysis): Promise<ArticleSeoAnalysis> {
+    const existing = analysis.articleId ? await this.getArticleSeoAnalysis(analysis.articleId) : null;
+    if (existing) {
+      const [updated] = await db.update(articleSeoAnalysis)
+        .set({ ...analysis, analyzedAt: new Date() })
+        .where(eq(articleSeoAnalysis.articleId, analysis.articleId!))
+        .returning();
+      return updated;
+    }
+    const [newAnalysis] = await db.insert(articleSeoAnalysis).values(analysis).returning();
+    return newAnalysis;
+  }
+
+  async getArticleSeoAnalysis(articleId: string): Promise<ArticleSeoAnalysis | undefined> {
+    const [analysis] = await db.select().from(articleSeoAnalysis)
+      .where(eq(articleSeoAnalysis.articleId, articleId));
+    return analysis;
+  }
+
+  async getAllArticleSeoAnalyses(): Promise<ArticleSeoAnalysis[]> {
+    return db.select().from(articleSeoAnalysis).orderBy(desc(articleSeoAnalysis.analyzedAt));
   }
 }
 
