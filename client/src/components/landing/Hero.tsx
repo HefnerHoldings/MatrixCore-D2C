@@ -31,7 +31,7 @@ const benefits = [
 
 export function Hero() {
   return (
-    <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden">
+    <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
       {/* Looping Background Video */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <video 
@@ -39,19 +39,14 @@ export function Hero() {
           loop 
           muted 
           playsInline
-          className="absolute inset-0 w-full h-full object-cover scale-110"
+          className="absolute inset-0 w-full h-full object-cover"
           ref={(el) => { if (el) el.playbackRate = 0.5; }}
         >
           <source src={heroVideo} type="video/mp4" />
         </video>
       </div>
-      {/* Overlay for readability - stronger at top */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-white/60 to-white/75 z-0" />
-      
-      {/* Background Decor */}
-      <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-b from-primary/5 to-transparent z-0 rounded-bl-[200px]" />
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-[100px] z-0" />
-      <div className="absolute bottom-0 right-1/4 w-64 h-64 bg-primary/5 rounded-full blur-[80px] z-0" />
+      {/* Clean overlay */}
+      <div className="absolute inset-0 bg-[#FAF9F6]/85 z-0" />
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Header Section */}
@@ -85,25 +80,23 @@ export function Hero() {
         </div>
 
         {/* Product with Benefits Layout */}
-        <div className="relative max-w-6xl mx-auto mb-10">
-          <div className="flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-8">
+        <div className="relative max-w-5xl mx-auto mb-10">
+          <div className="flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-16">
             
-            {/* Left Benefits - vertical on mobile */}
+            {/* Left Benefits */}
             <motion.div 
               initial={{ opacity: 0, x: -30 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className="flex flex-col gap-5 lg:gap-10 order-2 lg:order-1"
+              className="hidden lg:flex flex-col gap-12"
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
-                <div key={idx} className="flex items-center lg:flex-col lg:items-end gap-4 lg:gap-0 text-left lg:text-right max-w-[220px]">
-                  <div className="w-14 h-14 rounded-xl bg-white/80 shadow-lg flex items-center justify-center lg:mb-3 text-primary shrink-0">
-                    <benefit.icon size={26} />
+                <div key={idx} className="flex flex-col items-end text-right max-w-[200px]">
+                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center mb-3 text-primary">
+                    <benefit.icon size={22} />
                   </div>
-                  <div>
-                    <h3 className="font-bold text-stone-800 text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                    <p className="text-sm text-stone-600 leading-snug">{benefit.description}</p>
-                  </div>
+                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                  <p className="text-sm text-stone-500 leading-snug">{benefit.description}</p>
                 </div>
               ))}
             </motion.div>
@@ -113,41 +106,56 @@ export function Hero() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.2 }}
-              className="relative z-10 w-full max-w-xs lg:max-w-sm order-1 lg:order-2"
+              className="relative z-10 w-full max-w-[280px] lg:max-w-[320px]"
             >
-              <div className="absolute inset-0 bg-gradient-to-t from-primary/20 to-transparent rounded-full blur-3xl opacity-50" />
               <img 
                 src={mobileBottleImage} 
                 alt="Royal Tan Bottle" 
-                className="object-contain w-full h-auto max-h-[350px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
+                className="object-contain w-full h-auto max-h-[320px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
               />
               <img 
                 src={bottleImage} 
                 alt="Royal Tan Bottle and Box" 
-                className="object-contain w-full h-auto max-h-[400px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
+                className="object-contain w-full h-auto max-h-[380px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
               />
             </motion.div>
 
-            {/* Right Benefits - vertical on mobile */}
+            {/* Right Benefits */}
             <motion.div 
               initial={{ opacity: 0, x: 30 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className="flex flex-col gap-5 lg:gap-10 order-3"
+              className="hidden lg:flex flex-col gap-12"
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
-                <div key={idx} className="flex items-center lg:flex-col lg:items-start gap-4 lg:gap-0 text-left max-w-[220px]">
-                  <div className="w-14 h-14 rounded-xl bg-white/80 shadow-lg flex items-center justify-center lg:mb-3 text-primary shrink-0">
-                    <benefit.icon size={26} />
+                <div key={idx} className="flex flex-col items-start text-left max-w-[200px]">
+                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center mb-3 text-primary">
+                    <benefit.icon size={22} />
                   </div>
-                  <div>
-                    <h3 className="font-bold text-stone-800 text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                    <p className="text-sm text-stone-600 leading-snug">{benefit.description}</p>
-                  </div>
+                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                  <p className="text-sm text-stone-500 leading-snug">{benefit.description}</p>
                 </div>
               ))}
             </motion.div>
           </div>
+          
+          {/* Mobile Benefits - horizontal scroll */}
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            className="lg:hidden grid grid-cols-2 gap-4 mt-8"
+          >
+            {benefits.map((benefit, idx) => (
+              <div key={idx} className="flex flex-col items-center text-center p-4 bg-white/60 rounded-xl">
+                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center mb-2 text-primary">
+                  <benefit.icon size={20} />
+                </div>
+                <h3 className="font-bold text-[#1C1C1C] text-xs uppercase tracking-wide mb-1">{benefit.title}</h3>
+                <p className="text-xs text-stone-500 leading-snug">{benefit.description}</p>
+              </div>
+            ))}
+          </motion.div>
         </div>
 
         {/* CTA Section */}
