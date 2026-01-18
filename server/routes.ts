@@ -369,5 +369,140 @@ export async function registerRoutes(
     }
   });
 
+  // Analytics - Track page views (public, no auth required)
+  app.post("/api/analytics/pageview", async (req, res) => {
+    try {
+      const { url, title, referrer, visitorId, sessionId } = req.body;
+      
+      if (!url || !visitorId) {
+        return res.status(400).json({ error: "URL and visitorId are required" });
+      }
+
+      // Get or create session
+      let session = await storage.getSession(sessionId);
+      if (!session) {
+        // Parse UTM parameters from URL or referrer
+        const urlObj = new URL(url, "https://betakaroten.pro");
+        session = await storage.createSession({
+          visitorId,
+          userAgent: req.headers["user-agent"] || null,
+          ipAddress: req.ip || null,
+          referrer: referrer || null,
+          utmSource: urlObj.searchParams.get("utm_source") || null,
+          utmMedium: urlObj.searchParams.get("utm_medium") || null,
+          utmCampaign: urlObj.searchParams.get("utm_campaign") || null,
+          utmContent: urlObj.searchParams.get("utm_content") || null,
+          utmTerm: urlObj.searchParams.get("utm_term") || null,
+          landingPage: url,
+        });
+      } else {
+        await storage.updateSessionLastSeen(session.id);
+      }
+
+      const pageView = await storage.createPageView({
+        sessionId: session.id,
+        visitorId,
+        url,
+        title: title || null,
+        referrer: referrer || null,
+      });
+
+      res.json({ success: true, sessionId: session.id, pageViewId: pageView.id });
+    } catch (error) {
+      console.error("Analytics pageview error:", error);
+      res.status(500).json({ error: "Could not track page view" });
+    }
+  });
+
+  // Analytics - Track conversions (public, no auth required)
+  app.post("/api/analytics/conversion", async (req, res) => {
+    try {
+      const { type, sessionId, visitorId, orderId, revenue, metadata } = req.body;
+      
+      if (!type || !visitorId) {
+        return res.status(400).json({ error: "Type and visitorId are required" });
+      }
+
+      const conversion = await storage.createConversion({
+        sessionId: sessionId || null,
+        visitorId,
+        type,
+        orderId: orderId || null,
+        revenue: revenue || null,
+        metadata: metadata || null,
+      });
+
+      res.json({ success: true, conversionId: conversion.id });
+    } catch (error) {
+      console.error("Analytics conversion error:", error);
+      res.status(500).json({ error: "Could not track conversion" });
+    }
+  });
+
+  // Analytics - Get overview (admin only)
+  app.get("/api/analytics/overview", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const overview = await storage.getAnalyticsOverview(days);
+      res.json(overview);
+    } catch (error) {
+      console.error("Analytics overview error:", error);
+      res.status(500).json({ error: "Could not get analytics overview" });
+    }
+  });
+
+  // Analytics - Get page views (admin only)
+  app.get("/api/analytics/pageviews", requireAdmin, async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 100;
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+      
+      const pageViews = await storage.getPageViews({ startDate, limit });
+      res.json(pageViews);
+    } catch (error) {
+      console.error("Analytics pageviews error:", error);
+      res.status(500).json({ error: "Could not get page views" });
+    }
+  });
+
+  // Analytics - Get conversions (admin only)
+  app.get("/api/analytics/conversions", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+      
+      const conversionsList = await storage.getConversions({ startDate });
+      res.json(conversionsList);
+    } catch (error) {
+      console.error("Analytics conversions error:", error);
+      res.status(500).json({ error: "Could not get conversions" });
+    }
+  });
+
+  // Page SEO - Get all (admin only)
+  app.get("/api/seo", requireAdmin, async (req, res) => {
+    try {
+      const allSeo = await storage.getAllPageSeo();
+      res.json(allSeo);
+    } catch (error) {
+      console.error("SEO fetch error:", error);
+      res.status(500).json({ error: "Could not get SEO data" });
+    }
+  });
+
+  // Page SEO - Upsert (admin only)
+  app.post("/api/seo", requireAdmin, async (req, res) => {
+    try {
+      const seo = await storage.upsertPageSeo(req.body);
+      res.json(seo);
+    } catch (error) {
+      console.error("SEO upsert error:", error);
+      res.status(500).json({ error: "Could not save SEO data" });
+    }
+  });
+
   return httpServer;
 }

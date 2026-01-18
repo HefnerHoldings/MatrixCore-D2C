@@ -15,7 +15,12 @@ import {
   Trash2,
   TrendingUp,
   Search,
-  LogOut
+  LogOut,
+  BarChart3,
+  Globe,
+  MousePointerClick,
+  Users,
+  ArrowUpRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,7 +85,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics";
 
 interface KeywordSuggestion {
   id: string;
@@ -91,6 +96,185 @@ interface KeywordSuggestion {
   suggested: boolean;
   used: boolean;
   createdAt: string;
+}
+
+interface AnalyticsOverview {
+  totalPageViews: number;
+  uniqueVisitors: number;
+  totalConversions: number;
+  conversionRate: number;
+  topSources: { source: string; count: number }[];
+  topPages: { url: string; count: number }[];
+}
+
+function AnalyticsTab() {
+  const [days, setDays] = useState(30);
+
+  const { data: overview, isLoading } = useQuery<AnalyticsOverview>({
+    queryKey: ["analytics-overview", days],
+    queryFn: async () => {
+      const res = await fetch(`/api/analytics/overview?days=${days}`);
+      return res.json();
+    },
+  });
+
+  const formatNumber = (num: number) => {
+    return num.toLocaleString("nb-NO");
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
+      <div className="flex items-center justify-between mb-8">
+        <h2 className="text-2xl font-serif text-[#1C1C1C]">Analyse</h2>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-stone-500">Periode:</span>
+          {[7, 30, 90].map((d) => (
+            <button
+              key={d}
+              onClick={() => setDays(d)}
+              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                days === d
+                  ? "bg-[#D4AF37] text-black font-medium"
+                  : "bg-stone-100 text-stone-600 hover:bg-stone-200"
+              }`}
+              data-testid={`button-period-${d}`}
+            >
+              {d} dager
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="bg-white rounded-xl p-6 shadow-sm animate-pulse">
+              <div className="h-4 bg-stone-200 rounded w-1/2 mb-3" />
+              <div className="h-8 bg-stone-200 rounded w-1/3" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Sidevisninger</span>
+                <Eye size={20} className="text-[#D4AF37]" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-pageviews">
+                {formatNumber(overview?.totalPageViews || 0)}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Unike besøkende</span>
+                <Users size={20} className="text-blue-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-visitors">
+                {formatNumber(overview?.uniqueVisitors || 0)}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Konverteringer</span>
+                <MousePointerClick size={20} className="text-green-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-conversions">
+                {formatNumber(overview?.totalConversions || 0)}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Konverteringsrate</span>
+                <TrendingUp size={20} className="text-purple-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-rate">
+                {overview?.conversionRate || 0}%
+              </p>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-8">
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+                <Globe size={18} className="text-[#D4AF37]" />
+                Trafikkkilder
+              </h3>
+              {overview?.topSources && overview.topSources.length > 0 ? (
+                <div className="space-y-3">
+                  {overview.topSources.map((source, idx) => (
+                    <div key={idx} className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-stone-900">{source.source}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#D4AF37] rounded-full"
+                            style={{
+                              width: `${Math.min(100, (source.count / (overview.topSources[0]?.count || 1)) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="text-sm text-stone-500 w-12 text-right">
+                          {source.count}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-stone-500 text-sm">Ingen trafikkdata ennå.</p>
+              )}
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+                <FileText size={18} className="text-[#D4AF37]" />
+                Mest besøkte sider
+              </h3>
+              {overview?.topPages && overview.topPages.length > 0 ? (
+                <div className="space-y-3">
+                  {overview.topPages.map((page, idx) => (
+                    <div key={idx} className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <ArrowUpRight size={14} className="text-stone-400 flex-shrink-0" />
+                        <span className="text-stone-900 truncate" title={page.url}>
+                          {page.url === "/" ? "Forside" : page.url}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-blue-500 rounded-full"
+                            style={{
+                              width: `${Math.min(100, (page.count / (overview.topPages[0]?.count || 1)) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="text-sm text-stone-500 w-12 text-right">
+                          {page.count}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-stone-500 text-sm">Ingen sidevisningsdata ennå.</p>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </motion.div>
+  );
 }
 
 function KeywordsTab() {
@@ -542,6 +726,7 @@ export default function AdminDashboard() {
 
   const tabs = [
     { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
+    { id: "analytics" as const, label: "Analyse", icon: BarChart3 },
     { id: "articles" as const, label: "Artikler", icon: FileText },
     { id: "generate" as const, label: "Generer", icon: Sparkles },
     { id: "keywords" as const, label: "Søkeord", icon: Search },
@@ -883,6 +1068,10 @@ export default function AdminDashboard() {
 
           {activeTab === "keywords" && (
             <KeywordsTab />
+          )}
+
+          {activeTab === "analytics" && (
+            <AnalyticsTab />
           )}
 
           {activeTab === "categories" && (
