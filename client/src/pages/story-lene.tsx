@@ -199,9 +199,9 @@ export default function StoryLenePage() {
         {/* CTA Section */}
         <section className="bg-stone-50 py-20">
           <div className="container mx-auto px-4 text-center">
-            <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">Klar til å prøve selv?</h2>
+            <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">Over 50 000 nordmenn har allerede valgt Royal Tan</h2>
             <p className="text-stone-600 mb-8 max-w-xl mx-auto">
-              Gjør som Lene Angelica – bestill din første pakke i dag og få 40% velkomstrabatt.
+              Fyll inn mobilnummeret ditt under for å bestille
             </p>
           </div>
         </section>
