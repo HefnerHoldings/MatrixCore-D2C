@@ -219,10 +219,21 @@ function AnalyticsTab() {
               </h3>
               {overview?.topSources && overview.topSources.length > 0 ? (
                 <div className="space-y-3">
-                  {overview.topSources.map((source, idx) => (
+                  {overview.topSources.map((source, idx) => {
+                    let displaySource = source.source;
+                    if (displaySource.includes("__replco") || displaySource.includes("replit.dev")) {
+                      displaySource = "Direkte";
+                    } else if (displaySource.startsWith("http")) {
+                      try {
+                        displaySource = new URL(displaySource).hostname.replace("www.", "");
+                      } catch {
+                        displaySource = displaySource.slice(0, 30);
+                      }
+                    }
+                    return (
                     <div key={idx} className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <span className="text-stone-900">{source.source}</span>
+                        <span className="text-stone-900">{displaySource}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
@@ -238,7 +249,8 @@ function AnalyticsTab() {
                         </span>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-stone-500 text-sm">Ingen trafikkdata ennå.</p>
