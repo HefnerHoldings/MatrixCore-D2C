@@ -49,8 +49,8 @@ export default function Home() {
         <div id="comparison"><ComparisonTable /></div>
         <HowItWorks />
         <FeatureSpotlight />
-        <RoutineSpotlight />
         <Benefits />
+        <RoutineSpotlight />
         <ImageCTA />
         <OrderSection />
         <LifestyleCTA />
