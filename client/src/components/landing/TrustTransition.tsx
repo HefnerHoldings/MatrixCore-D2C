@@ -104,7 +104,7 @@ export function TrustTransition() {
               </div>
               <div>
                 <h4 className="font-semibold text-stone-900 mb-1">EU-godkjent kvalitet</h4>
-                <p className="text-stone-500 text-sm">EFSA-godkjente ingredienser. Produsert i EU.</p>
+                <p className="text-stone-500 text-sm">EFSA-godkjente ingredienser. Utviklet i Norge for norske forhold og behov.</p>
               </div>
             </div>
           </motion.div>
