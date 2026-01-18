@@ -414,7 +414,10 @@ export async function registerRoutes(
           message: "Ordre opprettet! Du vil motta en bekreftelse på e-post fra royaltan.no.",
         });
       } else {
-        res.status(500).json({ error: result.error || "Kunne ikke opprette ordre" });
+        res.status(500).json({ 
+          error: result.error || "Kunne ikke opprette ordre",
+          localOrderId: localOrder.id,
+        });
       }
     } catch (error) {
       console.error("Order creation error:", error);

@@ -23,7 +23,11 @@ import {
   ArrowUpRight,
   FileCode,
   Save,
-  ExternalLink
+  ExternalLink,
+  ShoppingCart,
+  Mail,
+  Phone,
+  MapPin
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,7 +95,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders";
 
 interface KeywordSuggestion {
   id: string;
@@ -814,6 +818,305 @@ function PagesTab() {
   );
 }
 
+interface Order {
+  id: string;
+  wooOrderId: string | null;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  address: string | null;
+  zipCode: string | null;
+  city: string | null;
+  orderValue: number | null;
+  currency: string | null;
+  status: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  utmTerm: string | null;
+  utmContent: string | null;
+  referrer: string | null;
+  landingPage: string | null;
+  sessionId: string | null;
+  visitorId: string | null;
+  createdAt: string;
+}
+
+function OrdersTab() {
+  const [days, setDays] = useState(30);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  const { data: orderList = [], isLoading, isError } = useQuery<Order[]>({
+    queryKey: ["orders", days],
+    queryFn: async () => {
+      const res = await fetch(`/api/orders?days=${days}`);
+      if (!res.ok) {
+        throw new Error("Failed to fetch orders");
+      }
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    },
+  });
+
+  const formatDate = (date: string) => {
+    return new Date(date).toLocaleDateString("nb-NO", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const getSourceBadge = (order: Order) => {
+    if (order.utmSource) {
+      return (
+        <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs">
+          {order.utmSource}
+        </span>
+      );
+    }
+    if (order.referrer) {
+      try {
+        const url = new URL(order.referrer);
+        return (
+          <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded text-xs">
+            {url.hostname}
+          </span>
+        );
+      } catch {
+        return null;
+      }
+    }
+    return (
+      <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs">
+        Direkte
+      </span>
+    );
+  };
+
+  const totalRevenue = orderList.filter(o => o.status === "completed").reduce((sum, o) => sum + (o.orderValue || 0), 0);
+  const completedOrders = orderList.filter(o => o.status === "completed").length;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
+      <div className="flex items-center justify-between mb-8">
+        <div>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]">Ordre</h2>
+          <p className="text-stone-500">Lokal oversikt over bestillinger med kilde og UTM-data</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-stone-500">Periode:</span>
+          {[7, 30, 90].map((d) => (
+            <button
+              key={d}
+              onClick={() => setDays(d)}
+              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
+                days === d
+                  ? "bg-[#D4AF37] text-black font-medium"
+                  : "bg-stone-100 text-stone-600 hover:bg-stone-200"
+              }`}
+              data-testid={`button-order-period-${d}`}
+            >
+              {d} dager
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-stone-500 text-sm">Totalt antall ordre</span>
+            <ShoppingCart size={20} className="text-[#D4AF37]" />
+          </div>
+          <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-total-orders">
+            {orderList.length}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-stone-500 text-sm">Vellykkede ordre</span>
+            <CheckCircle size={20} className="text-green-500" />
+          </div>
+          <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-completed-orders">
+            {completedOrders}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-stone-500 text-sm">Omsetning</span>
+            <TrendingUp size={20} className="text-purple-500" />
+          </div>
+          <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-revenue">
+            {totalRevenue.toLocaleString("nb-NO")} kr
+          </p>
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="animate-pulse space-y-4">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="h-16 bg-stone-100 rounded" />
+            ))}
+          </div>
+        </div>
+      ) : isError ? (
+        <div className="bg-white rounded-xl p-12 shadow-sm text-center">
+          <ShoppingCart size={48} className="mx-auto text-red-300 mb-4" />
+          <p className="text-red-500">Kunne ikke hente ordre. Prøv igjen senere.</p>
+        </div>
+      ) : orderList.length === 0 ? (
+        <div className="bg-white rounded-xl p-12 shadow-sm text-center">
+          <ShoppingCart size={48} className="mx-auto text-stone-300 mb-4" />
+          <p className="text-stone-500">Ingen ordre i denne perioden</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="bg-stone-50 border-b border-stone-100">
+                  <th className="text-left py-3 px-4 text-xs font-medium text-stone-500 uppercase">Dato</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-stone-500 uppercase">Kunde</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-stone-500 uppercase">Kilde</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-stone-500 uppercase">Kampanje</th>
+                  <th className="text-left py-3 px-4 text-xs font-medium text-stone-500 uppercase">Status</th>
+                  <th className="text-right py-3 px-4 text-xs font-medium text-stone-500 uppercase">Verdi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orderList.map(order => (
+                  <tr 
+                    key={order.id} 
+                    className="border-b border-stone-100 hover:bg-stone-50 cursor-pointer transition-colors"
+                    onClick={() => setSelectedOrder(order)}
+                    data-testid={`row-order-${order.id}`}
+                  >
+                    <td className="py-3 px-4 text-sm text-stone-600">
+                      {formatDate(order.createdAt)}
+                    </td>
+                    <td className="py-3 px-4">
+                      <p className="font-medium text-[#1C1C1C]">{order.firstName} {order.lastName}</p>
+                      <p className="text-xs text-stone-500">{order.email}</p>
+                    </td>
+                    <td className="py-3 px-4">
+                      {getSourceBadge(order)}
+                    </td>
+                    <td className="py-3 px-4">
+                      {order.utmCampaign ? (
+                        <span className="text-sm text-stone-600">{order.utmCampaign}</span>
+                      ) : (
+                        <span className="text-sm text-stone-400">-</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded text-xs ${
+                        order.status === "completed" 
+                          ? "bg-green-100 text-green-700" 
+                          : order.status === "failed"
+                          ? "bg-red-100 text-red-700"
+                          : "bg-yellow-100 text-yellow-700"
+                      }`}>
+                        {order.status === "completed" ? "Fullført" : order.status === "failed" ? "Feilet" : "Venter"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-medium text-[#1C1C1C]">
+                      {order.orderValue ? order.orderValue.toLocaleString("nb-NO") : "-"} {order.currency || "NOK"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={!!selectedOrder} onOpenChange={() => setSelectedOrder(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Ordredetaljer</DialogTitle>
+          </DialogHeader>
+          {selectedOrder && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-stone-500 uppercase mb-1">Kunde</p>
+                  <p className="font-medium">{selectedOrder.firstName} {selectedOrder.lastName}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-stone-500 uppercase mb-1">Dato</p>
+                  <p>{formatDate(selectedOrder.createdAt)}</p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm">
+                  <Mail size={14} className="text-stone-400" />
+                  <span>{selectedOrder.email}</span>
+                </div>
+                <div className="flex items-center gap-2 text-sm">
+                  <Phone size={14} className="text-stone-400" />
+                  <span>{selectedOrder.phone}</span>
+                </div>
+                {selectedOrder.address && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <MapPin size={14} className="text-stone-400" />
+                    <span>{selectedOrder.address}, {selectedOrder.zipCode} {selectedOrder.city}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-4 border-t border-stone-200">
+                <p className="text-xs text-stone-500 uppercase mb-3">Attribusjon</p>
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <span className="text-stone-400">Kilde:</span>{" "}
+                    <span className="text-stone-700">{selectedOrder.utmSource || "Direkte"}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Medium:</span>{" "}
+                    <span className="text-stone-700">{selectedOrder.utmMedium || "-"}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Kampanje:</span>{" "}
+                    <span className="text-stone-700">{selectedOrder.utmCampaign || "-"}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-400">Innhold:</span>{" "}
+                    <span className="text-stone-700">{selectedOrder.utmContent || "-"}</span>
+                  </div>
+                </div>
+                {selectedOrder.landingPage && (
+                  <div className="mt-3 text-sm">
+                    <span className="text-stone-400">Landingsside:</span>{" "}
+                    <span className="text-stone-600 break-all">{selectedOrder.landingPage}</span>
+                  </div>
+                )}
+              </div>
+
+              {selectedOrder.wooOrderId && (
+                <div className="pt-4 border-t border-stone-200">
+                  <p className="text-xs text-stone-400">
+                    WooCommerce ordre-ID: {selectedOrder.wooOrderId}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </motion.div>
+  );
+}
+
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -992,6 +1295,7 @@ export default function AdminDashboard() {
   const tabs = [
     { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
     { id: "analytics" as const, label: "Analyse", icon: BarChart3 },
+    { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
     { id: "articles" as const, label: "Artikler", icon: FileText },
     { id: "pages" as const, label: "Sider", icon: FileCode },
     { id: "generate" as const, label: "Generer", icon: Sparkles },
@@ -1347,6 +1651,10 @@ export default function AdminDashboard() {
 
           {activeTab === "analytics" && (
             <AnalyticsTab />
+          )}
+
+          {activeTab === "orders" && (
+            <OrdersTab />
           )}
 
           {activeTab === "pages" && (
