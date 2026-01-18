@@ -1789,6 +1789,7 @@ export default function AdminDashboard() {
                   <thead className="bg-stone-50 border-b border-stone-200">
                     <tr>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Tittel</th>
+                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">SEO</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Status</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Visninger</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Dato</th>
@@ -1801,6 +1802,21 @@ export default function AdminDashboard() {
                         <td className="px-6 py-4">
                           <p className="font-medium text-[#1C1C1C]">{article.title}</p>
                           <p className="text-sm text-stone-500">/{article.slug}</p>
+                        </td>
+                        <td className="px-6 py-4">
+                          {(() => {
+                            let score = 0;
+                            if (article.metaTitle && article.metaTitle.length >= 30) score += 25;
+                            if (article.metaDescription && article.metaDescription.length >= 100) score += 25;
+                            if (article.keywords && article.keywords.length > 5) score += 25;
+                            if (article.content && article.content.length >= 1500) score += 25;
+                            const color = score >= 75 ? "bg-green-100 text-green-700" : score >= 50 ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700";
+                            return (
+                              <span className={`px-2 py-1 rounded text-xs font-medium ${color}`}>
+                                {score}%
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="px-6 py-4">
                           <span className={`px-2 py-1 rounded text-xs font-medium ${
