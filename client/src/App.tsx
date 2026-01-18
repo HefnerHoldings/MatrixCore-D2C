@@ -18,6 +18,7 @@ import CategoryPage from "@/pages/category";
 import VilkarPage from "@/pages/vilkar";
 import IntegritetspolicyPage from "@/pages/integritetspolicy";
 import AngrerettReturPage from "@/pages/angrerett-retur";
+import TeknologiPage from "@/pages/teknologi";
 
 const STATIC_ROUTES = [
   "/",
@@ -29,6 +30,7 @@ const STATIC_ROUTES = [
   "/historier/lene",
   "/logos",
   "/admin",
+  "/teknologi",
   "/vilkar",
   "/integritetspolicy",
   "/angrerett-retur",
@@ -46,6 +48,7 @@ function Router() {
       <Route path="/historier/lene" component={StoryLenePage} />
       <Route path="/logos" component={Logos} />
       <Route path="/admin" component={AdminDashboard} />
+      <Route path="/teknologi" component={TeknologiPage} />
       <Route path="/vilkar" component={VilkarPage} />
       <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
       <Route path="/angrerett-retur" component={AngrerettReturPage} />
