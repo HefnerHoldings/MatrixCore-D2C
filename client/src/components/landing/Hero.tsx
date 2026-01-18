@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Sparkles, Sun, Zap, Droplets, Gem } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import heroBg from "@assets/generated_images/golden_summer_beach_sunset_scene.png";
+import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
 
 const benefits = [
   {
@@ -32,27 +32,18 @@ const benefits = [
 export function Hero() {
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden">
-      {/* Animated Background Image */}
-      <motion.div 
-        className="absolute inset-0 z-0"
-        animate={{ 
-          scale: [1, 1.05, 1],
-        }}
-        transition={{ 
-          duration: 20, 
-          repeat: Infinity, 
-          ease: "easeInOut" 
-        }}
-      >
-        <div 
-          className="absolute inset-0 w-full h-full"
-          style={{
-            backgroundImage: `url(${heroBg})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-          }}
-        />
-      </motion.div>
+      {/* Looping Background Video */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <video 
+          autoPlay 
+          loop 
+          muted 
+          playsInline
+          className="absolute inset-0 w-full h-full object-cover scale-110"
+        >
+          <source src={heroVideo} type="video/mp4" />
+        </video>
+      </div>
       {/* Overlay for readability */}
       <div className="absolute inset-0 bg-gradient-to-b from-white/85 via-white/75 to-white/90 z-0" />
       
