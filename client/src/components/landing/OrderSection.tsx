@@ -3,14 +3,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
+import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useToast } from "@/hooks/use-toast";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
-  const [step, setStep] = useState<"phone" | "details">("phone");
+  const [step, setStep] = useState<"phone" | "details" | "success">("phone");
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -19,29 +22,96 @@ export function OrderSection() {
     city: "",
     email: ""
   });
+  const { toast } = useToast();
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (phoneNumber.length < 8) return;
     
     setLoading(true);
-    // Simulate API lookup
-    await new Promise(resolve => setTimeout(resolve, 1500));
     
-    // Mock data found for demonstration
-    if (phoneNumber === "99999999") {
-       setFormData({
-         firstName: "Ola",
-         lastName: "Nordmann",
-         address: "Karl Johans gate 1",
-         zipCode: "0159",
-         city: "Oslo",
-         email: "ola@norge.no"
-       });
+    try {
+      const response = await fetch("/api/order/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phoneNumber }),
+      });
+      
+      const data = await response.json();
+      
+      if (data.found && data.customer) {
+        setFormData({
+          firstName: data.customer.firstName || "",
+          lastName: data.customer.lastName || "",
+          address: data.customer.address || "",
+          zipCode: data.customer.zipCode || "",
+          city: data.customer.city || "",
+          email: data.customer.email || "",
+        });
+      }
+    } catch (error) {
+      console.error("Phone lookup error:", error);
     }
     
     setLoading(false);
     setStep("details");
+  };
+
+  const handleOrderSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!termsAccepted) {
+      toast({
+        title: "Vilkår ikke godkjent",
+        description: "Du må godta vilkårene for å fullføre kjøpet.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!formData.firstName || !formData.lastName || !formData.address || 
+        !formData.zipCode || !formData.city || !formData.email) {
+      toast({
+        title: "Manglende informasjon",
+        description: "Vennligst fyll ut alle feltene.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setSubmitting(true);
+    
+    try {
+      const response = await fetch("/api/order/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...formData,
+          phone: phoneNumber,
+        }),
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        setStep("success");
+      } else {
+        toast({
+          title: "Noe gikk galt",
+          description: data.error || "Kunne ikke fullføre bestillingen. Prøv igjen.",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
+      console.error("Order submission error:", error);
+      toast({
+        title: "Feil ved bestilling",
+        description: "Det oppsto en feil. Vennligst prøv igjen senere.",
+        variant: "destructive",
+      });
+    }
+    
+    setSubmitting(false);
   };
 
   return (
@@ -77,148 +147,235 @@ export function OrderSection() {
             {/* Right Side - Content & Form */}
             <div className="p-10 lg:p-16 flex flex-col justify-center bg-white">
               
-              <div className="mb-8">
-                <h2 className="font-serif text-3xl lg:text-4xl text-[#1C1C1C] mb-2">Bestill Royal Tan™</h2>
-                <p className="text-stone-500 mb-6">Spar penger på ditt abonnement. 14 dagers angrerett.</p>
-                
-                <ul className="space-y-3 mb-8">
-                   <li className="flex items-start gap-3 text-stone-700 text-sm">
-                     <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                     <span><strong>Velkomsttilbud -40%:</strong> Første pakke til kun kr 179,- (Ord. kr 299,-)</span>
-                   </li>
-                   <li className="flex items-start gap-3 text-stone-700 text-sm">
-                     <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                     <span><strong>Ingen bindingstid:</strong> Du kan når som helst si opp eller pause.</span>
-                   </li>
-                   <li className="flex items-start gap-3 text-stone-700 text-sm">
-                     <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                     <span><strong>Fri frakt:</strong> Levert rett hjem i din postkasse.</span>
-                   </li>
-                </ul>
-              </div>
-
               <AnimatePresence mode="wait">
-                {step === "phone" ? (
+                {step === "success" ? (
                   <motion.div 
-                    key="phone"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
+                    key="success"
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="text-center py-8"
                   >
-                    <label className="text-xs font-bold text-stone-900 uppercase tracking-wider mb-2 block">
-                      Skriv inn ditt telefonnummer
-                    </label>
-                    <form onSubmit={handlePhoneSubmit} className="flex gap-2">
-                      <div className="relative flex-1">
-                        <Input 
-                          id="phone" 
-                          placeholder="Mobilnummer (8 siffer)" 
-                          className="h-14 pl-4 text-lg bg-stone-50 border-stone-200 focus-visible:ring-[#D4AF37]"
-                          value={phoneNumber}
-                          onChange={(e) => setPhoneNumber(e.target.value)}
-                          maxLength={8}
-                          required
-                        />
-                      </div>
-                      <Button 
-                        type="submit" 
-                        className="h-14 px-8 bg-[#C89D35] hover:bg-[#B0882A] text-white text-base font-bold rounded-lg transition-all shadow-md"
-                        disabled={loading || phoneNumber.length < 8}
-                      >
-                        {loading ? <Loader2 className="animate-spin" /> : "Gå videre"}
-                      </Button>
-                    </form>
-                    <p className="text-[11px] text-stone-400 mt-3 leading-relaxed">
-                      Du blir sendt videre til et bestillingsskjema forhåndsutfylt med informasjon knyttet til ditt mobilnummer. Du bestiller ingenting ennå.
+                    <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-6">
+                      <CheckCircle className="w-10 h-10 text-green-600" />
+                    </div>
+                    <h2 className="font-serif text-3xl text-[#1C1C1C] mb-4">Takk for din bestilling!</h2>
+                    <p className="text-stone-600 mb-6">
+                      Du vil snart motta en ordrebekreftelse på e-post fra royaltan.no.
+                    </p>
+                    <p className="text-sm text-stone-500">
+                      Har du spørsmål? Kontakt oss på{" "}
+                      <a href="mailto:support@vitapura.com" className="text-[#D4AF37] hover:underline">
+                        support@vitapura.com
+                      </a>
                     </p>
                   </motion.div>
                 ) : (
-                  <motion.div 
-                    key="details"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    className="space-y-6"
-                  >
-                    <div className="flex items-center justify-between bg-stone-50 p-4 rounded-lg border border-stone-100">
-                      <span className="font-mono text-stone-900 font-medium tracking-wider">+47 {phoneNumber}</span>
-                      <button onClick={() => setStep("phone")} className="text-xs font-bold text-[#D4AF37] hover:underline uppercase tracking-wide">
-                        Endre
-                      </button>
+                  <>
+                    <div className="mb-8">
+                      <h2 className="font-serif text-3xl lg:text-4xl text-[#1C1C1C] mb-2">Bestill Royal Tan™</h2>
+                      <p className="text-stone-500 mb-6">Spar penger på ditt abonnement. 14 dagers angrerett.</p>
+                      
+                      <ul className="space-y-3 mb-8">
+                         <li className="flex items-start gap-3 text-stone-700 text-sm">
+                           <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
+                           <span><strong>Velkomsttilbud -40%:</strong> Første pakke til kun kr 179,- (Ord. kr 299,-)</span>
+                         </li>
+                         <li className="flex items-start gap-3 text-stone-700 text-sm">
+                           <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
+                           <span><strong>Ingen bindingstid:</strong> Du kan når som helst si opp eller pause.</span>
+                         </li>
+                         <li className="flex items-start gap-3 text-stone-700 text-sm">
+                           <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
+                           <span><strong>Fri frakt:</strong> Levert rett hjem i din postkasse.</span>
+                         </li>
+                      </ul>
                     </div>
 
-                    <form className="space-y-4">
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <Label className="text-xs uppercase text-stone-500">Fornavn</Label>
-                          <Input defaultValue={formData.firstName} className="h-11 bg-white" />
+                    {step === "phone" ? (
+                      <motion.div 
+                        key="phone"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                      >
+                        <label className="text-xs font-bold text-stone-900 uppercase tracking-wider mb-2 block">
+                          Skriv inn ditt telefonnummer
+                        </label>
+                        <form onSubmit={handlePhoneSubmit} className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Input 
+                              id="phone" 
+                              placeholder="Mobilnummer (8 siffer)" 
+                              className="h-14 pl-4 text-lg bg-stone-50 border-stone-200 focus-visible:ring-[#D4AF37]"
+                              value={phoneNumber}
+                              onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
+                              maxLength={8}
+                              required
+                              data-testid="input-phone"
+                            />
+                          </div>
+                          <Button 
+                            type="submit" 
+                            className="h-14 px-8 bg-[#C89D35] hover:bg-[#B0882A] text-white text-base font-bold rounded-lg transition-all shadow-md"
+                            disabled={loading || phoneNumber.length < 8}
+                            data-testid="button-phone-submit"
+                          >
+                            {loading ? <Loader2 className="animate-spin" /> : "Gå videre"}
+                          </Button>
+                        </form>
+                        <p className="text-[11px] text-stone-400 mt-3 leading-relaxed">
+                          Du blir sendt videre til et bestillingsskjema forhåndsutfylt med informasjon knyttet til ditt mobilnummer. Du bestiller ingenting ennå.
+                        </p>
+                      </motion.div>
+                    ) : (
+                      <motion.div 
+                        key="details"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        className="space-y-6"
+                      >
+                        <div className="flex items-center justify-between bg-stone-50 p-4 rounded-lg border border-stone-100">
+                          <span className="font-mono text-stone-900 font-medium tracking-wider">+47 {phoneNumber}</span>
+                          <button onClick={() => setStep("phone")} className="text-xs font-bold text-[#D4AF37] hover:underline uppercase tracking-wide">
+                            Endre
+                          </button>
                         </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs uppercase text-stone-500">Etternavn</Label>
-                          <Input defaultValue={formData.lastName} className="h-11 bg-white" />
-                        </div>
-                      </div>
 
-                      <div className="space-y-1.5">
-                        <Label className="text-xs uppercase text-stone-500">Adresse</Label>
-                        <Input defaultValue={formData.address} className="h-11 bg-white" />
-                      </div>
+                        <form onSubmit={handleOrderSubmit} className="space-y-4">
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-1.5">
+                              <Label className="text-xs uppercase text-stone-500">Fornavn</Label>
+                              <Input 
+                                value={formData.firstName} 
+                                onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
+                                className="h-11 bg-white" 
+                                required
+                                data-testid="input-firstname"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs uppercase text-stone-500">Etternavn</Label>
+                              <Input 
+                                value={formData.lastName} 
+                                onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
+                                className="h-11 bg-white" 
+                                required
+                                data-testid="input-lastname"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="grid grid-cols-3 gap-4">
-                        <div className="col-span-1 space-y-1.5">
-                          <Label className="text-xs uppercase text-stone-500">Postnr</Label>
-                          <Input defaultValue={formData.zipCode} className="h-11 bg-white" />
-                        </div>
-                        <div className="col-span-2 space-y-1.5">
-                          <Label className="text-xs uppercase text-stone-500">Poststed</Label>
-                          <Input defaultValue={formData.city} className="h-11 bg-white" />
-                        </div>
-                      </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs uppercase text-stone-500">Adresse</Label>
+                            <Input 
+                              value={formData.address} 
+                              onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
+                              className="h-11 bg-white" 
+                              required
+                              data-testid="input-address"
+                            />
+                          </div>
 
-                      <div className="space-y-1.5">
-                        <Label className="text-xs uppercase text-stone-500">E-post</Label>
-                        <Input type="email" defaultValue={formData.email} className="h-11 bg-white" />
-                      </div>
+                          <div className="grid grid-cols-3 gap-4">
+                            <div className="col-span-1 space-y-1.5">
+                              <Label className="text-xs uppercase text-stone-500">Postnr</Label>
+                              <Input 
+                                value={formData.zipCode} 
+                                onChange={(e) => setFormData(prev => ({ ...prev, zipCode: e.target.value }))}
+                                className="h-11 bg-white" 
+                                maxLength={4}
+                                required
+                                data-testid="input-zipcode"
+                              />
+                            </div>
+                            <div className="col-span-2 space-y-1.5">
+                              <Label className="text-xs uppercase text-stone-500">Poststed</Label>
+                              <Input 
+                                value={formData.city} 
+                                onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
+                                className="h-11 bg-white" 
+                                required
+                                data-testid="input-city"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="pt-2">
-                        {/* Vilkårstekst */}
-                        <div className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-4 max-h-32 overflow-y-auto">
-                          <p className="text-[10px] text-stone-500 leading-relaxed">
-                            Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!
-                          </p>
-                        </div>
+                          <div className="space-y-1.5">
+                            <Label className="text-xs uppercase text-stone-500">E-post</Label>
+                            <Input 
+                              type="email" 
+                              value={formData.email} 
+                              onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                              className="h-11 bg-white" 
+                              required
+                              data-testid="input-email"
+                            />
+                          </div>
 
-                        <div className="flex items-start gap-3 mb-6">
-                          <Checkbox id="terms" required className="mt-1 border-stone-300 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]" />
-                          <label htmlFor="terms" className="text-xs text-stone-500 leading-relaxed cursor-pointer">
-                            Jeg har lest og godtatt <a href="/vilkar" className="underline hover:text-[#D4AF37]">kjøpsbetingelsene</a>*, <a href="/integritetspolicy" className="underline hover:text-[#D4AF37]">integritetspolicyen</a>* og informasjon om <a href="/angrerett-retur" className="underline hover:text-[#D4AF37]">angrerett og retur</a>*.
-                          </label>
-                        </div>
+                          <div className="pt-2">
+                            {/* Vilkårstekst */}
+                            <div className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-4 max-h-32 overflow-y-auto">
+                              <p className="text-[10px] text-stone-500 leading-relaxed">
+                                Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!
+                              </p>
+                            </div>
 
-                        <Button className="w-full h-14 bg-[#1C1C1C] hover:bg-black text-white text-lg font-bold rounded-lg shadow-lg transition-all hover:scale-[1.01] flex justify-between px-8 items-center">
-                          <span>FULLFØR KJØP</span>
-                          <span>KR 228,-</span>
-                        </Button>
-                      </div>
-                    </form>
-                  </motion.div>
+                            <div className="flex items-start gap-3 mb-6">
+                              <Checkbox 
+                                id="terms" 
+                                checked={termsAccepted}
+                                onCheckedChange={(checked) => setTermsAccepted(checked === true)}
+                                className="mt-1 border-stone-300 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]" 
+                                data-testid="checkbox-terms"
+                              />
+                              <label htmlFor="terms" className="text-xs text-stone-500 leading-relaxed cursor-pointer">
+                                Jeg har lest og godtatt <a href="/vilkar" className="underline hover:text-[#D4AF37]" target="_blank">kjøpsbetingelsene</a>*, <a href="/integritetspolicy" className="underline hover:text-[#D4AF37]" target="_blank">integritetspolicyen</a>* og informasjon om <a href="/angrerett-retur" className="underline hover:text-[#D4AF37]" target="_blank">angrerett og retur</a>*.
+                              </label>
+                            </div>
+
+                            <Button 
+                              type="submit"
+                              className="w-full h-14 bg-[#1C1C1C] hover:bg-black text-white text-lg font-bold rounded-lg shadow-lg transition-all hover:scale-[1.01] flex justify-between px-8 items-center"
+                              disabled={submitting}
+                              data-testid="button-submit-order"
+                            >
+                              {submitting ? (
+                                <>
+                                  <span>Behandler...</span>
+                                  <Loader2 className="animate-spin" />
+                                </>
+                              ) : (
+                                <>
+                                  <span>FULLFØR KJØP</span>
+                                  <span>KR 228,-</span>
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </form>
+                      </motion.div>
+                    )}
+                  </>
                 )}
               </AnimatePresence>
 
-              <div className="flex items-center justify-between mt-10 pt-6 border-t border-stone-100">
-                <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
-                  <Truck size={14} />
-                  <span>Gratis Frakt</span>
+              {step !== "success" && (
+                <div className="flex items-center justify-between mt-10 pt-6 border-t border-stone-100">
+                  <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
+                    <Truck size={14} />
+                    <span>Frakt 49kr</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
+                    <RotateCcw size={14} />
+                    <span>14 Dagers Angrerett</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
+                    <ShieldCheck size={14} />
+                    <span>Trygg Betaling</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
-                  <RotateCcw size={14} />
-                  <span>14 Dagers Angrerett</span>
-                </div>
-                <div className="flex items-center gap-2 text-[10px] font-bold text-stone-400 uppercase tracking-wide">
-                  <ShieldCheck size={14} />
-                  <span>Trygg Betaling</span>
-                </div>
-              </div>
+              )}
 
             </div>
           </div>
