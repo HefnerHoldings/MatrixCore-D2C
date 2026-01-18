@@ -53,6 +53,6 @@ mockupState = "FULLSTACK"
 [userenv]
 
 [userenv.shared]
-ADMIN_USERNAME = "admin"
+ADMIN_USERNAME = "andre@hefnerholdings.com"
 ADMIN_PASSWORD = "royaltan2025"
 WOOCOMMERCE_PRODUCT_ID = "33"
