@@ -205,46 +205,49 @@ export default function BenefitsPage() {
                       whileInView={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.1, duration: 0.5 }}
                       viewport={{ once: true, margin: "-100px" }}
-                      className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-white to-stone-50/50 border border-stone-200/60 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_20px_50px_-12px_rgba(212,175,55,0.25)] hover:border-[#D4AF37]/40 transition-all duration-700"
+                      className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1C1C1C] via-[#252525] to-[#1C1C1C] border border-[#D4AF37]/20 shadow-[0_8px_32px_-8px_rgba(0,0,0,0.4)] hover:shadow-[0_20px_60px_-12px_rgba(212,175,55,0.3)] hover:border-[#D4AF37]/50 transition-all duration-700"
                     >
-                      {/* Premium gold accent line */}
-                      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                      {/* Decorative corner elements */}
+                      <div className="absolute top-0 left-0 w-12 h-12 border-t-2 border-l-2 border-[#D4AF37]/40 rounded-tl-2xl" />
+                      <div className="absolute top-0 right-0 w-12 h-12 border-t-2 border-r-2 border-[#D4AF37]/40 rounded-tr-2xl" />
+                      <div className="absolute bottom-0 left-0 w-12 h-12 border-b-2 border-l-2 border-[#D4AF37]/40 rounded-bl-2xl" />
+                      <div className="absolute bottom-0 right-0 w-12 h-12 border-b-2 border-r-2 border-[#D4AF37]/40 rounded-br-2xl" />
                       
-                      {/* Subtle corner glow on hover */}
-                      <div className="absolute -top-20 -right-20 w-40 h-40 bg-[#D4AF37]/10 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
+                      {/* Subtle gold gradient overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#D4AF37]/5 via-transparent to-[#D4AF37]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
                       
                       <div className="relative z-10 p-8 md:p-10">
                         <div className="flex flex-col md:flex-row gap-6 md:gap-8 items-start">
-                          {/* Icon Box - Refined */}
-                          <div className={`w-14 h-14 md:w-16 md:h-16 rounded-xl ${item.color} flex items-center justify-center shrink-0 shadow-lg group-hover:shadow-xl group-hover:scale-105 transition-all duration-500 ring-2 ring-white/50`}>
-                            <item.icon size={28} strokeWidth={1.5} />
+                          {/* Icon Box - Gold accent */}
+                          <div className="w-14 h-14 md:w-16 md:h-16 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 shadow-lg shadow-[#D4AF37]/20 group-hover:shadow-xl group-hover:shadow-[#D4AF37]/30 group-hover:scale-105 transition-all duration-500">
+                            <item.icon size={28} strokeWidth={1.5} className="text-[#1C1C1C]" />
                           </div>
                           
                           <div className="flex-1 min-w-0">
                             {/* Header row */}
                             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
                               <div>
-                                <h3 className="text-xl md:text-2xl font-bold text-[#1C1C1C] font-serif tracking-tight">{item.name}</h3>
+                                <h3 className="text-xl md:text-2xl font-bold text-white font-serif tracking-tight">{item.name}</h3>
                                 <p className="text-[#D4AF37] font-semibold text-sm mt-1">{item.benefit}</p>
                               </div>
-                              <span className="inline-flex items-center self-start px-3 py-1.5 rounded-lg bg-[#1C1C1C]/5 text-[10px] font-bold text-stone-600 uppercase tracking-wider border border-stone-200/50 group-hover:bg-[#D4AF37]/10 group-hover:text-[#1C1C1C] group-hover:border-[#D4AF37]/30 transition-all duration-300">
+                              <span className="inline-flex items-center self-start px-3 py-1.5 rounded-lg bg-[#D4AF37]/10 text-[10px] font-bold text-[#D4AF37] uppercase tracking-wider border border-[#D4AF37]/30 group-hover:bg-[#D4AF37]/20 transition-all duration-300">
                                 {item.source}
                               </span>
                             </div>
                             
-                            <p className="text-stone-600 leading-relaxed text-[15px] mb-5">
+                            <p className="text-stone-400 leading-relaxed text-[15px] mb-5">
                               {item.description}
                             </p>
 
-                            {/* EFSA claim box - Premium styling */}
-                            <div className="relative bg-gradient-to-r from-green-50/80 to-emerald-50/50 rounded-xl p-4 border border-green-200/50 group-hover:border-green-300/60 transition-colors">
+                            {/* EFSA claim box - Dark luxury styling */}
+                            <div className="relative bg-gradient-to-r from-[#D4AF37]/10 to-transparent rounded-xl p-4 border border-[#D4AF37]/20">
                               <div className="flex items-start gap-3">
-                                <div className="bg-gradient-to-br from-green-500 to-emerald-600 p-1.5 rounded-full shadow-sm">
-                                  <CheckCircle2 size={12} className="text-white" />
+                                <div className="bg-gradient-to-br from-[#D4AF37] to-[#B8963C] p-1.5 rounded-full shadow-sm">
+                                  <CheckCircle2 size={12} className="text-[#1C1C1C]" />
                                 </div>
                                 <div>
-                                  <span className="text-[10px] font-bold text-green-700/70 uppercase tracking-wider block mb-1">EFSA Godkjent Helsepåstand</span>
-                                  <p className="text-sm font-medium text-green-900/80 leading-relaxed">
+                                  <span className="text-[10px] font-bold text-[#D4AF37]/70 uppercase tracking-wider block mb-1">EFSA Godkjent Helsepåstand</span>
+                                  <p className="text-sm font-medium text-stone-300 leading-relaxed italic">
                                     "{item.efsa}"
                                   </p>
                                 </div>
@@ -326,37 +329,6 @@ export default function BenefitsPage() {
                 </div>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* SOCIAL PROOF BANNER */}
-        <section className="bg-[#1C1C1C] py-16 text-white text-center">
-          <div className="container mx-auto px-4">
-             <div className="flex flex-col items-center gap-4 mb-8">
-               <div className="flex gap-1 text-[#D4AF37]">
-                 {[1,2,3,4,5].map(i => <Star key={i} size={24} fill="currentColor" />)}
-               </div>
-               <h3 className="text-2xl font-serif">"Endelig et produkt som holder det det lover"</h3>
-             </div>
-             
-             <div className="grid grid-cols-2 md:grid-cols-4 gap-8 max-w-4xl mx-auto border-t border-white/10 pt-8">
-                <div className="text-center">
-                  <div className="text-3xl font-bold text-[#D4AF37] mb-1">4.8/5</div>
-                  <div className="text-xs text-gray-400 uppercase tracking-widest">Gjennomsnitt</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-3xl font-bold text-[#D4AF37] mb-1">15k+</div>
-                  <div className="text-xs text-gray-400 uppercase tracking-widest">Fornøyde kunder</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-3xl font-bold text-[#D4AF37] mb-1">100%</div>
-                  <div className="text-xs text-gray-400 uppercase tracking-widest">Fornøydgaranti</div>
-                </div>
-                <div className="text-center">
-                  <div className="text-3xl font-bold text-[#D4AF37] mb-1">24t</div>
-                  <div className="text-xs text-gray-400 uppercase tracking-widest">Levering</div>
-                </div>
-             </div>
           </div>
         </section>
 
