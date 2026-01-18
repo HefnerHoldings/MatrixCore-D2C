@@ -11,7 +11,7 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
   const isHome = location === '/';
-  const darkHeroPages = ['/slik-fungerer-det', '/ingredienser', '/bestill'];
+  const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/bestill'];
   const hasDarkHero = darkHeroPages.includes(location);
   const useDarkText = isScrolled || mobileMenuOpen || isHome || (!isHome && !hasDarkHero);
 
@@ -68,7 +68,7 @@ export function Header() {
         )}
       >
         <div className="container mx-auto px-4 flex justify-between items-center h-full">
-           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskprodusert kvalitet</span>
+           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskutviklet for kvalitet</span>
            <span className="flex items-center gap-2">
              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
              <span className="text-[#D4AF37]">Premium Ingredients</span> 
