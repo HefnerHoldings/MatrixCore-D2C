@@ -216,10 +216,11 @@ export default function Bestill() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.2 }}
-                className="bg-white rounded-2xl p-8 shadow-2xl shadow-black/20 relative overflow-hidden w-full max-w-md"
+                className="rounded-2xl p-8 shadow-2xl shadow-black/30 relative overflow-hidden w-full max-w-md border border-[#D4AF37]/20"
+                style={{ background: 'linear-gradient(145deg, #2A2520 0%, #1E1B18 100%)' }}
               >
               {/* Subtle gold accent at top */}
-              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
+              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent" />
               
               <AnimatePresence mode="wait">
                 {step === "phone" && (
@@ -229,26 +230,26 @@ export default function Bestill() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                   >
-                    <h2 className="text-2xl font-serif text-stone-900 mb-2 text-center">Fyll inn dine opplysninger</h2>
-                    <p className="text-stone-500 mb-6 text-center">Start med mobilnummeret ditt</p>
+                    <h2 className="text-2xl font-serif text-white mb-2 text-center">Fyll inn dine opplysninger</h2>
+                    <p className="text-stone-400 mb-6 text-center">Start med mobilnummeret ditt</p>
                     
                     <form onSubmit={handlePhoneSubmit} className="space-y-4">
                       <div>
-                        <Label htmlFor="phone" className="text-stone-700">Mobilnummer</Label>
+                        <Label htmlFor="phone" className="text-stone-300">Mobilnummer</Label>
                         <Input
                           id="phone"
                           type="tel"
                           placeholder="Skriv inn ditt mobilnummer"
                           value={phoneNumber}
                           onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
-                          className="h-14 text-lg mt-2"
+                          className="h-14 text-lg mt-2 bg-[#1C1C1C]/50 border-stone-600 text-white placeholder:text-stone-500"
                           data-testid="input-phone"
                         />
                       </div>
                       
                       <Button 
                         type="submit" 
-                        className="w-full h-14 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold text-lg rounded-full"
+                        className="w-full h-14 bg-gradient-to-r from-[#D4AF37] to-[#C9A24A] hover:from-[#C4A030] hover:to-[#B8903A] text-black font-bold text-lg rounded-full shadow-lg shadow-[#D4AF37]/20"
                         disabled={phoneNumber.length < 8 || loading}
                         data-testid="button-continue"
                       >
@@ -269,75 +270,75 @@ export default function Bestill() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                   >
-                    <h2 className="text-2xl font-serif text-stone-900 mb-2 text-center">Leveringsinformasjon</h2>
-                    <p className="text-stone-500 mb-6 text-center">Fyll ut adressen din</p>
+                    <h2 className="text-2xl font-serif text-white mb-2 text-center">Leveringsinformasjon</h2>
+                    <p className="text-stone-400 mb-6 text-center">Fyll ut adressen din</p>
                     
                     <form onSubmit={handleOrderSubmit} className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <Label htmlFor="firstName" className="text-stone-700">Fornavn</Label>
+                          <Label htmlFor="firstName" className="text-stone-300">Fornavn</Label>
                           <Input
                             id="firstName"
                             value={formData.firstName}
                             onChange={(e) => setFormData({...formData, firstName: e.target.value})}
-                            className="mt-1"
+                            className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                             data-testid="input-firstname"
                           />
                         </div>
                         <div>
-                          <Label htmlFor="lastName" className="text-stone-700">Etternavn</Label>
+                          <Label htmlFor="lastName" className="text-stone-300">Etternavn</Label>
                           <Input
                             id="lastName"
                             value={formData.lastName}
                             onChange={(e) => setFormData({...formData, lastName: e.target.value})}
-                            className="mt-1"
+                            className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                             data-testid="input-lastname"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <Label htmlFor="address" className="text-stone-700">Adresse</Label>
+                        <Label htmlFor="address" className="text-stone-300">Adresse</Label>
                         <Input
                           id="address"
                           value={formData.address}
                           onChange={(e) => setFormData({...formData, address: e.target.value})}
-                          className="mt-1"
+                          className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                           data-testid="input-address"
                         />
                       </div>
 
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <Label htmlFor="zipCode" className="text-stone-700">Postnummer</Label>
+                          <Label htmlFor="zipCode" className="text-stone-300">Postnummer</Label>
                           <Input
                             id="zipCode"
                             value={formData.zipCode}
                             onChange={(e) => setFormData({...formData, zipCode: e.target.value})}
-                            className="mt-1"
+                            className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                             data-testid="input-zipcode"
                           />
                         </div>
                         <div>
-                          <Label htmlFor="city" className="text-stone-700">Poststed</Label>
+                          <Label htmlFor="city" className="text-stone-300">Poststed</Label>
                           <Input
                             id="city"
                             value={formData.city}
                             onChange={(e) => setFormData({...formData, city: e.target.value})}
-                            className="mt-1"
+                            className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                             data-testid="input-city"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <Label htmlFor="email" className="text-stone-700">E-post</Label>
+                        <Label htmlFor="email" className="text-stone-300">E-post</Label>
                         <Input
                           id="email"
                           type="email"
                           value={formData.email}
                           onChange={(e) => setFormData({...formData, email: e.target.value})}
-                          className="mt-1"
+                          className="mt-1 bg-[#1C1C1C]/50 border-stone-600 text-white"
                           data-testid="input-email"
                         />
                       </div>
@@ -347,16 +348,17 @@ export default function Bestill() {
                           id="terms"
                           checked={termsAccepted}
                           onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
+                          className="border-stone-500 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]"
                           data-testid="checkbox-terms"
                         />
-                        <span className="text-sm text-stone-600 leading-tight">
+                        <span className="text-sm text-stone-400 leading-tight">
                           Jeg godtar <a href="/vilkar" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] hover:underline font-medium">vilkårene</a> og bekrefter at jeg starter et abonnement på 299,-/mnd etter introduksjonstilbudet.
                         </span>
                       </div>
 
                       <Button 
                         type="submit" 
-                        className="w-full h-14 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold text-lg rounded-full"
+                        className="w-full h-14 bg-gradient-to-r from-[#D4AF37] to-[#C9A24A] hover:from-[#C4A030] hover:to-[#B8903A] text-black font-bold text-lg rounded-full shadow-lg shadow-[#D4AF37]/20"
                         disabled={submitting}
                         data-testid="button-submit-order"
                       >
@@ -367,7 +369,7 @@ export default function Bestill() {
                         )}
                       </Button>
 
-                      <p className="text-xs text-stone-400 text-center">
+                      <p className="text-xs text-stone-500 text-center">
                         Første pakke 179,- + 49,- frakt. Deretter 299,-/mnd.
                       </p>
                     </form>
@@ -381,15 +383,15 @@ export default function Bestill() {
                     animate={{ opacity: 1, scale: 1 }}
                     className="text-center py-8"
                   >
-                    <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-6">
-                      <CheckCircle className="w-10 h-10 text-green-600" />
+                    <div className="w-20 h-20 rounded-full bg-[#D4AF37]/20 flex items-center justify-center mx-auto mb-6">
+                      <CheckCircle className="w-10 h-10 text-[#D4AF37]" />
                     </div>
-                    <h2 className="text-2xl font-serif text-stone-900 mb-2">Takk for din bestilling!</h2>
-                    <p className="text-stone-600 mb-6">
+                    <h2 className="text-2xl font-serif text-white mb-2">Takk for din bestilling!</h2>
+                    <p className="text-stone-400 mb-6">
                       Du vil motta en bekreftelse på e-post. Din Royal Tan sendes innen 1-2 virkedager.
                     </p>
                     <Link href="/">
-                      <Button variant="outline" className="rounded-full" data-testid="button-back-home">
+                      <Button variant="outline" className="rounded-full border-[#D4AF37]/50 text-[#D4AF37] hover:bg-[#D4AF37]/10" data-testid="button-back-home">
                         Tilbake til forsiden
                       </Button>
                     </Link>
