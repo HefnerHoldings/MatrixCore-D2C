@@ -101,6 +101,12 @@ function LoadingPage() {
 }
 
 import { useQuery } from "@tanstack/react-query";
+import { useAnalytics } from "@/hooks/useAnalytics";
+
+function AnalyticsWrapper({ children }: { children: React.ReactNode }) {
+  useAnalytics();
+  return <>{children}</>;
+}
 
 function useArticleExists(slug: string) {
   return useQuery({
@@ -131,7 +137,9 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
-        <Router />
+        <AnalyticsWrapper>
+          <Router />
+        </AnalyticsWrapper>
       </TooltipProvider>
     </QueryClientProvider>
   );

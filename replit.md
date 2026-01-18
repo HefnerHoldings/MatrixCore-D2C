@@ -12,6 +12,10 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-01-18**: Added complete analytics system with page views, sessions, and conversion tracking
+- **2026-01-18**: Built analytics admin tab with traffic sources, top pages, and conversion metrics
+- **2026-01-18**: Created blog platform at /historier with article and category pages
+- **2026-01-18**: Added client-side analytics hook (useAnalytics) for automatic page tracking
 - **2026-01-14**: Added complete keyword suggestion system with AI-powered keyword generation
 - **2026-01-14**: Implemented admin authentication with session-based security
 - **2026-01-14**: Protected all mutation endpoints (articles, categories, AI generation, keywords)
@@ -40,7 +44,7 @@ Preferred communication style: Simple, everyday language.
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema Location**: `shared/schema.ts`
 - **Migrations**: Drizzle Kit with `db:push` command
-- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions
+- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions, sessions, page_views, conversions, page_seo
 - **Session Storage**: memorystore for development
 
 ### Design System

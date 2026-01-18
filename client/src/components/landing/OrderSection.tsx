@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
+import { useConversionTracking } from "@/hooks/useAnalytics";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
@@ -23,6 +24,7 @@ export function OrderSection() {
     email: ""
   });
   const { toast } = useToast();
+  const { trackConversion } = useConversionTracking();
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +57,7 @@ export function OrderSection() {
     
     setLoading(false);
     setStep("details");
+    trackConversion("order_started", { phone: phoneNumber });
   };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
@@ -94,6 +97,7 @@ export function OrderSection() {
       const data = await response.json();
       
       if (data.success) {
+        trackConversion("subscription", { orderId: data.orderId }, data.orderId, 179);
         setStep("success");
       } else {
         toast({
