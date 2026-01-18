@@ -50,12 +50,12 @@ export default function Home() {
         <HowItWorks />
         <FeatureSpotlight />
         <Benefits />
-        <ImageCTA />
         <TrustTransition />
         <OrderSection />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
         <FAQ />
+        <ImageCTA />
       </main>
 
       <Footer />
