@@ -249,7 +249,7 @@ export function OrderSection() {
                               <Input 
                                 value={formData.firstName} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
-                                className="h-11 bg-white" 
+                                className="h-11 bg-white text-stone-900 border-stone-300" 
                                 required
                                 data-testid="input-firstname"
                               />
@@ -259,7 +259,7 @@ export function OrderSection() {
                               <Input 
                                 value={formData.lastName} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
-                                className="h-11 bg-white" 
+                                className="h-11 bg-white text-stone-900 border-stone-300" 
                                 required
                                 data-testid="input-lastname"
                               />
@@ -271,7 +271,7 @@ export function OrderSection() {
                             <Input 
                               value={formData.address} 
                               onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
-                              className="h-11 bg-white" 
+                              className="h-11 bg-white text-stone-900 border-stone-300" 
                               required
                               data-testid="input-address"
                             />
@@ -283,7 +283,7 @@ export function OrderSection() {
                               <Input 
                                 value={formData.zipCode} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, zipCode: e.target.value }))}
-                                className="h-11 bg-white" 
+                                className="h-11 bg-white text-stone-900 border-stone-300" 
                                 maxLength={4}
                                 required
                                 data-testid="input-zipcode"
@@ -294,7 +294,7 @@ export function OrderSection() {
                               <Input 
                                 value={formData.city} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
-                                className="h-11 bg-white" 
+                                className="h-11 bg-white text-stone-900 border-stone-300" 
                                 required
                                 data-testid="input-city"
                               />
@@ -307,7 +307,7 @@ export function OrderSection() {
                               type="email" 
                               value={formData.email} 
                               onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-                              className="h-11 bg-white" 
+                              className="h-11 bg-white text-stone-900 border-stone-300" 
                               required
                               data-testid="input-email"
                             />
