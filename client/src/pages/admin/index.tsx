@@ -868,6 +868,59 @@ function PagesTab() {
 
   const getPageSeo = (path: string) => pageSeoData.find(p => p.path === path);
 
+  const calculateSeoScore = (seo: PageSeo | undefined): { score: number; issues: string[] } => {
+    if (!seo) return { score: 0, issues: ["Ingen SEO-data definert"] };
+    
+    let score = 0;
+    const issues: string[] = [];
+
+    // Title check (30 points)
+    if (seo.metaTitle) {
+      const titleLen = seo.metaTitle.length;
+      if (titleLen >= 30 && titleLen <= 60) {
+        score += 30;
+      } else if (titleLen > 0) {
+        score += 15;
+        issues.push(titleLen < 30 ? "Tittel er for kort (under 30 tegn)" : "Tittel er for lang (over 60 tegn)");
+      }
+    } else {
+      issues.push("Mangler meta-tittel");
+    }
+
+    // Description check (30 points)
+    if (seo.metaDescription) {
+      const descLen = seo.metaDescription.length;
+      if (descLen >= 120 && descLen <= 160) {
+        score += 30;
+      } else if (descLen > 0) {
+        score += 15;
+        issues.push(descLen < 120 ? "Beskrivelse er for kort (under 120 tegn)" : "Beskrivelse er for lang (over 160 tegn)");
+      }
+    } else {
+      issues.push("Mangler meta-beskrivelse");
+    }
+
+    // Keywords check (20 points)
+    if (seo.keywords && seo.keywords.length > 5) {
+      score += 20;
+    } else {
+      issues.push("Mangler eller for få nøkkelord");
+    }
+
+    // Has seoScore from backend (20 points - bonus for additional analysis)
+    if (seo.seoScore && seo.seoScore > 0) {
+      score += Math.min(20, Math.round(seo.seoScore * 0.2));
+    }
+
+    return { score: Math.min(100, score), issues };
+  };
+
+  const getScoreColor = (score: number) => {
+    if (score >= 80) return "text-green-600 bg-green-100";
+    if (score >= 50) return "text-yellow-600 bg-yellow-100";
+    return "text-red-600 bg-red-100";
+  };
+
   const startEditing = (page: StaticPage) => {
     const existing = getPageSeo(page.path);
     setFormData({
@@ -910,6 +963,7 @@ function PagesTab() {
           {STATIC_PAGES.map(page => {
             const seo = getPageSeo(page.path);
             const isEditing = editingPage === page.path;
+            const { score, issues } = calculateSeoScore(seo);
 
             return (
               <div key={page.path} className="bg-white rounded-xl p-6 shadow-sm">
@@ -917,6 +971,9 @@ function PagesTab() {
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-1">
                       <h3 className="font-medium text-[#1C1C1C]">{page.name}</h3>
+                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${getScoreColor(score)}`}>
+                        SEO: {score}%
+                      </span>
                       <a
                         href={page.path}
                         target="_blank"
@@ -927,6 +984,18 @@ function PagesTab() {
                       </a>
                     </div>
                     <p className="text-sm text-stone-500">{page.path}</p>
+                    {issues.length > 0 && !isEditing && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {issues.slice(0, 2).map((issue, idx) => (
+                          <span key={idx} className="text-xs px-2 py-0.5 bg-amber-50 text-amber-700 rounded">
+                            {issue}
+                          </span>
+                        ))}
+                        {issues.length > 2 && (
+                          <span className="text-xs text-stone-400">+{issues.length - 2} problemer</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   
                   {!isEditing && (
