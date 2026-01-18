@@ -205,39 +205,49 @@ export default function BenefitsPage() {
                       whileInView={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.1, duration: 0.5 }}
                       viewport={{ once: true, margin: "-100px" }}
-                      className="group bg-white p-8 md:p-10 rounded-xl shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
+                      className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-white to-stone-50/50 border border-stone-200/60 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_20px_50px_-12px_rgba(212,175,55,0.25)] hover:border-[#D4AF37]/40 transition-all duration-700"
                     >
+                      {/* Premium gold accent line */}
+                      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37]/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                       
-                      <div className="relative z-10 flex flex-col md:flex-row gap-8 items-start">
-                        {/* Icon Box */}
-                        <div className={`w-16 h-16 rounded-2xl ${item.color} flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500 shadow-inner backdrop-blur-sm`}>
-                          <item.icon size={32} />
-                        </div>
-                        
-                        <div className="flex-1">
-                          <div className="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-2">
-                            <h3 className="text-2xl font-bold text-[#1C1C1C] font-serif">{item.name}</h3>
-                            <span className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-[10px] font-bold text-stone-500 uppercase tracking-wider group-hover:bg-white group-hover:shadow-sm transition-all">
-                              {item.source}
-                            </span>
+                      {/* Subtle corner glow on hover */}
+                      <div className="absolute -top-20 -right-20 w-40 h-40 bg-[#D4AF37]/10 rounded-full blur-3xl opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
+                      
+                      <div className="relative z-10 p-8 md:p-10">
+                        <div className="flex flex-col md:flex-row gap-6 md:gap-8 items-start">
+                          {/* Icon Box - Refined */}
+                          <div className={`w-14 h-14 md:w-16 md:h-16 rounded-xl ${item.color} flex items-center justify-center shrink-0 shadow-lg group-hover:shadow-xl group-hover:scale-105 transition-all duration-500 ring-2 ring-white/50`}>
+                            <item.icon size={28} strokeWidth={1.5} />
                           </div>
                           
-                          <p className="text-[#D4AF37] font-bold mb-3 text-sm uppercase tracking-wide">{item.benefit}</p>
-                          
-                          <p className="text-stone-600 leading-relaxed mb-6">
-                            {item.description}
-                          </p>
-
-                          <div className="bg-stone-50/50 backdrop-blur-sm rounded-xl p-4 border border-stone-100 group-hover:bg-white/80 transition-colors">
-                            <div className="flex items-start gap-3">
-                              <div className="bg-green-100 p-1 rounded-full mt-0.5">
-                                <CheckCircle2 size={12} className="text-green-600" />
-                              </div>
+                          <div className="flex-1 min-w-0">
+                            {/* Header row */}
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
                               <div>
-                                <span className="text-[10px] font-bold text-stone-400 uppercase block mb-0.5">Offisiell helsepåstand (EFSA)</span>
-                                <p className="text-xs font-medium text-stone-700 italic">
-                                  "{item.efsa}"
-                                </p>
+                                <h3 className="text-xl md:text-2xl font-bold text-[#1C1C1C] font-serif tracking-tight">{item.name}</h3>
+                                <p className="text-[#D4AF37] font-semibold text-sm mt-1">{item.benefit}</p>
+                              </div>
+                              <span className="inline-flex items-center self-start px-3 py-1.5 rounded-lg bg-[#1C1C1C]/5 text-[10px] font-bold text-stone-600 uppercase tracking-wider border border-stone-200/50 group-hover:bg-[#D4AF37]/10 group-hover:text-[#1C1C1C] group-hover:border-[#D4AF37]/30 transition-all duration-300">
+                                {item.source}
+                              </span>
+                            </div>
+                            
+                            <p className="text-stone-600 leading-relaxed text-[15px] mb-5">
+                              {item.description}
+                            </p>
+
+                            {/* EFSA claim box - Premium styling */}
+                            <div className="relative bg-gradient-to-r from-green-50/80 to-emerald-50/50 rounded-xl p-4 border border-green-200/50 group-hover:border-green-300/60 transition-colors">
+                              <div className="flex items-start gap-3">
+                                <div className="bg-gradient-to-br from-green-500 to-emerald-600 p-1.5 rounded-full shadow-sm">
+                                  <CheckCircle2 size={12} className="text-white" />
+                                </div>
+                                <div>
+                                  <span className="text-[10px] font-bold text-green-700/70 uppercase tracking-wider block mb-1">EFSA Godkjent Helsepåstand</span>
+                                  <p className="text-sm font-medium text-green-900/80 leading-relaxed">
+                                    "{item.efsa}"
+                                  </p>
+                                </div>
                               </div>
                             </div>
                           </div>
