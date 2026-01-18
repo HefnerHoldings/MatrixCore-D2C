@@ -3,6 +3,9 @@ const CONSUMER_KEY = process.env.WOOCOMMERCE_CONSUMER_KEY;
 const CONSUMER_SECRET = process.env.WOOCOMMERCE_CONSUMER_SECRET;
 const SUBSCRIPTION_PRODUCT_ID = parseInt(process.env.WOOCOMMERCE_PRODUCT_ID || "0");
 
+const NROP_API_KEY = process.env.NROP_API_KEY;
+const NROP_PASSWORD = process.env.NROP_PASSWORD;
+
 interface WooCustomer {
   id: number;
   email: string;
@@ -71,21 +74,106 @@ export async function lookupCustomerByPhone(phone: string): Promise<{
     if (normalizedPhone.length < 8) {
       return { found: false, error: "Ugyldig telefonnummer" };
     }
-    
+
+    if (NROP_API_KEY && NROP_PASSWORD) {
+      const nropResult = await lookupWithNROP(normalizedPhone);
+      if (nropResult.found) {
+        return nropResult;
+      }
+    }
+
+    const wooResult = await lookupInWooCommerce(normalizedPhone);
+    return wooResult;
+  } catch (error) {
+    console.error("Error looking up customer:", error);
+    return { found: false, error: "Kunne ikke slå opp kunde" };
+  }
+}
+
+async function lookupWithNROP(phone: string): Promise<{
+  found: boolean;
+  customer?: {
+    firstName: string;
+    lastName: string;
+    address: string;
+    zipCode: string;
+    city: string;
+    email: string;
+  };
+  error?: string;
+}> {
+  try {
+    if (!NROP_API_KEY || !NROP_PASSWORD) {
+      return { found: false };
+    }
+
+    const credentials = Buffer.from(`${NROP_API_KEY}:${NROP_PASSWORD}`).toString("base64");
+    const phoneE164 = encodeURIComponent(`+47${phone}`);
+
+    const response = await fetch(`https://api.nrop.no/nrop/${phoneE164}`, {
+      headers: {
+        "Authorization": `Basic ${credentials}`,
+        "Accept-Version": "1.2",
+      },
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        return { found: false };
+      }
+      throw new Error(`NROP API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (data.firstName || data.lastName || data.address) {
+      return {
+        found: true,
+        customer: {
+          firstName: data.firstName || "",
+          lastName: data.lastName || "",
+          address: data.address || "",
+          zipCode: data.postalCode || "",
+          city: data.city || "",
+          email: "",
+        },
+      };
+    }
+
+    return { found: false };
+  } catch (error) {
+    console.error("NROP lookup error:", error);
+    return { found: false };
+  }
+}
+
+async function lookupInWooCommerce(phone: string): Promise<{
+  found: boolean;
+  customer?: {
+    firstName: string;
+    lastName: string;
+    address: string;
+    zipCode: string;
+    city: string;
+    email: string;
+  };
+  error?: string;
+}> {
+  try {
     let page = 1;
     const perPage = 100;
     let matchingCustomer: WooCustomer | undefined;
     
-    while (!matchingCustomer && page <= 10) {
+    while (!matchingCustomer && page <= 5) {
       const customers: WooCustomer[] = await wooFetch(`/customers?per_page=${perPage}&page=${page}`);
       
       if (customers.length === 0) break;
       
       matchingCustomer = customers.find(customer => {
         const billingPhone = customer.billing?.phone?.replace(/\D/g, "") || "";
-        return billingPhone === normalizedPhone || 
-               billingPhone.endsWith(normalizedPhone) || 
-               normalizedPhone.endsWith(billingPhone);
+        return billingPhone === phone || 
+               billingPhone.endsWith(phone) || 
+               phone.endsWith(billingPhone);
       });
       
       if (customers.length < perPage) break;
@@ -108,8 +196,8 @@ export async function lookupCustomerByPhone(phone: string): Promise<{
 
     return { found: false };
   } catch (error) {
-    console.error("Error looking up customer:", error);
-    return { found: false, error: "Kunne ikke slå opp kunde" };
+    console.error("WooCommerce lookup error:", error);
+    return { found: false };
   }
 }
 
