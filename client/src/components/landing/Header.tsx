@@ -12,7 +12,7 @@ export function Header() {
   const [location, setLocation] = useLocation();
   const isHome = location === '/';
   const hasDarkHero = location === '/slik-fungerer-det';
-  const useDarkText = isScrolled || mobileMenuOpen || (!isHome && !hasDarkHero);
+  const useDarkText = isScrolled || mobileMenuOpen || isHome || (!isHome && !hasDarkHero);
 
   useEffect(() => {
     const handleScroll = () => {
