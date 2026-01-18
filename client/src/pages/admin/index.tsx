@@ -20,7 +20,10 @@ import {
   Globe,
   MousePointerClick,
   Users,
-  ArrowUpRight
+  ArrowUpRight,
+  FileCode,
+  Save,
+  ExternalLink
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,7 +91,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages";
 
 interface KeywordSuggestion {
   id: string;
@@ -563,6 +566,254 @@ function KeywordsTab() {
   );
 }
 
+interface PageSeo {
+  id: string;
+  path: string;
+  title: string | null;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  keywords: string | null;
+  seoScore: number | null;
+  lastAnalyzed: string | null;
+  issues: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StaticPage {
+  path: string;
+  name: string;
+  description: string;
+}
+
+const STATIC_PAGES: StaticPage[] = [
+  { path: "/", name: "Forside", description: "Hovedlandingsside" },
+  { path: "/fordeler", name: "Fordeler", description: "Ingredienser og fordeler" },
+  { path: "/slik-fungerer-det", name: "Slik fungerer det", description: "Brukerveiledning og vitenskap" },
+  { path: "/teknologi", name: "Teknologi", description: "Vårt absorpsjonssystem" },
+  { path: "/ingredienser", name: "Ingredienser", description: "Full ingrediensliste" },
+  { path: "/maksimal-opptak", name: "Maksimal opptak", description: "High-absorption side" },
+  { path: "/bestill", name: "Bestill", description: "Bestillingsskjema" },
+  { path: "/historier", name: "Historier", description: "Kundehistorier oversikt" },
+  { path: "/historier/marianne", name: "Mariannes historie", description: "Kundecase: Marianne" },
+  { path: "/historier/lene", name: "Lenes historie", description: "Kundecase: Lene Angelica" },
+  { path: "/support", name: "Kundeservice", description: "FAQ og support" },
+  { path: "/vilkar", name: "Vilkår", description: "Kjøpsvilkår" },
+  { path: "/integritetspolicy", name: "Personvern", description: "Personvernerklæring" },
+  { path: "/angrerett-retur", name: "Angrerett", description: "Retur og angrerett" },
+];
+
+function PagesTab() {
+  const queryClient = useQueryClient();
+  const [editingPage, setEditingPage] = useState<string | null>(null);
+  const [formData, setFormData] = useState({
+    metaTitle: "",
+    metaDescription: "",
+    keywords: "",
+  });
+
+  const { data: pageSeoData = [], isLoading } = useQuery<PageSeo[]>({
+    queryKey: ["page-seo"],
+    queryFn: async () => {
+      const res = await fetch("/api/seo");
+      return res.json();
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: { path: string; metaTitle: string; metaDescription: string; keywords: string }) => {
+      const res = await fetch("/api/seo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["page-seo"] });
+      setEditingPage(null);
+    },
+  });
+
+  const getPageSeo = (path: string) => pageSeoData.find(p => p.path === path);
+
+  const startEditing = (page: StaticPage) => {
+    const existing = getPageSeo(page.path);
+    setFormData({
+      metaTitle: existing?.metaTitle || "",
+      metaDescription: existing?.metaDescription || "",
+      keywords: existing?.keywords || "",
+    });
+    setEditingPage(page.path);
+  };
+
+  const handleSave = () => {
+    if (!editingPage) return;
+    saveMutation.mutate({
+      path: editingPage,
+      metaTitle: formData.metaTitle,
+      metaDescription: formData.metaDescription,
+      keywords: formData.keywords,
+    });
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
+      <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2">Sider</h2>
+      <p className="text-stone-500 mb-8">Rediger SEO-metadata for statiske sider</p>
+
+      {isLoading ? (
+        <div className="space-y-4">
+          {[1, 2, 3].map(i => (
+            <div key={i} className="bg-white rounded-xl p-6 shadow-sm animate-pulse">
+              <div className="h-5 bg-stone-200 rounded w-1/4 mb-3" />
+              <div className="h-4 bg-stone-200 rounded w-1/2" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {STATIC_PAGES.map(page => {
+            const seo = getPageSeo(page.path);
+            const isEditing = editingPage === page.path;
+
+            return (
+              <div key={page.path} className="bg-white rounded-xl p-6 shadow-sm">
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-3 mb-1">
+                      <h3 className="font-medium text-[#1C1C1C]">{page.name}</h3>
+                      <a
+                        href={page.path}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[#D4AF37] hover:text-[#C4A030] transition-colors"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    </div>
+                    <p className="text-sm text-stone-500">{page.path}</p>
+                  </div>
+                  
+                  {!isEditing && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => startEditing(page)}
+                      className="gap-2"
+                      data-testid={`button-edit-page-${page.path.replace(/\//g, "-")}`}
+                    >
+                      <Edit size={14} />
+                      Rediger SEO
+                    </Button>
+                  )}
+                </div>
+
+                {isEditing ? (
+                  <div className="space-y-4 pt-4 border-t border-stone-100">
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">
+                        Meta-tittel
+                      </label>
+                      <Input
+                        value={formData.metaTitle}
+                        onChange={(e) => setFormData(prev => ({ ...prev, metaTitle: e.target.value }))}
+                        placeholder="Sidetittel for søkemotorer (50-60 tegn)"
+                        data-testid="input-page-meta-title"
+                      />
+                      <p className="text-xs text-stone-400 mt-1">
+                        {formData.metaTitle.length}/60 tegn
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">
+                        Meta-beskrivelse
+                      </label>
+                      <Textarea
+                        value={formData.metaDescription}
+                        onChange={(e) => setFormData(prev => ({ ...prev, metaDescription: e.target.value }))}
+                        placeholder="Beskrivelse for søkeresultater (150-160 tegn)"
+                        rows={3}
+                        data-testid="input-page-meta-description"
+                      />
+                      <p className="text-xs text-stone-400 mt-1">
+                        {formData.metaDescription.length}/160 tegn
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">
+                        Søkeord
+                      </label>
+                      <Input
+                        value={formData.keywords}
+                        onChange={(e) => setFormData(prev => ({ ...prev, keywords: e.target.value }))}
+                        placeholder="Kommaseparerte søkeord"
+                        data-testid="input-page-keywords"
+                      />
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                      <Button
+                        onClick={handleSave}
+                        disabled={saveMutation.isPending}
+                        className="bg-[#D4AF37] hover:bg-[#C4A030] text-black gap-2"
+                        data-testid="button-save-page-seo"
+                      >
+                        <Save size={14} />
+                        {saveMutation.isPending ? "Lagrer..." : "Lagre"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => setEditingPage(null)}
+                        data-testid="button-cancel-edit"
+                      >
+                        Avbryt
+                      </Button>
+                    </div>
+                  </div>
+                ) : seo ? (
+                  <div className="space-y-2 text-sm">
+                    {seo.metaTitle && (
+                      <div>
+                        <span className="text-stone-400">Tittel:</span>{" "}
+                        <span className="text-stone-700">{seo.metaTitle}</span>
+                      </div>
+                    )}
+                    {seo.metaDescription && (
+                      <div>
+                        <span className="text-stone-400">Beskrivelse:</span>{" "}
+                        <span className="text-stone-600 line-clamp-2">{seo.metaDescription}</span>
+                      </div>
+                    )}
+                    {seo.keywords && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {seo.keywords.split(",").slice(0, 5).map((kw, i) => (
+                          <span key={i} className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded text-xs">
+                            {kw.trim()}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-stone-400 italic">
+                    Ingen SEO-metadata definert - bruker standardverdier
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -742,6 +993,7 @@ export default function AdminDashboard() {
     { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
     { id: "analytics" as const, label: "Analyse", icon: BarChart3 },
     { id: "articles" as const, label: "Artikler", icon: FileText },
+    { id: "pages" as const, label: "Sider", icon: FileCode },
     { id: "generate" as const, label: "Generer", icon: Sparkles },
     { id: "keywords" as const, label: "Søkeord", icon: Search },
     { id: "categories" as const, label: "Kategorier", icon: Tag },
@@ -1095,6 +1347,10 @@ export default function AdminDashboard() {
 
           {activeTab === "analytics" && (
             <AnalyticsTab />
+          )}
+
+          {activeTab === "pages" && (
+            <PagesTab />
           )}
 
           {activeTab === "categories" && (
