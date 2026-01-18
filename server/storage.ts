@@ -8,7 +8,8 @@ import {
   type Session, type InsertSession, sessions,
   type PageView, type InsertPageView, pageViews,
   type Conversion, type InsertConversion, conversions,
-  type PageSeo, type InsertPageSeo, pageSeo
+  type PageSeo, type InsertPageSeo, pageSeo,
+  type Order, type InsertOrder, orders
 } from "@shared/schema";
 
 export interface IStorage {
@@ -65,6 +66,12 @@ export interface IStorage {
   getPageSeo(path: string): Promise<PageSeo | undefined>;
   getAllPageSeo(): Promise<PageSeo[]>;
   upsertPageSeo(seo: InsertPageSeo): Promise<PageSeo>;
+  
+  // Orders
+  createOrder(order: InsertOrder): Promise<Order>;
+  getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
+  getOrderById(id: string): Promise<Order | undefined>;
+  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -411,6 +418,35 @@ export class DatabaseStorage implements IStorage {
     }
     const [newSeo] = await db.insert(pageSeo).values(seo).returning();
     return newSeo;
+  }
+
+  // Orders
+  async createOrder(order: InsertOrder): Promise<Order> {
+    const [newOrder] = await db.insert(orders).values(order).returning();
+    return newOrder;
+  }
+
+  async getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]> {
+    const conditions = [];
+    if (options?.startDate) {
+      conditions.push(gte(orders.createdAt, options.startDate));
+    }
+    
+    const query = db.select().from(orders);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
+    }
+    return query.orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getOrderById(id: string): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.id, id));
+    return order;
+  }
+
+  async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
+    return updated;
   }
 }
 
