@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, FlaskConical } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import heroImage from "@assets/generated_images/premium_gold_molecules_dark_background.png";
+import heroImage from "@assets/generated_images/premium_supplements_with_science_elements.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
