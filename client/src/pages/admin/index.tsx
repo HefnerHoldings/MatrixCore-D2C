@@ -27,7 +27,13 @@ import {
   ShoppingCart,
   Mail,
   Phone,
-  MapPin
+  MapPin,
+  DollarSign,
+  AlertTriangle,
+  RefreshCw,
+  X,
+  Target,
+  Zap
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -117,8 +123,40 @@ interface AnalyticsOverview {
   topPages: { url: string; count: number }[];
 }
 
+interface FunnelStats {
+  landing: number;
+  productView: number;
+  checkoutStart: number;
+  checkoutComplete: number;
+  dropOffRates: { step: string; rate: number }[];
+}
+
+interface OrderStats {
+  totalOrders: number;
+  completedOrders: number;
+  failedOrders: number;
+  totalRevenue: number;
+  averageOrderValue: number;
+  ordersBySource: { source: string; count: number; revenue: number }[];
+  ordersByStatus: { status: string; count: number }[];
+}
+
+interface AiRecommendation {
+  id: string;
+  section: string;
+  type: string;
+  priority: string;
+  title: string;
+  description: string;
+  actionType: string | null;
+  impact: string | null;
+  status: string;
+  createdAt: string;
+}
+
 function AnalyticsTab() {
   const [days, setDays] = useState(30);
+  const queryClient = useQueryClient();
 
   const { data: overview, isLoading } = useQuery<AnalyticsOverview>({
     queryKey: ["analytics-overview", days],
@@ -128,8 +166,59 @@ function AnalyticsTab() {
     },
   });
 
+  const { data: funnelStats } = useQuery<FunnelStats>({
+    queryKey: ["funnel-stats", days],
+    queryFn: async () => {
+      const res = await fetch(`/api/analytics/funnel?days=${days}`);
+      return res.json();
+    },
+  });
+
+  const { data: orderStats } = useQuery<OrderStats>({
+    queryKey: ["order-stats", days],
+    queryFn: async () => {
+      const res = await fetch(`/api/orders/stats?days=${days}`);
+      return res.json();
+    },
+  });
+
+  const { data: recommendations = [] } = useQuery<AiRecommendation[]>({
+    queryKey: ["ai-recommendations", "dashboard"],
+    queryFn: async () => {
+      const res = await fetch("/api/ai-recommendations?section=dashboard");
+      return res.json();
+    },
+  });
+
+  const generateRecsMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/ai/generate-recommendations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ section: "dashboard" }),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ai-recommendations"] });
+    },
+  });
+
+  const dismissRecMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await fetch(`/api/ai-recommendations/${id}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ai-recommendations"] });
+    },
+  });
+
   const formatNumber = (num: number) => {
     return num.toLocaleString("nb-NO");
+  };
+
+  const formatCurrency = (num: number) => {
+    return num.toLocaleString("nb-NO") + " kr";
   };
 
   return (
@@ -292,6 +381,132 @@ function AnalyticsTab() {
                 <p className="text-stone-500 text-sm">Ingen sidevisningsdata ennå.</p>
               )}
             </div>
+          </div>
+
+          {/* Conversion Funnel */}
+          <div className="mt-8 bg-white rounded-xl p-6 shadow-sm">
+            <h3 className="font-medium text-[#1C1C1C] mb-6 flex items-center gap-2">
+              <TrendingUp size={18} className="text-[#D4AF37]" />
+              Konverteringstrakt
+            </h3>
+            {funnelStats ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-4 gap-4">
+                  {[
+                    { label: "Landinger", value: funnelStats.landing, color: "bg-blue-500" },
+                    { label: "Produktvisninger", value: funnelStats.productView, color: "bg-indigo-500" },
+                    { label: "Startet bestilling", value: funnelStats.checkoutStart, color: "bg-purple-500" },
+                    { label: "Fullført", value: funnelStats.checkoutComplete, color: "bg-green-500" },
+                  ].map((step, idx) => (
+                    <div key={idx} className="text-center">
+                      <div className={`mx-auto w-16 h-16 ${step.color} rounded-full flex items-center justify-center mb-2`}>
+                        <span className="text-white font-bold text-lg">{step.value}</span>
+                      </div>
+                      <p className="text-sm text-stone-600">{step.label}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-center gap-2 mt-4">
+                  {funnelStats.dropOffRates.map((drop, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <span className="text-xs text-stone-500">{drop.step}</span>
+                      <span className={`text-xs font-medium px-2 py-0.5 rounded ${drop.rate > 50 ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+                        -{drop.rate}%
+                      </span>
+                      {idx < funnelStats.dropOffRates.length - 1 && <span className="text-stone-300">→</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-stone-500 text-sm text-center py-8">Ingen trakt-data ennå. Data samles automatisk når besøkende navigerer på siden.</p>
+            )}
+          </div>
+
+          {/* Order KPIs */}
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-6">
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Totale ordre</span>
+                <ShoppingCart size={20} className="text-[#D4AF37]" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]">{orderStats?.totalOrders || 0}</p>
+              <p className="text-xs text-green-600 mt-1">{orderStats?.completedOrders || 0} fullført</p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Omsetning</span>
+                <DollarSign size={20} className="text-green-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Snitt ordreverdi (AOV)</span>
+                <BarChart3 size={20} className="text-purple-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]">{formatCurrency(orderStats?.averageOrderValue || 0)}</p>
+            </div>
+
+            <div className="bg-white rounded-xl p-6 shadow-sm">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-stone-500 text-sm">Feilede ordre</span>
+                <AlertTriangle size={20} className="text-red-500" />
+              </div>
+              <p className="text-3xl font-bold text-[#1C1C1C]">{orderStats?.failedOrders || 0}</p>
+            </div>
+          </div>
+
+          {/* AI Recommendations */}
+          <div className="mt-8 bg-gradient-to-r from-amber-50 to-yellow-50 rounded-xl p-6 border border-amber-200">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                <Sparkles size={18} className="text-[#D4AF37]" />
+                AI-anbefalinger
+              </h3>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => generateRecsMutation.mutate()}
+                disabled={generateRecsMutation.isPending}
+                className="gap-2"
+                data-testid="button-generate-recs"
+              >
+                <RefreshCw size={14} className={generateRecsMutation.isPending ? "animate-spin" : ""} />
+                Analyser på nytt
+              </Button>
+            </div>
+            {recommendations.length > 0 ? (
+              <div className="space-y-3">
+                {recommendations.slice(0, 3).map((rec) => (
+                  <div key={rec.id} className="bg-white rounded-lg p-4 flex items-start justify-between gap-4">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className={`px-2 py-0.5 text-xs rounded ${
+                          rec.priority === "high" ? "bg-red-100 text-red-700" : 
+                          rec.priority === "medium" ? "bg-yellow-100 text-yellow-700" : 
+                          "bg-stone-100 text-stone-600"
+                        }`}>{rec.priority === "high" ? "Høy" : rec.priority === "medium" ? "Medium" : "Lav"}</span>
+                        <span className="text-xs text-stone-500 uppercase">{rec.type}</span>
+                      </div>
+                      <p className="font-medium text-[#1C1C1C]">{rec.title}</p>
+                      <p className="text-sm text-stone-600 mt-1">{rec.description}</p>
+                    </div>
+                    <button
+                      onClick={() => dismissRecMutation.mutate(rec.id)}
+                      className="text-stone-400 hover:text-stone-600"
+                      title="Avvis"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-stone-500 text-sm text-center py-4">Ingen anbefalinger for øyeblikket. Klikk "Analyser på nytt" for å generere forslag.</p>
+            )}
           </div>
         </>
       )}
