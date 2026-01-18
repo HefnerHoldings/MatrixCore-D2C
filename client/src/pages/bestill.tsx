@@ -10,7 +10,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check } from "luci
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import productImage from "@assets/HWO_RT_flaske_og_boks_jpg_1768358433221.jpg";
+import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 
 export default function Bestill() {
   const [step, setStep] = useState<"phone" | "details" | "success">("phone");
