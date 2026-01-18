@@ -73,7 +73,7 @@ export function Header() {
              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
              <span className="text-[#D4AF37]">Premium Ingredients</span> 
              <span className="text-white/60">—</span>
-             <span className="text-white/80">Gratis frakt på alle ordre over 500,-</span>
+             <span className="text-white/80">Resultater på 3-6 uker</span>
            </span>
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">100% Fornøydgaranti</span>
         </div>
