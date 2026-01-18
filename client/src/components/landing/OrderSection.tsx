@@ -76,11 +76,7 @@ export function OrderSection() {
                  <div className="absolute inset-0 bg-white/40 backdrop-blur-[2px]" />
                </div>
 
-               <img 
-                 src={productBoxImage} 
-                 alt="Royal Tan Package" 
-                 className="w-full max-w-[400px] h-auto object-contain hover:scale-[1.02] transition-transform duration-700 relative z-10 drop-shadow-2xl"
-               />
+               
             </div>
 
             {/* Right Side - Content & Form */}
