@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
 import { motion } from "framer-motion";
-import { ArrowRight, Sparkles, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
+import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
@@ -51,15 +51,6 @@ export function Hero() {
       <div className="container mx-auto px-4 relative z-10">
         {/* Header Section */}
         <div className="text-center mb-10">
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 text-primary border border-primary/30 mb-6"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span className="text-sm font-bold tracking-widest uppercase">Over 50 000 fornøyde kunder</span>
-          </motion.div>
-          
           <motion.h1 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
