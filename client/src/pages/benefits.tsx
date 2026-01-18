@@ -212,9 +212,9 @@ export default function BenefitsPage() {
                          <img 
                            src={item.bgImage} 
                            alt="" 
-                           className="w-full h-full object-cover opacity-[0.03] group-hover:opacity-[0.08] transition-opacity duration-700 scale-110 group-hover:scale-100"
+                           className="w-full h-full object-cover opacity-20 group-hover:opacity-30 transition-opacity duration-700 scale-110 group-hover:scale-100"
                          />
-                         <div className="absolute inset-0 bg-gradient-to-l from-white/90 via-white/80 to-white/95" />
+                         <div className="absolute inset-0 bg-gradient-to-l from-white/70 via-white/60 to-white/80" />
                       </div>
 
                       {/* Hover Gradient Background */}
