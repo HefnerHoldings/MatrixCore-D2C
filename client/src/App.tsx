@@ -8,9 +8,9 @@ import Home from "@/pages/home";
 import BenefitsPage from "@/pages/benefits";
 import HowItWorksPage from "@/pages/how-it-works";
 import SupportPage from "@/pages/support";
-import StoriesPage from "@/pages/stories";
-import CaseStudyPage from "@/pages/case-study";
-import StoryLenePage from "@/pages/story-lene";
+import HistorierPage from "@/pages/historier";
+import ArtikkelPage from "@/pages/artikkel";
+import KategoriPage from "@/pages/kategori";
 import Logos from "@/pages/logos";
 import AdminDashboard from "@/pages/admin/index";
 import ArticlePage from "@/pages/article";
@@ -28,8 +28,6 @@ const STATIC_ROUTES = [
   "/slik-fungerer-det",
   "/support",
   "/historier",
-  "/historier/marianne",
-  "/historier/lene",
   "/logos",
   "/admin",
   "/teknologi",
@@ -47,9 +45,9 @@ function Router() {
       <Route path="/fordeler" component={BenefitsPage} />
       <Route path="/slik-fungerer-det" component={HowItWorksPage} />
       <Route path="/support" component={SupportPage} />
-      <Route path="/historier" component={StoriesPage} />
-      <Route path="/historier/marianne" component={CaseStudyPage} />
-      <Route path="/historier/lene" component={StoryLenePage} />
+      <Route path="/historier" component={HistorierPage} />
+      <Route path="/artikkel/:slug" component={ArtikkelPage} />
+      <Route path="/kategori/:slug" component={KategoriPage} />
       <Route path="/logos" component={Logos} />
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/teknologi" component={TeknologiPage} />

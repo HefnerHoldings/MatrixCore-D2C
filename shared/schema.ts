@@ -80,3 +80,97 @@ export const insertKeywordSuggestionSchema = createInsertSchema(keywordSuggestio
 
 export type InsertKeywordSuggestion = z.infer<typeof insertKeywordSuggestionSchema>;
 export type KeywordSuggestion = typeof keywordSuggestions.$inferSelect;
+
+// Analytics: Sessions for tracking user journeys
+export const sessions = pgTable("sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  referrer: text("referrer"),
+  landingPage: text("landing_page"),
+  device: text("device"),
+  browser: text("browser"),
+  country: text("country"),
+  firstSeen: timestamp("first_seen").defaultNow().notNull(),
+  lastSeen: timestamp("last_seen").defaultNow().notNull(),
+});
+
+export const insertSessionSchema = createInsertSchema(sessions).omit({
+  id: true,
+  firstSeen: true,
+  lastSeen: true,
+});
+
+export type InsertSession = z.infer<typeof insertSessionSchema>;
+export type Session = typeof sessions.$inferSelect;
+
+// Analytics: Page views
+export const pageViews = pgTable("page_views", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").references(() => sessions.id),
+  visitorId: text("visitor_id").notNull(),
+  url: text("url").notNull(),
+  title: text("title"),
+  referrer: text("referrer"),
+  duration: integer("duration"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPageViewSchema = createInsertSchema(pageViews).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPageView = z.infer<typeof insertPageViewSchema>;
+export type PageView = typeof pageViews.$inferSelect;
+
+// Analytics: Conversions (orders linked to sessions)
+export const conversions = pgTable("conversions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").references(() => sessions.id),
+  visitorId: text("visitor_id").notNull(),
+  orderId: text("order_id"),
+  value: integer("value"),
+  currency: text("currency").default("NOK"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  landingPage: text("landing_page"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertConversionSchema = createInsertSchema(conversions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertConversion = z.infer<typeof insertConversionSchema>;
+export type Conversion = typeof conversions.$inferSelect;
+
+// SEO: Page meta information and scores
+export const pageSeo = pgTable("page_seo", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  path: text("path").notNull().unique(),
+  title: text("title"),
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  keywords: text("keywords"),
+  seoScore: integer("seo_score"),
+  lastAnalyzed: timestamp("last_analyzed"),
+  issues: text("issues"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPageSeoSchema = createInsertSchema(pageSeo).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertPageSeo = z.infer<typeof insertPageSeoSchema>;
+export type PageSeo = typeof pageSeo.$inferSelect;
