@@ -35,7 +35,7 @@ export function Hero() {
           </motion.div>
           
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-serif leading-[1.1] text-primary mb-6 max-w-4xl mx-auto drop-shadow-lg">
-            <span className="block text-foreground text-3xl md:text-4xl font-normal mb-2">Slik får du</span>
+            <span className="block text-foreground text-3xl md:text-4xl font-normal mb-2">Slik får du den</span>
             den gylne sommergløden<br/>
             <span className="text-foreground text-2xl md:text-3xl font-light italic">– hele året</span>
           </h1>
