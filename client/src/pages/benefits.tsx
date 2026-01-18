@@ -205,7 +205,7 @@ export default function BenefitsPage() {
                       whileInView={{ opacity: 1, y: 0 }}
                       transition={{ delay: 0.1, duration: 0.5 }}
                       viewport={{ once: true, margin: "-100px" }}
-                      className="group bg-white p-8 md:p-10 rounded-[2rem] shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
+                      className="group bg-white p-8 md:p-10 rounded-xl shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
                     >
                       
                       <div className="relative z-10 flex flex-col md:flex-row gap-8 items-start">
