@@ -181,16 +181,23 @@ export function OrderSection() {
                       </div>
 
                       <div className="pt-2">
+                        {/* Vilkårstekst */}
+                        <div className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-4 max-h-32 overflow-y-auto">
+                          <p className="text-[10px] text-stone-500 leading-relaxed">
+                            Jeg bekrefter at jeg er over 18 år, og har lest og godtatt kjøpsbetingelsene, integritetspolicyen og informasjon om angrerett og retur. Bestill Royal Tan med 40% rabatt for 30 dagers forbruk, kun kr 179,- pluss frakt 49kr, totalt kr 228. Selges som abonnement uten bindingstid. Etter velkomsttilbudet vil jeg motta tre måneders forbruk hver tredje måned frem til oppsigelse for kun kr 299,- per måned (kr 897,- pluss frakt 49kr, totalt kr 946,- hver tredje måned). For å si opp abonnementet må du kontakte kundeservice innen 14 dager etter fakturadato. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering. Vi er tilgjengelige for deg!
+                          </p>
+                        </div>
+
                         <div className="flex items-start gap-3 mb-6">
                           <Checkbox id="terms" required className="mt-1 border-stone-300 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]" />
                           <label htmlFor="terms" className="text-xs text-stone-500 leading-relaxed cursor-pointer">
-                            Jeg aksepterer <a href="#" className="underline hover:text-[#D4AF37]">vilkårene</a>. Bestiller abonnement på Royal Tan til kr 179,- (40% rabatt). Deretter nye forsendelser hver 4. måned, ingen bindingstid.
+                            Jeg har lest og godtatt <a href="/vilkar" className="underline hover:text-[#D4AF37]">kjøpsbetingelsene</a>*, <a href="/integritetspolicy" className="underline hover:text-[#D4AF37]">integritetspolicyen</a>* og informasjon om <a href="/angrerett-retur" className="underline hover:text-[#D4AF37]">angrerett og retur</a>*.
                           </label>
                         </div>
 
                         <Button className="w-full h-14 bg-[#1C1C1C] hover:bg-black text-white text-lg font-bold rounded-lg shadow-lg transition-all hover:scale-[1.01] flex justify-between px-8 items-center">
                           <span>FULLFØR KJØP</span>
-                          <span>KR 179,-</span>
+                          <span>KR 228,-</span>
                         </Button>
                       </div>
                     </form>
