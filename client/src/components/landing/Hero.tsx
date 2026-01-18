@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { BuyModal } from "./BuyModal";
 import { motion } from "framer-motion";
-import { ArrowRight, Sparkles, Sun, Zap, Droplets, Gem } from "lucide-react";
+import { ArrowRight, Sparkles, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
@@ -40,14 +40,13 @@ export function Hero() {
           muted 
           playsInline
           className="absolute inset-0 w-full h-full object-cover scale-110"
-          style={{ playbackRate: 0.5 }}
           ref={(el) => { if (el) el.playbackRate = 0.5; }}
         >
           <source src={heroVideo} type="video/mp4" />
         </video>
       </div>
-      {/* Overlay for readability */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white/60 via-white/50 to-white/70 z-0" />
+      {/* Overlay for readability - stronger at top */}
+      <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-white/60 to-white/75 z-0" />
       
       {/* Background Decor */}
       <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-b from-primary/5 to-transparent z-0 rounded-bl-[200px]" />
@@ -56,7 +55,7 @@ export function Hero() {
       
       <div className="container mx-auto px-4 relative z-10">
         {/* Header Section */}
-        <div className="text-center mb-12">
+        <div className="text-center mb-10">
           <motion.div 
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -70,39 +69,41 @@ export function Hero() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            className="text-4xl md:text-6xl font-serif leading-[1.1] text-primary mb-4 max-w-3xl mx-auto"
+            className="text-4xl md:text-6xl font-serif leading-[1.1] text-primary mb-4 max-w-3xl mx-auto drop-shadow-sm"
           >
-            <span className="block text-[#1C1C1C] text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
+            <span className="block text-stone-800 text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
             Solbrun Sommerglød
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="text-lg text-stone-500 max-w-xl mx-auto"
+            className="text-lg text-stone-600 max-w-xl mx-auto"
           >
             Royal Tan kombinerer 21 potente virkestoffer for å gi deg en dypere farge og sunnere hud.
           </motion.p>
         </div>
 
         {/* Product with Benefits Layout */}
-        <div className="relative max-w-6xl mx-auto mb-12">
-          <div className="flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-4">
+        <div className="relative max-w-6xl mx-auto mb-10">
+          <div className="flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-8">
             
-            {/* Left Benefits */}
+            {/* Left Benefits - vertical on mobile */}
             <motion.div 
               initial={{ opacity: 0, x: -30 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className="flex flex-row lg:flex-col gap-6 lg:gap-8 order-2 lg:order-1"
+              className="flex flex-col gap-5 lg:gap-10 order-2 lg:order-1"
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
-                <div key={idx} className="flex flex-col items-center lg:items-end text-center lg:text-right max-w-[180px]">
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-3 text-primary">
-                    <benefit.icon size={24} />
+                <div key={idx} className="flex items-center lg:flex-col lg:items-end gap-4 lg:gap-0 text-left lg:text-right max-w-[220px]">
+                  <div className="w-14 h-14 rounded-xl bg-white/80 shadow-lg flex items-center justify-center lg:mb-3 text-primary shrink-0">
+                    <benefit.icon size={26} />
                   </div>
-                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                  <p className="text-xs text-stone-500 leading-relaxed">{benefit.description}</p>
+                  <div>
+                    <h3 className="font-bold text-stone-800 text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                    <p className="text-sm text-stone-600 leading-snug">{benefit.description}</p>
+                  </div>
                 </div>
               ))}
             </motion.div>
@@ -112,63 +113,73 @@ export function Hero() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.2 }}
-              className="relative z-10 w-full max-w-sm lg:max-w-md order-1 lg:order-2"
+              className="relative z-10 w-full max-w-xs lg:max-w-sm order-1 lg:order-2"
             >
               <div className="absolute inset-0 bg-gradient-to-t from-primary/20 to-transparent rounded-full blur-3xl opacity-50" />
               <img 
                 src={mobileBottleImage} 
                 alt="Royal Tan Bottle" 
-                className="object-contain w-full h-auto max-h-[400px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
+                className="object-contain w-full h-auto max-h-[350px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
               />
               <img 
                 src={bottleImage} 
                 alt="Royal Tan Bottle and Box" 
-                className="object-contain w-full h-auto max-h-[450px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
+                className="object-contain w-full h-auto max-h-[400px] drop-shadow-[0_20px_50px_rgba(184,134,11,0.3)] hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
               />
             </motion.div>
 
-            {/* Right Benefits */}
+            {/* Right Benefits - vertical on mobile */}
             <motion.div 
               initial={{ opacity: 0, x: 30 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.3 }}
-              className="flex flex-row lg:flex-col gap-6 lg:gap-8 order-3"
+              className="flex flex-col gap-5 lg:gap-10 order-3"
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
-                <div key={idx} className="flex flex-col items-center lg:items-start text-center lg:text-left max-w-[180px]">
-                  <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mb-3 text-primary">
-                    <benefit.icon size={24} />
+                <div key={idx} className="flex items-center lg:flex-col lg:items-start gap-4 lg:gap-0 text-left max-w-[220px]">
+                  <div className="w-14 h-14 rounded-xl bg-white/80 shadow-lg flex items-center justify-center lg:mb-3 text-primary shrink-0">
+                    <benefit.icon size={26} />
                   </div>
-                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                  <p className="text-xs text-stone-500 leading-relaxed">{benefit.description}</p>
+                  <div>
+                    <h3 className="font-bold text-stone-800 text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                    <p className="text-sm text-stone-600 leading-snug">{benefit.description}</p>
+                  </div>
                 </div>
               ))}
             </motion.div>
           </div>
         </div>
 
-        {/* CTA Buttons */}
+        {/* CTA Section */}
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
-          className="flex flex-col sm:flex-row gap-4 items-center justify-center"
+          className="flex flex-col items-center justify-center"
         >
           <BuyModal>
-            <Button size="lg" className="bg-[#1C1C1C] hover:bg-black text-white font-medium h-14 px-8 text-lg rounded-full shadow-xl transition-all duration-300 w-full sm:w-auto">
+            <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-semibold h-16 px-10 text-lg rounded-full shadow-[0_0_30px_rgba(212,175,55,0.4)] hover:shadow-[0_0_40px_rgba(212,175,55,0.6)] transition-all duration-300 mb-4">
               Bestill prøvepakke - 40% rabatt
               <ArrowRight className="ml-2 w-5 h-5" />
             </Button>
           </BuyModal>
-
-          <Button 
-            size="lg" 
-            variant="outline"
-            className="border-stone-300 text-[#1C1C1C] hover:bg-stone-100 font-medium h-14 px-8 text-lg rounded-full transition-all duration-300 w-full sm:w-auto"
+          
+          {/* Trust badge */}
+          <div className="flex items-center gap-4 text-stone-600 text-sm">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-green-600" />
+              <span>30 dagers åpent kjøp</span>
+            </div>
+            <span className="text-stone-300">|</span>
+            <span>Gratis frakt over 499,-</span>
+          </div>
+          
+          <button 
+            className="mt-6 text-stone-500 hover:text-stone-700 text-sm underline underline-offset-4 transition-colors"
             onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })}
           >
             Les mer om ingrediensene
-          </Button>
+          </button>
         </motion.div>
       </div>
     </section>
