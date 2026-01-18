@@ -12,7 +12,6 @@ import { StickyCTA } from "@/components/landing/StickyCTA";
 import { ComparisonTable } from "@/components/landing/ComparisonTable";
 import { ImageCTA } from "@/components/landing/ImageCTA";
 import { LifestyleCTA } from "@/components/landing/LifestyleCTA";
-import { DailyRoutineCTA } from "@/components/landing/DailyRoutineCTA";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { motion, useScroll, useSpring } from "framer-motion";
 import { SEOHead } from "@/components/SEOHead";
@@ -49,7 +48,6 @@ export default function Home() {
         <TrustBar />
         <div id="comparison"><ComparisonTable /></div>
         <HowItWorks />
-        <DailyRoutineCTA />
         <FeatureSpotlight />
         <RoutineSpotlight />
         <Benefits />
