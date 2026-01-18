@@ -11,7 +11,8 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
   const isHome = location === '/';
-  const hasDarkHero = location === '/slik-fungerer-det';
+  const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/bestill'];
+  const hasDarkHero = darkHeroPages.includes(location);
   const useDarkText = isScrolled || mobileMenuOpen || isHome || (!isHome && !hasDarkHero);
 
   useEffect(() => {
