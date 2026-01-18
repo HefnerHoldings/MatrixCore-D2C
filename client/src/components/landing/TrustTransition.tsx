@@ -19,7 +19,7 @@ export function TrustTransition() {
           </p>
         </motion.div>
 
-        <div className="grid md:grid-cols-3 gap-8 mb-14">
+        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-14">
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -44,8 +44,8 @@ export function TrustTransition() {
             <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
               <RotateCcw className="w-6 h-6 text-[#D4AF37]" />
             </div>
-            <div className="text-xl font-bold text-stone-900 mb-1">14 dagers full angrerett</div>
-            <div className="text-stone-500 text-sm">Ikke fornøyd? Du får pengene tilbake – uten spørsmål eller diskusjon.</div>
+            <div className="text-lg font-bold text-stone-900 mb-1">14 dagers angrerett</div>
+            <div className="text-stone-500 text-sm">Ikke fornøyd? Pengene tilbake uten spørsmål.</div>
           </motion.div>
           
           <motion.div 
@@ -60,6 +60,20 @@ export function TrustTransition() {
             </div>
             <div className="text-3xl font-bold text-stone-900 mb-1">7 år</div>
             <div className="text-stone-500 text-sm">Erfaring på det norske markedet</div>
+          </motion.div>
+          
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.3 }}
+            className="text-center bg-stone-50 rounded-xl p-6 border border-stone-100"
+          >
+            <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
+              <Shield className="w-6 h-6 text-[#D4AF37]" />
+            </div>
+            <div className="text-lg font-bold text-stone-900 mb-1">EU-godkjent kvalitet</div>
+            <div className="text-stone-500 text-sm">Produsert i EU etter strenge kvalitetskrav og EFSA-godkjente ingredienser.</div>
           </motion.div>
         </div>
 
