@@ -12,6 +12,11 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-01-18**: Added Content Studio with Media Library and Rich Text Editor
+- **2026-01-18**: Implemented Object Storage integration for media file uploads (images/videos)
+- **2026-01-18**: Created media assets database table with metadata storage
+- **2026-01-18**: Added structured data (JSON-LD) support for SEO/LLM optimization
+- **2026-01-18**: Built TipTap-based WYSIWYG editor with formatting toolbar
 - **2026-01-18**: Added complete analytics system with page views, sessions, and conversion tracking
 - **2026-01-18**: Built analytics admin tab with traffic sources, top pages, and conversion metrics
 - **2026-01-18**: Created blog platform at /historier with article and category pages
@@ -44,7 +49,7 @@ Preferred communication style: Simple, everyday language.
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema Location**: `shared/schema.ts`
 - **Migrations**: Drizzle Kit with `db:push` command
-- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions, sessions, page_views, conversions, page_seo
+- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions, sessions, page_views, conversions, page_seo, orders, keyword_rankings, funnel_events, ai_recommendations, article_seo_analysis, media_assets, structured_data
 - **Session Storage**: memorystore for development
 
 ### Design System
@@ -68,8 +73,12 @@ Preferred communication style: Simple, everyday language.
 - **Categories** (`/:kategorinavn`): Category listing pages
 
 ### Admin Panel Features
-- **Dashboard**: Article statistics and overview
+- **Dashboard**: Article statistics and overview with AI recommendations
+- **Analytics**: Traffic sources, page views, conversion tracking
+- **Orders**: Order pipeline with WooCommerce integration
 - **Articles**: Full CRUD with publish/schedule functionality
+- **Media Library**: Image/video upload with Object Storage, alt-text editing
+- **Pages**: SEO management for static pages
 - **AI Generator**: Claude-powered article generation (short/medium/long)
 - **Keywords**: AI keyword suggestions with save/use tracking
 - **Categories**: Category management for content organization

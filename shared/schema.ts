@@ -306,3 +306,57 @@ export const insertArticleSeoAnalysisSchema = createInsertSchema(articleSeoAnaly
 
 export type InsertArticleSeoAnalysis = z.infer<typeof insertArticleSeoAnalysisSchema>;
 export type ArticleSeoAnalysis = typeof articleSeoAnalysis.$inferSelect;
+
+// Media Assets: Store uploaded images and videos
+export const mediaAssets = pgTable("media_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(), // 'image', 'video'
+  filename: text("filename").notNull(),
+  originalName: text("original_name"),
+  mimeType: text("mime_type"),
+  size: integer("size"),
+  objectPath: text("object_path").notNull(), // Path in object storage
+  url: text("url"), // Public URL if available
+  altText: text("alt_text"),
+  title: text("title"),
+  description: text("description"),
+  width: integer("width"),
+  height: integer("height"),
+  duration: integer("duration"), // For videos, in seconds
+  thumbnailPath: text("thumbnail_path"), // For videos
+  tags: text("tags"), // Comma-separated tags
+  aiGenerated: boolean("ai_generated").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertMediaAssetSchema = createInsertSchema(mediaAssets).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertMediaAsset = z.infer<typeof insertMediaAssetSchema>;
+export type MediaAsset = typeof mediaAssets.$inferSelect;
+
+// Structured Data: JSON-LD schemas for SEO/LLM
+export const structuredData = pgTable("structured_data", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  pageType: text("page_type").notNull(), // 'article', 'product', 'faq', 'howto', 'organization'
+  pagePath: text("page_path"),
+  articleId: varchar("article_id").references(() => articles.id),
+  schemaType: text("schema_type").notNull(), // 'Article', 'Product', 'FAQPage', 'HowTo', etc.
+  jsonLd: text("json_ld").notNull(), // The actual JSON-LD content
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertStructuredDataSchema = createInsertSchema(structuredData).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertStructuredData = z.infer<typeof insertStructuredDataSchema>;
+export type StructuredData = typeof structuredData.$inferSelect;
