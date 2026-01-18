@@ -125,11 +125,9 @@ export default function Bestill() {
         keywords="bestill royal tan, kjøp betakaroten, bestill betakaroten tilskudd"
         canonicalPath="/bestill"
       />
-      
       <Header />
-      
       <main className="pt-24 pb-16">
-        <div className="container mx-auto px-4 max-w-5xl">
+        <div className="container mx-auto px-4 max-w-5xl mt-[42px] mb-[42px]">
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             {/* Left: Product Info */}
             <motion.div
@@ -380,7 +378,6 @@ export default function Bestill() {
           </div>
         </div>
       </main>
-      
       <Footer />
     </div>
   );
