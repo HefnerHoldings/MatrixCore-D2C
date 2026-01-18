@@ -40,12 +40,14 @@ export function Hero() {
           muted 
           playsInline
           className="absolute inset-0 w-full h-full object-cover scale-110"
+          style={{ playbackRate: 0.5 }}
+          ref={(el) => { if (el) el.playbackRate = 0.5; }}
         >
           <source src={heroVideo} type="video/mp4" />
         </video>
       </div>
       {/* Overlay for readability */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white/85 via-white/75 to-white/90 z-0" />
+      <div className="absolute inset-0 bg-gradient-to-b from-white/60 via-white/50 to-white/70 z-0" />
       
       {/* Background Decor */}
       <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-b from-primary/5 to-transparent z-0 rounded-bl-[200px]" />
