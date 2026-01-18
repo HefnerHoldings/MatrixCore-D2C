@@ -83,7 +83,8 @@ export function TrustTransition() {
               </div>
               <div>
                 <h4 className="font-semibold text-stone-900 mb-1">Ingen bindingstid</h4>
-                <p className="text-stone-500 text-sm">Du har full kontroll. Si opp eller pause når du vil.</p>
+                <p className="text-stone-500 text-sm">Du har full kontroll. Si opp eller pause etter avtale.
+</p>
               </div>
             </div>
             
