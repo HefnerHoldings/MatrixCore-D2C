@@ -23,13 +23,13 @@ export default function Teknologi() {
       <main>
         {/* Hero */}
         <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 text-white overflow-hidden">
-          <div 
-            className="absolute inset-0 z-0"
-            style={{
-              backgroundImage: `url(${heroImage})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'top center',
-            }}
+          <video 
+            className="absolute inset-0 w-full h-full object-cover z-0"
+            src={heroVideo}
+            autoPlay
+            muted
+            loop
+            playsInline
           />
           <div className="absolute inset-0 bg-gradient-to-b from-[#0D0D0D]/70 via-[#1C1C1C]/60 to-[#1C1C1C]/90 z-10" />
           <div className="container mx-auto px-4 max-w-4xl relative z-20">
