@@ -128,7 +128,7 @@ export default function Bestill() {
       />
       <Header />
       <main className="pt-32 pb-16">
-        <div className="container mx-auto px-4 max-w-5xl">
+        <div className="container mx-auto px-4 max-w-5xl mt-[21px] mb-[21px]">
           {/* Header with Product Image on Right */}
           <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center mb-16">
             {/* Left: Text Content */}
