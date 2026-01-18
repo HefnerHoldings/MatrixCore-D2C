@@ -203,12 +203,6 @@ export default function StoryLenePage() {
             <p className="text-stone-600 mb-8 max-w-xl mx-auto">
               Gjør som Lene Angelica – bestill din første pakke i dag og få 40% velkomstrabatt.
             </p>
-            <button 
-              onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
-              className="bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-[#D4AF37] hover:shadow-xl transition-all inline-flex items-center gap-2"
-            >
-              Ja, jeg vil prøve <ArrowRight size={20} />
-            </button>
             <p className="mt-4 text-xs text-stone-400">14 dagers angrerett • Ingen bindingstid • Levering 2-4 dager</p>
           </div>
         </section>
