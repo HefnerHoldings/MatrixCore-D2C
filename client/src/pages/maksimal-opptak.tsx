@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Zap, Check, ChevronDown, Beaker, Atom, Sparkles, Shield } from "lucide-react";
 import { Link } from "wouter";
 import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
-import heroBgImage from "@assets/generated_images/golden_molecular_absorption_background.png";
+import heroBgImage from "@assets/generated_images/subtle_golden_light_rays_luxury.png";
 
 export default function MaksimalOpptakPage() {
   return (
@@ -23,14 +23,14 @@ export default function MaksimalOpptakPage() {
       <main className="pt-32">
         {/* Hero Section */}
         <section className="relative bg-gradient-to-b from-[#1C1C1C] to-[#2A2A2A] text-white py-20 md:py-32 overflow-hidden">
-          <div className="absolute inset-0 opacity-30">
+          <div className="absolute inset-0 opacity-25">
             <img 
               src={heroBgImage} 
               alt="" 
               className="w-full h-full object-cover"
             />
           </div>
-          <div className="absolute inset-0 bg-gradient-to-br from-[#1C1C1C] via-transparent to-[#1C1C1C]/80" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/60 via-transparent to-[#1C1C1C]/70" />
           
           <div className="container mx-auto px-4 relative z-10">
             <Link href="/" className="inline-flex items-center gap-2 text-stone-400 hover:text-white mb-8 transition-colors">
