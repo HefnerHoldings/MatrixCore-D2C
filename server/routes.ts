@@ -378,12 +378,39 @@ export async function registerRoutes(
         return res.status(400).json({ error: firstError?.message || "Ugyldig data" });
       }
 
+      // Extract UTM and session data from request body
+      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId } = req.body;
+
       const result = await createSubscriptionOrder(parsed.data);
+
+      // Save order locally for tracking regardless of WooCommerce result
+      const localOrder = await storage.createOrder({
+        wooOrderId: result.success ? result.orderId?.toString() : null,
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        email: parsed.data.email,
+        phone: parsed.data.phone,
+        address: parsed.data.address,
+        zipCode: parsed.data.zipCode,
+        city: parsed.data.city,
+        orderValue: 179, // Intro price in NOK
+        status: result.success ? "completed" : "failed",
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+        utmTerm: utmTerm || null,
+        utmContent: utmContent || null,
+        referrer: referrer || null,
+        landingPage: landingPage || null,
+        sessionId: sessionId || null,
+        visitorId: visitorId || null,
+      });
 
       if (result.success) {
         res.json({
           success: true,
           orderId: result.orderId,
+          localOrderId: localOrder.id,
           message: "Ordre opprettet! Du vil motta en bekreftelse på e-post fra royaltan.no.",
         });
       } else {
@@ -392,6 +419,36 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Order creation error:", error);
       res.status(500).json({ error: "Kunne ikke opprette ordre. Prøv igjen senere." });
+    }
+  });
+
+  // Orders - Get all (admin only)
+  app.get("/api/orders", requireAdmin, async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 100;
+      const days = parseInt(req.query.days as string) || 90;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+      
+      const orderList = await storage.getOrders({ limit, startDate });
+      res.json(orderList);
+    } catch (error) {
+      console.error("Orders fetch error:", error);
+      res.status(500).json({ error: "Could not fetch orders" });
+    }
+  });
+
+  // Orders - Get single order (admin only)
+  app.get("/api/orders/:id", requireAdmin, async (req, res) => {
+    try {
+      const order = await storage.getOrderById(req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      res.json(order);
+    } catch (error) {
+      console.error("Order fetch error:", error);
+      res.status(500).json({ error: "Could not fetch order" });
     }
   });
 
