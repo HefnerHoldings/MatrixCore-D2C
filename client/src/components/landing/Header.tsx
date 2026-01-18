@@ -75,7 +75,7 @@ export function Header() {
              <span className="text-white/60">—</span>
              <span className="text-white/80">Resultater på 3-6 uker</span>
            </span>
-           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">100% Fornøydgaranti</span>
+           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">21 aktive ingredienser</span>
         </div>
       </div>
       {/* Main Navbar */}
