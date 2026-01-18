@@ -194,33 +194,30 @@ export default function Bestill() {
               </div>
             </motion.div>
 
-            {/* Right: Product Image */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.1 }}
-              className="relative flex justify-center lg:justify-end"
-            >
-              <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-[100px] scale-75" />
-              <img 
-                src={productImage} 
-                alt="Royal Tan produkt" 
-                className="relative z-10 w-full max-w-sm lg:max-w-md drop-shadow-2xl"
-              />
-            </motion.div>
-          </div>
+            {/* Right: Product Image + Form stacked */}
+            <div className="flex flex-col items-center lg:items-end gap-8">
+              {/* Product Image */}
+              <motion.div
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.1 }}
+                className="relative flex justify-center"
+              >
+                <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-[100px] scale-75" />
+                <img 
+                  src={productImage} 
+                  alt="Royal Tan produkt" 
+                  className="relative z-10 w-full max-w-xs lg:max-w-sm drop-shadow-2xl"
+                />
+              </motion.div>
 
-          <div className="grid lg:grid-cols-2 gap-12 items-start">
-            {/* Left: Empty space or additional info */}
-            <div className="hidden lg:block" />
-
-            {/* Right: Order Form */}
-            <motion.div
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-white rounded-2xl p-8 shadow-2xl shadow-black/20 relative overflow-hidden"
-            >
+              {/* Order Form */}
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.2 }}
+                className="bg-white rounded-2xl p-8 shadow-2xl shadow-black/20 relative overflow-hidden w-full max-w-md"
+              >
               {/* Subtle gold accent at top */}
               <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
               
@@ -400,6 +397,7 @@ export default function Bestill() {
                 )}
               </AnimatePresence>
             </motion.div>
+            </div>
           </div>
         </div>
       </main>
