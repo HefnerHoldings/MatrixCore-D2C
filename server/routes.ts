@@ -590,5 +590,322 @@ export async function registerRoutes(
     }
   });
 
+  // Funnel Events - Track funnel step (public)
+  app.post("/api/analytics/funnel", async (req, res) => {
+    try {
+      const { step, visitorId, sessionId, page, utmSource, utmMedium, utmCampaign } = req.body;
+      if (!step || !visitorId) {
+        return res.status(400).json({ error: "Step and visitorId required" });
+      }
+      const event = await storage.createFunnelEvent({
+        step,
+        visitorId,
+        sessionId: sessionId || null,
+        page: page || null,
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+      });
+      res.json({ success: true, eventId: event.id });
+    } catch (error) {
+      console.error("Funnel tracking error:", error);
+      res.status(500).json({ error: "Could not track funnel event" });
+    }
+  });
+
+  // Funnel Stats (admin only)
+  app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const stats = await storage.getFunnelStats(days);
+      res.json(stats);
+    } catch (error) {
+      console.error("Funnel stats error:", error);
+      res.status(500).json({ error: "Could not get funnel stats" });
+    }
+  });
+
+  // Order Stats (admin only)
+  app.get("/api/orders/stats", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const stats = await storage.getOrderStats(days);
+      res.json(stats);
+    } catch (error) {
+      console.error("Order stats error:", error);
+      res.status(500).json({ error: "Could not get order stats" });
+    }
+  });
+
+  // Keyword Rankings
+  app.get("/api/keyword-rankings", requireAdmin, async (req, res) => {
+    try {
+      const rankings = await storage.getKeywordRankings();
+      res.json(rankings);
+    } catch (error) {
+      console.error("Keyword rankings error:", error);
+      res.status(500).json({ error: "Could not get keyword rankings" });
+    }
+  });
+
+  app.post("/api/keyword-rankings", requireAdmin, async (req, res) => {
+    try {
+      const ranking = await storage.createKeywordRanking(req.body);
+      res.json(ranking);
+    } catch (error) {
+      console.error("Create keyword ranking error:", error);
+      res.status(500).json({ error: "Could not create keyword ranking" });
+    }
+  });
+
+  // AI Recommendations
+  app.get("/api/ai-recommendations", requireAdmin, async (req, res) => {
+    try {
+      const section = req.query.section as string | undefined;
+      const recs = await storage.getAiRecommendations(section);
+      res.json(recs);
+    } catch (error) {
+      console.error("AI recommendations error:", error);
+      res.status(500).json({ error: "Could not get AI recommendations" });
+    }
+  });
+
+  app.post("/api/ai-recommendations", requireAdmin, async (req, res) => {
+    try {
+      const rec = await storage.createAiRecommendation(req.body);
+      res.json(rec);
+    } catch (error) {
+      console.error("Create AI recommendation error:", error);
+      res.status(500).json({ error: "Could not create AI recommendation" });
+    }
+  });
+
+  app.put("/api/ai-recommendations/:id/status", requireAdmin, async (req, res) => {
+    try {
+      const { status } = req.body;
+      const rec = await storage.updateAiRecommendationStatus(req.params.id, status);
+      res.json(rec);
+    } catch (error) {
+      console.error("Update AI recommendation error:", error);
+      res.status(500).json({ error: "Could not update AI recommendation" });
+    }
+  });
+
+  app.delete("/api/ai-recommendations/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.dismissAiRecommendation(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Dismiss AI recommendation error:", error);
+      res.status(500).json({ error: "Could not dismiss AI recommendation" });
+    }
+  });
+
+  // Article SEO Analysis
+  app.get("/api/article-seo", requireAdmin, async (req, res) => {
+    try {
+      const analyses = await storage.getAllArticleSeoAnalyses();
+      res.json(analyses);
+    } catch (error) {
+      console.error("Article SEO analyses error:", error);
+      res.status(500).json({ error: "Could not get article SEO analyses" });
+    }
+  });
+
+  app.get("/api/article-seo/:articleId", requireAdmin, async (req, res) => {
+    try {
+      const analysis = await storage.getArticleSeoAnalysis(req.params.articleId);
+      if (!analysis) {
+        return res.status(404).json({ error: "Analysis not found" });
+      }
+      res.json(analysis);
+    } catch (error) {
+      console.error("Article SEO analysis error:", error);
+      res.status(500).json({ error: "Could not get article SEO analysis" });
+    }
+  });
+
+  app.post("/api/article-seo/analyze", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.body;
+      const article = await storage.getArticleById(articleId);
+      if (!article) {
+        return res.status(404).json({ error: "Article not found" });
+      }
+
+      // Perform SEO analysis
+      const content = article.content || "";
+      const wordCount = content.split(/\s+/).filter(w => w.length > 0).length;
+      const headingMatches = content.match(/<h[1-6][^>]*>/gi) || [];
+      const internalLinkMatches = content.match(/href=["']\/[^"']*["']/gi) || [];
+      const externalLinkMatches = content.match(/href=["']https?:\/\/[^"']*["']/gi) || [];
+      const imageMatches = content.match(/<img[^>]*>/gi) || [];
+
+      // Calculate scores
+      let titleScore = 0;
+      if (article.title && article.title.length >= 30 && article.title.length <= 60) titleScore = 100;
+      else if (article.title && article.title.length >= 20) titleScore = 70;
+      else if (article.title) titleScore = 40;
+
+      let metaScore = 0;
+      if (article.metaDescription) {
+        const metaLen = article.metaDescription.length;
+        if (metaLen >= 120 && metaLen <= 160) metaScore = 100;
+        else if (metaLen >= 80) metaScore = 70;
+        else metaScore = 40;
+      }
+
+      let contentScore = 0;
+      if (wordCount >= 1500) contentScore = 100;
+      else if (wordCount >= 800) contentScore = 80;
+      else if (wordCount >= 400) contentScore = 60;
+      else contentScore = 30;
+
+      const readabilityScore = Math.min(100, 60 + Math.floor(headingMatches.length * 5));
+      
+      const issues: string[] = [];
+      const suggestions: string[] = [];
+
+      if (!article.metaTitle) issues.push("Mangler meta-tittel");
+      if (!article.metaDescription) issues.push("Mangler meta-beskrivelse");
+      if (wordCount < 800) issues.push("Innholdet er kort (under 800 ord)");
+      if (headingMatches.length < 3) issues.push("For få overskrifter");
+      if (internalLinkMatches.length < 2) issues.push("For få interne lenker");
+      if (imageMatches.length === 0) issues.push("Mangler bilder");
+
+      if (issues.length === 0) suggestions.push("Artikkelen er godt optimalisert!");
+      if (wordCount < 1500) suggestions.push("Utvid innholdet til minst 1500 ord for bedre SEO");
+      if (internalLinkMatches.length < 3) suggestions.push("Legg til flere interne lenker til relatert innhold");
+
+      const overallScore = Math.round((titleScore + metaScore + contentScore + readabilityScore) / 4);
+
+      const analysis = await storage.createArticleSeoAnalysis({
+        articleId,
+        overallScore,
+        titleScore,
+        metaScore,
+        contentScore,
+        readabilityScore,
+        wordCount,
+        headingCount: headingMatches.length,
+        internalLinks: internalLinkMatches.length,
+        externalLinks: externalLinkMatches.length,
+        imageCount: imageMatches.length,
+        issues: JSON.stringify(issues),
+        suggestions: JSON.stringify(suggestions),
+      });
+
+      res.json(analysis);
+    } catch (error) {
+      console.error("Article SEO analyze error:", error);
+      res.status(500).json({ error: "Could not analyze article" });
+    }
+  });
+
+  // AI Generate SEO Recommendations
+  app.post("/api/ai/generate-recommendations", requireAdmin, async (req, res) => {
+    try {
+      const { section } = req.body;
+      
+      // Generate recommendations based on section
+      const recommendations: Array<{
+        section: string;
+        type: string;
+        priority: string;
+        title: string;
+        description: string;
+        actionType?: string;
+        impact: string;
+      }> = [];
+
+      if (section === "dashboard" || !section) {
+        const orderStats = await storage.getOrderStats(30);
+        const funnelStats = await storage.getFunnelStats(30);
+        
+        if (funnelStats.checkoutStart > 0 && funnelStats.checkoutComplete / funnelStats.checkoutStart < 0.5) {
+          recommendations.push({
+            section: "dashboard",
+            type: "sales",
+            priority: "high",
+            title: "Høy drop-off ved kassen",
+            description: `${Math.round((1 - funnelStats.checkoutComplete / funnelStats.checkoutStart) * 100)}% av brukere fullfører ikke bestillingen. Vurder å forenkle bestillingsskjemaet eller legge til garantier.`,
+            actionType: "optimize_checkout",
+            impact: "high"
+          });
+        }
+
+        if (orderStats.averageOrderValue < 200) {
+          recommendations.push({
+            section: "dashboard",
+            type: "sales",
+            priority: "medium",
+            title: "Øk gjennomsnittlig ordreverdi",
+            description: "Vurder produktbunter eller oppgraderingsalternativer for å øke AOV.",
+            actionType: "increase_aov",
+            impact: "medium"
+          });
+        }
+      }
+
+      if (section === "articles" || !section) {
+        const articles = await storage.getArticles({ status: "published" });
+        const analyses = await storage.getAllArticleSeoAnalyses();
+        
+        const lowScoreArticles = analyses.filter(a => (a.overallScore || 0) < 60);
+        if (lowScoreArticles.length > 0) {
+          recommendations.push({
+            section: "articles",
+            type: "seo",
+            priority: "high",
+            title: `${lowScoreArticles.length} artikler trenger SEO-optimalisering`,
+            description: "Flere artikler har lav SEO-score. Kjør analyseverktøyet og følg anbefalingene.",
+            actionType: "optimize_articles",
+            impact: "high"
+          });
+        }
+
+        const shortArticles = articles.filter(a => (a.content?.length || 0) < 2000);
+        if (shortArticles.length > 0) {
+          recommendations.push({
+            section: "articles",
+            type: "content",
+            priority: "medium",
+            title: "Utvid korte artikler",
+            description: `${shortArticles.length} artikler er under 800 ord. Lengre innhold rangerer bedre i søkeresultater.`,
+            actionType: "expand_content",
+            impact: "medium"
+          });
+        }
+      }
+
+      if (section === "pages" || !section) {
+        const allSeo = await storage.getAllPageSeo();
+        const missingMeta = allSeo.filter(s => !s.metaDescription);
+        
+        if (missingMeta.length > 0) {
+          recommendations.push({
+            section: "pages",
+            type: "seo",
+            priority: "high",
+            title: `${missingMeta.length} sider mangler meta-beskrivelse`,
+            description: "Meta-beskrivelser er viktige for søkeresultater. Legg til unike beskrivelser på alle sider.",
+            actionType: "add_meta",
+            impact: "high"
+          });
+        }
+      }
+
+      // Save recommendations to database
+      for (const rec of recommendations) {
+        await storage.createAiRecommendation(rec);
+      }
+
+      res.json(recommendations);
+    } catch (error) {
+      console.error("Generate recommendations error:", error);
+      res.status(500).json({ error: "Could not generate recommendations" });
+    }
+  });
+
   return httpServer;
 }
