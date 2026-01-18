@@ -163,28 +163,35 @@ export function Hero() {
           className="flex flex-col items-center justify-center"
         >
           <BuyModal>
-            <Button size="lg" className="bg-primary hover:bg-primary/90 text-black font-semibold h-16 px-10 text-lg rounded-full shadow-[0_0_30px_rgba(212,175,55,0.4)] hover:shadow-[0_0_40px_rgba(212,175,55,0.6)] transition-all duration-300 mb-4">
-              Bestill prøvepakke - 40% rabatt
-              <ArrowRight className="ml-2 w-5 h-5" />
+            <Button 
+              size="lg" 
+              className="group relative bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] hover:from-[#C9A432] hover:via-[#DAB85C] hover:to-[#C9A432] text-[#1C1C1C] font-bold h-16 px-12 text-lg rounded-full shadow-[0_4px_30px_rgba(212,175,55,0.5)] hover:shadow-[0_6px_40px_rgba(212,175,55,0.7)] hover:scale-[1.02] transition-all duration-300 mb-5 border border-[#D4AF37]/30"
+            >
+              <span className="flex items-center gap-3">
+                <span className="flex flex-col items-start leading-tight">
+                  <span className="text-base font-bold">Start din glow i dag</span>
+                  <span className="text-xs font-medium opacity-80">Første måned kun kr 179,-</span>
+                </span>
+                <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              </span>
             </Button>
           </BuyModal>
           
-          {/* Trust badge */}
-          <div className="flex items-center gap-4 text-stone-600 text-sm">
+          {/* Trust badges */}
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-stone-600 text-sm">
             <div className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-green-600" />
-              <span>30 dagers åpent kjøp</span>
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>14 dagers angrerett</span>
             </div>
-            <span className="text-stone-300">|</span>
-            <span>Gratis frakt over 499,-</span>
+            <div className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full" />
+              <span>Ingen bindingstid</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full" />
+              <span>Gratis frakt</span>
+            </div>
           </div>
-          
-          <button 
-            className="mt-6 text-stone-500 hover:text-stone-700 text-sm underline underline-offset-4 transition-colors"
-            onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            Les mer om ingrediensene
-          </button>
         </motion.div>
       </div>
     </section>
