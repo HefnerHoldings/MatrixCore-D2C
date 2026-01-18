@@ -73,7 +73,7 @@ export function TrustTransition() {
               </div>
               <div>
                 <h4 className="font-semibold text-stone-900 mb-1">14 dagers full angrerett</h4>
-                <p className="text-stone-500 text-sm">Ikke fornøyd? Du får pengene tilbake – uten spørsmål.</p>
+                <p className="text-stone-500 text-sm">Om du angrerer kan du kansellere kjøpet og få pengene tilbake innen 14 dager fra du mottok første pakke – uten spørsmål.</p>
               </div>
             </div>
             
