@@ -1125,6 +1125,18 @@ function OrdersTab() {
 
   const totalRevenue = orderList.filter(o => o.status === "completed").reduce((sum, o) => sum + (o.orderValue || 0), 0);
   const completedOrders = orderList.filter(o => o.status === "completed").length;
+  const pendingOrders = orderList.filter(o => o.status === "pending").length;
+  const processingOrders = orderList.filter(o => o.status === "processing").length;
+  const shippedOrders = orderList.filter(o => o.status === "shipped").length;
+  const failedOrders = orderList.filter(o => o.status === "failed" || o.status === "cancelled").length;
+
+  const orderPipeline = [
+    { key: "pending", label: "Venter", count: pendingOrders, color: "bg-yellow-500", icon: Clock },
+    { key: "processing", label: "Behandles", count: processingOrders, color: "bg-blue-500", icon: Zap },
+    { key: "shipped", label: "Sendt", count: shippedOrders, color: "bg-purple-500", icon: ExternalLink },
+    { key: "completed", label: "Fullført", count: completedOrders, color: "bg-green-500", icon: CheckCircle },
+    { key: "failed", label: "Feilet", count: failedOrders, color: "bg-red-500", icon: AlertTriangle },
+  ];
 
   return (
     <motion.div
@@ -1184,6 +1196,35 @@ function OrdersTab() {
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-revenue">
             {totalRevenue.toLocaleString("nb-NO")} kr
           </p>
+        </div>
+      </div>
+
+      {/* Order Status Pipeline */}
+      <div className="bg-white rounded-xl p-6 shadow-sm mb-8">
+        <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+          <Target size={18} className="text-[#D4AF37]" />
+          Ordrepipeline
+        </h3>
+        <div className="flex items-center justify-between">
+          {orderPipeline.map((stage, idx) => {
+            const Icon = stage.icon;
+            return (
+              <div key={stage.key} className="flex items-center flex-1">
+                <div className="flex-1 text-center">
+                  <div className={`mx-auto w-14 h-14 ${stage.color} rounded-full flex items-center justify-center mb-2 shadow-md`}>
+                    <span className="text-white font-bold text-lg">{stage.count}</span>
+                  </div>
+                  <div className="flex items-center justify-center gap-1.5">
+                    <Icon size={14} className="text-stone-400" />
+                    <p className="text-sm text-stone-600">{stage.label}</p>
+                  </div>
+                </div>
+                {idx < orderPipeline.length - 1 && (
+                  <div className="w-8 h-0.5 bg-stone-200" />
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
