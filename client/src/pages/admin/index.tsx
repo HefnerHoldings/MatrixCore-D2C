@@ -742,7 +742,7 @@ function KeywordsTab() {
                         kw.trend === "up" ? "bg-green-100 text-green-700" :
                         kw.trend === "down" ? "bg-red-100 text-red-700" :
                         "bg-stone-100 text-stone-600"
-                      }`}>
+                      }`} data-testid={`text-trend-${kw.id}`}>
                         {kw.trend === "up" ? "↑" : kw.trend === "down" ? "↓" : "→"}
                         {kw.trend === "up" ? "Stigende" : kw.trend === "down" ? "Synkende" : "Stabil"}
                       </span>
@@ -924,11 +924,16 @@ function PagesTab() {
       issues.push("Mangler meta-beskrivelse");
     }
 
-    // Keywords check (20 points)
-    if (seo.keywords && seo.keywords.length > 5) {
-      score += 20;
+    // Keywords check (20 points) - split by comma to count keywords
+    if (seo.keywords) {
+      const keywordCount = seo.keywords.split(",").filter(k => k.trim().length > 0).length;
+      if (keywordCount >= 3) {
+        score += 20;
+      } else {
+        issues.push("For få nøkkelord (anbefalt: minst 3)");
+      }
     } else {
-      issues.push("Mangler eller for få nøkkelord");
+      issues.push("Mangler nøkkelord");
     }
 
     // Has seoScore from backend (20 points - bonus for additional analysis)
@@ -995,7 +1000,7 @@ function PagesTab() {
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-1">
                       <h3 className="font-medium text-[#1C1C1C]">{page.name}</h3>
-                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${getScoreColor(score)}`}>
+                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${getScoreColor(score)}`} data-testid={`text-page-seo-score-${page.path.replace(/\//g, "-")}`}>
                         SEO: {score}%
                       </span>
                       <a
@@ -1832,11 +1837,12 @@ export default function AdminDashboard() {
                             let score = 0;
                             if (article.metaTitle && article.metaTitle.length >= 30) score += 25;
                             if (article.metaDescription && article.metaDescription.length >= 100) score += 25;
-                            if (article.keywords && article.keywords.length > 5) score += 25;
+                            const kwCount = article.keywords ? article.keywords.split(",").filter(k => k.trim().length > 0).length : 0;
+                            if (kwCount >= 3) score += 25;
                             if (article.content && article.content.length >= 1500) score += 25;
                             const color = score >= 75 ? "bg-green-100 text-green-700" : score >= 50 ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700";
                             return (
-                              <span className={`px-2 py-1 rounded text-xs font-medium ${color}`}>
+                              <span className={`px-2 py-1 rounded text-xs font-medium ${color}`} data-testid={`text-seo-score-${article.id}`}>
                                 {score}%
                               </span>
                             );
