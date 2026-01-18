@@ -207,18 +207,6 @@ export default function BenefitsPage() {
                       viewport={{ once: true, margin: "-100px" }}
                       className="group bg-white p-8 md:p-10 rounded-[2rem] shadow-sm border border-stone-100 hover:shadow-xl hover:border-[#D4AF37]/20 transition-all duration-500 relative overflow-hidden"
                     >
-                      {/* Ingredient Background Image */}
-                      <div className="absolute inset-0 z-0">
-                         <img 
-                           src={item.bgImage} 
-                           alt="" 
-                           className="w-full h-full object-cover opacity-40 group-hover:opacity-50 transition-opacity duration-700 scale-110 group-hover:scale-100"
-                         />
-                         <div className="absolute inset-0 bg-gradient-to-l from-white/50 via-white/40 to-white/60" />
-                      </div>
-
-                      {/* Hover Gradient Background */}
-                      <div className="absolute inset-0 bg-gradient-to-br from-[#D4AF37]/0 via-[#D4AF37]/0 to-[#D4AF37]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 z-0" />
                       
                       <div className="relative z-10 flex flex-col md:flex-row gap-8 items-start">
                         {/* Icon Box */}
