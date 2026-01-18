@@ -7,6 +7,7 @@ import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucid
 import { motion, AnimatePresence } from "framer-motion";
 import productBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png"; 
 import sandBackground from "@assets/generated_images/luxury_golden_sand_texture.png";
+import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 
 export function OrderSection() {
   const [step, setStep] = useState<"phone" | "details">("phone");
@@ -65,14 +66,14 @@ export function OrderSection() {
                  </div>
                </div>
                
-               {/* Decorative Background - Sand */}
+               {/* Decorative Background - Lifestyle Image */}
                <div className="absolute inset-0 z-0">
                  <img 
-                   src={sandBackground} 
-                   alt="Sand Texture" 
-                   className="w-full h-full object-cover opacity-80"
+                   src={routineImage} 
+                   alt="Daily Routine" 
+                   className="w-full h-full object-cover"
                  />
-                 <div className="absolute inset-0 bg-white/30 backdrop-blur-[1px]" />
+                 <div className="absolute inset-0 bg-white/40 backdrop-blur-[2px]" />
                </div>
 
                <img 
