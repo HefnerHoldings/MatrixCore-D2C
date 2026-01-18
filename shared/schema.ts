@@ -50,6 +50,9 @@ export const articles = pgTable("articles", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   views: integer("views").default(0).notNull(),
   authorId: varchar("author_id").references(() => users.id),
+  ctaHeadline: text("cta_headline"),
+  ctaSubheadline: text("cta_subheadline"),
+  ctaCallToAction: text("cta_call_to_action"),
 });
 
 export const insertArticleSchema = createInsertSchema(articles).omit({

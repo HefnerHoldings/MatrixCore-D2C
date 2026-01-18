@@ -128,3 +128,58 @@ Returner kun den forbedrede artikkelen med HTML-formatering, ingen ekstra kommen
 
   return message.content[0].type === 'text' ? message.content[0].text : '';
 }
+
+export interface ArticleCTA {
+  headline: string;
+  subheadline: string;
+  callToAction: string;
+}
+
+export async function generateArticleCTA(articleTitle: string, articleExcerpt: string, articleContent: string): Promise<ArticleCTA> {
+  const prompt = `Du er en ekspert copywriter for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+
+Analyser følgende bloggartikkel og lag en naturlig, overbevisende oppfordring til handling (CTA) som passer til artikkelens innhold.
+
+**Artikkel tittel:** ${articleTitle}
+**Sammendrag:** ${articleExcerpt}
+**Innhold (forkortet):** ${articleContent.substring(0, 1500)}...
+
+**Retningslinjer:**
+- Lag en naturlig kobling mellom artikkelens tema og Royal Tan-produktet
+- Bruk norsk språk (bokmål)
+- Vær overbevisende men ikke pushy
+- Referer til artikkelens tema i oppfordringen
+- Inkluder 40% velkomstrabatt som motivasjon
+- Pris: 179,- (intro) / 299,- (vanlig)
+
+**Eksempler på stil:**
+- For artikkel om solbrunhet: "Klar for en naturlig glød? Gjør som tusenvis av andre nordmenn..."
+- For artikkel om hudpleie: "Vil du også oppleve forskjellen? Prøv Royal Tan..."
+- For artikkel om vitenskap: "Opplev vitenskapen selv. Start din reise mot..."
+
+Returner kun JSON (ingen markdown):
+{
+  "headline": "Kort, fengende overskrift relatert til artikkelen (maks 50 tegn)",
+  "subheadline": "Oppfordring som kobler artikkelen til produktet og nevner rabatten (maks 150 tegn)",
+  "callToAction": "Kort tekst for knapp eller instruksjon (maks 60 tegn)"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 512,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    return {
+      headline: "Klar for naturlig glød?",
+      subheadline: "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.",
+      callToAction: "Fyll inn mobilnummeret ditt under for å bestille"
+    };
+  }
+
+  return JSON.parse(jsonMatch[0]) as ArticleCTA;
+}

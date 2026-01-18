@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateArticle, generateKeywordSuggestions, improveArticle } from "./anthropic";
+import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA } from "./anthropic";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
@@ -252,6 +252,32 @@ export async function registerRoutes(
     } catch (error: any) {
       console.error("Article improvement error:", error);
       res.status(500).json({ error: error.message || "Kunne ikke forbedre artikkel" });
+    }
+  });
+
+  app.post("/api/ai/generate-cta/:articleId", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.articleId);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+      
+      const cta = await generateArticleCTA(
+        article.title,
+        article.excerpt || "",
+        article.content
+      );
+      
+      const updated = await storage.updateArticle(req.params.articleId, {
+        ctaHeadline: cta.headline,
+        ctaSubheadline: cta.subheadline,
+        ctaCallToAction: cta.callToAction,
+      });
+      
+      res.json(updated);
+    } catch (error: any) {
+      console.error("CTA generation error:", error);
+      res.status(500).json({ error: error.message || "Kunne ikke generere oppfordring" });
     }
   });
 
