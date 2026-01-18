@@ -79,6 +79,43 @@ export default function Historier() {
           </div>
         </section>
 
+        {/* Customer Stories */}
+        <section className="py-12 bg-white border-b border-stone-200">
+          <div className="container mx-auto px-4 max-w-5xl">
+            <h2 className="font-serif text-2xl text-stone-900 mb-6">Kundehistorier</h2>
+            <div className="grid md:grid-cols-2 gap-6">
+              <div
+                onClick={() => setLocation("/historier/marianne")}
+                className="group cursor-pointer bg-gradient-to-br from-[#D4AF37]/10 to-[#D4AF37]/5 rounded-xl p-6 border border-stone-200 hover:border-[#D4AF37]/50 transition-colors"
+              >
+                <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
+                  Kundehistorie
+                </span>
+                <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
+                  Marianne (52) - "Endelig en naturlig glød"
+                </h3>
+                <p className="text-stone-600 text-sm">
+                  Les hvordan Marianne opplevde synlige resultater etter bare noen uker med Royal Tan.
+                </p>
+              </div>
+              <div
+                onClick={() => setLocation("/historier/lene")}
+                className="group cursor-pointer bg-gradient-to-br from-[#D4AF37]/10 to-[#D4AF37]/5 rounded-xl p-6 border border-stone-200 hover:border-[#D4AF37]/50 transition-colors"
+              >
+                <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
+                  Kundehistorie
+                </span>
+                <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
+                  Lene (38) - "Blek hud til naturlig brunfarge"
+                </h3>
+                <p className="text-stone-600 text-sm">
+                  Lene deler sin reise fra blek hud til en naturlig, sunn glød.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Categories */}
         {categories.length > 0 && (
           <section className="py-8 bg-stone-50 border-b border-stone-200">
