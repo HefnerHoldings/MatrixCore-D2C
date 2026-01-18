@@ -128,90 +128,90 @@ export default function Bestill() {
       <Header />
       <main className="pt-32 pb-16">
         <div className="container mx-auto px-4 max-w-5xl">
-          {/* Centered Header */}
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="text-center mb-12"
-          >
-            <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-4 py-2 rounded-full mb-6">
-              Begrenset tilbud
-            </span>
-            <h1 className="font-serif text-4xl md:text-6xl text-white mb-4">
-              Bestill <span className="text-[#D4AF37]">Royal Tan</span>
-            </h1>
-            <p className="text-stone-400 text-lg max-w-xl mx-auto">
-              Få en naturlig, gyllen glød med Norges mest populære betakaroten-tilskudd.
-            </p>
-          </motion.div>
-
-          <div className="grid lg:grid-cols-2 gap-12 items-start">
-            {/* Left: Product Info */}
-            <motion.div
+          {/* Header with Product Image on Right */}
+          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center mb-16">
+            {/* Left: Text Content */}
+            <motion.div 
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.1 }}
               className="text-white"
             >
-              {/* Pricing Box */}
-              <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-sm rounded-2xl p-8 border border-[#D4AF37]/20 mb-8 relative overflow-hidden">
-                {/* Corner decorations */}
-                <div className="absolute top-0 left-0 w-10 h-10 border-t-2 border-l-2 border-[#D4AF37]/40 rounded-tl-2xl" />
-                <div className="absolute top-0 right-0 w-10 h-10 border-t-2 border-r-2 border-[#D4AF37]/40 rounded-tr-2xl" />
-                <div className="absolute bottom-0 left-0 w-10 h-10 border-b-2 border-l-2 border-[#D4AF37]/40 rounded-bl-2xl" />
-                <div className="absolute bottom-0 right-0 w-10 h-10 border-b-2 border-r-2 border-[#D4AF37]/40 rounded-br-2xl" />
-                
-                <div className="flex items-baseline gap-3 mb-3">
-                  <span className="text-5xl font-bold text-white">179,-</span>
-                  <span className="text-xl text-stone-500 line-through">299,-</span>
-                  <span className="bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-black text-xs font-bold px-3 py-1.5 rounded-full">SPAR 40%</span>
+              <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-4 py-2 rounded-full mb-6">
+                Begrenset tilbud
+              </span>
+              <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl text-white mb-6 leading-tight">
+                Bestill <span className="text-[#D4AF37]">Royal Tan</span>
+              </h1>
+              <p className="text-stone-400 text-lg mb-8 leading-relaxed">
+                Få en naturlig, gyllen glød med Norges mest populære betakaroten-tilskudd.
+              </p>
+              
+              {/* Pricing inline */}
+              <div className="flex items-baseline gap-3 mb-6">
+                <span className="text-5xl font-bold text-white">179,-</span>
+                <span className="text-xl text-stone-500 line-through">299,-</span>
+                <span className="bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-black text-xs font-bold px-3 py-1.5 rounded-full">SPAR 40%</span>
+              </div>
+              <p className="text-stone-400 text-sm mb-8">Første pakke + 49 kr frakt = 228 kr totalt</p>
+              
+              {/* Benefits list */}
+              <div className="space-y-3 mb-8">
+                <div className="flex items-center gap-3">
+                  <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                    <Check className="w-4 h-4 text-[#D4AF37]" />
+                  </div>
+                  <span className="text-stone-300">30 dagers forbruk</span>
                 </div>
-                <p className="text-stone-400 text-sm mb-6">Første pakke + 49 kr frakt = 228 kr totalt</p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
-                      <Check className="w-4 h-4 text-[#D4AF37]" />
-                    </div>
-                    <span className="text-stone-300">30 dagers forbruk</span>
+                <div className="flex items-center gap-3">
+                  <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                    <Check className="w-4 h-4 text-[#D4AF37]" />
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
-                      <Check className="w-4 h-4 text-[#D4AF37]" />
-                    </div>
-                    <span className="text-stone-300">21 aktive ingredienser</span>
+                  <span className="text-stone-300">21 aktive ingredienser</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                    <Check className="w-4 h-4 text-[#D4AF37]" />
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
-                      <Check className="w-4 h-4 text-[#D4AF37]" />
-                    </div>
-                    <span className="text-stone-300">Inkludert Black Carrot-ekstrakt</span>
-                  </div>
+                  <span className="text-stone-300">Inkludert Black Carrot-ekstrakt</span>
                 </div>
               </div>
 
               {/* Trust Badges */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
-                    <RotateCcw className="w-5 h-5 text-[#1C1C1C]" />
-                  </div>
-                  <p className="text-stone-300 text-sm font-medium">14 dagers angrerett</p>
+              <div className="flex gap-6">
+                <div className="flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-[#D4AF37]" />
+                  <span className="text-stone-400 text-sm">14 dagers angrerett</span>
                 </div>
-                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
-                    <Truck className="w-5 h-5 text-[#1C1C1C]" />
-                  </div>
-                  <p className="text-stone-300 text-sm font-medium">Rask levering</p>
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#D4AF37]" />
+                  <span className="text-stone-400 text-sm">Rask levering</span>
                 </div>
-                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
-                    <ShieldCheck className="w-5 h-5 text-[#1C1C1C]" />
-                  </div>
-                  <p className="text-stone-300 text-sm font-medium">Ingen binding</p>
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
+                  <span className="text-stone-400 text-sm">Ingen binding</span>
                 </div>
               </div>
             </motion.div>
+
+            {/* Right: Product Image */}
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.1 }}
+              className="relative flex justify-center lg:justify-end"
+            >
+              <div className="absolute inset-0 bg-[#D4AF37]/20 rounded-full blur-[100px] scale-75" />
+              <img 
+                src="https://royaltan.no/wp-content/uploads/2024/10/Royal-Tan-for-deep-golden-tan.png" 
+                alt="Royal Tan produkt" 
+                className="relative z-10 w-full max-w-sm lg:max-w-md drop-shadow-2xl"
+              />
+            </motion.div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-12 items-start">
+            {/* Left: Empty space or additional info */}
+            <div className="hidden lg:block" />
 
             {/* Right: Order Form */}
             <motion.div
