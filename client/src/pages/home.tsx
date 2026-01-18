@@ -12,6 +12,7 @@ import { ComparisonTable } from "@/components/landing/ComparisonTable";
 import { ImageCTA } from "@/components/landing/ImageCTA";
 import { LifestyleCTA } from "@/components/landing/LifestyleCTA";
 import { OrderSection } from "@/components/landing/OrderSection";
+import { TrustTransition } from "@/components/landing/TrustTransition";
 import { motion, useScroll, useSpring } from "framer-motion";
 import { SEOHead } from "@/components/SEOHead";
 
@@ -50,6 +51,7 @@ export default function Home() {
         <FeatureSpotlight />
         <Benefits />
         <ImageCTA />
+        <TrustTransition />
         <OrderSection />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
