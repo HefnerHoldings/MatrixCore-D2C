@@ -2,7 +2,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 import { motion } from "framer-motion";
-import { ArrowLeft, Calendar, Eye, Tag, Clock, Share2 } from "lucide-react";
+import { ArrowLeft, Calendar, Eye, Tag, Clock, Share2, ChevronDown } from "lucide-react";
 import { Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -211,20 +211,22 @@ export default function Artikkel() {
           </div>
         </article>
 
-        {/* Related CTA */}
-        <section className="py-12 bg-stone-50">
-          <div className="container mx-auto px-4 max-w-3xl text-center">
-            <h2 className="font-serif text-2xl text-stone-900 mb-4">
-              Klar for naturlig glød?
-            </h2>
-            <p className="text-stone-600 mb-6">
-              Prøv Royal Tan og opplev forskjellen selv.
+        {/* Dynamic CTA Section */}
+        <section className="bg-stone-50 py-20">
+          <div className="container mx-auto px-4 text-center">
+            <p className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4">
+              Over 50 000 nordmenn har allerede valgt Royal Tan
             </p>
-            <Link href="/bestill">
-              <Button className="bg-[#D4AF37] hover:bg-[#C4A030] text-black h-12 px-8 rounded-full">
-                Bestill nå – 179,-
-              </Button>
-            </Link>
+            <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">
+              {article.ctaHeadline || "Klar for naturlig glød?"}
+            </h2>
+            <p className="text-stone-600 mb-4 max-w-xl mx-auto">
+              {article.ctaSubheadline || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling."}
+            </p>
+            <p className="text-stone-500 max-w-xl mx-auto mb-6">
+              {article.ctaCallToAction || "Fyll inn mobilnummeret ditt under for å bestille"}
+            </p>
+            <ChevronDown size={32} className="mx-auto text-[#D4AF37] animate-bounce" />
           </div>
         </section>
 

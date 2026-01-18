@@ -57,6 +57,9 @@ interface Article {
   createdAt: string;
   views: number;
   categoryId: string | null;
+  ctaHeadline?: string | null;
+  ctaSubheadline?: string | null;
+  ctaCallToAction?: string | null;
 }
 
 interface Category {
@@ -664,6 +667,17 @@ export default function AdminDashboard() {
     },
   });
 
+  const generateCtaMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/ai/generate-cta/${id}`, { method: "POST" });
+      if (!res.ok) throw new Error("Kunne ikke generere oppfordring");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+    },
+  });
+
   const createCategoryMutation = useMutation({
     mutationFn: async (category: { name: string; slug: string }) => {
       const res = await fetch("/api/categories", {
@@ -920,6 +934,15 @@ export default function AdminDashboard() {
                             >
                               <Eye size={16} />
                             </a>
+                            <button
+                              onClick={() => generateCtaMutation.mutate(article.id)}
+                              disabled={generateCtaMutation.isPending}
+                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors disabled:opacity-50"
+                              title={article.ctaHeadline ? "Regenerer oppfordring" : "Generer oppfordring"}
+                              data-testid={`button-cta-${article.id}`}
+                            >
+                              <Sparkles size={16} className={article.ctaHeadline ? "text-[#D4AF37]" : ""} />
+                            </button>
                             {article.status === "draft" && (
                               <button
                                 onClick={() => publishArticleMutation.mutate(article.id)}
