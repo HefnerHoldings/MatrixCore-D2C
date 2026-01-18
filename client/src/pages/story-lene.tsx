@@ -3,7 +3,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { SEOHead } from "@/components/SEOHead";
-import { Quote, ArrowRight, Sun, CheckCircle2, Sparkles, Droplets, Shield } from "lucide-react";
+import { Quote, ArrowRight, Sun, CheckCircle2, Sparkles, Droplets, Shield, ChevronDown } from "lucide-react";
 import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
@@ -204,9 +204,10 @@ export default function StoryLenePage() {
             <p className="text-stone-600 mb-4 max-w-xl mx-auto">
               Gjør som Lene Angelica – bestill din første pakke i dag og få 40% velkomstrabatt.
             </p>
-            <p className="text-stone-500 max-w-xl mx-auto">
+            <p className="text-stone-500 max-w-xl mx-auto mb-6">
               Fyll inn mobilnummeret ditt under for å bestille
             </p>
+            <ChevronDown size={32} className="mx-auto text-[#D4AF37] animate-bounce" />
           </div>
         </section>
 
