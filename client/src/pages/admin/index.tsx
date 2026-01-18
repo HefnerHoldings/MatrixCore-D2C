@@ -33,7 +33,8 @@ import {
   RefreshCw,
   X,
   Target,
-  Zap
+  Zap,
+  Image
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ import {
 } from "@/components/ui/dialog";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
+import MediaLibrary from "@/components/MediaLibrary";
 
 interface Article {
   id: string;
@@ -101,7 +103,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media";
 
 interface KeywordSuggestion {
   id: string;
@@ -1663,6 +1665,7 @@ export default function AdminDashboard() {
     { id: "analytics" as const, label: "Analyse", icon: BarChart3 },
     { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
     { id: "articles" as const, label: "Artikler", icon: FileText },
+    { id: "media" as const, label: "Media", icon: Image },
     { id: "pages" as const, label: "Sider", icon: FileCode },
     { id: "generate" as const, label: "Generer", icon: Sparkles },
     { id: "keywords" as const, label: "Søkeord", icon: Search },
@@ -2038,6 +2041,18 @@ export default function AdminDashboard() {
 
           {activeTab === "orders" && (
             <OrdersTab />
+          )}
+
+          {activeTab === "media" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Mediebibliotek</h2>
+              <div className="bg-white rounded-xl p-6 shadow-sm">
+                <MediaLibrary />
+              </div>
+            </motion.div>
           )}
 
           {activeTab === "pages" && (

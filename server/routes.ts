@@ -2,9 +2,10 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA } from "./anthropic";
-import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
+import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
+import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { z } from "zod";
 
 const orderDataSchema = z.object({
@@ -23,6 +24,9 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
+  
+  // Register object storage routes for file uploads
+  registerObjectStorageRoutes(app);
 
   app.post("/api/admin/login", adminLogin);
   app.post("/api/admin/logout", adminLogout);
@@ -904,6 +908,153 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Generate recommendations error:", error);
       res.status(500).json({ error: "Could not generate recommendations" });
+    }
+  });
+
+  // ========== MEDIA ASSETS ==========
+  
+  app.get("/api/media", async (req, res) => {
+    try {
+      const type = req.query.type as string | undefined;
+      const search = req.query.search as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : undefined;
+      
+      const assets = await storage.getMediaAssets({ type, search, limit });
+      res.json(assets);
+    } catch (error) {
+      console.error("Get media assets error:", error);
+      res.status(500).json({ error: "Could not fetch media assets" });
+    }
+  });
+
+  app.get("/api/media/:id", async (req, res) => {
+    try {
+      const asset = await storage.getMediaAssetById(req.params.id);
+      if (!asset) {
+        return res.status(404).json({ error: "Media asset not found" });
+      }
+      res.json(asset);
+    } catch (error) {
+      res.status(500).json({ error: "Could not fetch media asset" });
+    }
+  });
+
+  app.post("/api/media", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertMediaAssetSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const asset = await storage.createMediaAsset(parsed.data);
+      res.status(201).json(asset);
+    } catch (error) {
+      console.error("Create media asset error:", error);
+      res.status(500).json({ error: "Could not create media asset" });
+    }
+  });
+
+  app.put("/api/media/:id", requireAdmin, async (req, res) => {
+    try {
+      const asset = await storage.updateMediaAsset(req.params.id, req.body);
+      if (!asset) {
+        return res.status(404).json({ error: "Media asset not found" });
+      }
+      res.json(asset);
+    } catch (error) {
+      res.status(500).json({ error: "Could not update media asset" });
+    }
+  });
+
+  app.delete("/api/media/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteMediaAsset(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Could not delete media asset" });
+    }
+  });
+
+  // AI Alt-text generation
+  app.post("/api/media/:id/generate-alt", requireAdmin, async (req, res) => {
+    try {
+      const asset = await storage.getMediaAssetById(req.params.id);
+      if (!asset) {
+        return res.status(404).json({ error: "Media asset not found" });
+      }
+      
+      // Generate alt text using AI (simple placeholder for now)
+      const altText = `Bilde av ${asset.filename.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ')}`;
+      
+      await storage.updateMediaAsset(req.params.id, { altText });
+      res.json({ altText });
+    } catch (error) {
+      console.error("Generate alt text error:", error);
+      res.status(500).json({ error: "Could not generate alt text" });
+    }
+  });
+
+  // AI Image generation placeholder - returns error explaining the feature isn't available
+  app.post("/api/media/generate-image", requireAdmin, async (req, res) => {
+    res.status(501).json({ 
+      error: "AI-bildegenerering er ikke tilgjengelig ennå. Last opp bilder manuelt.",
+      message: "AI image generation is not yet available"
+    });
+  });
+
+  // ========== STRUCTURED DATA (JSON-LD) ==========
+  
+  app.get("/api/structured-data", async (req, res) => {
+    try {
+      const pageType = req.query.pageType as string | undefined;
+      const pagePath = req.query.pagePath as string | undefined;
+      
+      const data = await storage.getStructuredData({ pageType, pagePath });
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Could not fetch structured data" });
+    }
+  });
+
+  app.get("/api/structured-data/:id", async (req, res) => {
+    try {
+      const data = await storage.getStructuredDataById(req.params.id);
+      if (!data) {
+        return res.status(404).json({ error: "Structured data not found" });
+      }
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Could not fetch structured data" });
+    }
+  });
+
+  app.post("/api/structured-data", requireAdmin, async (req, res) => {
+    try {
+      const data = await storage.createStructuredData(req.body);
+      res.status(201).json(data);
+    } catch (error) {
+      console.error("Create structured data error:", error);
+      res.status(500).json({ error: "Could not create structured data" });
+    }
+  });
+
+  app.put("/api/structured-data/:id", requireAdmin, async (req, res) => {
+    try {
+      const data = await storage.updateStructuredData(req.params.id, req.body);
+      if (!data) {
+        return res.status(404).json({ error: "Structured data not found" });
+      }
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Could not update structured data" });
+    }
+  });
+
+  app.delete("/api/structured-data/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteStructuredData(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Could not delete structured data" });
     }
   });
 

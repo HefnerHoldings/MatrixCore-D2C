@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, desc, and, gte, lte, sql, count } from "drizzle-orm";
+import { eq, desc, and, gte, lte, sql, count, ilike, or } from "drizzle-orm";
 import { 
   type User, type InsertUser, users,
   type Category, type InsertCategory, categories,
@@ -13,7 +13,9 @@ import {
   type KeywordRanking, type InsertKeywordRanking, keywordRankings,
   type FunnelEvent, type InsertFunnelEvent, funnelEvents,
   type AiRecommendation, type InsertAiRecommendation, aiRecommendations,
-  type ArticleSeoAnalysis, type InsertArticleSeoAnalysis, articleSeoAnalysis
+  type ArticleSeoAnalysis, type InsertArticleSeoAnalysis, articleSeoAnalysis,
+  type MediaAsset, type InsertMediaAsset, mediaAssets,
+  type StructuredData, type InsertStructuredData, structuredData
 } from "@shared/schema";
 
 export interface IStorage {
@@ -111,6 +113,20 @@ export interface IStorage {
   createArticleSeoAnalysis(analysis: InsertArticleSeoAnalysis): Promise<ArticleSeoAnalysis>;
   getArticleSeoAnalysis(articleId: string): Promise<ArticleSeoAnalysis | undefined>;
   getAllArticleSeoAnalyses(): Promise<ArticleSeoAnalysis[]>;
+
+  // Media Assets
+  getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]>;
+  getMediaAssetById(id: string): Promise<MediaAsset | undefined>;
+  createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset>;
+  updateMediaAsset(id: string, data: Partial<InsertMediaAsset>): Promise<MediaAsset | undefined>;
+  deleteMediaAsset(id: string): Promise<boolean>;
+
+  // Structured Data
+  getStructuredData(options?: { pageType?: string; pagePath?: string }): Promise<StructuredData[]>;
+  getStructuredDataById(id: string): Promise<StructuredData | undefined>;
+  createStructuredData(data: InsertStructuredData): Promise<StructuredData>;
+  updateStructuredData(id: string, data: Partial<InsertStructuredData>): Promise<StructuredData | undefined>;
+  deleteStructuredData(id: string): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -662,6 +678,100 @@ export class DatabaseStorage implements IStorage {
 
   async getAllArticleSeoAnalyses(): Promise<ArticleSeoAnalysis[]> {
     return db.select().from(articleSeoAnalysis).orderBy(desc(articleSeoAnalysis.analyzedAt));
+  }
+
+  // Media Assets
+  async getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]> {
+    let query = db.select().from(mediaAssets);
+    
+    const conditions = [];
+    if (options?.type && options.type !== "all") {
+      conditions.push(eq(mediaAssets.type, options.type));
+    }
+    if (options?.search) {
+      conditions.push(or(
+        ilike(mediaAssets.filename, `%${options.search}%`),
+        ilike(mediaAssets.title, `%${options.search}%`),
+        ilike(mediaAssets.altText, `%${options.search}%`)
+      ));
+    }
+    
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions)) as typeof query;
+    }
+    
+    query = query.orderBy(desc(mediaAssets.createdAt)) as typeof query;
+    
+    if (options?.limit) {
+      query = query.limit(options.limit) as typeof query;
+    }
+    
+    return query;
+  }
+
+  async getMediaAssetById(id: string): Promise<MediaAsset | undefined> {
+    const [asset] = await db.select().from(mediaAssets).where(eq(mediaAssets.id, id));
+    return asset;
+  }
+
+  async createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset> {
+    const [newAsset] = await db.insert(mediaAssets).values(asset).returning();
+    return newAsset;
+  }
+
+  async updateMediaAsset(id: string, data: Partial<InsertMediaAsset>): Promise<MediaAsset | undefined> {
+    const [updated] = await db.update(mediaAssets)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(mediaAssets.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteMediaAsset(id: string): Promise<boolean> {
+    await db.delete(mediaAssets).where(eq(mediaAssets.id, id));
+    return true;
+  }
+
+  // Structured Data
+  async getStructuredData(options?: { pageType?: string; pagePath?: string }): Promise<StructuredData[]> {
+    let query = db.select().from(structuredData);
+    
+    const conditions = [];
+    if (options?.pageType) {
+      conditions.push(eq(structuredData.pageType, options.pageType));
+    }
+    if (options?.pagePath) {
+      conditions.push(eq(structuredData.pagePath, options.pagePath));
+    }
+    
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions)) as typeof query;
+    }
+    
+    return query.orderBy(desc(structuredData.createdAt));
+  }
+
+  async getStructuredDataById(id: string): Promise<StructuredData | undefined> {
+    const [data] = await db.select().from(structuredData).where(eq(structuredData.id, id));
+    return data;
+  }
+
+  async createStructuredData(data: InsertStructuredData): Promise<StructuredData> {
+    const [newData] = await db.insert(structuredData).values(data).returning();
+    return newData;
+  }
+
+  async updateStructuredData(id: string, data: Partial<InsertStructuredData>): Promise<StructuredData | undefined> {
+    const [updated] = await db.update(structuredData)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(structuredData.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteStructuredData(id: string): Promise<boolean> {
+    await db.delete(structuredData).where(eq(structuredData.id, id));
+    return true;
   }
 }
 
