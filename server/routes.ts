@@ -4,6 +4,18 @@ import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle } from "./anthropic";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
+import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
+import { z } from "zod";
+
+const orderDataSchema = z.object({
+  firstName: z.string().min(1, "Fornavn er påkrevd"),
+  lastName: z.string().min(1, "Etternavn er påkrevd"),
+  address: z.string().min(1, "Adresse er påkrevd"),
+  zipCode: z.string().regex(/^\d{4}$/, "Postnummer må være 4 siffer"),
+  city: z.string().min(1, "Poststed er påkrevd"),
+  email: z.string().email("Ugyldig e-postadresse"),
+  phone: z.string().regex(/^\d{8}$/, "Telefonnummer må være 8 siffer"),
+});
 
 export async function registerRoutes(
   httpServer: Server,
@@ -315,6 +327,47 @@ export async function registerRoutes(
       console.error("[scheduler] Error publishing scheduled articles:", error);
     }
   }, 60000);
+
+  // WooCommerce Order Integration
+  app.post("/api/order/lookup", async (req, res) => {
+    try {
+      const { phone } = req.body;
+      if (!phone || typeof phone !== "string") {
+        return res.status(400).json({ error: "Telefonnummer er påkrevd" });
+      }
+      const result = await lookupCustomerByPhone(phone);
+      res.json(result);
+    } catch (error) {
+      console.error("Phone lookup error:", error);
+      res.status(500).json({ error: "Kunne ikke slå opp telefonnummer" });
+    }
+  });
+
+  app.post("/api/order/create", async (req, res) => {
+    try {
+      const parsed = orderDataSchema.safeParse(req.body);
+      
+      if (!parsed.success) {
+        const firstError = parsed.error.errors[0];
+        return res.status(400).json({ error: firstError?.message || "Ugyldig data" });
+      }
+
+      const result = await createSubscriptionOrder(parsed.data);
+
+      if (result.success) {
+        res.json({
+          success: true,
+          orderId: result.orderId,
+          message: "Ordre opprettet! Du vil motta en bekreftelse på e-post fra royaltan.no.",
+        });
+      } else {
+        res.status(500).json({ error: result.error || "Kunne ikke opprette ordre" });
+      }
+    } catch (error) {
+      console.error("Order creation error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette ordre. Prøv igjen senere." });
+    }
+  });
 
   return httpServer;
 }
