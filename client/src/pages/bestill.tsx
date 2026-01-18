@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, ArrowLeft } from "lucide-react";
+import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -130,11 +130,6 @@ export default function Bestill() {
       
       <main className="pt-24 pb-16">
         <div className="container mx-auto px-4 max-w-5xl">
-          <Link href="/" className="inline-flex items-center gap-2 text-stone-400 hover:text-white mb-8 transition-colors">
-            <ArrowLeft size={16} />
-            <span className="text-sm">Tilbake til forsiden</span>
-          </Link>
-
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             {/* Left: Product Info */}
             <motion.div
