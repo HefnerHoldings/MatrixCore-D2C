@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, FlaskConical } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import heroVideo from "@assets/generated_videos/premium_lab_production_cinematic.mp4";
+import heroVideo from "@assets/generated_videos/royal_tan_tablet_bottling.mp4";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
