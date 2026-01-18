@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Package } from "lucide-react";
+import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Clock, Shield, ArrowDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -118,7 +118,7 @@ export default function Bestill() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0F0E0D]">
+    <div className="min-h-screen bg-gradient-to-b from-stone-100 to-white">
       <SEOHead 
         title="Bestill Royal Tan | Betakaroten.pro"
         description="Bestill Royal Tan i dag og få 40% rabatt på første pakke. Naturlig betakaroten-tilskudd for en gyllen glød. Rask levering, ingen binding."
@@ -127,333 +127,372 @@ export default function Bestill() {
       />
       <Header />
       
-      {/* Subtle background glow */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute top-1/4 right-1/4 w-[600px] h-[600px] bg-[#D4AF37]/5 rounded-full blur-[150px]" />
-      </div>
-      
-      <main className="relative pt-28 pb-16">
-        <div className="container mx-auto px-4 max-w-6xl">
-          
-          <div className="grid lg:grid-cols-2 gap-8 lg:gap-16 items-start">
-            
-            {/* Left Column: Product Info */}
+      <main className="pt-28 pb-16">
+        {/* Hero Section with Product */}
+        <section className="container mx-auto px-4 max-w-5xl">
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="text-center mb-12"
+          >
+            <span className="inline-block bg-[#D4AF37]/10 text-[#B8962E] font-bold tracking-widest uppercase text-xs px-4 py-2 rounded-full mb-6 border border-[#D4AF37]/20">
+              Begrenset tilbud
+            </span>
+            <h1 className="font-serif text-3xl md:text-4xl lg:text-5xl text-stone-900 mb-4">
+              Klar for en naturlig, <span className="text-[#B8962E]">gyllen glød?</span>
+            </h1>
+            <p className="text-stone-500 text-lg max-w-2xl mx-auto">
+              Start i dag og se resultater innen 3-6 uker. Ingen sol eller solarium nødvendig.
+            </p>
+          </motion.div>
+
+          <div className="grid lg:grid-cols-2 gap-10 items-start mb-16">
+            {/* Left: Pricing & Value */}
             <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="lg:sticky lg:top-32"
+              initial={{ opacity: 0, x: -30 }}
+              animate={{ opacity: 1, x: 0 }}
             >
               {/* Product Image */}
-              <div className="relative mb-8">
-                <div className="absolute inset-0 bg-gradient-to-b from-[#D4AF37]/10 to-transparent rounded-3xl blur-[80px] scale-90" />
+              <div className="relative mb-6">
                 <img 
                   src={productImage} 
                   alt="Royal Tan produkt" 
-                  className="relative z-10 w-full max-w-md mx-auto drop-shadow-2xl"
+                  className="w-full max-w-sm mx-auto drop-shadow-xl"
                 />
               </div>
               
-              {/* Product Details Card */}
-              <div className="bg-[#1A1816]/80 backdrop-blur-sm rounded-2xl p-6 border border-[#2A2622]">
-                <h1 className="font-serif text-3xl text-white mb-2">
-                  Royal Tan <span className="text-[#C9A24A]">Betakaroten</span>
-                </h1>
-                <p className="text-stone-400 mb-6">
-                  Premium kosttilskudd for en naturlig, gyllen glød
-                </p>
+              <div className="bg-white rounded-2xl p-8 border border-stone-200 shadow-lg">
+                <div className="flex items-baseline gap-3 mb-2">
+                  <span className="text-5xl font-bold text-stone-900">179,-</span>
+                  <span className="text-xl text-stone-400 line-through">299,-</span>
+                  <span className="bg-[#D4AF37] text-black text-xs font-bold px-2 py-1 rounded">SPAR 40%</span>
+                </div>
+                <p className="text-stone-500 text-sm mb-6">Første pakke + 49 kr frakt = 228 kr totalt</p>
                 
-                {/* Price */}
-                <div className="flex items-baseline gap-3 mb-4">
-                  <span className="text-4xl font-bold text-white">179,-</span>
-                  <span className="text-lg text-stone-500 line-through">299,-</span>
-                  <span className="bg-[#C9A24A]/20 text-[#C9A24A] text-xs font-semibold px-3 py-1 rounded-full">
-                    SPAR 40%
+                <div className="space-y-3 mb-8">
+                  <div className="flex items-center gap-3">
+                    <Check className="w-5 h-5 text-[#D4AF37]" />
+                    <span className="text-stone-700">30 dagers forbruk</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Check className="w-5 h-5 text-[#D4AF37]" />
+                    <span className="text-stone-700">21 aktive ingredienser</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Check className="w-5 h-5 text-[#D4AF37]" />
+                    <span className="text-stone-700">Inkludert Black Carrot-ekstrakt</span>
+                  </div>
+                </div>
+
+                <div className="bg-stone-50 rounded-xl p-4 border border-stone-200">
+                  <p className="text-stone-600 text-sm">
+                    Etter intro: 299,-/mnd – <span className="font-medium text-stone-900">ingen binding, avslutt når som helst</span>
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* Right: Guarantees */}
+            <motion.div 
+              initial={{ opacity: 0, x: 30 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="space-y-4"
+            >
+              <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-5 h-5 text-black" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-stone-900 mb-1">14 dagers full angrerett</h4>
+                  <p className="text-stone-500 text-sm">Om du angrerer kan du kansellere kjøpet og få pengene tilbake innen 14 dager fra du mottok første pakke – uten spørsmål.</p>
+                </div>
+              </div>
+              
+              <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                  <Clock className="w-5 h-5 text-black" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-stone-900 mb-1">Ingen bindingstid</h4>
+                  <p className="text-stone-500 text-sm">Du har full kontroll. Si opp eller pause etter avtale.</p>
+                </div>
+              </div>
+              
+              <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5 text-black" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-stone-900 mb-1">Rask levering</h4>
+                  <p className="text-stone-500 text-sm">Sendes innen 1-2 virkedager. Leveres i postkassen.</p>
+                </div>
+              </div>
+              
+              <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                  <Shield className="w-5 h-5 text-black" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-stone-900 mb-1">EU-godkjent kvalitet</h4>
+                  <p className="text-stone-500 text-sm">EFSA-godkjente ingredienser. Utviklet i Norge for norske forhold og behov.</p>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+
+          {/* CTA Arrow */}
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="text-center mb-10"
+          >
+            <p className="mb-3 font-bold text-stone-900 text-xl">Over 50 000 nordmenn har allerede valgt Royal Tan</p>
+            <div className="flex items-center justify-center gap-2 text-[#B8962E]">
+              <span className="font-medium">Fyll inn mobilnummeret ditt under for å bestille</span>
+              <motion.div
+                animate={{ y: [0, 5, 0] }}
+                transition={{ repeat: Infinity, duration: 1.5 }}
+              >
+                <ArrowDown className="w-5 h-5" />
+              </motion.div>
+            </div>
+          </motion.div>
+
+          {/* Order Form */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+            className="max-w-lg mx-auto"
+          >
+            <div className="bg-white rounded-2xl border border-stone-200 shadow-xl overflow-hidden">
+              {/* Step Indicator */}
+              <div className="bg-stone-50 px-6 py-4 border-b border-stone-200">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                      step === "phone" ? "bg-[#D4AF37] text-black" : "bg-[#D4AF37]/20 text-[#B8962E]"
+                    }`}>
+                      {step !== "phone" ? <Check className="w-4 h-4" /> : "1"}
+                    </div>
+                    <div className="w-12 h-0.5 bg-stone-200">
+                      <div className={`h-full bg-[#D4AF37] transition-all duration-300 ${step !== "phone" ? "w-full" : "w-0"}`} />
+                    </div>
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                      step === "details" ? "bg-[#D4AF37] text-black" : step === "success" ? "bg-[#D4AF37]/20 text-[#B8962E]" : "bg-stone-200 text-stone-500"
+                    }`}>
+                      {step === "success" ? <Check className="w-4 h-4" /> : "2"}
+                    </div>
+                  </div>
+                  <span className="text-stone-500 text-sm">
+                    {step === "phone" ? "Steg 1 av 2" : step === "details" ? "Steg 2 av 2" : "Fullført"}
                   </span>
                 </div>
-                <p className="text-stone-500 text-sm mb-6">
-                  Første pakke 179,- + 49,- frakt = 228,- totalt
-                </p>
-                
-                {/* Benefits */}
-                <div className="space-y-3 mb-6">
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#C9A24A]" />
-                    <span className="text-stone-300 text-sm">30 dagers forbruk per pakke</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#C9A24A]" />
-                    <span className="text-stone-300 text-sm">21 aktive ingredienser</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#C9A24A]" />
-                    <span className="text-stone-300 text-sm">Inkludert Black Carrot-ekstrakt</span>
-                  </div>
-                </div>
-                
-                {/* Trust Badges */}
-                <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#2A2622]">
-                  <div className="text-center">
-                    <RotateCcw className="w-5 h-5 text-[#C9A24A] mx-auto mb-1" />
-                    <span className="text-stone-500 text-xs">14 dagers<br/>angrerett</span>
-                  </div>
-                  <div className="text-center">
-                    <Truck className="w-5 h-5 text-[#C9A24A] mx-auto mb-1" />
-                    <span className="text-stone-500 text-xs">Rask<br/>levering</span>
-                  </div>
-                  <div className="text-center">
-                    <ShieldCheck className="w-5 h-5 text-[#C9A24A] mx-auto mb-1" />
-                    <span className="text-stone-500 text-xs">Ingen<br/>binding</span>
-                  </div>
-                </div>
               </div>
-            </motion.div>
-            
-            {/* Right Column: Checkout Form */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-            >
-              <div className="bg-[#1A1816] rounded-2xl border border-[#2A2622] overflow-hidden">
-                {/* Step Indicator */}
-                <div className="bg-[#151312] px-6 py-4 border-b border-[#2A2622]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                        step === "phone" ? "bg-[#C9A24A] text-black" : "bg-[#C9A24A]/20 text-[#C9A24A]"
-                      }`}>
-                        {step !== "phone" ? <Check className="w-4 h-4" /> : "1"}
-                      </div>
-                      <div className="w-12 h-0.5 bg-[#2A2622]">
-                        <div className={`h-full bg-[#C9A24A] transition-all duration-300 ${step !== "phone" ? "w-full" : "w-0"}`} />
-                      </div>
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                        step === "details" ? "bg-[#C9A24A] text-black" : step === "success" ? "bg-[#C9A24A]/20 text-[#C9A24A]" : "bg-[#2A2622] text-stone-500"
-                      }`}>
-                        {step === "success" ? <Check className="w-4 h-4" /> : "2"}
-                      </div>
-                    </div>
-                    <span className="text-stone-500 text-sm">
-                      {step === "phone" ? "Steg 1 av 2" : step === "details" ? "Steg 2 av 2" : "Fullført"}
-                    </span>
-                  </div>
-                </div>
-                
-                {/* Form Content */}
-                <div className="p-6 lg:p-8">
-                  <AnimatePresence mode="wait">
-                    {step === "phone" && (
-                      <motion.div
-                        key="phone"
-                        initial={{ opacity: 0, x: 20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -20 }}
-                      >
-                        <div className="flex items-center gap-3 mb-6">
-                          <Package className="w-6 h-6 text-[#C9A24A]" />
-                          <div>
-                            <h2 className="text-xl font-medium text-white">Start din bestilling</h2>
-                            <p className="text-stone-500 text-sm">Skriv inn mobilnummeret ditt</p>
-                          </div>
+              
+              {/* Form Content */}
+              <div className="p-6 lg:p-8">
+                <AnimatePresence mode="wait">
+                  {step === "phone" && (
+                    <motion.div
+                      key="phone"
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -20 }}
+                    >
+                      <h2 className="text-xl font-semibold text-stone-900 mb-1">Start din bestilling</h2>
+                      <p className="text-stone-500 text-sm mb-6">Skriv inn mobilnummeret ditt</p>
+                      
+                      <form onSubmit={handlePhoneSubmit} className="space-y-4">
+                        <div>
+                          <Label htmlFor="phone" className="text-stone-700 text-sm">Mobilnummer</Label>
+                          <Input
+                            id="phone"
+                            type="tel"
+                            placeholder="4XX XX XXX"
+                            value={phoneNumber}
+                            onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
+                            className="h-12 mt-2 border-stone-300 focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                            data-testid="input-phone"
+                          />
                         </div>
                         
-                        <form onSubmit={handlePhoneSubmit} className="space-y-6">
+                        <Button 
+                          type="submit" 
+                          className="w-full h-12 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-semibold rounded-lg"
+                          disabled={phoneNumber.length < 8 || loading}
+                          data-testid="button-continue"
+                        >
+                          {loading ? (
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                          ) : (
+                            "Fortsett"
+                          )}
+                        </Button>
+                      </form>
+                    </motion.div>
+                  )}
+
+                  {step === "details" && (
+                    <motion.div
+                      key="details"
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -20 }}
+                    >
+                      <h2 className="text-xl font-semibold text-stone-900 mb-1">Leveringsinformasjon</h2>
+                      <p className="text-stone-500 text-sm mb-6">Hvor skal vi sende pakken?</p>
+                      
+                      <form onSubmit={handleOrderSubmit} className="space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
                           <div>
-                            <Label htmlFor="phone" className="text-stone-400 text-sm">Mobilnummer</Label>
+                            <Label htmlFor="firstName" className="text-stone-700 text-sm">Fornavn</Label>
                             <Input
-                              id="phone"
-                              type="tel"
-                              placeholder="4XX XX XXX"
-                              value={phoneNumber}
-                              onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
-                              className="h-12 mt-2 bg-[#0F0E0D] border-[#2A2622] text-white placeholder:text-stone-600 focus:border-[#C9A24A] focus:ring-[#C9A24A]/20"
-                              data-testid="input-phone"
+                              id="firstName"
+                              value={formData.firstName}
+                              onChange={(e) => setFormData({...formData, firstName: e.target.value})}
+                              className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                              data-testid="input-firstname"
                             />
                           </div>
-                          
-                          <Button 
-                            type="submit" 
-                            className="w-full h-12 bg-[#C9A24A] hover:bg-[#B8903A] text-black font-semibold rounded-lg transition-colors"
-                            disabled={phoneNumber.length < 8 || loading}
-                            data-testid="button-continue"
-                          >
-                            {loading ? (
-                              <Loader2 className="w-5 h-5 animate-spin" />
-                            ) : (
-                              "Fortsett"
-                            )}
-                          </Button>
-                        </form>
-                      </motion.div>
-                    )}
-
-                    {step === "details" && (
-                      <motion.div
-                        key="details"
-                        initial={{ opacity: 0, x: 20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        exit={{ opacity: 0, x: -20 }}
-                      >
-                        <div className="flex items-center gap-3 mb-6">
-                          <Truck className="w-6 h-6 text-[#C9A24A]" />
                           <div>
-                            <h2 className="text-xl font-medium text-white">Leveringsinformasjon</h2>
-                            <p className="text-stone-500 text-sm">Hvor skal vi sende pakken?</p>
+                            <Label htmlFor="lastName" className="text-stone-700 text-sm">Etternavn</Label>
+                            <Input
+                              id="lastName"
+                              value={formData.lastName}
+                              onChange={(e) => setFormData({...formData, lastName: e.target.value})}
+                              className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                              data-testid="input-lastname"
+                            />
                           </div>
                         </div>
+
+                        <div>
+                          <Label htmlFor="address" className="text-stone-700 text-sm">Adresse</Label>
+                          <Input
+                            id="address"
+                            value={formData.address}
+                            onChange={(e) => setFormData({...formData, address: e.target.value})}
+                            className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                            data-testid="input-address"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <Label htmlFor="zipCode" className="text-stone-700 text-sm">Postnummer</Label>
+                            <Input
+                              id="zipCode"
+                              value={formData.zipCode}
+                              onChange={(e) => setFormData({...formData, zipCode: e.target.value})}
+                              className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                              data-testid="input-zipcode"
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="city" className="text-stone-700 text-sm">Poststed</Label>
+                            <Input
+                              id="city"
+                              value={formData.city}
+                              onChange={(e) => setFormData({...formData, city: e.target.value})}
+                              className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                              data-testid="input-city"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <Label htmlFor="email" className="text-stone-700 text-sm">E-post</Label>
+                          <Input
+                            id="email"
+                            type="email"
+                            value={formData.email}
+                            onChange={(e) => setFormData({...formData, email: e.target.value})}
+                            className="mt-1 border-stone-300 focus:border-[#D4AF37]"
+                            data-testid="input-email"
+                          />
+                        </div>
+
+                        <div className="flex items-start gap-3 py-2">
+                          <Checkbox
+                            id="terms"
+                            checked={termsAccepted}
+                            onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
+                            className="mt-0.5 border-stone-300 data-[state=checked]:bg-[#D4AF37] data-[state=checked]:border-[#D4AF37]"
+                            data-testid="checkbox-terms"
+                          />
+                          <label htmlFor="terms" className="text-sm text-stone-600 leading-relaxed cursor-pointer">
+                            Jeg godtar <a href="/vilkar" target="_blank" rel="noopener noreferrer" className="text-[#B8962E] hover:underline font-medium">vilkårene</a> og bekrefter at jeg starter et abonnement på 299,-/mnd etter introduksjonstilbudet.
+                          </label>
+                        </div>
+
+                        {/* Order Summary */}
+                        <div className="bg-stone-50 rounded-lg p-4 border border-stone-200">
+                          <div className="flex justify-between text-sm mb-2">
+                            <span className="text-stone-600">Royal Tan (1 mnd)</span>
+                            <span className="text-stone-900">179,-</span>
+                          </div>
+                          <div className="flex justify-between text-sm mb-3">
+                            <span className="text-stone-600">Frakt</span>
+                            <span className="text-stone-900">49,-</span>
+                          </div>
+                          <div className="flex justify-between pt-3 border-t border-stone-200">
+                            <span className="text-stone-900 font-medium">Totalt</span>
+                            <span className="text-stone-900 font-bold">228,-</span>
+                          </div>
+                        </div>
+
+                        <Button 
+                          type="submit" 
+                          className="w-full h-12 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-semibold rounded-lg"
+                          disabled={submitting}
+                          data-testid="button-submit-order"
+                        >
+                          {submitting ? (
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                          ) : (
+                            "Fullfør bestilling"
+                          )}
+                        </Button>
                         
-                        <form onSubmit={handleOrderSubmit} className="space-y-4">
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <Label htmlFor="firstName" className="text-stone-400 text-sm">Fornavn</Label>
-                              <Input
-                                id="firstName"
-                                value={formData.firstName}
-                                onChange={(e) => setFormData({...formData, firstName: e.target.value})}
-                                className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                                data-testid="input-firstname"
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="lastName" className="text-stone-400 text-sm">Etternavn</Label>
-                              <Input
-                                id="lastName"
-                                value={formData.lastName}
-                                onChange={(e) => setFormData({...formData, lastName: e.target.value})}
-                                className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                                data-testid="input-lastname"
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <Label htmlFor="address" className="text-stone-400 text-sm">Adresse</Label>
-                            <Input
-                              id="address"
-                              value={formData.address}
-                              onChange={(e) => setFormData({...formData, address: e.target.value})}
-                              className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                              data-testid="input-address"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <Label htmlFor="zipCode" className="text-stone-400 text-sm">Postnummer</Label>
-                              <Input
-                                id="zipCode"
-                                value={formData.zipCode}
-                                onChange={(e) => setFormData({...formData, zipCode: e.target.value})}
-                                className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                                data-testid="input-zipcode"
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="city" className="text-stone-400 text-sm">Poststed</Label>
-                              <Input
-                                id="city"
-                                value={formData.city}
-                                onChange={(e) => setFormData({...formData, city: e.target.value})}
-                                className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                                data-testid="input-city"
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <Label htmlFor="email" className="text-stone-400 text-sm">E-post</Label>
-                            <Input
-                              id="email"
-                              type="email"
-                              value={formData.email}
-                              onChange={(e) => setFormData({...formData, email: e.target.value})}
-                              className="mt-1 bg-[#0F0E0D] border-[#2A2622] text-white focus:border-[#C9A24A]"
-                              data-testid="input-email"
-                            />
-                          </div>
-
-                          <div className="flex items-start gap-3 py-2">
-                            <Checkbox
-                              id="terms"
-                              checked={termsAccepted}
-                              onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
-                              className="mt-0.5 border-[#2A2622] data-[state=checked]:bg-[#C9A24A] data-[state=checked]:border-[#C9A24A]"
-                              data-testid="checkbox-terms"
-                            />
-                            <label htmlFor="terms" className="text-sm text-stone-500 leading-relaxed cursor-pointer">
-                              Jeg godtar <a href="/vilkar" target="_blank" rel="noopener noreferrer" className="text-[#C9A24A] hover:underline">vilkårene</a> og bekrefter at jeg starter et abonnement på 299,-/mnd etter introduksjonstilbudet.
-                            </label>
-                          </div>
-
-                          {/* Order Summary */}
-                          <div className="bg-[#0F0E0D] rounded-lg p-4 border border-[#2A2622]">
-                            <div className="flex justify-between text-sm mb-2">
-                              <span className="text-stone-500">Royal Tan (1 mnd)</span>
-                              <span className="text-stone-300">179,-</span>
-                            </div>
-                            <div className="flex justify-between text-sm mb-3">
-                              <span className="text-stone-500">Frakt</span>
-                              <span className="text-stone-300">49,-</span>
-                            </div>
-                            <div className="flex justify-between pt-3 border-t border-[#2A2622]">
-                              <span className="text-white font-medium">Totalt</span>
-                              <span className="text-white font-semibold">228,-</span>
-                            </div>
-                          </div>
-
-                          <Button 
-                            type="submit" 
-                            className="w-full h-12 bg-[#C9A24A] hover:bg-[#B8903A] text-black font-semibold rounded-lg transition-colors"
-                            disabled={submitting}
-                            data-testid="button-submit-order"
-                          >
-                            {submitting ? (
-                              <Loader2 className="w-5 h-5 animate-spin" />
-                            ) : (
-                              "Fullfør bestilling"
-                            )}
-                          </Button>
-                          
-                          <p className="text-xs text-stone-600 text-center">
-                            Deretter 299,-/mnd. Avbryt når som helst.
-                          </p>
-                        </form>
-                      </motion.div>
-                    )}
-
-                    {step === "success" && (
-                      <motion.div
-                        key="success"
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        className="text-center py-8"
-                      >
-                        <div className="w-16 h-16 rounded-full bg-[#C9A24A]/20 flex items-center justify-center mx-auto mb-6">
-                          <CheckCircle className="w-8 h-8 text-[#C9A24A]" />
-                        </div>
-                        <h2 className="text-2xl font-serif text-white mb-2">Takk for din bestilling!</h2>
-                        <p className="text-stone-500 mb-6">
-                          Du vil motta en bekreftelse på e-post.<br/>
-                          Din Royal Tan sendes innen 1-2 virkedager.
+                        <p className="text-xs text-stone-500 text-center">
+                          Deretter 299,-/mnd. Avbryt når som helst.
                         </p>
-                        <Link href="/">
-                          <Button 
-                            variant="outline" 
-                            className="rounded-lg border-[#2A2622] text-stone-400 hover:bg-[#1A1816] hover:text-white" 
-                            data-testid="button-back-home"
-                          >
-                            Tilbake til forsiden
-                          </Button>
-                        </Link>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                      </form>
+                    </motion.div>
+                  )}
+
+                  {step === "success" && (
+                    <motion.div
+                      key="success"
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      className="text-center py-8"
+                    >
+                      <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-6">
+                        <CheckCircle className="w-8 h-8 text-green-600" />
+                      </div>
+                      <h2 className="text-2xl font-serif text-stone-900 mb-2">Takk for din bestilling!</h2>
+                      <p className="text-stone-600 mb-6">
+                        Du vil motta en bekreftelse på e-post.<br/>
+                        Din Royal Tan sendes innen 1-2 virkedager.
+                      </p>
+                      <Link href="/">
+                        <Button 
+                          variant="outline" 
+                          className="rounded-lg border-stone-300" 
+                          data-testid="button-back-home"
+                        >
+                          Tilbake til forsiden
+                        </Button>
+                      </Link>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
-            </motion.div>
-            
-          </div>
-        </div>
+            </div>
+          </motion.div>
+        </section>
       </main>
       <Footer />
     </div>
