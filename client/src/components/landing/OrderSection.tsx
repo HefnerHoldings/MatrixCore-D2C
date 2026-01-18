@@ -57,7 +57,7 @@ export function OrderSection() {
     
     setLoading(false);
     setStep("details");
-    trackConversion("order_started", { phone: phoneNumber });
+    trackConversion("order_started");
   };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {

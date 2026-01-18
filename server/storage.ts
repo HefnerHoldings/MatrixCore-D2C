@@ -23,7 +23,7 @@ export interface IStorage {
   deleteCategory(id: string): Promise<boolean>;
   
   getArticles(options?: { status?: string; categoryId?: string; limit?: number }): Promise<Article[]>;
-  getArticleBySlug(slug: string): Promise<Article | undefined>;
+  getArticleBySlug(slug: string, publishedOnly?: boolean): Promise<Article | undefined>;
   getArticleById(id: string): Promise<Article | undefined>;
   getArticlesByCategory(categorySlug: string): Promise<Article[]>;
   createArticle(article: InsertArticle): Promise<Article>;
@@ -131,7 +131,12 @@ export class DatabaseStorage implements IStorage {
     return query;
   }
 
-  async getArticleBySlug(slug: string): Promise<Article | undefined> {
+  async getArticleBySlug(slug: string, publishedOnly: boolean = true): Promise<Article | undefined> {
+    if (publishedOnly) {
+      const [article] = await db.select().from(articles)
+        .where(and(eq(articles.slug, slug), eq(articles.status, "published")));
+      return article;
+    }
     const [article] = await db.select().from(articles).where(eq(articles.slug, slug));
     return article;
   }
