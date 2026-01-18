@@ -20,7 +20,7 @@ export function Benefits() {
   const totalItems = features.length + 1;
   
   return (
-    <section className="bg-white overflow-hidden">
+    <section className="bg-white overflow-hidden pb-16 md:pb-24">
       <div className="container mx-auto px-4">
         <div className="flex flex-col"> 
           {features.map((feature, idx) => {

@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 
 export function FeatureSpotlight() {
   return (
-    <section className="bg-white overflow-hidden pt-[0px] pb-[0px]" id="benefits">
+    <section className="bg-white overflow-hidden pt-16 md:pt-24" id="benefits">
       <div className="container mx-auto px-4">
         <div className="grid md:grid-cols-2 min-h-[600px]">
           {/* Text Content - Left */}
