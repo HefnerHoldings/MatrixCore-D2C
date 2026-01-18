@@ -2,6 +2,7 @@ import { productConfig } from "@/lib/productConfig";
 import { Sun, Shield, Zap, ArrowRight, Droplets, Check } from "lucide-react";
 import { motion } from "framer-motion";
 import { BuyModal } from "./BuyModal";
+import { Link } from "wouter";
 import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
 import beautyImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.png";
 import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
@@ -46,11 +47,11 @@ export function Benefits() {
                           {feature.description}
                         </p>
                         
-                        <div className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
+                        <Link href="/fordeler" className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
                           <Icon className="w-5 h-5 text-[#D4AF37] mr-2" />
                           <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Les mer</span>
                           <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-                        </div>
+                        </Link>
                      </div>
                  </motion.div>
 
