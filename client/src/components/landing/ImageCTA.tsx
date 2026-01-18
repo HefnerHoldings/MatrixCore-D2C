@@ -5,7 +5,7 @@ import ctaImage from "@assets/stock_images/woman_with_beautiful_f1f82cbb.jpg";
 
 export function ImageCTA() {
   return (
-    <section className="relative h-[600px] w-full overflow-hidden">
+    <section className="relative h-[600px] w-full overflow-hidden mt-16 md:mt-24">
       {/* Background Image */}
       <div 
         className="absolute inset-0 z-0"
