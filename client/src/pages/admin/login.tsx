@@ -78,7 +78,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="pl-10"
+                  className="pl-10 bg-white text-stone-900 border-stone-300"
                   placeholder="admin"
                   required
                   data-testid="input-username"
@@ -96,7 +96,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="pl-10"
+                  className="pl-10 bg-white text-stone-900 border-stone-300"
                   placeholder="••••••••"
                   required
                   data-testid="input-password"
