@@ -33,26 +33,24 @@ export function HowItWorks() {
           </p>
         </motion.div>
 
-        <div className="max-w-4xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-5xl mx-auto">
           {productConfig.howItWorks.map((step, idx) => (
             <motion.div 
               key={idx}
-              initial={{ opacity: 0, x: idx % 2 === 0 ? -30 : 30 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: idx * 0.1 }}
-              className="flex items-start gap-6 mb-10 last:mb-0"
+              className="text-center"
             >
               {/* Step number */}
-              <div className="w-14 h-14 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0 shadow-lg shadow-[#D4AF37]/30">
+              <div className="w-16 h-16 rounded-full bg-[#D4AF37] flex items-center justify-center mx-auto mb-5 shadow-lg shadow-[#D4AF37]/30">
                 <span className="text-2xl font-bold text-black">{step.step}</span>
               </div>
               
               {/* Content */}
-              <div className="pt-2">
-                <h3 className="text-xl font-semibold text-white mb-2">{step.title}</h3>
-                <p className="text-white/70 leading-relaxed">{step.description}</p>
-              </div>
+              <h3 className="text-xl font-semibold text-white mb-3">{step.title}</h3>
+              <p className="text-white/70 leading-relaxed">{step.description}</p>
             </motion.div>
           ))}
         </div>
