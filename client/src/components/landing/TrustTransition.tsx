@@ -1,4 +1,4 @@
-import { Shield, Users, Clock, RotateCcw, Star, Calendar } from "lucide-react";
+import { Shield, Users, Clock, RotateCcw, Calendar } from "lucide-react";
 import { motion } from "framer-motion";
 
 export function TrustTransition() {
@@ -42,10 +42,10 @@ export function TrustTransition() {
             className="text-center bg-stone-50 rounded-xl p-6 border border-stone-100"
           >
             <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
-              <Star className="w-6 h-6 text-[#D4AF37]" />
+              <RotateCcw className="w-6 h-6 text-[#D4AF37]" />
             </div>
-            <div className="text-3xl font-bold text-stone-900 mb-1">4.8 av 5</div>
-            <div className="text-stone-500 text-sm">Stjerner fra våre kunder</div>
+            <div className="text-xl font-bold text-stone-900 mb-1">14 dagers full angrerett</div>
+            <div className="text-stone-500 text-sm">Ikke fornøyd? Du får pengene tilbake – uten spørsmål eller diskusjon.</div>
           </motion.div>
           
           <motion.div 
