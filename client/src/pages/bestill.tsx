@@ -126,69 +126,89 @@ export default function Bestill() {
         canonicalPath="/bestill"
       />
       <Header />
-      <main className="pt-24 pb-16">
-        <div className="container mx-auto px-4 max-w-5xl mt-[42px] mb-[42px]">
+      <main className="pt-32 pb-16">
+        <div className="container mx-auto px-4 max-w-5xl">
+          {/* Centered Header */}
+          <motion.div 
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="text-center mb-12"
+          >
+            <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-4 py-2 rounded-full mb-6">
+              Begrenset tilbud
+            </span>
+            <h1 className="font-serif text-4xl md:text-6xl text-white mb-4">
+              Bestill <span className="text-[#D4AF37]">Royal Tan</span>
+            </h1>
+            <p className="text-stone-400 text-lg max-w-xl mx-auto">
+              Få en naturlig, gyllen glød med Norges mest populære betakaroten-tilskudd.
+            </p>
+          </motion.div>
+
           <div className="grid lg:grid-cols-2 gap-12 items-start">
             {/* Left: Product Info */}
             <motion.div
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.1 }}
               className="text-white"
             >
-              <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-4 py-2 rounded-full mb-6">
-                Begrenset tilbud
-              </span>
-              <h1 className="font-serif text-4xl md:text-5xl mb-6">
-                Bestill <span className="text-[#D4AF37]">Royal Tan</span>
-              </h1>
-              <p className="text-stone-400 text-lg mb-8">
-                Få en naturlig, gyllen glød med Norges mest populære betakaroten-tilskudd.
-              </p>
-
               {/* Pricing Box */}
-              <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-6 border border-white/10 mb-8">
-                <div className="flex items-baseline gap-3 mb-2">
-                  <span className="text-4xl font-bold text-white">179,-</span>
-                  <span className="text-xl text-stone-500 line-through">299,-</span>
-                  <span className="bg-[#D4AF37] text-black text-xs font-bold px-2 py-1 rounded">SPAR 40%</span>
-                </div>
-                <p className="text-stone-400 text-sm mb-4">Første pakke + 49 kr frakt = 228 kr totalt</p>
+              <div className="bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-sm rounded-2xl p-8 border border-[#D4AF37]/20 mb-8 relative overflow-hidden">
+                {/* Corner decorations */}
+                <div className="absolute top-0 left-0 w-10 h-10 border-t-2 border-l-2 border-[#D4AF37]/40 rounded-tl-2xl" />
+                <div className="absolute top-0 right-0 w-10 h-10 border-t-2 border-r-2 border-[#D4AF37]/40 rounded-tr-2xl" />
+                <div className="absolute bottom-0 left-0 w-10 h-10 border-b-2 border-l-2 border-[#D4AF37]/40 rounded-bl-2xl" />
+                <div className="absolute bottom-0 right-0 w-10 h-10 border-b-2 border-r-2 border-[#D4AF37]/40 rounded-br-2xl" />
                 
-                <div className="space-y-2">
+                <div className="flex items-baseline gap-3 mb-3">
+                  <span className="text-5xl font-bold text-white">179,-</span>
+                  <span className="text-xl text-stone-500 line-through">299,-</span>
+                  <span className="bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-black text-xs font-bold px-3 py-1.5 rounded-full">SPAR 40%</span>
+                </div>
+                <p className="text-stone-400 text-sm mb-6">Første pakke + 49 kr frakt = 228 kr totalt</p>
+                
+                <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#D4AF37]" />
-                    <span className="text-stone-300 text-sm">30 dagers forbruk</span>
+                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                      <Check className="w-4 h-4 text-[#D4AF37]" />
+                    </div>
+                    <span className="text-stone-300">30 dagers forbruk</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#D4AF37]" />
-                    <span className="text-stone-300 text-sm">21 aktive ingredienser</span>
+                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                      <Check className="w-4 h-4 text-[#D4AF37]" />
+                    </div>
+                    <span className="text-stone-300">21 aktive ingredienser</span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <Check className="w-4 h-4 text-[#D4AF37]" />
-                    <span className="text-stone-300 text-sm">Inkludert Black Carrot-ekstrakt</span>
+                    <div className="w-6 h-6 rounded-full bg-[#D4AF37]/20 flex items-center justify-center">
+                      <Check className="w-4 h-4 text-[#D4AF37]" />
+                    </div>
+                    <span className="text-stone-300">Inkludert Black Carrot-ekstrakt</span>
                   </div>
                 </div>
               </div>
 
               {/* Trust Badges */}
               <div className="grid grid-cols-3 gap-4">
-                <div className="text-center">
-                  <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-2">
-                    <RotateCcw className="w-5 h-5 text-[#D4AF37]" />
+                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
+                    <RotateCcw className="w-5 h-5 text-[#1C1C1C]" />
                   </div>
-                  <p className="text-stone-400 text-xs">14 dagers angrerett</p>
+                  <p className="text-stone-300 text-sm font-medium">14 dagers angrerett</p>
                 </div>
-                <div className="text-center">
-                  <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-2">
-                    <Truck className="w-5 h-5 text-[#D4AF37]" />
+                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
+                    <Truck className="w-5 h-5 text-[#1C1C1C]" />
                   </div>
-                  <p className="text-stone-400 text-xs">Rask levering</p>
+                  <p className="text-stone-300 text-sm font-medium">Rask levering</p>
                 </div>
-                <div className="text-center">
-                  <div className="w-12 h-12 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-2">
-                    <ShieldCheck className="w-5 h-5 text-[#D4AF37]" />
+                <div className="text-center p-4 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/30 transition-colors">
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center mx-auto mb-3 shadow-lg shadow-[#D4AF37]/20">
+                    <ShieldCheck className="w-5 h-5 text-[#1C1C1C]" />
                   </div>
-                  <p className="text-stone-400 text-xs">Ingen binding</p>
+                  <p className="text-stone-300 text-sm font-medium">Ingen binding</p>
                 </div>
               </div>
             </motion.div>
@@ -197,8 +217,12 @@ export default function Bestill() {
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="bg-white rounded-2xl p-8 shadow-2xl"
+              transition={{ delay: 0.2 }}
+              className="bg-white rounded-2xl p-8 shadow-2xl shadow-black/20 relative overflow-hidden"
             >
+              {/* Subtle gold accent at top */}
+              <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
+              
               <AnimatePresence mode="wait">
                 {step === "phone" && (
                   <motion.div
@@ -207,8 +231,8 @@ export default function Bestill() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                   >
-                    <h2 className="text-2xl font-serif text-stone-900 mb-2">Fyll inn dine opplysninger</h2>
-                    <p className="text-stone-500 mb-6">Start med mobilnummeret ditt</p>
+                    <h2 className="text-2xl font-serif text-stone-900 mb-2 text-center">Fyll inn dine opplysninger</h2>
+                    <p className="text-stone-500 mb-6 text-center">Start med mobilnummeret ditt</p>
                     
                     <form onSubmit={handlePhoneSubmit} className="space-y-4">
                       <div>
@@ -247,8 +271,8 @@ export default function Bestill() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                   >
-                    <h2 className="text-2xl font-serif text-stone-900 mb-2">Leveringsinformasjon</h2>
-                    <p className="text-stone-500 mb-6">Fyll ut adressen din</p>
+                    <h2 className="text-2xl font-serif text-stone-900 mb-2 text-center">Leveringsinformasjon</h2>
+                    <p className="text-stone-500 mb-6 text-center">Fyll ut adressen din</p>
                     
                     <form onSubmit={handleOrderSubmit} className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
