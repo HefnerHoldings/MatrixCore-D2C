@@ -58,7 +58,7 @@ export function Hero() {
             className="text-4xl md:text-6xl font-serif leading-[1.1] text-primary mb-4 max-w-3xl mx-auto drop-shadow-sm"
           >
             <span className="block text-stone-800 text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
-            Solbrun Sommerglød
+            Solbrune Sommergløden
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
