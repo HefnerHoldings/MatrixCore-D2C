@@ -6,6 +6,7 @@ import { ArrowLeft, Sparkles, Shield, Zap, Sun, Leaf, Check } from "lucide-react
 import { Link } from "wouter";
 import { BuyModal } from "@/components/landing/BuyModal";
 import { Button } from "@/components/ui/button";
+import heroImage from "@assets/generated_images/premium_beauty_ingredients_composition.png";
 
 export default function Ingredienser() {
   return (
@@ -19,10 +20,19 @@ export default function Ingredienser() {
       
       <Header />
       
-      <main className="pt-24">
+      <main>
         {/* Hero */}
-        <section className="py-16 md:py-24 bg-gradient-to-b from-[#1C1C1C] to-[#2A2A2A] text-white">
-          <div className="container mx-auto px-4 max-w-4xl">
+        <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 text-white overflow-hidden">
+          <div 
+            className="absolute inset-0 z-0"
+            style={{
+              backgroundImage: `url(${heroImage})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0D0D0D]/70 via-[#1C1C1C]/60 to-[#1C1C1C]/90 z-10" />
+          <div className="container mx-auto px-4 max-w-4xl relative z-20">
             <Link href="/" className="inline-flex items-center gap-2 text-stone-400 hover:text-white mb-8 transition-colors">
               <ArrowLeft size={16} />
               <span className="text-sm">Tilbake til forsiden</span>
