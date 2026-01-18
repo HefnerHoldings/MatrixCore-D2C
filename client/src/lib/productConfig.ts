@@ -75,7 +75,7 @@ export const productConfig = {
     },
     {
       question: "Blir jeg oransje av Royal Tan?",
-      answer: "Nei. Royal Tan bruker naturlig betakaroten fra 'Gold Source' kilder og inneholder 'Black Carrot' ekstrakt som gir en dyp, gyllen brunfarge, ikke den oransje tonen man ofte forbinder med billigere, syntetiske alternativer."
+      answer: "Nei. Royal Tan bruker naturlig betakaroten fra 'Gold Source' kilder og inneholder 'Black Carrot' ekstrakt som har en dypere og mørkere pigmentering enn andre kilder. Royal tan gir en dyp, gyllen brunfarge, ikke den oransje tonen man ofte forbinder med billigere, syntetiske alternativer."
     },
     {
       question: "Hjelper det mot soleksem?",
