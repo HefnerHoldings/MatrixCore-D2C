@@ -334,9 +334,9 @@ export default function Bestill() {
                           onCheckedChange={(checked) => setTermsAccepted(checked as boolean)}
                           data-testid="checkbox-terms"
                         />
-                        <label htmlFor="terms" className="text-sm text-stone-600 leading-tight cursor-pointer">
-                          Jeg godtar <Link href="/vilkar" className="text-[#D4AF37] hover:underline">vilkårene</Link> og bekrefter at jeg starter et abonnement på 299,-/mnd etter introduksjonstilbudet.
-                        </label>
+                        <span className="text-sm text-stone-600 leading-tight">
+                          Jeg godtar <a href="/vilkar" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] hover:underline font-medium">vilkårene</a> og bekrefter at jeg starter et abonnement på 299,-/mnd etter introduksjonstilbudet.
+                        </span>
                       </div>
 
                       <Button 
