@@ -211,3 +211,98 @@ export const insertOrderSchema = createInsertSchema(orders).omit({
 
 export type InsertOrder = z.infer<typeof insertOrderSchema>;
 export type Order = typeof orders.$inferSelect;
+
+// Keyword Rankings: Track SERP positions over time
+export const keywordRankings = pgTable("keyword_rankings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keywordId: varchar("keyword_id").references(() => keywordSuggestions.id),
+  keyword: text("keyword").notNull(),
+  position: integer("position"),
+  previousPosition: integer("previous_position"),
+  searchVolume: integer("search_volume"),
+  difficulty: integer("difficulty"),
+  url: text("url"),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+});
+
+export const insertKeywordRankingSchema = createInsertSchema(keywordRankings).omit({
+  id: true,
+  checkedAt: true,
+});
+
+export type InsertKeywordRanking = z.infer<typeof insertKeywordRankingSchema>;
+export type KeywordRanking = typeof keywordRankings.$inferSelect;
+
+// Funnel Events: Track conversion funnel steps
+export const funnelEvents = pgTable("funnel_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id").notNull(),
+  step: text("step").notNull(), // 'landing', 'product_view', 'checkout_start', 'checkout_complete'
+  page: text("page"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertFunnelEventSchema = createInsertSchema(funnelEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFunnelEvent = z.infer<typeof insertFunnelEventSchema>;
+export type FunnelEvent = typeof funnelEvents.$inferSelect;
+
+// AI Recommendations: Store AI-generated suggestions per section
+export const aiRecommendations = pgTable("ai_recommendations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  section: text("section").notNull(), // 'dashboard', 'orders', 'articles', 'pages', 'keywords'
+  type: text("type").notNull(), // 'optimization', 'content', 'seo', 'sales'
+  priority: text("priority").default("medium"), // 'high', 'medium', 'low'
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  actionType: text("action_type"), // 'optimize_page', 'create_content', 'fix_seo', etc.
+  actionData: text("action_data"), // JSON string with action parameters
+  status: text("status").default("pending"), // 'pending', 'applied', 'dismissed'
+  impact: text("impact"), // 'high', 'medium', 'low'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  appliedAt: timestamp("applied_at"),
+});
+
+export const insertAiRecommendationSchema = createInsertSchema(aiRecommendations).omit({
+  id: true,
+  createdAt: true,
+  appliedAt: true,
+});
+
+export type InsertAiRecommendation = z.infer<typeof insertAiRecommendationSchema>;
+export type AiRecommendation = typeof aiRecommendations.$inferSelect;
+
+// Article SEO Analysis: Detailed SEO scores for articles
+export const articleSeoAnalysis = pgTable("article_seo_analysis", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id),
+  overallScore: integer("overall_score"),
+  titleScore: integer("title_score"),
+  metaScore: integer("meta_score"),
+  contentScore: integer("content_score"),
+  readabilityScore: integer("readability_score"),
+  keywordDensity: integer("keyword_density"),
+  wordCount: integer("word_count"),
+  headingCount: integer("heading_count"),
+  internalLinks: integer("internal_links"),
+  externalLinks: integer("external_links"),
+  imageCount: integer("image_count"),
+  issues: text("issues"), // JSON array of issues
+  suggestions: text("suggestions"), // JSON array of suggestions
+  analyzedAt: timestamp("analyzed_at").defaultNow().notNull(),
+});
+
+export const insertArticleSeoAnalysisSchema = createInsertSchema(articleSeoAnalysis).omit({
+  id: true,
+  analyzedAt: true,
+});
+
+export type InsertArticleSeoAnalysis = z.infer<typeof insertArticleSeoAnalysisSchema>;
+export type ArticleSeoAnalysis = typeof articleSeoAnalysis.$inferSelect;
