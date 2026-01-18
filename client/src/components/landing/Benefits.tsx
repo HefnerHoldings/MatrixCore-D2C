@@ -22,8 +22,8 @@ export function Benefits() {
             const Icon = icons[feature.icon] || Sun;
             const imageIndex = idx + 1;
             
-            // RoutineSpotlight has Image Left, so first item here should be Text Left, Image Right
-            const isImageLeft = idx % 2 === 1;
+            // FeatureSpotlight has Text Left, so first item here should be Image Left, Text Right
+            const isImageLeft = idx % 2 === 0;
 
             return (
               <div key={idx} className="grid md:grid-cols-2 min-h-[600px]">

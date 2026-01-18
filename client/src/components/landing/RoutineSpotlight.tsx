@@ -8,29 +8,13 @@ export function RoutineSpotlight() {
     <section className="bg-white overflow-hidden">
       <div className="container mx-auto px-4">
         <div className="grid md:grid-cols-2 min-h-[600px]">
-          {/* Image Content - Left */}
+          {/* Text Content - Left */}
           <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            whileInView={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8 }}
-            viewport={{ once: true }}
-            className="order-1 relative h-full min-h-[400px]"
-          >
-            <img 
-              src={routineImage} 
-              alt="Daily Routine" 
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />
-          </motion.div>
-
-          {/* Text Content - Right */}
-          <motion.div 
-            initial={{ opacity: 0, x: 50 }}
+            initial={{ opacity: 0, x: -50 }}
             whileInView={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8 }}
             viewport={{ once: true }}
-            className="order-2 flex flex-col justify-center p-8 md:p-20 bg-[#FDFCF8]"
+            className="order-2 md:order-1 flex flex-col justify-center p-8 md:p-20 bg-[#FDFCF8]"
           >
             <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-6 block">Din daglige rutine</span>
             
@@ -69,6 +53,22 @@ export function RoutineSpotlight() {
                 <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
               </div>
             </BuyModal>
+          </motion.div>
+
+          {/* Image Content - Right */}
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95 }}
+            whileInView={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.8 }}
+            viewport={{ once: true }}
+            className="order-1 md:order-2 relative h-full min-h-[400px]"
+          >
+            <img 
+              src={routineImage} 
+              alt="Daily Routine" 
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />
           </motion.div>
         </div>
       </div>
