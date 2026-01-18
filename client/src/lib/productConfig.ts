@@ -50,7 +50,7 @@ export const productConfig = {
     {
       step: 1,
       title: "Forberedelse",
-      description: "Start med Royal Tan 2 uker før soling for å bygge opp pigmentlagrene."
+      description: "Start med Royal Tan 3-6 uker før soling for å bygge opp pigmentlagrene."
     },
     {
       step: 2,
