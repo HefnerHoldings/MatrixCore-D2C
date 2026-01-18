@@ -177,3 +177,37 @@ export const insertPageSeoSchema = createInsertSchema(pageSeo).omit({
 
 export type InsertPageSeo = z.infer<typeof insertPageSeoSchema>;
 export type PageSeo = typeof pageSeo.$inferSelect;
+
+// Orders: Local order tracking with attribution data
+export const orders = pgTable("orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wooOrderId: text("woo_order_id"),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  address: text("address"),
+  zipCode: text("zip_code"),
+  city: text("city"),
+  orderValue: integer("order_value"),
+  currency: text("currency").default("NOK"),
+  status: text("status").default("pending"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  referrer: text("referrer"),
+  landingPage: text("landing_page"),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertOrderSchema = createInsertSchema(orders).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertOrder = z.infer<typeof insertOrderSchema>;
+export type Order = typeof orders.$inferSelect;
