@@ -37,10 +37,16 @@ export function Hero() {
         <video 
           autoPlay 
           loop 
-          muted 
+          muted
           playsInline
           className="absolute inset-0 w-full h-full object-cover"
-          ref={(el) => { if (el) el.playbackRate = 0.5; }}
+          ref={(el) => { 
+            if (el) {
+              el.playbackRate = 0.5;
+              el.muted = true;
+              el.volume = 0;
+            }
+          }}
         >
           <source src={heroVideo} type="video/mp4" />
         </video>
