@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
 import { ArrowRight } from "lucide-react";
+import { Link } from "wouter";
 
 export function FeatureSpotlight() {
   return (
@@ -23,10 +24,10 @@ export function FeatureSpotlight() {
               Det er en komplett skjønnhetsprodukt designet for perfeksjon. Den unike formuleringen er designet for å gi en dypere og mer varig glød.
             </p>
             
-            <div className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
+            <Link href="/teknologi" className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
               <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Les mer om teknologien</span>
               <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-            </div>
+            </Link>
           </motion.div>
 
           {/* Image Content - Right */}
