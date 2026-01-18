@@ -48,17 +48,12 @@ export default function HowItWorksPage() {
         {
           name: "Betakaroten",
           dose: "20 mg",
-          details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone (" + '"golden glow"' + ") som oppfattes som sunnere enn solbrenthet. Vi bruker en kilde fra sort gulrot for en dypere fargenyanse."
+          details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet."
         },
         {
           name: "Kobber",
-          dose: "1 mg",
-          details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment. Uten nok kobber stopper pigmenteringen opp."
-        },
-        {
-          name: "L-Tyrosin",
-          dose: "Inkludert i kollagen",
-          details: "En aminosyre som er selve byggesteinen i melaninproduksjonen. Sammen med kobber gir dette kroppen 'råvarene' den trenger for å bli brun."
+          dose: "1 mg (100%)",
+          details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment."
         }
       ]
     },
@@ -67,13 +62,18 @@ export default function HowItWorksPage() {
       ingredients: [
         {
           name: "Piperin (Sort pepper)",
-          dose: "1.5 mg",
-          details: "Kroppen kan ha vanskelig for å ta opp nok næring alene. Piperin er en 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%."
+          dose: "1,5 mg",
+          details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%."
         },
         {
-          name: "MCT-olje & Lecithin",
+          name: "Lecithin",
           dose: "40 mg",
-          details: "Betakaroten er fettløselig. Vi har tilsatt lecithin for å sikre at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid."
+          details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid."
+        },
+        {
+          name: "Kolinbitartrat",
+          dose: "83 mg",
+          details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen."
         }
       ]
     },
@@ -81,19 +81,94 @@ export default function HowItWorksPage() {
       category: "Hudstruktur & Anti-Age",
       ingredients: [
         {
-          name: "Kollagen (Type I & III)",
+          name: "Kollagen",
           dose: "300 mg",
-          details: "Hydrolysert kollagen fra storfe som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra."
+          details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra."
         },
         {
           name: "Vitamin C",
-          dose: "200 mg",
-          details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot skader fra UV-stråler."
+          dose: "200 mg (250%)",
+          details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader."
+        },
+        {
+          name: "Vitamin E",
+          dose: "12 mg (100%)",
+          details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet."
         },
         {
           name: "Sink",
-          dose: "10 mg",
+          dose: "10 mg (100%)",
           details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv."
+        }
+      ]
+    },
+    {
+      category: "B-vitaminkompleks",
+      ingredients: [
+        {
+          name: "Vitamin B3 (Niacin)",
+          dose: "16 mg (100%)",
+          details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen."
+        },
+        {
+          name: "Vitamin B5 (Pantotensyre)",
+          dose: "6 mg (100%)",
+          details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere."
+        },
+        {
+          name: "Vitamin B6",
+          dose: "1,4 mg (100%)",
+          details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret."
+        },
+        {
+          name: "Vitamin B2 (Riboflavin)",
+          dose: "1,4 mg (100%)",
+          details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon."
+        },
+        {
+          name: "Vitamin B1 (Tiamin)",
+          dose: "1,1 mg (100%)",
+          details: "Viktig for normal energiomsetning og nervesystemets funksjon."
+        },
+        {
+          name: "Folsyre",
+          dose: "200 µg (100%)",
+          details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler."
+        },
+        {
+          name: "Biotin",
+          dose: "200 µg (100%)",
+          details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse."
+        },
+        {
+          name: "Vitamin B12",
+          dose: "10 µg (100%)",
+          details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse."
+        }
+      ]
+    },
+    {
+      category: "Mineraler & Sporstoffer",
+      ingredients: [
+        {
+          name: "Mangan",
+          dose: "2 mg (100%)",
+          details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress."
+        },
+        {
+          name: "Selen",
+          dose: "100 µg (100%)",
+          details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret."
+        },
+        {
+          name: "Jod",
+          dose: "100 µg (100%)",
+          details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand."
+        },
+        {
+          name: "Krom",
+          dose: "40 µg (100%)",
+          details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker."
         }
       ]
     }
