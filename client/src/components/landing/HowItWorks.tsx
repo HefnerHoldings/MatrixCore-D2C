@@ -32,7 +32,7 @@ export function HowItWorks() {
           {productConfig.howItWorks.map((step, idx) => (
             <div key={idx} className="relative z-10 flex flex-col items-center text-center group">
               <div className="w-24 h-24 bg-black/40 backdrop-blur-md rounded-full border border-[#D4AF37]/30 flex items-center justify-center mb-8 shadow-xl shadow-black/20 group-hover:border-[#D4AF37] group-hover:scale-110 transition-all duration-500">
-                <span className="text-4xl font-serif text-[#D4AF37] font-bold">{step.step}</span>
+                <span className="text-4xl font-serif text-[#D4AF37] font-bold leading-none pt-1">{step.step}</span>
               </div>
               <h3 className="text-xl font-serif font-medium mb-4 text-white">{step.title}</h3>
               <p className="text-white/80 max-w-xs text-lg font-light leading-relaxed">{step.description}</p>
