@@ -31,16 +31,8 @@ export function setupAuth(app: any) {
 export function adminLogin(req: Request, res: Response) {
   const { username, password } = req.body;
   
-  // Read env vars at runtime to pick up changes
   const adminUser = process.env.ADMIN_USERNAME;
   const adminPass = process.env.ADMIN_PASSWORD;
-  
-  console.log("Login attempt:", { 
-    providedUser: username, 
-    expectedUser: adminUser,
-    userMatch: username === adminUser,
-    passMatch: password === adminPass
-  });
   
   if (!adminUser || !adminPass) {
     return res.status(503).json({ error: "Admin-innlogging er ikke konfigurert" });
