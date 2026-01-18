@@ -63,16 +63,19 @@ export function Header() {
       {/* Top Announcement Bar - Slides up when scrolled */}
       <div 
         className={cn(
-          "bg-[#1C1C1C] text-white text-[10px] md:text-xs font-medium tracking-widest uppercase text-center transition-all duration-300 overflow-hidden",
-          isScrolled ? "h-0 py-0" : "h-9 py-2.5"
+          "bg-gradient-to-r from-[#0D0D0D] via-[#1A1A1A] to-[#0D0D0D] text-white text-[10px] md:text-xs font-medium tracking-widest uppercase text-center transition-all duration-300 overflow-hidden border-b border-[#D4AF37]/20",
+          isScrolled ? "h-0 py-0 border-0" : "h-10 py-2.5"
         )}
       >
         <div className="container mx-auto px-4 flex justify-between items-center h-full">
-           <span className="hidden md:inline text-white/40">Norskprodusert kvalitet</span>
-           <span>
-             <span className="text-[#D4AF37]">Premium Ingredients</span> — Gratis frakt på alle ordre over 500,-
+           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskprodusert kvalitet</span>
+           <span className="flex items-center gap-2">
+             <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
+             <span className="text-[#D4AF37]">Premium Ingredients</span> 
+             <span className="text-white/60">—</span>
+             <span className="text-white/80">Gratis frakt på alle ordre over 500,-</span>
            </span>
-           <span className="hidden md:inline text-white/40">100% Fornøydgaranti</span>
+           <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">100% Fornøydgaranti</span>
         </div>
       </div>
       {/* Main Navbar */}
