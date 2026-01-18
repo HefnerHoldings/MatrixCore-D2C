@@ -5,10 +5,10 @@ import { Link } from "wouter";
 
 export function LifestyleCTA() {
   return (
-    <section className="py-24 bg-gradient-to-b from-[#1C1C1C] via-[#252525] to-[#1C1C1C] overflow-hidden relative">
+    <section className="py-24 bg-gradient-to-b from-[#FDFCF8] via-white to-[#FDFCF8] overflow-hidden relative">
       {/* Decorative gold lines */}
-      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/40 to-transparent" />
-      <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/40 to-transparent" />
+      <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
+      <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
       
       <div className="container mx-auto px-4">
         <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-20">
@@ -16,15 +16,15 @@ export function LifestyleCTA() {
           {/* Image Side */}
           <div className="w-full lg:w-1/2 order-2 lg:order-1 relative">
             {/* Gold glow effects */}
-            <div className="absolute -left-20 -bottom-20 w-80 h-80 bg-[#D4AF37]/20 rounded-full blur-[100px] pointer-events-none" />
-            <div className="absolute -right-10 -top-10 w-64 h-64 bg-[#D4AF37]/10 rounded-full blur-[80px] pointer-events-none" />
+            <div className="absolute -left-20 -bottom-20 w-80 h-80 bg-[#D4AF37]/10 rounded-full blur-[100px] pointer-events-none" />
+            <div className="absolute -right-10 -top-10 w-64 h-64 bg-[#D4AF37]/5 rounded-full blur-[80px] pointer-events-none" />
             
-            <div className="relative rounded-2xl overflow-hidden shadow-2xl shadow-black/50 aspect-[4/5] group border-2 border-[#D4AF37]/20">
+            <div className="relative rounded-2xl overflow-hidden shadow-2xl shadow-stone-300/50 aspect-[4/5] group border-2 border-[#D4AF37]/20">
               {/* Corner decorations */}
-              <div className="absolute top-0 left-0 w-16 h-16 border-t-2 border-l-2 border-[#D4AF37]/50 rounded-tl-2xl z-20" />
-              <div className="absolute top-0 right-0 w-16 h-16 border-t-2 border-r-2 border-[#D4AF37]/50 rounded-tr-2xl z-20" />
-              <div className="absolute bottom-0 left-0 w-16 h-16 border-b-2 border-l-2 border-[#D4AF37]/50 rounded-bl-2xl z-20" />
-              <div className="absolute bottom-0 right-0 w-16 h-16 border-b-2 border-r-2 border-[#D4AF37]/50 rounded-br-2xl z-20" />
+              <div className="absolute top-0 left-0 w-16 h-16 border-t-2 border-l-2 border-[#D4AF37]/40 rounded-tl-2xl z-20" />
+              <div className="absolute top-0 right-0 w-16 h-16 border-t-2 border-r-2 border-[#D4AF37]/40 rounded-tr-2xl z-20" />
+              <div className="absolute bottom-0 left-0 w-16 h-16 border-b-2 border-l-2 border-[#D4AF37]/40 rounded-bl-2xl z-20" />
+              <div className="absolute bottom-0 right-0 w-16 h-16 border-b-2 border-r-2 border-[#D4AF37]/40 rounded-br-2xl z-20" />
               
               <img 
                 src={lifestyleImage} 
@@ -43,15 +43,15 @@ export function LifestyleCTA() {
               </div>
             </div>
 
-            {/* Floating Badge - Dark theme */}
-            <div className="absolute -right-4 lg:-right-6 top-12 bg-gradient-to-br from-[#1C1C1C] to-[#252525] p-4 rounded-2xl shadow-xl shadow-black/40 border border-[#D4AF37]/30 hidden md:block">
+            {/* Floating Badge - Light theme */}
+            <div className="absolute -right-4 lg:-right-6 top-12 bg-white p-4 rounded-2xl shadow-xl shadow-stone-200/80 border border-[#D4AF37]/20 hidden md:block">
                <div className="flex items-center gap-3">
-                 <div className="bg-gradient-to-br from-[#D4AF37] to-[#B8963C] p-2 rounded-full">
-                   <ShieldCheck size={20} className="text-[#1C1C1C]" />
+                 <div className="bg-gradient-to-br from-[#D4AF37] to-[#B8963C] p-2 rounded-full shadow-sm">
+                   <ShieldCheck size={20} className="text-white" />
                  </div>
                  <div>
-                   <p className="text-xs text-[#D4AF37]/70 uppercase tracking-wide font-bold">Trygt kjøp</p>
-                   <p className="text-sm font-serif text-white">100% Fornøydgaranti</p>
+                   <p className="text-xs text-[#D4AF37] uppercase tracking-wide font-bold">Trygt kjøp</p>
+                   <p className="text-sm font-serif text-[#1C1C1C]">100% Fornøydgaranti</p>
                  </div>
                </div>
             </div>
@@ -60,38 +60,38 @@ export function LifestyleCTA() {
           {/* Content Side */}
           <div className="w-full lg:w-1/2 order-1 lg:order-2">
             <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block">Bli en av oss</span>
-            <h2 className="text-4xl md:text-5xl lg:text-6xl font-serif text-white mb-8 leading-[1.1]">
+            <h2 className="text-4xl md:text-5xl lg:text-6xl font-serif text-[#1C1C1C] mb-8 leading-[1.1]">
               Oppdag hemmeligheten bak <span className="italic text-[#D4AF37]">gløden</span>
             </h2>
             
-            <p className="text-stone-400 text-lg mb-10 leading-relaxed">
+            <p className="text-stone-600 text-lg mb-10 leading-relaxed">
               Ti tusenvis av nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - vi er her for deg.
             </p>
             
             <div className="space-y-5 mb-12">
-              <div className="group flex gap-5 p-5 rounded-xl bg-white/5 border border-[#D4AF37]/10 hover:border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-all duration-300">
+              <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">
                 <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 shadow-lg shadow-[#D4AF37]/20">
-                  <Trophy size={26} strokeWidth={1.5} className="text-[#1C1C1C]" />
+                  <Trophy size={26} strokeWidth={1.5} className="text-white" />
                 </div>
                 <div>
-                  <h3 className="font-serif text-xl text-white mb-1 group-hover:text-[#D4AF37] transition-colors">Best i Test 2026</h3>
-                  <p className="text-stone-400 leading-relaxed text-sm">Kåret til markedets beste betakaroten for dyp og varig farge av uavhengige eksperter.</p>
+                  <h3 className="font-serif text-xl text-[#1C1C1C] mb-1 group-hover:text-[#D4AF37] transition-colors">Best i Test 2026</h3>
+                  <p className="text-stone-500 leading-relaxed text-sm">Kåret til markedets beste betakaroten for dyp og varig farge av uavhengige eksperter.</p>
                 </div>
               </div>
               
-              <div className="group flex gap-5 p-5 rounded-xl bg-white/5 border border-[#D4AF37]/10 hover:border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-all duration-300">
+              <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">
                 <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 shadow-lg shadow-[#D4AF37]/20">
-                  <ShieldCheck size={26} strokeWidth={1.5} className="text-[#1C1C1C]" />
+                  <ShieldCheck size={26} strokeWidth={1.5} className="text-white" />
                 </div>
                 <div>
-                  <h3 className="font-serif text-xl text-white mb-1 group-hover:text-[#D4AF37] transition-colors">Risikofritt</h3>
-                  <p className="text-stone-400 leading-relaxed text-sm">Vi er så sikre på effekten at vi gir deg pengene tilbake om du ikke er 100% fornøyd.</p>
+                  <h3 className="font-serif text-xl text-[#1C1C1C] mb-1 group-hover:text-[#D4AF37] transition-colors">Risikofritt</h3>
+                  <p className="text-stone-500 leading-relaxed text-sm">Vi er så sikre på effekten at vi gir deg pengene tilbake om du ikke er 100% fornøyd.</p>
                 </div>
               </div>
             </div>
 
             <Link href="/bestill">
-              <Button className="h-16 px-10 bg-gradient-to-r from-[#D4AF37] to-[#B8963C] hover:shadow-lg hover:shadow-[#D4AF37]/30 text-[#1C1C1C] text-lg font-bold rounded-full group transition-all hover:scale-105">
+              <Button className="h-16 px-10 bg-[#1C1C1C] hover:bg-black hover:shadow-lg text-white text-lg font-bold rounded-full group transition-all hover:scale-105">
                 <span>Kom i gang nå</span>
                 <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Button>
