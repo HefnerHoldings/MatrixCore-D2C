@@ -735,7 +735,22 @@ function KeywordsTab() {
                   key={kw.id}
                   className="flex items-center justify-between p-3 bg-stone-50 rounded-lg group"
                 >
-                  <span className="text-[#1C1C1C]">{kw.keyword}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[#1C1C1C]">{kw.keyword}</span>
+                    {kw.trend && (
+                      <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded ${
+                        kw.trend === "up" ? "bg-green-100 text-green-700" :
+                        kw.trend === "down" ? "bg-red-100 text-red-700" :
+                        "bg-stone-100 text-stone-600"
+                      }`}>
+                        {kw.trend === "up" ? "↑" : kw.trend === "down" ? "↓" : "→"}
+                        {kw.trend === "up" ? "Stigende" : kw.trend === "down" ? "Synkende" : "Stabil"}
+                      </span>
+                    )}
+                    {kw.searchVolume && (
+                      <span className="text-xs text-stone-400">{kw.searchVolume} søk/mnd</span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => markAsUsedMutation.mutate(kw.id)}
@@ -779,6 +794,15 @@ function KeywordsTab() {
                   <div className="flex items-center gap-2">
                     <CheckCircle size={14} className="text-green-600" />
                     <span className="text-stone-600">{kw.keyword}</span>
+                    {kw.trend && (
+                      <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded ${
+                        kw.trend === "up" ? "bg-green-200 text-green-800" :
+                        kw.trend === "down" ? "bg-red-100 text-red-700" :
+                        "bg-stone-100 text-stone-600"
+                      }`}>
+                        {kw.trend === "up" ? "↑" : kw.trend === "down" ? "↓" : "→"}
+                      </span>
+                    )}
                   </div>
                   <span className="text-xs text-stone-400">
                     {new Date(kw.createdAt).toLocaleDateString("nb-NO")}
