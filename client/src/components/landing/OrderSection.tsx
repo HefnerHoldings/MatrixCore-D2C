@@ -5,9 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, ArrowRight, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import productBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png"; 
-import sandBackground from "@assets/generated_images/luxury_golden_sand_texture.png";
-import routineImage from "@assets/_DSC8738_1768364342547.jpg";
+import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
   const [step, setStep] = useState<"phone" | "details">("phone");
@@ -66,17 +64,14 @@ export function OrderSection() {
                  </div>
                </div>
                
-               {/* Decorative Background - Lifestyle Image */}
+               {/* Background - Product Image */}
                <div className="absolute inset-0 z-0">
                  <img 
-                   src={routineImage} 
-                   alt="Daily Routine" 
+                   src={orderBgImage} 
+                   alt="Royal Tan Products" 
                    className="w-full h-full object-cover"
                  />
-                 <div className="absolute inset-0 bg-white/40 backdrop-blur-[2px]" />
                </div>
-
-               
             </div>
 
             {/* Right Side - Content & Form */}
