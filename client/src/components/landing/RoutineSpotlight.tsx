@@ -1,9 +1,15 @@
 import { motion } from "framer-motion";
-import { BuyModal } from "./BuyModal";
 import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 import { ArrowRight, Droplets, Check } from "lucide-react";
 
 export function RoutineSpotlight() {
+  const scrollToOrderForm = () => {
+    const orderForm = document.getElementById('order-form');
+    if (orderForm) {
+      orderForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <section className="bg-white overflow-hidden">
       <div className="container mx-auto px-4">
@@ -47,12 +53,14 @@ export function RoutineSpotlight() {
               </div>
             </div>
             
-            <BuyModal>
-              <div className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
-                <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Start abonnement</span>
-                <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-              </div>
-            </BuyModal>
+            <button 
+              onClick={scrollToOrderForm}
+              className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit"
+              data-testid="button-spotlight-cta"
+            >
+              <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Start abonnement</span>
+              <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
+            </button>
           </motion.div>
 
           {/* Image Content - Right */}

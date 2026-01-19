@@ -1,10 +1,16 @@
 import { Button } from "@/components/ui/button";
-import { BuyModal } from "./BuyModal";
 import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 import { Check, Clock, Droplets, Sun, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 
 export function DailyRoutineCTA() {
+  const scrollToOrderForm = () => {
+    const orderForm = document.getElementById('order-form');
+    if (orderForm) {
+      orderForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <div className="bg-white overflow-hidden pb-24">
       <div className="container mx-auto px-4 pt-[50px] pb-[50px]">
@@ -75,12 +81,14 @@ export function DailyRoutineCTA() {
               </div>
             </div>
             
-            <BuyModal>
-              <div className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
-                <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Start abonnement</span>
-                <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
-              </div>
-            </BuyModal>
+            <button 
+              onClick={scrollToOrderForm}
+              className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit"
+              data-testid="button-routine-cta"
+            >
+              <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Start abonnement</span>
+              <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
+            </button>
           </motion.div>
         </div>
       </div>

@@ -1,6 +1,5 @@
 import { productConfig } from "@/lib/productConfig";
 import { Button } from "@/components/ui/button";
-import { BuyModal } from "./BuyModal";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +20,13 @@ export function StickyCTA() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  const scrollToOrderForm = () => {
+    const orderForm = document.getElementById('order-form');
+    if (orderForm) {
+      orderForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <div 
       className={cn(
@@ -33,11 +39,13 @@ export function StickyCTA() {
           <span className="font-serif font-bold text-primary">{productConfig.productName}</span>
           <span className="text-sm text-muted-foreground">{productConfig.price} {productConfig.currency}</span>
         </div>
-        <BuyModal>
-          <Button className="bg-primary hover:bg-primary/90 text-black font-bold shadow-[0_0_15px_rgba(184,134,11,0.4)]">
-            Kjøp nå
-          </Button>
-        </BuyModal>
+        <Button 
+          onClick={scrollToOrderForm}
+          className="bg-primary hover:bg-primary/90 text-black font-bold shadow-[0_0_15px_rgba(184,134,11,0.4)]"
+          data-testid="button-sticky-buy"
+        >
+          Kjøp nå
+        </Button>
       </div>
     </div>
   );
