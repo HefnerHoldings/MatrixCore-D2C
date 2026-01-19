@@ -35,10 +35,57 @@ export async function registerRoutes(
 
   app.get("/api/categories", async (req, res) => {
     try {
+      const { parentId, topLevel } = req.query;
+      if (topLevel === "true") {
+        const categories = await storage.getTopLevelCategories();
+        return res.json(categories);
+      }
+      if (parentId && typeof parentId === "string") {
+        const categories = await storage.getChildCategories(parentId);
+        return res.json(categories);
+      }
       const categories = await storage.getCategories();
       res.json(categories);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke hente kategorier" });
+    }
+  });
+
+  app.get("/api/categories/tree", async (req, res) => {
+    try {
+      const all = await storage.getCategories();
+      const buildTree = (parentId: string | null): any[] => {
+        return all
+          .filter(c => c.parentId === parentId)
+          .map(c => ({
+            ...c,
+            children: buildTree(c.id)
+          }));
+      };
+      res.json(buildTree(null));
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente kategorihierarki" });
+    }
+  });
+
+  app.get("/api/categories/by-id/:id", async (req, res) => {
+    try {
+      const category = await storage.getCategoryById(req.params.id);
+      if (!category) {
+        return res.status(404).json({ error: "Kategori ikke funnet" });
+      }
+      res.json(category);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente kategori" });
+    }
+  });
+
+  app.get("/api/categories/:id/children", async (req, res) => {
+    try {
+      const children = await storage.getChildCategories(req.params.id);
+      res.json(children);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente underkategorier" });
     }
   });
 
