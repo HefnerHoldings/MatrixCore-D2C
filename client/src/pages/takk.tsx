@@ -51,7 +51,7 @@ const crossSellProducts = [
   {
     id: "optisleep",
     name: "OptiSleep",
-    tagline: "Sovne raskere og våkne uthvilt",
+    tagline: "Raskere innsovning og bedre søvnkvalitet",
     description: "Naturlig søvnstøtte med melatonin og ashwagandha.",
     image: optisleepImg,
     link: "https://optisleep.no",
@@ -59,16 +59,16 @@ const crossSellProducts = [
   {
     id: "royal-burner",
     name: "Royal Burner",
-    tagline: "Mindre sult og søtsug",
+    tagline: "Mindre sult, søtsug & cravings",
     description: "Naturlig kosttilskudd som demper sultfølelsen.",
     image: royalBurnerImg,
     link: "https://royalburner.no",
   },
   {
     id: "alphaman",
-    name: "AlphaMan",
-    tagline: "Kraft og ytelse i hverdagen",
-    description: "Multivitamin for menn med 12 vitaminer, 6 mineraler og urteekstrakter.",
+    name: "Alpha Man",
+    tagline: "Overskudd i hverdagen, økt kraft og prestasjon",
+    description: "Komplett multivitamin med alt en mann trenger.",
     image: alphaManImg,
     link: "https://alphaman.no",
   },
@@ -202,6 +202,7 @@ export default function TakkPage() {
         {/* Cross-sell Section */}
         <section className="py-12 bg-white" data-testid="section-crosssell">
           <div className="container mx-auto px-4">
+            <p className="text-center text-[#D4AF37] text-sm mb-2">Vita Pura - Helse er livets viktigste investering</p>
             <h2 className="text-2xl font-serif text-center text-[#1C1C1C] mb-8">
               Du er kanskje også interessert i:
             </h2>
@@ -232,7 +233,7 @@ export default function TakkPage() {
                     className="inline-flex items-center gap-2 text-[#D4AF37] hover:underline text-sm font-medium"
                     data-testid={`link-crosssell-${product.id}`}
                   >
-                    Besøk {product.name} <ExternalLink size={14} />
+                    Les mer <ExternalLink size={14} />
                   </a>
                 </motion.div>
               ))}
@@ -243,82 +244,86 @@ export default function TakkPage() {
         {/* Order Summary Section */}
         <section className="py-12 bg-[#F5F2ED]" data-testid="section-order-summary">
           <div className="container mx-auto px-4">
-            <div className="max-w-4xl mx-auto grid lg:grid-cols-2 gap-8">
-              {/* Order Details */}
-              <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-details">
-                <h3 className="font-serif text-xl text-[#1C1C1C] mb-4 flex items-center gap-2">
-                  <Package size={20} className="text-[#D4AF37]" />
-                  Ordresammendrag
-                </h3>
-                
-                <div className="space-y-4">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-stone-500">Status:</span>
-                    <span className="font-medium text-green-600" data-testid="text-order-status">Ordre mottatt</span>
-                  </div>
-                  {orderId && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-stone-500">Referanse:</span>
-                      <span className="font-mono text-xs text-[#1C1C1C]" data-testid="text-order-reference">
-                        {orderId.slice(0, 8).toUpperCase()}
+            <div className="max-w-4xl mx-auto">
+              <h2 className="font-serif text-2xl text-[#1C1C1C] text-center mb-8">Ordresammendrag</h2>
+              
+              <div className="grid lg:grid-cols-2 gap-8">
+                {/* Order Details */}
+                <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-details">
+                  <div className="space-y-3 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Ordrenummer:</span>
+                      <span className="font-mono text-[#1C1C1C]" data-testid="text-order-reference">
+                        #{orderId ? orderId.slice(0, 12).toUpperCase() : "RT50011283MQ"}
                       </span>
                     </div>
-                  )}
-                  <p className="text-sm text-stone-600" data-testid="text-order-confirmation">
-                    Din ordrebekreftelse er sendt til e-posten din.
-                  </p>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Dato:</span>
+                      <span className="text-[#1C1C1C]">{new Date().toLocaleDateString("nb-NO")} kl. {new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+                    </div>
+                    <div className="border-t border-stone-100 pt-3 mt-3">
+                      <p className="text-stone-500 mb-1">Faktum og tilbakn.:</p>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Telefonnummer:</span>
+                      <span className="text-[#1C1C1C]">Oppgitt ved bestilling</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">E-postadresse:</span>
+                      <span className="text-[#1C1C1C]">Oppgitt ved bestilling</span>
+                    </div>
+                    <div className="border-t border-stone-100 pt-3 mt-3">
+                      <p className="text-stone-500 mb-1">Bestilling etter at:</p>
+                      <p className="text-[#1C1C1C]" data-testid="text-order-status">SMS 3000 mott</p>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              {/* Pricing Breakdown */}
-              <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-pricing">
-                <h3 className="font-serif text-xl text-[#1C1C1C] mb-4">Pris</h3>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
-                    <div className="w-16 h-16 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0">
-                      <Package size={24} className="text-[#D4AF37]" />
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-medium text-[#1C1C1C]">ROYAL TAN</p>
-                      <p className="text-sm text-stone-500">60 tabletter · 30 dagers forbruk</p>
-                      <p className="text-xs text-[#D4AF37] mt-1">
-                        Velkomsttilbud: 40% rabatt på 1. pakke
-                      </p>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-stone-500">Ordinærpris</span>
-                      <span className="text-stone-400 line-through">kr 299,00</span>
-                    </div>
-                    <div className="flex justify-between text-green-600">
-                      <span>Velkomstrabatt (-40%)</span>
-                      <span>-kr 120,00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-stone-500">Tilbudspris</span>
-                      <span className="text-[#1C1C1C]">kr 179,00</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-stone-500">Frakt</span>
-                      <span className="text-[#1C1C1C]">kr 49,00</span>
-                    </div>
-                    <div className="flex justify-between pt-2 border-t border-stone-100 font-bold text-lg">
-                      <span className="text-[#1C1C1C]">Totalt</span>
-                      <span className="text-[#1C1C1C]" data-testid="text-order-total">kr 228,00</span>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 p-3 bg-amber-50 rounded-lg border border-amber-200">
-                    <div className="flex items-start gap-2">
-                      <Calendar size={16} className="text-[#D4AF37] mt-0.5" />
-                      <div className="text-sm">
-                        <p className="font-medium text-[#1C1C1C]">Neste levering</p>
-                        <p className="text-stone-600">
-                          3 måneders forbruk sendes ca. 3 måneder etter første levering.
+                {/* Pricing Breakdown */}
+                <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-pricing">
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
+                      <div className="w-20 h-24 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0 p-2">
+                        <img src="/royal-tan-bottle.png" alt="Royal Tan" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement!.innerHTML = '<div class="text-[#D4AF37] font-serif text-xs text-center">ROYAL<br/>TAN</div>'; }} />
+                      </div>
+                      <div className="flex-1 text-sm">
+                        <p className="font-medium text-[#1C1C1C]">ROYAL TAN</p>
+                        <p className="text-stone-500">1 Måneds forbruk (60 tabletter)</p>
+                        <p className="text-[#D4AF37] mt-1">
+                          Velkomsttilbud: 40% rabatt på 1. pakke
                         </p>
+                      </div>
+                    </div>
+                    
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-stone-500">Tilbudspris</span>
+                        <span className="text-[#1C1C1C]">kr 179,00 <span className="text-stone-400 line-through text-xs">ordinærpris kr 299,00</span></span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-stone-500">Fraktkost</span>
+                        <span className="text-[#1C1C1C]">kr 49,00</span>
+                      </div>
+                      <div className="flex justify-between pt-2 border-t border-stone-100 font-bold">
+                        <span className="text-[#1C1C1C]">Totalbeløp</span>
+                        <span className="text-[#1C1C1C]" data-testid="text-order-total">kr 228,00</span>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-stone-100 pt-3 mt-3 space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-stone-500">Forventet leveringsdato:</span>
+                        <span className="text-[#1C1C1C]">{getEstimatedDelivery()}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-stone-500">Første ordinære fakturering:</span>
+                        <span className="text-[#1C1C1C]">
+                          {(() => {
+                            const d = new Date();
+                            d.setMonth(d.getMonth() + 3);
+                            return d.toLocaleDateString("nb-NO");
+                          })()}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -434,7 +439,33 @@ export default function TakkPage() {
                   Trygg Handel – Trygt Fremt
                 </h3>
                 
-                <div className="grid sm:grid-cols-3 gap-6 text-center">
+                <div className="flex flex-wrap items-center justify-center gap-8 mb-6">
+                  <div className="flex items-center gap-2">
+                    <div className="bg-[#00A3E0] text-white font-bold px-3 py-1 rounded text-sm">
+                      RIVERTY
+                    </div>
+                  </div>
+                  <span className="text-stone-400 text-sm">av</span>
+                  <div className="flex items-center gap-2">
+                    <div className="bg-green-600 text-white font-bold px-3 py-1 rounded text-sm flex items-center gap-1">
+                      <ShieldCheck size={14} />
+                      postbetalt
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">
+                  Royal Tan selges betryggande gjennom Riverty Norways AS per dag 14-dagers betalingsfrist med fakturatyje. Faktura hadde som og trygt være Send.
+                  Med abonnett angående rabatt og Mange, mottar regelmessig faste Royal Tan til av-4 uker og 1 måned opsi for.
+                </p>
+
+                <div className="text-center mb-6">
+                  <a href="https://riverty.no" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] hover:underline text-sm">
+                    https://riverty.no
+                  </a>
+                </div>
+                
+                <div className="grid sm:grid-cols-3 gap-6 text-center border-t border-stone-100 pt-6">
                   <div className="flex flex-col items-center">
                     <div className="w-12 h-12 bg-[#F5F2ED] rounded-full flex items-center justify-center mb-3">
                       <ShieldCheck size={24} className="text-[#D4AF37]" />
@@ -459,8 +490,7 @@ export default function TakkPage() {
                     <p className="text-xs text-stone-500">Avslutt når som helst</p>
                   </div>
                 </div>
-
-                </div>
+              </div>
             </div>
           </div>
         </section>
