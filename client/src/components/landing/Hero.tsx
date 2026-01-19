@@ -136,8 +136,8 @@ export function Hero() {
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-end text-right max-w-[200px]">
-                  <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center mb-3 text-primary">
-                    <benefit.icon size={22} />
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D4AF37]/30 via-[#D4AF37]/20 to-[#D4AF37]/10 flex items-center justify-center mb-3 border border-[#D4AF37]/30 shadow-lg shadow-[#D4AF37]/10 backdrop-blur-sm">
+                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-sm" />
                   </div>
                   <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
@@ -179,8 +179,8 @@ export function Hero() {
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-start text-left max-w-[200px]">
-                  <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center mb-3 text-primary">
-                    <benefit.icon size={22} />
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D4AF37]/30 via-[#D4AF37]/20 to-[#D4AF37]/10 flex items-center justify-center mb-3 border border-[#D4AF37]/30 shadow-lg shadow-[#D4AF37]/10 backdrop-blur-sm">
+                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-sm" />
                   </div>
                   <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
@@ -198,8 +198,8 @@ export function Hero() {
           >
             {benefits.map((benefit, idx) => (
               <div key={idx} className="flex flex-col items-center text-center p-4 bg-black/40 backdrop-blur-sm rounded-xl border border-white/10">
-                <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center mb-2 text-primary">
-                  <benefit.icon size={20} />
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#D4AF37]/30 via-[#D4AF37]/20 to-[#D4AF37]/10 flex items-center justify-center mb-2 border border-[#D4AF37]/30 shadow-md shadow-[#D4AF37]/10">
+                  <benefit.icon size={20} strokeWidth={1.5} className="text-[#D4AF37]" />
                 </div>
                 <h3 className="font-bold text-white text-xs uppercase tracking-wide mb-1">{benefit.title}</h3>
                 <p className="text-xs text-stone-300 leading-snug">{benefit.description}</p>
