@@ -3,8 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
-import heroBackgroundImage from "@assets/generated_images/tanned_nordic_women_showing_skin.png";
+import heroVideo from "@assets/generated_videos/tanned_women_relaxing_poolside_video.mp4";
 
 const benefits = [
   {
@@ -39,11 +38,25 @@ export function Hero() {
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
-      {/* Background Image */}
-      <div 
-        className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${heroBackgroundImage})` }}
-      />
+      {/* Background Video */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <video 
+          autoPlay 
+          loop 
+          muted
+          playsInline
+          className="absolute inset-0 w-full h-full object-cover"
+          ref={(el) => { 
+            if (el) {
+              el.playbackRate = 0.8;
+              el.muted = true;
+              el.volume = 0;
+            }
+          }}
+        >
+          <source src={heroVideo} type="video/mp4" />
+        </video>
+      </div>
       {/* Dark overlay */}
       <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/75 via-[#1C1C1C]/65 to-[#2A2A2A]/80 z-0" />
       
