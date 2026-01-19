@@ -36,7 +36,7 @@ export function Footer() {
               <li><a href="/slik-fungerer-det" className="hover:text-[#D4AF37] transition-colors">Slik fungerer det</a></li>
               <li><a href="/fordeler" className="hover:text-[#D4AF37] transition-colors">Virkestoffer</a></li>
               <li><a href="/historier" className="hover:text-[#D4AF37] transition-colors">Historier</a></li>
-              <li><a href="#order" className="hover:text-[#D4AF37] transition-colors">Bestill nå</a></li>
+              <li><a href="#order-form" className="hover:text-[#D4AF37] transition-colors">Bestill nå</a></li>
             </ul>
           </div>
           

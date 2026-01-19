@@ -136,7 +136,7 @@ export default function CaseStudyPage() {
                        </li>
                      </ul>
                      <button 
-                        onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                        onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
                         className="bg-[#D4AF37] text-black px-6 py-2 rounded-full font-bold text-sm hover:bg-white transition-colors"
                       >
                         Prøv selv - 40% rabatt
@@ -170,7 +170,7 @@ export default function CaseStudyPage() {
               Start forberedelsene nå. Bestill din prøvepakke i dag og få 40% rabatt på første forsendelse.
             </p>
             <button 
-              onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
               className="bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-[#D4AF37] hover:shadow-xl transition-all inline-flex items-center gap-2"
             >
               Ja, jeg vil prøve <ArrowRight size={20} />

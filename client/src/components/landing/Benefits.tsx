@@ -106,10 +106,10 @@ export function Benefits() {
                 </div>
                 
                 <a 
-                  href="#order" 
+                  href="#order-form" 
                   onClick={(e) => {
                     e.preventDefault();
-                    document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' });
+                    document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' });
                   }}
                   className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit"
                 >
