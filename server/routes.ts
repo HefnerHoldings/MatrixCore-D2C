@@ -296,6 +296,80 @@ export async function registerRoutes(
     }
   });
 
+  // Article Versions
+  app.get("/api/articles/:id/versions", requireAdmin, async (req, res) => {
+    try {
+      const versions = await storage.getArticleVersions(req.params.id);
+      res.json(versions);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente versjoner" });
+    }
+  });
+
+  app.post("/api/articles/:id/versions", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+      const versionNumber = await storage.getLatestVersionNumber(req.params.id) + 1;
+      const version = await storage.createArticleVersion({
+        articleId: req.params.id,
+        title: article.title,
+        content: article.content,
+        excerpt: article.excerpt,
+        versionNumber,
+      });
+      res.status(201).json(version);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette versjon" });
+    }
+  });
+
+  app.post("/api/articles/:id/restore/:versionId", requireAdmin, async (req, res) => {
+    try {
+      const version = await storage.getArticleVersionById(req.params.versionId);
+      if (!version) {
+        return res.status(404).json({ error: "Versjon ikke funnet" });
+      }
+      const article = await storage.updateArticle(req.params.id, {
+        title: version.title,
+        content: version.content,
+        excerpt: version.excerpt,
+      });
+      res.json(article);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke gjenopprette versjon" });
+    }
+  });
+
+  // AI Link Suggestions
+  app.post("/api/ai/suggest-links", requireAdmin, async (req, res) => {
+    try {
+      const { content, articleId } = req.body;
+      const articles = await storage.getArticles({ status: "published", limit: 50 });
+      const otherArticles = articles.filter(a => a.id !== articleId);
+      
+      const suggestions = otherArticles
+        .filter(article => {
+          const keywords = article.keywords?.split(",").map(k => k.trim().toLowerCase()) || [];
+          const contentLower = content.toLowerCase();
+          return keywords.some(kw => kw && contentLower.includes(kw));
+        })
+        .slice(0, 5)
+        .map(article => ({
+          title: article.title,
+          slug: article.slug,
+          url: `/${article.slug}`,
+          relevance: "keyword match"
+        }));
+      
+      res.json({ suggestions });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke generere lenkeforslag" });
+    }
+  });
+
   app.post("/api/articles/:id/publish", requireAdmin, async (req, res) => {
     try {
       const article = await storage.updateArticle(req.params.id, {

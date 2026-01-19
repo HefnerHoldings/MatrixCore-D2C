@@ -17,7 +17,8 @@ import {
   type MediaAsset, type InsertMediaAsset, mediaAssets,
   type StructuredData, type InsertStructuredData, structuredData,
   type ContentSchedule, type InsertContentSchedule, contentSchedules,
-  type ScheduleRun, type InsertScheduleRun, scheduleRuns
+  type ScheduleRun, type InsertScheduleRun, scheduleRuns,
+  type ArticleVersion, type InsertArticleVersion, articleVersions
 } from "@shared/schema";
 
 export interface IStorage {
@@ -146,6 +147,12 @@ export interface IStorage {
   createScheduleRun(run: InsertScheduleRun): Promise<ScheduleRun>;
   updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined>;
   getScheduleRuns(scheduleId?: string, limit?: number): Promise<ScheduleRun[]>;
+
+  // Article Versions
+  getArticleVersions(articleId: string): Promise<ArticleVersion[]>;
+  createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion>;
+  getLatestVersionNumber(articleId: string): Promise<number>;
+  getArticleVersionById(id: string): Promise<ArticleVersion | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -879,6 +886,32 @@ export class DatabaseStorage implements IStorage {
     }
     
     return query.orderBy(desc(scheduleRuns.startedAt)).limit(limit);
+  }
+
+  // Article Versions
+  async getArticleVersions(articleId: string): Promise<ArticleVersion[]> {
+    return db.select().from(articleVersions)
+      .where(eq(articleVersions.articleId, articleId))
+      .orderBy(desc(articleVersions.versionNumber));
+  }
+
+  async createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion> {
+    const [newVersion] = await db.insert(articleVersions).values(version).returning();
+    return newVersion;
+  }
+
+  async getLatestVersionNumber(articleId: string): Promise<number> {
+    const versions = await db.select({ versionNumber: articleVersions.versionNumber })
+      .from(articleVersions)
+      .where(eq(articleVersions.articleId, articleId))
+      .orderBy(desc(articleVersions.versionNumber))
+      .limit(1);
+    return versions.length > 0 ? versions[0].versionNumber : 0;
+  }
+
+  async getArticleVersionById(id: string): Promise<ArticleVersion | undefined> {
+    const [version] = await db.select().from(articleVersions).where(eq(articleVersions.id, id));
+    return version;
   }
 }
 
