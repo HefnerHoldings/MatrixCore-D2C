@@ -140,7 +140,10 @@ export function Hero() {
                     <h3 className="font-bold text-white text-base uppercase tracking-wide mb-1.5">{benefit.title}</h3>
                     <p className="text-base text-stone-300 leading-snug">{benefit.description}</p>
                   </div>
-                  <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)] shrink-0 mt-0.5" />
+                  <div className="flex items-center gap-3 shrink-0 mt-0.5">
+                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
+                    <div className="w-12 h-px bg-gradient-to-r from-[#D4AF37]/60 to-[#D4AF37]/20" />
+                  </div>
                 </div>
               ))}
             </motion.div>
@@ -179,7 +182,10 @@ export function Hero() {
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
                 <div key={idx} className="flex items-start gap-4 max-w-[280px]">
-                  <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)] shrink-0 mt-0.5" />
+                  <div className="flex items-center gap-3 shrink-0 mt-0.5">
+                    <div className="w-12 h-px bg-gradient-to-l from-[#D4AF37]/60 to-[#D4AF37]/20" />
+                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
+                  </div>
                   <div className="flex flex-col items-start text-left flex-1">
                     <h3 className="font-bold text-white text-base uppercase tracking-wide mb-1.5">{benefit.title}</h3>
                     <p className="text-base text-stone-300 leading-snug">{benefit.description}</p>
