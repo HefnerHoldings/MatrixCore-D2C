@@ -111,15 +111,13 @@ export function Header() {
             onClick={() => setLocation('/')}
           >
              <div className="flex flex-col">
-               <span className={cn(
-                 "text-xl font-serif font-bold tracking-wider leading-none transition-colors", 
-                 useDarkText ? "text-[#1C1C1C]" : "text-[#1C1C1C] md:text-white"
-               )}>
-                ROYAL TAN
+               <span className="text-xl font-serif tracking-wider leading-none transition-colors">
+                <span className="text-[#D4AF37]">ROYAL</span>{" "}
+                <span className={cn(useDarkText ? "text-[#1C1C1C]" : "text-[#1C1C1C] md:text-white")}>TAN</span>
                </span>
                <span className={cn(
-                 "text-[8px] uppercase tracking-[0.3em] font-medium opacity-60 leading-none mt-1",
-                 useDarkText ? "text-stone-500" : "text-stone-600 md:text-white/80"
+                 "text-[8px] uppercase tracking-[0.3em] font-medium leading-none mt-1",
+                 useDarkText ? "text-stone-500" : "text-stone-600 md:text-white/60"
                )}>by Vita Pura</span>
              </div>
           </div>
