@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA } from "./anthropic";
+import { runScheduleNow, startScheduler } from "./scheduler";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
@@ -1057,6 +1058,88 @@ export async function registerRoutes(
       res.status(500).json({ error: "Could not delete structured data" });
     }
   });
+
+  // ========== CONTENT SCHEDULES ==========
+
+  app.get("/api/content-schedules", requireAdmin, async (req, res) => {
+    try {
+      const schedules = await storage.getContentSchedules();
+      res.json(schedules);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente innholdsplaner" });
+    }
+  });
+
+  app.get("/api/content-schedules/:id", requireAdmin, async (req, res) => {
+    try {
+      const schedule = await storage.getContentScheduleById(req.params.id);
+      if (!schedule) {
+        return res.status(404).json({ error: "Innholdsplan ikke funnet" });
+      }
+      res.json(schedule);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente innholdsplan" });
+    }
+  });
+
+  app.post("/api/content-schedules", requireAdmin, async (req, res) => {
+    try {
+      const schedule = await storage.createContentSchedule(req.body);
+      res.status(201).json(schedule);
+    } catch (error) {
+      console.error("Create content schedule error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette innholdsplan" });
+    }
+  });
+
+  app.put("/api/content-schedules/:id", requireAdmin, async (req, res) => {
+    try {
+      const schedule = await storage.updateContentSchedule(req.params.id, req.body);
+      if (!schedule) {
+        return res.status(404).json({ error: "Innholdsplan ikke funnet" });
+      }
+      res.json(schedule);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere innholdsplan" });
+    }
+  });
+
+  app.delete("/api/content-schedules/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteContentSchedule(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette innholdsplan" });
+    }
+  });
+
+  app.post("/api/content-schedules/:id/run", requireAdmin, async (req, res) => {
+    try {
+      const result = await runScheduleNow(req.params.id);
+      if (result.success) {
+        res.json(result);
+      } else {
+        res.status(400).json(result);
+      }
+    } catch (error) {
+      console.error("Run schedule error:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre innholdsplan" });
+    }
+  });
+
+  app.get("/api/schedule-runs", requireAdmin, async (req, res) => {
+    try {
+      const scheduleId = req.query.scheduleId as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+      const runs = await storage.getScheduleRuns(scheduleId, limit);
+      res.json(runs);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente kjøringslogg" });
+    }
+  });
+
+  // Start the scheduler when routes are registered
+  startScheduler(1);
 
   return httpServer;
 }
