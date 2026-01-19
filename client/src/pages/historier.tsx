@@ -7,7 +7,7 @@ import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import type { Article, Category } from "@shared/schema";
-import poolsideHeroImage from "@assets/generated_images/luxury_poolside_with_tropical_palms.png";
+import poolsideHeroImage from "@assets/generated_images/nordic_women_poolside_healthy_glow.png";
 
 export default function Historier() {
   const [, setLocation] = useLocation();
