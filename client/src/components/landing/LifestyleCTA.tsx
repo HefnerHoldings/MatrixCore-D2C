@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import lifestyleImage from "@assets/mira_11_kopi_1768377368456.jpg";
 import { Trophy, ShieldCheck, ArrowRight } from "lucide-react";
-import { Link } from "wouter";
 
 export function LifestyleCTA() {
   return (
@@ -90,12 +89,13 @@ export function LifestyleCTA() {
               </div>
             </div>
 
-            <Link href="/bestill">
-              <Button className="h-16 px-10 bg-[#1C1C1C] hover:bg-black hover:shadow-lg text-white text-lg font-bold rounded-full group transition-all hover:scale-105">
-                <span>Kom i gang nå</span>
-                <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
-              </Button>
-            </Link>
+            <Button 
+              onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
+              className="h-16 px-10 bg-[#1C1C1C] hover:bg-black hover:shadow-lg text-white text-lg font-bold rounded-full group transition-all hover:scale-105"
+            >
+              <span>Kom i gang nå</span>
+              <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
+            </Button>
           </div>
         </div>
       </div>
