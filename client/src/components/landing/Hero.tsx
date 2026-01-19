@@ -1,9 +1,15 @@
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import heroVideo from "@assets/generated_videos/seamless_nordic_poolside_loop.mp4";
+import heroVideo1 from "@assets/generated_videos/seamless_nordic_poolside_loop.mp4";
+import heroVideo2 from "@assets/generated_videos/nordic_woman_beach_sunset_walk.mp4";
+import heroVideo3 from "@assets/generated_videos/tanned_skin_close-up_beauty.mp4";
+import heroVideo4 from "@assets/generated_videos/nordic_friends_yacht_celebration.mp4";
+
+const heroVideos = [heroVideo1, heroVideo2, heroVideo3, heroVideo4];
 
 const benefits = [
   {
@@ -29,6 +35,9 @@ const benefits = [
 ];
 
 export function Hero() {
+  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
   const scrollToOrderForm = () => {
     const orderForm = document.getElementById('order-form');
     if (orderForm) {
@@ -36,25 +45,30 @@ export function Hero() {
     }
   };
 
+  const handleVideoEnd = () => {
+    setCurrentVideoIndex((prev) => (prev + 1) % heroVideos.length);
+  };
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.load();
+      videoRef.current.play().catch(() => {});
+    }
+  }, [currentVideoIndex]);
+
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
       {/* Background Video */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <video 
+          ref={videoRef}
           autoPlay 
-          loop 
           muted
           playsInline
-          className="absolute inset-0 w-full h-full object-cover"
-          ref={(el) => { 
-            if (el) {
-              el.playbackRate = 0.8;
-              el.muted = true;
-              el.volume = 0;
-            }
-          }}
+          onEnded={handleVideoEnd}
+          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-1000"
         >
-          <source src={heroVideo} type="video/mp4" />
+          <source src={heroVideos[currentVideoIndex]} type="video/mp4" />
         </video>
       </div>
       {/* Dark overlay */}
