@@ -18,6 +18,10 @@ import {
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 
+import optiflowImg from "@assets/stock_images/premium_supplement_b_2b1acf33.jpg";
+import royalBurnerImg from "@assets/stock_images/premium_supplement_b_08c81fcc.jpg";
+import alphaMaxImg from "@assets/stock_images/premium_supplement_b_0a60990c.jpg";
+
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },
   { name: "Vitamin C", amount: "200mg", dv: "250%" },
@@ -48,24 +52,24 @@ const crossSellProducts = [
     name: "OptiFlow",
     tagline: "Bedre blodsirkulasjon og bedre energi",
     description: "Naturlig støtte for et friskt hjerte og optimal blodsirkulasjon.",
-    image: "/products/optiflow.png",
-    link: "https://royaltan.no/optiflow",
+    image: optiflowImg,
+    link: "https://optiflow.no",
   },
   {
     id: "royal-burner",
     name: "Royal Burner",
     tagline: "Akselererer fettforbrenning og økt energi",
     description: "Støtter stoffskiftet med naturlige ingredienser.",
-    image: "/products/royal-burner.png",
-    link: "https://royaltan.no/royal-burner",
+    image: royalBurnerImg,
+    link: "https://royalburner.no",
   },
   {
     id: "alpha-max",
     name: "Alpha Max",
     tagline: "Øverblikkeliggjør i hverdagen, økt kraft og presentasjon",
     description: "Naturlige ingredienser for økt velvære.",
-    image: "/products/alpha-max.png",
-    link: "https://royaltan.no/alpha-max",
+    image: alphaMaxImg,
+    link: "https://alphamax.no",
   },
 ];
 
@@ -211,8 +215,13 @@ export default function TakkPage() {
                   className="bg-[#F5F2ED] rounded-xl p-6 text-center"
                   data-testid={`card-crosssell-${product.id}`}
                 >
-                  <div className="w-24 h-24 mx-auto mb-4 bg-white rounded-lg flex items-center justify-center">
-                    <Package size={40} className="text-[#D4AF37]" />
+                  <div className="w-32 h-32 mx-auto mb-4 bg-white rounded-lg overflow-hidden">
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                      data-testid={`img-crosssell-${product.id}`}
+                    />
                   </div>
                   <h3 className="font-serif text-lg text-[#1C1C1C] mb-1">{product.name}</h3>
                   <p className="text-sm text-stone-600 mb-4">{product.tagline}</p>
@@ -223,7 +232,7 @@ export default function TakkPage() {
                     className="inline-flex items-center gap-2 text-[#D4AF37] hover:underline text-sm font-medium"
                     data-testid={`link-crosssell-${product.id}`}
                   >
-                    Les mer <ExternalLink size={14} />
+                    Besøk {product.name} <ExternalLink size={14} />
                   </a>
                 </motion.div>
               ))}
