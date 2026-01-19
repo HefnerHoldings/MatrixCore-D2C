@@ -21,7 +21,7 @@ export function Benefits() {
   
   return (
     <section className="bg-white overflow-hidden pb-16 md:pb-24">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="flex flex-col"> 
           {features.map((feature, idx) => {
             const Icon = icons[feature.icon] || Sun;

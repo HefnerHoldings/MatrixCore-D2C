@@ -22,7 +22,7 @@ export function ImageCTA() {
       {/* Gradient Overlay */}
       <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent z-10" />
 
-      <div className="container mx-auto px-4 relative z-20 h-full flex flex-col justify-center">
+      <div className="container mx-auto px-4 max-w-7xl relative z-20 h-full flex flex-col justify-center">
         <div className="max-w-xl">
           <h2 className="text-4xl md:text-6xl font-serif text-white mb-6 leading-tight">
             Dobbel effekt,<br/>

@@ -18,7 +18,7 @@ export function HowItWorks() {
       {/* Gradient Overlay */}
       <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/70 to-black/90 z-10" />
 
-      <div className="container mx-auto px-4 relative z-20">
+      <div className="container mx-auto px-4 max-w-7xl relative z-20">
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
