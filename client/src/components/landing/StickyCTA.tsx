@@ -50,15 +50,9 @@ export function StickyCTA() {
       )}
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col">
-          <div className="flex items-center gap-2">
-            <span className="font-serif font-bold text-white text-lg">{productConfig.productName}</span>
-            <span className="bg-[#D4AF37] text-black text-[10px] font-bold px-1.5 py-0.5 rounded">-40%</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-[#D4AF37] font-bold">kr 179,-</span>
-            <span className="text-stone-500 text-sm line-through">299,-</span>
-          </div>
+        <div className="flex items-center gap-3">
+          <span className="font-serif font-bold text-white text-lg">{productConfig.productName}</span>
+          <span className="bg-[#D4AF37] text-black text-[10px] font-bold px-1.5 py-0.5 rounded">-40%</span>
         </div>
         <Button 
           onClick={scrollToOrderForm}
