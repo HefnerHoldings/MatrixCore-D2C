@@ -61,20 +61,25 @@ export function usePageTracking() {
 
 export function useConversionTracking() {
   const trackConversion = useCallback(
-    (type: string, metadata?: Record<string, unknown>, orderId?: string, revenue?: number) => {
+    (type: string, metadata?: Record<string, unknown>, orderId?: string, value?: number) => {
       const visitorId = getVisitorId();
       const sessionId = getSessionId();
+      
+      // Get UTM parameters from URL
+      const urlParams = new URLSearchParams(window.location.search);
 
       fetch("/api/analytics/conversion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type,
           visitorId,
           sessionId,
           orderId,
-          revenue,
-          metadata,
+          value,
+          utmSource: urlParams.get("utm_source"),
+          utmMedium: urlParams.get("utm_medium"),
+          utmCampaign: urlParams.get("utm_campaign"),
+          landingPage: window.location.pathname,
         }),
       }).catch((err) => {
         console.error("Analytics conversion error:", err);
