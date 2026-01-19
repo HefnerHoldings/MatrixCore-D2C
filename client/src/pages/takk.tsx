@@ -298,7 +298,10 @@ export default function TakkPage() {
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between">
                         <span className="text-stone-500">Tilbudspris</span>
-                        <span className="text-[#1C1C1C]">kr 179,00 <span className="text-stone-400 line-through text-xs">ordinærpris kr 299,00</span></span>
+                        <div className="text-right">
+                          <span className="text-[#1C1C1C]">kr 179,00</span>
+                          <p className="text-stone-400 line-through text-xs">ordinærpris kr 299,00</p>
+                        </div>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-stone-500">Fraktkost</span>
