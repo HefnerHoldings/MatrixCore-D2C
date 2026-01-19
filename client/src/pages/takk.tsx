@@ -20,7 +20,7 @@ import { Footer } from "@/components/landing/Footer";
 
 import optisleepImg from "@assets/stock_images/sleep_supplement_bot_e22675c0.jpg";
 import royalBurnerImg from "@assets/stock_images/premium_supplement_b_08c81fcc.jpg";
-import alphaMaxImg from "@assets/stock_images/premium_supplement_b_0a60990c.jpg";
+import alphaManImg from "@assets/stock_images/black_supplement_bot_477f8a1f.jpg";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 
 const nutritionData = [
@@ -65,12 +65,12 @@ const crossSellProducts = [
     link: "https://royalburner.no",
   },
   {
-    id: "alpha-max",
-    name: "Alpha Max",
-    tagline: "Øverblikkeliggjør i hverdagen, økt kraft og presentasjon",
-    description: "Naturlige ingredienser for økt velvære.",
-    image: alphaMaxImg,
-    link: "https://alphamax.no",
+    id: "alphaman",
+    name: "AlphaMan",
+    tagline: "Kraft og ytelse i hverdagen",
+    description: "Multivitamin for menn med 12 vitaminer, 6 mineraler og urteekstrakter.",
+    image: alphaManImg,
+    link: "https://alphaman.no",
   },
 ];
 
