@@ -18,7 +18,7 @@ import {
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 
-import optiflowImg from "@assets/stock_images/premium_supplement_b_2b1acf33.jpg";
+import optisleepImg from "@assets/stock_images/sleep_supplement_bot_e22675c0.jpg";
 import royalBurnerImg from "@assets/stock_images/premium_supplement_b_08c81fcc.jpg";
 import alphaMaxImg from "@assets/stock_images/premium_supplement_b_0a60990c.jpg";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
@@ -49,12 +49,12 @@ const nutritionData = [
 
 const crossSellProducts = [
   {
-    id: "optiflow",
-    name: "OptiFlow",
-    tagline: "Bedre blodsirkulasjon og bedre energi",
-    description: "Naturlig støtte for et friskt hjerte og optimal blodsirkulasjon.",
-    image: optiflowImg,
-    link: "https://optiflow.no",
+    id: "optisleep",
+    name: "OptiSleep",
+    tagline: "Sovne raskere og våkne uthvilt",
+    description: "Naturlig søvnstøtte med melatonin og ashwagandha.",
+    image: optisleepImg,
+    link: "https://optisleep.no",
   },
   {
     id: "royal-burner",
