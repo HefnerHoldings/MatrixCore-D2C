@@ -4,7 +4,7 @@ import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
-import heroBackgroundImage from "@assets/generated_images/two_tanned_nordic_women_poolside.png";
+import heroBackgroundImage from "@assets/generated_images/tanned_nordic_women_showing_skin.png";
 
 const benefits = [
   {
