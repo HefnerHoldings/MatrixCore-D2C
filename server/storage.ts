@@ -15,7 +15,9 @@ import {
   type AiRecommendation, type InsertAiRecommendation, aiRecommendations,
   type ArticleSeoAnalysis, type InsertArticleSeoAnalysis, articleSeoAnalysis,
   type MediaAsset, type InsertMediaAsset, mediaAssets,
-  type StructuredData, type InsertStructuredData, structuredData
+  type StructuredData, type InsertStructuredData, structuredData,
+  type ContentSchedule, type InsertContentSchedule, contentSchedules,
+  type ScheduleRun, type InsertScheduleRun, scheduleRuns
 } from "@shared/schema";
 
 export interface IStorage {
@@ -127,6 +129,20 @@ export interface IStorage {
   createStructuredData(data: InsertStructuredData): Promise<StructuredData>;
   updateStructuredData(id: string, data: Partial<InsertStructuredData>): Promise<StructuredData | undefined>;
   deleteStructuredData(id: string): Promise<boolean>;
+
+  // Content Schedules
+  getContentSchedules(): Promise<ContentSchedule[]>;
+  getContentScheduleById(id: string): Promise<ContentSchedule | undefined>;
+  getDueSchedules(): Promise<ContentSchedule[]>;
+  createContentSchedule(schedule: InsertContentSchedule): Promise<ContentSchedule>;
+  updateContentSchedule(id: string, schedule: Partial<InsertContentSchedule>): Promise<ContentSchedule | undefined>;
+  deleteContentSchedule(id: string): Promise<boolean>;
+  updateScheduleNextRun(id: string, nextRunAt: Date, lastRunAt?: Date): Promise<void>;
+
+  // Schedule Runs
+  createScheduleRun(run: InsertScheduleRun): Promise<ScheduleRun>;
+  updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined>;
+  getScheduleRuns(scheduleId?: string, limit?: number): Promise<ScheduleRun[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -772,6 +788,77 @@ export class DatabaseStorage implements IStorage {
   async deleteStructuredData(id: string): Promise<boolean> {
     await db.delete(structuredData).where(eq(structuredData.id, id));
     return true;
+  }
+
+  // Content Schedules
+  async getContentSchedules(): Promise<ContentSchedule[]> {
+    return db.select().from(contentSchedules).orderBy(desc(contentSchedules.createdAt));
+  }
+
+  async getContentScheduleById(id: string): Promise<ContentSchedule | undefined> {
+    const [schedule] = await db.select().from(contentSchedules).where(eq(contentSchedules.id, id));
+    return schedule;
+  }
+
+  async getDueSchedules(): Promise<ContentSchedule[]> {
+    const now = new Date();
+    return db.select().from(contentSchedules)
+      .where(and(
+        eq(contentSchedules.isActive, true),
+        lte(contentSchedules.nextRunAt, now)
+      ));
+  }
+
+  async createContentSchedule(schedule: InsertContentSchedule): Promise<ContentSchedule> {
+    const [newSchedule] = await db.insert(contentSchedules).values(schedule).returning();
+    return newSchedule;
+  }
+
+  async updateContentSchedule(id: string, schedule: Partial<InsertContentSchedule>): Promise<ContentSchedule | undefined> {
+    const [updated] = await db.update(contentSchedules)
+      .set({ ...schedule, updatedAt: new Date() })
+      .where(eq(contentSchedules.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteContentSchedule(id: string): Promise<boolean> {
+    await db.delete(contentSchedules).where(eq(contentSchedules.id, id));
+    return true;
+  }
+
+  async updateScheduleNextRun(id: string, nextRunAt: Date, lastRunAt?: Date): Promise<void> {
+    const updateData: Record<string, Date> = { nextRunAt, updatedAt: new Date() };
+    if (lastRunAt) {
+      updateData.lastRunAt = lastRunAt;
+    }
+    await db.update(contentSchedules)
+      .set(updateData)
+      .where(eq(contentSchedules.id, id));
+  }
+
+  // Schedule Runs
+  async createScheduleRun(run: InsertScheduleRun): Promise<ScheduleRun> {
+    const [newRun] = await db.insert(scheduleRuns).values(run).returning();
+    return newRun;
+  }
+
+  async updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined> {
+    const [updated] = await db.update(scheduleRuns)
+      .set(data)
+      .where(eq(scheduleRuns.id, id))
+      .returning();
+    return updated;
+  }
+
+  async getScheduleRuns(scheduleId?: string, limit: number = 50): Promise<ScheduleRun[]> {
+    let query = db.select().from(scheduleRuns);
+    
+    if (scheduleId) {
+      query = query.where(eq(scheduleRuns.scheduleId, scheduleId)) as typeof query;
+    }
+    
+    return query.orderBy(desc(scheduleRuns.startedAt)).limit(limit);
   }
 }
 
