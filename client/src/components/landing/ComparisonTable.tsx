@@ -14,7 +14,7 @@ const comparisonData = [
 export function ComparisonTable() {
   return (
     <section className="py-20 md:py-28 relative overflow-hidden bg-gradient-to-b from-white to-[#FDFCF8]" id="comparison">
-      <div className="container mx-auto px-4 max-w-7xl relative z-10">
+      <div className="container mx-auto px-0 md:px-4 max-w-7xl relative z-10">
         <motion.div 
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -31,9 +31,9 @@ export function ComparisonTable() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ delay: 0.1 }}
-          className="max-w-4xl mx-auto"
+          className="max-w-4xl mx-auto px-0"
         >
-          <div className="bg-white rounded-2xl shadow-xl border border-stone-100 overflow-hidden">
+          <div className="bg-white rounded-none md:rounded-2xl shadow-xl border-y md:border border-stone-100 overflow-hidden">
             {/* Header */}
             <div className="grid grid-cols-12 bg-[#1C1C1C]">
               <div className="col-span-6 md:col-span-5 p-5 md:p-6">
