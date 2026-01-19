@@ -27,6 +27,9 @@ export interface IStorage {
   
   getCategories(): Promise<Category[]>;
   getCategoryBySlug(slug: string): Promise<Category | undefined>;
+  getCategoryById(id: string): Promise<Category | undefined>;
+  getChildCategories(parentId: string): Promise<Category[]>;
+  getTopLevelCategories(): Promise<Category[]>;
   createCategory(category: InsertCategory): Promise<Category>;
   updateCategory(id: string, category: Partial<InsertCategory>): Promise<Category | undefined>;
   deleteCategory(id: string): Promise<boolean>;
@@ -162,12 +165,29 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getCategories(): Promise<Category[]> {
-    return db.select().from(categories).orderBy(categories.name);
+    return db.select().from(categories).orderBy(categories.sortOrder, categories.name);
   }
 
   async getCategoryBySlug(slug: string): Promise<Category | undefined> {
     const [category] = await db.select().from(categories).where(eq(categories.slug, slug));
     return category;
+  }
+
+  async getCategoryById(id: string): Promise<Category | undefined> {
+    const [category] = await db.select().from(categories).where(eq(categories.id, id));
+    return category;
+  }
+
+  async getChildCategories(parentId: string): Promise<Category[]> {
+    return db.select().from(categories)
+      .where(eq(categories.parentId, parentId))
+      .orderBy(categories.sortOrder, categories.name);
+  }
+
+  async getTopLevelCategories(): Promise<Category[]> {
+    return db.select().from(categories)
+      .where(sql`${categories.parentId} IS NULL`)
+      .orderBy(categories.sortOrder, categories.name);
   }
 
   async createCategory(category: InsertCategory): Promise<Category> {
