@@ -60,12 +60,12 @@ export function TrustTransition() {
             </div>
           </motion.div>
 
-          {/* Right: Guarantees & Objection Busters */}
+          {/* Right: Guarantees & Objection Busters - Hidden on mobile */}
           <motion.div 
             initial={{ opacity: 0, x: 30 }}
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
-            className="space-y-4"
+            className="space-y-4 hidden lg:block"
           >
             <div className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm flex items-start gap-4">
               <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
