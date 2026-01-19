@@ -6,7 +6,7 @@ export function ComplianceBlock() {
 
   return (
     <div className="py-12 bg-black border-t border-primary/10">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="max-w-4xl mx-auto bg-card/30 p-8 rounded-xl border border-primary/5">
           <div className="flex flex-col md:flex-row gap-6 items-start">
             <AlertCircle className="w-6 h-6 text-primary shrink-0 mt-1" />

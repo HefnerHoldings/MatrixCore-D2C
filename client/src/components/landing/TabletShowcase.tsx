@@ -38,7 +38,7 @@ export function TabletShowcase() {
 
   return (
     <section className="py-24 bg-white overflow-hidden">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="text-center mb-16">
           <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4 block">Alt i én tablett</span>
           <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C]">6 balanserte effekter</h2>

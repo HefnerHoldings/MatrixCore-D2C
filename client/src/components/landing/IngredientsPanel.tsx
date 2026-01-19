@@ -13,7 +13,7 @@ import ingredientsImage from "@assets/_DSC8711_1768364342544.jpg";
 export function IngredientsPanel() {
   return (
     <section className="py-24 bg-[#FDFCF8] relative" id="ingredients">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="max-w-5xl mx-auto">
           <div className="grid md:grid-cols-2 gap-16 items-start">
             <div>
