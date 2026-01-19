@@ -144,6 +144,8 @@ export function OrderSection() {
                <img 
                  src={orderBgImage} 
                  alt="Royal Tan Products" 
+                 loading="lazy"
+                 decoding="async"
                  className="w-full h-full object-cover"
                />
              </div>

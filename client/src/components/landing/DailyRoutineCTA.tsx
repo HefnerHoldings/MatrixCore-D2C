@@ -26,6 +26,8 @@ export function DailyRoutineCTA() {
             <img 
               src={routineImage} 
               alt="Daily Routine" 
+              loading="lazy"
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />

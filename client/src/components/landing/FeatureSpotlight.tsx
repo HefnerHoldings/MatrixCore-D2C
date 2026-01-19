@@ -41,6 +41,8 @@ export function FeatureSpotlight() {
             <img 
               src={tanImage} 
               alt="Deep and Golden Tan" 
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />

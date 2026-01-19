@@ -74,12 +74,13 @@ export function Hero() {
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
-      {/* Background Videos with Crossfade */}
+      {/* Background Videos with Crossfade - Optimized */}
       <div className="absolute inset-0 z-0 overflow-hidden">
         <video 
           ref={nextVideoRef}
           muted
           playsInline
+          preload="none"
           className="absolute inset-0 w-full h-full object-cover"
         >
           <source src={heroVideos[nextVideoIndex]} type="video/mp4" />
@@ -89,6 +90,7 @@ export function Hero() {
           autoPlay 
           muted
           playsInline
+          preload="metadata"
           onTimeUpdate={handleVideoTimeUpdate}
           onEnded={handleVideoEnd}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
@@ -153,11 +155,17 @@ export function Hero() {
               <img 
                 src={mobileBottleImage} 
                 alt="Royal Tan Bottle" 
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
                 className="object-contain w-full h-auto max-h-[380px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
               />
               <img 
                 src={bottleImage} 
                 alt="Royal Tan Bottle and Box" 
+                loading="eager"
+                decoding="async"
+                fetchPriority="high"
                 className="object-contain w-full h-auto max-h-[480px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 hidden md:block mx-auto"
               />
             </motion.div>
