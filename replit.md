@@ -12,6 +12,10 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-01-19**: Fixed TypeScript errors in server routes (session and conversion tracking)
+- **2026-01-19**: Updated useAnalytics hook to capture UTM parameters and use correct API format
+- **2026-01-19**: Verified complete order flow: phone lookup → WooCommerce creation → local DB persistence
+- **2026-01-19**: Implemented site-wide max-w-7xl (1280px) width constraint for consistent layout
 - **2026-01-18**: Added Content Studio with Media Library and Rich Text Editor
 - **2026-01-18**: Implemented Object Storage integration for media file uploads (images/videos)
 - **2026-01-18**: Created media assets database table with metadata storage
