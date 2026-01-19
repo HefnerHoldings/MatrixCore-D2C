@@ -53,6 +53,8 @@ export const articles = pgTable("articles", {
   ctaHeadline: text("cta_headline"),
   ctaSubheadline: text("cta_subheadline"),
   ctaCallToAction: text("cta_call_to_action"),
+  featuredImageUrl: text("featured_image_url"),
+  featuredImageAlt: text("featured_image_alt"),
 });
 
 export const insertArticleSchema = createInsertSchema(articles).omit({
@@ -360,3 +362,58 @@ export const insertStructuredDataSchema = createInsertSchema(structuredData).omi
 
 export type InsertStructuredData = z.infer<typeof insertStructuredDataSchema>;
 export type StructuredData = typeof structuredData.$inferSelect;
+
+// Content Schedules: Automated content production scheduling
+export const contentSchedules = pgTable("content_schedules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  frequency: text("frequency").notNull(), // 'daily', 'weekly', 'monthly', 'custom'
+  cronExpression: text("cron_expression"), // For custom schedules, e.g., "0 9 * * 1" (Mondays at 9am)
+  categoryIds: text("category_ids"), // Comma-separated category IDs to rotate through
+  keywords: text("keywords"), // Pool of keywords/topics to use (comma-separated)
+  targetAudience: text("target_audience"),
+  tone: text("tone"), // 'professional', 'friendly', 'scientific'
+  articleLength: text("article_length").default("medium"), // 'short', 'medium', 'long'
+  generateImage: boolean("generate_image").default(true),
+  publishImmediately: boolean("publish_immediately").default(false), // false = save as draft
+  maxArticlesPerRun: integer("max_articles_per_run").default(1),
+  isActive: boolean("is_active").default(true),
+  nextRunAt: timestamp("next_run_at"),
+  lastRunAt: timestamp("last_run_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertContentScheduleSchema = createInsertSchema(contentSchedules).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  lastRunAt: true,
+});
+
+export type InsertContentSchedule = z.infer<typeof insertContentScheduleSchema>;
+export type ContentSchedule = typeof contentSchedules.$inferSelect;
+
+// Schedule Runs: Audit log of scheduled content generation runs
+export const scheduleRuns = pgTable("schedule_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  scheduleId: varchar("schedule_id").references(() => contentSchedules.id),
+  status: text("status").notNull(), // 'running', 'completed', 'failed'
+  articleId: varchar("article_id").references(() => articles.id),
+  keyword: text("keyword"),
+  categoryId: varchar("category_id"),
+  imageGenerated: boolean("image_generated").default(false),
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertScheduleRun = z.infer<typeof insertScheduleRunSchema>;
+export type ScheduleRun = typeof scheduleRuns.$inferSelect;
