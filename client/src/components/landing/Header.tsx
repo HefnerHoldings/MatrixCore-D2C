@@ -10,9 +10,9 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [location, setLocation] = useLocation();
   const isHome = location === '/';
-  const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/bestill', '/takk'];
+  const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/bestill', '/takk', '/historier', '/'];
   const hasDarkHero = darkHeroPages.includes(location);
-  const useDarkText = isScrolled || mobileMenuOpen || isHome || (!isHome && !hasDarkHero);
+  const useDarkText = isScrolled || mobileMenuOpen || (!isHome && !hasDarkHero);
 
   useEffect(() => {
     const handleScroll = () => {
