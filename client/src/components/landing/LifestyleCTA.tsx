@@ -27,6 +27,8 @@ export function LifestyleCTA() {
               <img 
                 src={lifestyleImage} 
                 alt="Sharing Royal Tan" 
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover object-top transition-transform duration-1000 group-hover:scale-105"
               />
               

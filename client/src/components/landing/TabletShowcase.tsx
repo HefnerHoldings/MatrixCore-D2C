@@ -53,6 +53,8 @@ export function TabletShowcase() {
              <img 
                src={tabletImage} 
                alt="Royal Tan Tablet" 
+               loading="lazy"
+               decoding="async"
                className="w-full h-full object-cover scale-110"
              />
           </div>

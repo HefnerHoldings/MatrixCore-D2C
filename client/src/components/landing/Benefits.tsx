@@ -65,6 +65,8 @@ export function Benefits() {
                     <img 
                       src={featureImages[imageIndex]} 
                       alt={feature.title} 
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-black/5 mix-blend-multiply" />
@@ -131,6 +133,8 @@ export function Benefits() {
               <img 
                 src={routineImage} 
                 alt="Daily Routine" 
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-black/5 mix-blend-multiply" />

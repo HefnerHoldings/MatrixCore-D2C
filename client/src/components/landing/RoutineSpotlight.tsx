@@ -74,6 +74,8 @@ export function RoutineSpotlight() {
             <img 
               src={routineImage} 
               alt="Daily Routine" 
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-black/10 mix-blend-multiply" />
