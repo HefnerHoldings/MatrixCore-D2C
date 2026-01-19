@@ -261,7 +261,7 @@ function AnalyticsTab() {
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-pageviews">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Sidevisninger</span>
                 <Eye size={20} className="text-[#D4AF37]" />
@@ -271,7 +271,7 @@ function AnalyticsTab() {
               </p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-visitors">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Unike besøkende</span>
                 <Users size={20} className="text-blue-500" />
@@ -281,7 +281,7 @@ function AnalyticsTab() {
               </p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-conversions">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Konverteringer</span>
                 <MousePointerClick size={20} className="text-green-500" />
@@ -291,7 +291,7 @@ function AnalyticsTab() {
               </p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-rate">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Konverteringsrate</span>
                 <TrendingUp size={20} className="text-purple-500" />
@@ -303,7 +303,7 @@ function AnalyticsTab() {
           </div>
 
           <div className="grid lg:grid-cols-2 gap-8">
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-sources">
               <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
                 <Globe size={18} className="text-[#D4AF37]" />
                 Trafikkkilder
@@ -322,9 +322,9 @@ function AnalyticsTab() {
                       }
                     }
                     return (
-                    <div key={idx} className="flex items-center justify-between">
+                    <div key={idx} className="flex items-center justify-between" data-testid={`row-source-${idx}`}>
                       <div className="flex items-center gap-2">
-                        <span className="text-stone-900">{displaySource}</span>
+                        <span className="text-stone-900" data-testid={`text-source-name-${idx}`}>{displaySource}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
@@ -348,7 +348,7 @@ function AnalyticsTab() {
               )}
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-pages">
               <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
                 <FileText size={18} className="text-[#D4AF37]" />
                 Mest besøkte sider
@@ -356,7 +356,7 @@ function AnalyticsTab() {
               {overview?.topPages && overview.topPages.length > 0 ? (
                 <div className="space-y-3">
                   {overview.topPages.map((page, idx) => (
-                    <div key={idx} className="flex items-center justify-between">
+                    <div key={idx} className="flex items-center justify-between" data-testid={`row-page-${idx}`}>
                       <div className="flex items-center gap-2 flex-1 min-w-0">
                         <ArrowUpRight size={14} className="text-stone-400 flex-shrink-0" />
                         <span className="text-stone-900 truncate" title={page.url}>
@@ -385,39 +385,69 @@ function AnalyticsTab() {
             </div>
           </div>
 
-          {/* Conversion Funnel */}
-          <div className="mt-8 bg-white rounded-xl p-6 shadow-sm">
+          {/* Conversion Funnel - Enhanced */}
+          <div className="mt-8 bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-funnel">
             <h3 className="font-medium text-[#1C1C1C] mb-6 flex items-center gap-2">
               <TrendingUp size={18} className="text-[#D4AF37]" />
               Konverteringstrakt
             </h3>
             {funnelStats ? (
-              <div className="space-y-4">
-                <div className="grid grid-cols-4 gap-4">
+              <div className="space-y-6">
+                {/* Visual Funnel */}
+                <div className="relative">
                   {[
-                    { label: "Landinger", value: funnelStats.landing, color: "bg-blue-500" },
-                    { label: "Produktvisninger", value: funnelStats.productView, color: "bg-indigo-500" },
-                    { label: "Startet bestilling", value: funnelStats.checkoutStart, color: "bg-purple-500" },
-                    { label: "Fullført", value: funnelStats.checkoutComplete, color: "bg-green-500" },
-                  ].map((step, idx) => (
-                    <div key={idx} className="text-center">
-                      <div className={`mx-auto w-16 h-16 ${step.color} rounded-full flex items-center justify-center mb-2`}>
-                        <span className="text-white font-bold text-lg">{step.value}</span>
+                    { label: "Landinger", value: funnelStats.landing, color: "from-blue-500 to-blue-600", width: "100%" },
+                    { label: "Produktvisninger", value: funnelStats.productView, color: "from-indigo-500 to-indigo-600", width: `${Math.max(20, (funnelStats.productView / Math.max(funnelStats.landing, 1)) * 100)}%` },
+                    { label: "Startet bestilling", value: funnelStats.checkoutStart, color: "from-purple-500 to-purple-600", width: `${Math.max(15, (funnelStats.checkoutStart / Math.max(funnelStats.landing, 1)) * 100)}%` },
+                    { label: "Fullført kjøp", value: funnelStats.checkoutComplete, color: "from-green-500 to-green-600", width: `${Math.max(10, (funnelStats.checkoutComplete / Math.max(funnelStats.landing, 1)) * 100)}%` },
+                  ].map((step, idx, arr) => (
+                    <div key={idx} className="flex items-center gap-4 mb-3" data-testid={`row-funnel-step-${idx}`}>
+                      <div className="w-32 text-right">
+                        <p className="text-sm font-medium text-stone-700">{step.label}</p>
                       </div>
-                      <p className="text-sm text-stone-600">{step.label}</p>
+                      <div className="flex-1 relative">
+                        <div 
+                          className={`h-10 bg-gradient-to-r ${step.color} rounded-lg flex items-center justify-end pr-4 transition-all duration-500`}
+                          style={{ width: step.width }}
+                        >
+                          <span className="text-white font-bold text-sm">{step.value}</span>
+                        </div>
+                      </div>
+                      <div className="w-20 text-left">
+                        {idx > 0 && funnelStats.dropOffRates[idx - 1] && (
+                          <span className={`text-xs font-medium px-2 py-1 rounded ${
+                            funnelStats.dropOffRates[idx - 1].rate > 70 ? "bg-red-100 text-red-700" : 
+                            funnelStats.dropOffRates[idx - 1].rate > 50 ? "bg-yellow-100 text-yellow-700" : 
+                            "bg-green-100 text-green-700"
+                          }`}>
+                            -{funnelStats.dropOffRates[idx - 1].rate}%
+                          </span>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
-                <div className="flex items-center justify-center gap-2 mt-4">
-                  {funnelStats.dropOffRates.map((drop, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <span className="text-xs text-stone-500">{drop.step}</span>
-                      <span className={`text-xs font-medium px-2 py-0.5 rounded ${drop.rate > 50 ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
-                        -{drop.rate}%
-                      </span>
-                      {idx < funnelStats.dropOffRates.length - 1 && <span className="text-stone-300">→</span>}
-                    </div>
-                  ))}
+
+                {/* Conversion Summary */}
+                <div className="grid grid-cols-3 gap-4 pt-4 border-t border-stone-100" data-testid="panel-funnel-summary">
+                  <div className="text-center" data-testid="stat-funnel-conversion-rate">
+                    <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-funnel-conversion-rate">
+                      {funnelStats.landing > 0 ? ((funnelStats.checkoutComplete / funnelStats.landing) * 100).toFixed(1) : 0}%
+                    </p>
+                    <p className="text-xs text-stone-500">Total konverteringsrate</p>
+                  </div>
+                  <div className="text-center" data-testid="stat-funnel-checkout-completion">
+                    <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-funnel-checkout-completion">
+                      {funnelStats.checkoutStart > 0 ? ((funnelStats.checkoutComplete / funnelStats.checkoutStart) * 100).toFixed(1) : 0}%
+                    </p>
+                    <p className="text-xs text-stone-500">Checkout completion</p>
+                  </div>
+                  <div className="text-center" data-testid="stat-funnel-lost-visitors">
+                    <p className="text-2xl font-bold text-red-600" data-testid="text-funnel-lost-visitors">
+                      {funnelStats.landing - funnelStats.checkoutComplete}
+                    </p>
+                    <p className="text-xs text-stone-500">Tapte besøkende</p>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -425,39 +455,73 @@ function AnalyticsTab() {
             )}
           </div>
 
+          {/* Revenue by Source */}
+          <div className="mt-8 bg-white rounded-xl p-6 shadow-sm" data-testid="card-analytics-revenue-source">
+            <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+              <Globe size={18} className="text-[#D4AF37]" />
+              Omsetning per kilde
+            </h3>
+            {orderStats?.ordersBySource && orderStats.ordersBySource.length > 0 ? (
+              <div className="space-y-3">
+                {orderStats.ordersBySource.map((source, idx) => {
+                  let displaySource = source.source || "Direkte";
+                  if (displaySource.includes("__replco") || displaySource.includes("replit.dev")) {
+                    displaySource = "Direkte";
+                  }
+                  return (
+                    <div key={idx} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0" data-testid={`row-revenue-source-${idx}`}>
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-stone-100 flex items-center justify-center">
+                          <Globe size={14} className="text-stone-500" />
+                        </div>
+                        <div>
+                          <p className="font-medium text-stone-800" data-testid={`text-revenue-source-name-${idx}`}>{displaySource}</p>
+                          <p className="text-xs text-stone-500" data-testid={`text-revenue-source-count-${idx}`}>{source.count} ordre</p>
+                        </div>
+                      </div>
+                      <p className="font-bold text-green-600" data-testid={`text-revenue-source-amount-${idx}`}>{formatCurrency(source.revenue)}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-stone-500 text-sm" data-testid="text-revenue-source-empty">Ingen omsetningsdata per kilde ennå.</p>
+            )}
+          </div>
+
           {/* Order KPIs */}
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-6">
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-4 gap-6" data-testid="panel-order-kpis">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-total">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Totale ordre</span>
                 <ShoppingCart size={20} className="text-[#D4AF37]" />
               </div>
-              <p className="text-3xl font-bold text-[#1C1C1C]">{orderStats?.totalOrders || 0}</p>
-              <p className="text-xs text-green-600 mt-1">{orderStats?.completedOrders || 0} fullført</p>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-order-total">{orderStats?.totalOrders || 0}</p>
+              <p className="text-xs text-green-600 mt-1" data-testid="text-order-completed">{orderStats?.completedOrders || 0} fullført</p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-revenue">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Omsetning</span>
                 <DollarSign size={20} className="text-green-500" />
               </div>
-              <p className="text-3xl font-bold text-[#1C1C1C]">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-order-revenue">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-aov">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Snitt ordreverdi (AOV)</span>
                 <BarChart3 size={20} className="text-purple-500" />
               </div>
-              <p className="text-3xl font-bold text-[#1C1C1C]">{formatCurrency(orderStats?.averageOrderValue || 0)}</p>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-order-aov">{formatCurrency(orderStats?.averageOrderValue || 0)}</p>
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-failed">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-stone-500 text-sm">Feilede ordre</span>
                 <AlertTriangle size={20} className="text-red-500" />
               </div>
-              <p className="text-3xl font-bold text-[#1C1C1C]">{orderStats?.failedOrders || 0}</p>
+              <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-order-failed">{orderStats?.failedOrders || 0}</p>
             </div>
           </div>
 
@@ -1328,6 +1392,99 @@ function OrdersTab() {
         </div>
       </div>
 
+      {/* Revenue by Source & Pending Orders Side by Side */}
+      <div className="grid lg:grid-cols-2 gap-6 mb-8">
+        {/* Revenue by Source */}
+        <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-revenue-by-source">
+          <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+            <Globe size={18} className="text-[#D4AF37]" />
+            Omsetning per kilde
+          </h3>
+          {(() => {
+            const sourceRevenue: { [key: string]: { count: number; revenue: number } } = {};
+            orderList.filter(o => o.status === "completed").forEach(order => {
+              const source = order.utmSource || "Direkte";
+              if (!sourceRevenue[source]) {
+                sourceRevenue[source] = { count: 0, revenue: 0 };
+              }
+              sourceRevenue[source].count++;
+              sourceRevenue[source].revenue += order.orderValue || 0;
+            });
+            const sources = Object.entries(sourceRevenue).sort((a, b) => b[1].revenue - a[1].revenue);
+            
+            if (sources.length === 0) {
+              return <p className="text-stone-500 text-sm text-center py-4">Ingen omsetningsdata ennå</p>;
+            }
+
+            return (
+              <div className="space-y-3">
+                {sources.slice(0, 5).map(([source, data], idx) => (
+                  <div key={source} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center text-white text-xs font-bold">
+                        {idx + 1}
+                      </div>
+                      <div>
+                        <p className="font-medium text-stone-800">{source}</p>
+                        <p className="text-xs text-stone-500">{data.count} ordre</p>
+                      </div>
+                    </div>
+                    <p className="font-bold text-green-600">{data.revenue.toLocaleString("nb-NO")} kr</p>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Pending Orders for Follow-up */}
+        <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-pending-orders">
+          <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+            <AlertTriangle size={18} className="text-orange-500" />
+            Ordre som trenger oppfølging
+          </h3>
+          {(() => {
+            const pendingList = orderList.filter(o => o.status === "pending" || o.status === "failed");
+            
+            if (pendingList.length === 0) {
+              return (
+                <div className="text-center py-8">
+                  <CheckCircle size={32} className="mx-auto text-green-500 mb-2" />
+                  <p className="text-stone-500 text-sm">Ingen ordre trenger oppfølging!</p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-3">
+                {pendingList.slice(0, 5).map(order => (
+                  <div 
+                    key={order.id} 
+                    className="flex items-center justify-between py-2 px-3 bg-orange-50 rounded-lg border border-orange-100 cursor-pointer hover:bg-orange-100 transition-colors"
+                    onClick={() => setSelectedOrder(order)}
+                    data-testid={`card-pending-order-${order.id}`}
+                  >
+                    <div>
+                      <p className="font-medium text-stone-800" data-testid={`text-pending-customer-${order.id}`}>{order.firstName} {order.lastName}</p>
+                      <p className="text-xs text-stone-500">{order.phone}</p>
+                    </div>
+                    <div className="text-right">
+                      <span className={`px-2 py-0.5 rounded text-xs ${order.status === "failed" ? "bg-red-100 text-red-700" : "bg-yellow-100 text-yellow-700"}`}>
+                        {order.status === "failed" ? "Feilet" : "Venter"}
+                      </span>
+                      <p className="text-xs text-stone-500 mt-1">{new Date(order.createdAt).toLocaleDateString("nb-NO")}</p>
+                    </div>
+                  </div>
+                ))}
+                {pendingList.length > 5 && (
+                  <p className="text-center text-xs text-stone-500">+ {pendingList.length - 5} flere ordre</p>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+
       {isLoading ? (
         <div className="bg-white rounded-xl p-6 shadow-sm">
           <div className="animate-pulse space-y-4">
@@ -1516,6 +1673,33 @@ export default function AdminDashboard() {
     queryKey: ["stats"],
     queryFn: async () => {
       const res = await fetch("/api/stats");
+      return res.json();
+    },
+    enabled: isAuthenticated === true,
+  });
+
+  const { data: dashboardOverview } = useQuery<AnalyticsOverview>({
+    queryKey: ["dashboard-overview"],
+    queryFn: async () => {
+      const res = await fetch("/api/analytics/overview?days=7");
+      return res.json();
+    },
+    enabled: isAuthenticated === true,
+  });
+
+  const { data: dashboardOrders } = useQuery<OrderStats>({
+    queryKey: ["dashboard-orders"],
+    queryFn: async () => {
+      const res = await fetch("/api/orders/stats?days=7");
+      return res.json();
+    },
+    enabled: isAuthenticated === true,
+  });
+
+  const { data: dashboardFunnel } = useQuery<FunnelStats>({
+    queryKey: ["dashboard-funnel"],
+    queryFn: async () => {
+      const res = await fetch("/api/analytics/funnel?days=7");
       return res.json();
     },
     enabled: isAuthenticated === true,
@@ -1728,72 +1912,495 @@ export default function AdminDashboard() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
             >
-              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Dashboard</h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-stone-500 text-sm">Totalt artikler</span>
-                    <FileText size={20} className="text-[#D4AF37]" />
+              <div className="flex items-center justify-between mb-8">
+                <div>
+                  <h2 className="text-2xl font-serif text-[#1C1C1C]">Dashboard</h2>
+                  <p className="text-stone-500 text-sm mt-1">Siste 7 dager oversikt</p>
+                </div>
+                <div className="flex gap-2">
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    onClick={() => setActiveTab("analytics")}
+                    className="gap-2"
+                  >
+                    <BarChart3 size={14} />
+                    Full analyse
+                  </Button>
+                  <Button 
+                    onClick={() => setActiveTab("generate")}
+                    className="bg-[#D4AF37] hover:bg-[#C4A030] text-black gap-2"
+                    size="sm"
+                  >
+                    <Sparkles size={14} />
+                    Lag innhold
+                  </Button>
+                </div>
+              </div>
+
+              {/* Primary KPIs - Sales Focus */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl p-5 border border-green-100">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-green-700 text-xs font-medium uppercase tracking-wider">Omsetning</span>
+                    <div className="w-8 h-8 rounded-lg bg-green-500 flex items-center justify-center">
+                      <DollarSign size={16} className="text-white" />
+                    </div>
                   </div>
-                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-total-articles">
-                    {stats?.totalArticles || 0}
+                  <p className="text-3xl font-bold text-green-800" data-testid="text-revenue">
+                    {(dashboardOrders?.totalRevenue || 0).toLocaleString("nb-NO")} kr
+                  </p>
+                  <p className="text-xs text-green-600 mt-1">
+                    {dashboardOrders?.completedOrders || 0} fullførte ordre
                   </p>
                 </div>
-                
-                <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-stone-500 text-sm">Publisert</span>
-                    <CheckCircle size={20} className="text-green-500" />
+
+                <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border border-blue-100">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-blue-700 text-xs font-medium uppercase tracking-wider">Besøkende</span>
+                    <div className="w-8 h-8 rounded-lg bg-blue-500 flex items-center justify-center">
+                      <Users size={16} className="text-white" />
+                    </div>
                   </div>
-                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-published-articles">
-                    {stats?.publishedArticles || 0}
+                  <p className="text-3xl font-bold text-blue-800" data-testid="text-visitors">
+                    {(dashboardOverview?.uniqueVisitors || 0).toLocaleString("nb-NO")}
+                  </p>
+                  <p className="text-xs text-blue-600 mt-1">
+                    {(dashboardOverview?.totalPageViews || 0).toLocaleString("nb-NO")} sidevisninger
                   </p>
                 </div>
-                
-                <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-stone-500 text-sm">Utkast</span>
-                    <Edit size={20} className="text-orange-500" />
+
+                <div className="bg-gradient-to-br from-purple-50 to-violet-50 rounded-xl p-5 border border-purple-100">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-purple-700 text-xs font-medium uppercase tracking-wider">Konverteringsrate</span>
+                    <div className="w-8 h-8 rounded-lg bg-purple-500 flex items-center justify-center">
+                      <Target size={16} className="text-white" />
+                    </div>
                   </div>
-                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-draft-articles">
-                    {stats?.draftArticles || 0}
+                  <p className="text-3xl font-bold text-purple-800" data-testid="text-conversion">
+                    {dashboardOverview?.conversionRate || 0}%
+                  </p>
+                  <p className="text-xs text-purple-600 mt-1">
+                    {dashboardOverview?.totalConversions || 0} konverteringer
                   </p>
                 </div>
-                
-                <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-stone-500 text-sm">Totale visninger</span>
-                    <TrendingUp size={20} className="text-blue-500" />
+
+                <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-xl p-5 border border-amber-100">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-amber-700 text-xs font-medium uppercase tracking-wider">Snitt ordre</span>
+                    <div className="w-8 h-8 rounded-lg bg-amber-500 flex items-center justify-center">
+                      <ShoppingCart size={16} className="text-white" />
+                    </div>
                   </div>
-                  <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-total-views">
-                    {stats?.totalViews || 0}
+                  <p className="text-3xl font-bold text-amber-800" data-testid="text-aov">
+                    {(dashboardOrders?.averageOrderValue || 0).toLocaleString("nb-NO")} kr
+                  </p>
+                  <p className="text-xs text-amber-600 mt-1">
+                    Gjennomsnittlig ordreverdi
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl p-6 shadow-sm">
-                <h3 className="font-medium text-[#1C1C1C] mb-4">Siste artikler</h3>
-                <div className="space-y-3">
-                  {articles?.slice(0, 5).map(article => (
-                    <div key={article.id} className="flex items-center justify-between py-2 border-b border-stone-100 last:border-0">
-                      <div>
-                        <p className="font-medium text-[#1C1C1C]">{article.title}</p>
-                        <p className="text-sm text-stone-500">
-                          {new Date(article.createdAt).toLocaleDateString("nb-NO")}
-                        </p>
+              {/* Conversion Funnel Mini */}
+              <div className="bg-white rounded-xl p-6 shadow-sm mb-6" data-testid="card-conversion-funnel">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                    <TrendingUp size={18} className="text-[#D4AF37]" />
+                    Konverteringstrakt
+                  </h3>
+                  <button 
+                    onClick={() => setActiveTab("analytics")}
+                    className="text-xs text-[#D4AF37] hover:underline"
+                    data-testid="button-funnel-details"
+                  >
+                    Se detaljer →
+                  </button>
+                </div>
+                {dashboardFunnel ? (
+                  <div className="flex items-center justify-between gap-2">
+                    {[
+                      { label: "Landinger", value: dashboardFunnel.landing, color: "bg-blue-500" },
+                      { label: "Produktvisninger", value: dashboardFunnel.productView, color: "bg-indigo-500" },
+                      { label: "Startet kjøp", value: dashboardFunnel.checkoutStart, color: "bg-purple-500" },
+                      { label: "Fullført", value: dashboardFunnel.checkoutComplete, color: "bg-green-500" },
+                    ].map((step, idx, arr) => (
+                      <div key={idx} className="flex-1 text-center">
+                        <div className={`mx-auto w-12 h-12 ${step.color} rounded-full flex items-center justify-center mb-2 shadow-sm`}>
+                          <span className="text-white font-bold">{step.value}</span>
+                        </div>
+                        <p className="text-xs text-stone-600">{step.label}</p>
+                        {idx < arr.length - 1 && dashboardFunnel.dropOffRates[idx] && (
+                          <p className={`text-[10px] mt-1 font-medium ${dashboardFunnel.dropOffRates[idx].rate > 50 ? "text-red-500" : "text-green-600"}`}>
+                            -{dashboardFunnel.dropOffRates[idx].rate}%
+                          </p>
+                        )}
                       </div>
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${
-                        article.status === "published" 
-                          ? "bg-green-100 text-green-700"
-                          : article.status === "scheduled"
-                          ? "bg-blue-100 text-blue-700"
-                          : "bg-stone-100 text-stone-700"
-                      }`}>
-                        {article.status === "published" ? "Publisert" : article.status === "scheduled" ? "Planlagt" : "Utkast"}
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-stone-500 text-sm text-center py-4">Ingen trakt-data ennå</p>
+                )}
+              </div>
+
+              <div className="grid lg:grid-cols-2 gap-6 mb-6">
+                {/* Traffic Sources */}
+                <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-traffic-sources">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                      <Globe size={18} className="text-[#D4AF37]" />
+                      Trafikkkilder
+                    </h3>
+                  </div>
+                  {dashboardOverview?.topSources && dashboardOverview.topSources.length > 0 ? (
+                    <div className="space-y-3">
+                      {dashboardOverview.topSources.slice(0, 5).map((source, idx) => {
+                        let displaySource = source.source;
+                        if (displaySource.includes("__replco") || displaySource.includes("replit.dev")) {
+                          displaySource = "Direkte";
+                        } else if (displaySource.startsWith("http")) {
+                          try {
+                            displaySource = new URL(displaySource).hostname.replace("www.", "");
+                          } catch {
+                            displaySource = displaySource.slice(0, 30);
+                          }
+                        }
+                        return (
+                          <div key={idx} className="flex items-center justify-between">
+                            <span className="text-sm text-stone-700">{displaySource}</span>
+                            <div className="flex items-center gap-2">
+                              <div className="w-20 h-2 bg-stone-100 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full bg-[#D4AF37] rounded-full"
+                                  style={{
+                                    width: `${Math.min(100, (source.count / (dashboardOverview.topSources[0]?.count || 1)) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="text-xs text-stone-500 w-8 text-right">{source.count}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-stone-500 text-sm text-center py-4">Ingen trafikkdata ennå</p>
+                  )}
+                </div>
+
+                {/* Content Stats */}
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                      <FileText size={18} className="text-[#D4AF37]" />
+                      Innholdsstatus
+                    </h3>
+                    <button 
+                      onClick={() => setActiveTab("articles")}
+                      className="text-xs text-[#D4AF37] hover:underline"
+                    >
+                      Alle artikler →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 mb-4">
+                    <div className="bg-stone-50 rounded-lg p-3 text-center">
+                      <p className="text-2xl font-bold text-[#1C1C1C]">{stats?.publishedArticles || 0}</p>
+                      <p className="text-xs text-stone-500">Publisert</p>
+                    </div>
+                    <div className="bg-stone-50 rounded-lg p-3 text-center">
+                      <p className="text-2xl font-bold text-[#1C1C1C]">{stats?.draftArticles || 0}</p>
+                      <p className="text-xs text-stone-500">Utkast</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {articles?.slice(0, 3).map(article => (
+                      <div key={article.id} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-medium text-[#1C1C1C] truncate">{article.title}</p>
+                        </div>
+                        <div className="flex items-center gap-2 ml-2">
+                          <span className="text-xs text-stone-500">{article.views} visn.</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${
+                            article.status === "published" ? "bg-green-100 text-green-700" : "bg-stone-100 text-stone-600"
+                          }`}>
+                            {article.status === "published" ? "Live" : "Utkast"}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Content Calendar */}
+              <div className="bg-white rounded-xl p-6 shadow-sm mb-6" data-testid="card-content-calendar">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                    <Calendar size={18} className="text-[#D4AF37]" />
+                    Innholdskalender
+                  </h3>
+                  <button 
+                    onClick={() => setActiveTab("generate")}
+                    className="text-xs text-[#D4AF37] hover:underline"
+                    data-testid="button-plan-content"
+                  >
+                    Planlegg innhold →
+                  </button>
+                </div>
+                <div className="grid grid-cols-7 gap-1 mb-4">
+                  {["Ma", "Ti", "On", "To", "Fr", "Lø", "Sø"].map(day => (
+                    <div key={day} className="text-center text-xs text-stone-400 font-medium py-1">{day}</div>
+                  ))}
+                  {(() => {
+                    const today = new Date();
+                    const startOfWeek = new Date(today);
+                    startOfWeek.setDate(today.getDate() - today.getDay() + 1);
+                    
+                    const days = [];
+                    for (let i = 0; i < 14; i++) {
+                      const date = new Date(startOfWeek);
+                      date.setDate(startOfWeek.getDate() + i);
+                      const isToday = date.toDateString() === today.toDateString();
+                      const scheduledArticle = articles?.find(a => {
+                        if (a.scheduledAt) {
+                          const scheduled = new Date(a.scheduledAt);
+                          return scheduled.toDateString() === date.toDateString();
+                        }
+                        return false;
+                      });
+                      
+                      days.push(
+                        <div 
+                          key={i} 
+                          className={`text-center py-2 rounded-lg text-sm relative ${
+                            isToday 
+                              ? "bg-[#D4AF37] text-black font-bold" 
+                              : scheduledArticle 
+                              ? "bg-blue-100 text-blue-800" 
+                              : "bg-stone-50 text-stone-600"
+                          }`}
+                        >
+                          {date.getDate()}
+                          {scheduledArticle && (
+                            <div className="absolute -bottom-1 left-1/2 transform -translate-x-1/2 w-1.5 h-1.5 bg-blue-500 rounded-full" />
+                          )}
+                        </div>
+                      );
+                    }
+                    return days;
+                  })()}
+                </div>
+                <div className="border-t border-stone-100 pt-4">
+                  <p className="text-xs text-stone-500 mb-2">Planlagte publiseringer:</p>
+                  {articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).slice(0, 3).map(article => (
+                    <div key={article.id} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0">
+                      <p className="text-sm text-stone-700 truncate max-w-xs">{article.title}</p>
+                      <span className="text-xs text-blue-600">
+                        {new Date(article.scheduledAt!).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })}
                       </span>
                     </div>
-                  ))}
+                  )) || []}
+                  {(!articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).length) && (
+                    <p className="text-sm text-stone-400 text-center py-2">Ingen planlagte publiseringer</p>
+                  )}
+                </div>
+              </div>
+
+              {/* SEO Health Overview */}
+              <div className="grid lg:grid-cols-3 gap-6 mb-6" data-testid="section-seo-health">
+                <div className="lg:col-span-2 bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                      <Search size={18} className="text-[#D4AF37]" />
+                      SEO Helse
+                    </h3>
+                    <button 
+                      onClick={() => setActiveTab("pages")}
+                      className="text-xs text-[#D4AF37] hover:underline"
+                      data-testid="button-manage-seo"
+                    >
+                      Administrer SEO →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-4 mb-4">
+                    <div className="text-center p-3 bg-green-50 rounded-lg" data-testid="stat-seo-optimized">
+                      <p className="text-2xl font-bold text-green-600">
+                        {articles?.filter(a => a.metaTitle && a.metaDescription).length || 0}
+                      </p>
+                      <p className="text-xs text-green-700">Optimalisert</p>
+                    </div>
+                    <div className="text-center p-3 bg-yellow-50 rounded-lg" data-testid="stat-seo-missing-desc">
+                      <p className="text-2xl font-bold text-yellow-600">
+                        {articles?.filter(a => a.metaTitle && !a.metaDescription).length || 0}
+                      </p>
+                      <p className="text-xs text-yellow-700">Mangler beskr.</p>
+                    </div>
+                    <div className="text-center p-3 bg-red-50 rounded-lg" data-testid="stat-seo-missing-title">
+                      <p className="text-2xl font-bold text-red-600">
+                        {articles?.filter(a => !a.metaTitle).length || 0}
+                      </p>
+                      <p className="text-xs text-red-700">Mangler tittel</p>
+                    </div>
+                    <div className="text-center p-3 bg-blue-50 rounded-lg">
+                      <p className="text-2xl font-bold text-blue-600">
+                        {articles?.filter(a => a.focusKeyword).length || 0}
+                      </p>
+                      <p className="text-xs text-blue-700">Fokusord satt</p>
+                    </div>
+                  </div>
+                  <div className="pt-4 border-t border-stone-100">
+                    <p className="text-xs text-stone-500 mb-2">Artikler som trenger optimalisering:</p>
+                    {articles?.filter(a => !a.metaTitle || !a.metaDescription).slice(0, 3).map(article => (
+                      <div key={article.id} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0">
+                        <p className="text-sm text-stone-700 truncate max-w-xs">{article.title}</p>
+                        <div className="flex gap-1">
+                          {!article.metaTitle && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-red-100 text-red-600 rounded">Tittel</span>
+                          )}
+                          {!article.metaDescription && (
+                            <span className="text-[10px] px-1.5 py-0.5 bg-yellow-100 text-yellow-600 rounded">Beskr.</span>
+                          )}
+                        </div>
+                      </div>
+                    )) || <p className="text-sm text-green-600">Alle artikler er optimalisert!</p>}
+                  </div>
+                </div>
+
+                {/* Keyword Rankings Mini */}
+                <div className="bg-white rounded-xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                      <TrendingUp size={18} className="text-[#D4AF37]" />
+                      Søkeord
+                    </h3>
+                    <button 
+                      onClick={() => setActiveTab("keywords")}
+                      className="text-xs text-[#D4AF37] hover:underline"
+                    >
+                      Se alle →
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {[
+                      { keyword: "betakaroten", position: 3, change: 2 },
+                      { keyword: "vitamin a tilskudd", position: 7, change: -1 },
+                      { keyword: "naturlig brunfarge", position: 12, change: 5 },
+                    ].map((kw, idx) => (
+                      <div key={idx} className="flex items-center justify-between">
+                        <span className="text-sm text-stone-700">{kw.keyword}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-stone-800">#{kw.position}</span>
+                          <span className={`text-xs ${kw.change > 0 ? "text-green-600" : "text-red-600"}`}>
+                            {kw.change > 0 ? "↑" : "↓"}{Math.abs(kw.change)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-stone-400 mt-4 text-center">Eksempeldata - integrering kommer</p>
+                </div>
+              </div>
+
+              {/* A/B Testing Panel - Demo/Preview */}
+              <div className="bg-white rounded-xl p-6 shadow-sm mb-6 relative overflow-hidden" data-testid="card-ab-testing">
+                <div className="absolute top-2 right-2 px-2 py-0.5 bg-amber-100 text-amber-700 text-[10px] rounded-full">DEMO</div>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                    <Target size={18} className="text-[#D4AF37]" />
+                    A/B Testing (Forhåndsvisning)
+                  </h3>
+                  <span className="text-xs px-2 py-1 bg-stone-100 text-stone-500 rounded">Demo-modus</span>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-4 border border-blue-100" data-testid="card-ab-variant-a">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-sm font-medium text-blue-800">Variant A: "Bestill Nå"</span>
+                      <span className="text-xs px-2 py-0.5 bg-blue-200 text-blue-800 rounded">Kontroll</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div>
+                        <p className="text-xl font-bold text-blue-800" data-testid="text-ab-a-visitors">{Math.floor((dashboardOverview?.uniqueVisitors || 0) * 0.48)}</p>
+                        <p className="text-[10px] text-blue-600">Besøkende</p>
+                      </div>
+                      <div>
+                        <p className="text-xl font-bold text-blue-800" data-testid="text-ab-a-conv">{Math.floor((dashboardOverview?.totalConversions || 0) * 0.45)}</p>
+                        <p className="text-[10px] text-blue-600">Konv.</p>
+                      </div>
+                      <div>
+                        <p className="text-xl font-bold text-blue-800" data-testid="text-ab-a-rate">{((dashboardOverview?.conversionRate || 0) * 0.9).toFixed(1)}%</p>
+                        <p className="text-[10px] text-blue-600">Rate</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bg-gradient-to-br from-purple-50 to-violet-50 rounded-lg p-4 border border-purple-100" data-testid="card-ab-variant-b">
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-sm font-medium text-purple-800">Variant B: "Start i dag"</span>
+                      <span className="text-xs px-2 py-0.5 bg-purple-200 text-purple-800 rounded">Test</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div>
+                        <p className="text-xl font-bold text-purple-800" data-testid="text-ab-b-visitors">{Math.floor((dashboardOverview?.uniqueVisitors || 0) * 0.52)}</p>
+                        <p className="text-[10px] text-purple-600">Besøkende</p>
+                      </div>
+                      <div>
+                        <p className="text-xl font-bold text-purple-800" data-testid="text-ab-b-conv">{Math.floor((dashboardOverview?.totalConversions || 0) * 0.55)}</p>
+                        <p className="text-[10px] text-purple-600">Konv.</p>
+                      </div>
+                      <div>
+                        <p className="text-xl font-bold text-purple-800" data-testid="text-ab-b-rate">{((dashboardOverview?.conversionRate || 0) * 1.15).toFixed(1)}%</p>
+                        <p className="text-[10px] text-purple-600">Rate</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 pt-4 border-t border-stone-100 text-center">
+                  <p className="text-xs text-stone-500">Dette er en demo-visning basert på simulerte data.</p>
+                  <p className="text-[10px] text-stone-400 mt-1">Full A/B-testing krever implementering av variant-tilordning i frontend.</p>
+                </div>
+              </div>
+
+              {/* Quick Actions */}
+              <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2C2C2C] rounded-xl p-6 text-white" data-testid="section-quick-actions">
+                <h3 className="font-medium mb-4 flex items-center gap-2">
+                  <Zap size={18} className="text-[#D4AF37]" />
+                  Hurtighandlinger
+                </h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <button 
+                    onClick={() => setActiveTab("generate")}
+                    className="bg-white/10 hover:bg-white/20 rounded-lg p-4 text-left transition-colors"
+                    data-testid="button-quick-generate"
+                  >
+                    <Sparkles size={20} className="text-[#D4AF37] mb-2" />
+                    <p className="text-sm font-medium">Generer artikkel</p>
+                    <p className="text-xs text-white/60">AI-skrevet innhold</p>
+                  </button>
+                  <button 
+                    onClick={() => setActiveTab("keywords")}
+                    className="bg-white/10 hover:bg-white/20 rounded-lg p-4 text-left transition-colors"
+                    data-testid="button-quick-keywords"
+                  >
+                    <Search size={20} className="text-[#D4AF37] mb-2" />
+                    <p className="text-sm font-medium">Finn søkeord</p>
+                    <p className="text-xs text-white/60">SEO-optimalisering</p>
+                  </button>
+                  <button 
+                    onClick={() => setActiveTab("orders")}
+                    className="bg-white/10 hover:bg-white/20 rounded-lg p-4 text-left transition-colors"
+                    data-testid="button-quick-orders"
+                  >
+                    <ShoppingCart size={20} className="text-[#D4AF37] mb-2" />
+                    <p className="text-sm font-medium">Se ordre</p>
+                    <p className="text-xs text-white/60">{dashboardOrders?.totalOrders || 0} totalt</p>
+                  </button>
+                  <button 
+                    onClick={() => setActiveTab("media")}
+                    className="bg-white/10 hover:bg-white/20 rounded-lg p-4 text-left transition-colors"
+                    data-testid="button-quick-media"
+                  >
+                    <Image size={20} className="text-[#D4AF37] mb-2" />
+                    <p className="text-sm font-medium">Mediebibliotek</p>
+                    <p className="text-xs text-white/60">Last opp bilder</p>
+                  </button>
                 </div>
               </div>
             </motion.div>
