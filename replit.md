@@ -12,6 +12,8 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-01-19**: Implemented hierarchical categories with parent/child relationships and nested navigation
+- **2026-01-19**: Added category validation (cycle detection, uniqueness checks, self-parenting prevention)
 - **2026-01-19**: Added scheduled content production system with automatic article generation
 - **2026-01-19**: Built admin "Planlegging" tab for managing content schedules (daily/weekly/monthly)
 - **2026-01-19**: Implemented background scheduler service running every minute
