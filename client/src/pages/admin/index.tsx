@@ -2365,17 +2365,37 @@ export default function AdminDashboard() {
     });
   };
 
-  const tabs = [
-    { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
-    { id: "analytics" as const, label: "Analyse", icon: BarChart3 },
-    { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
-    { id: "articles" as const, label: "Artikler", icon: FileText },
-    { id: "media" as const, label: "Media", icon: Image },
-    { id: "pages" as const, label: "Sider", icon: FileCode },
-    { id: "generate" as const, label: "Generer", icon: Sparkles },
-    { id: "schedules" as const, label: "Planlegging", icon: Calendar },
-    { id: "keywords" as const, label: "Søkeord", icon: Search },
-    { id: "categories" as const, label: "Kategorier", icon: Tag },
+  const menuGroups = [
+    {
+      label: "Innhold",
+      items: [
+        { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
+        { id: "articles" as const, label: "Artikler", icon: FileText },
+        { id: "categories" as const, label: "Kategorier", icon: Tag },
+        { id: "media" as const, label: "Media", icon: Image },
+      ]
+    },
+    {
+      label: "Produksjon",
+      items: [
+        { id: "generate" as const, label: "AI Generator", icon: Sparkles },
+        { id: "schedules" as const, label: "Planlegging", icon: Calendar },
+        { id: "keywords" as const, label: "Søkeord", icon: Search },
+      ]
+    },
+    {
+      label: "Analyse",
+      items: [
+        { id: "analytics" as const, label: "Analytikk", icon: BarChart3 },
+        { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
+      ]
+    },
+    {
+      label: "Innstillinger",
+      items: [
+        { id: "pages" as const, label: "Sider", icon: FileCode },
+      ]
+    },
   ];
 
   if (isAuthenticated === null) {
@@ -2400,21 +2420,30 @@ export default function AdminDashboard() {
             </h1>
           </Link>
           
-          <nav className="space-y-2 flex-1">
-            {tabs.map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
-                  activeTab === tab.id 
-                    ? "bg-[#D4AF37] text-black font-medium" 
-                    : "text-stone-400 hover:text-white hover:bg-white/10"
-                }`}
-                data-testid={`button-tab-${tab.id}`}
-              >
-                <tab.icon size={18} />
-                {tab.label}
-              </button>
+          <nav className="space-y-4 flex-1">
+            {menuGroups.map((group) => (
+              <div key={group.label}>
+                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider px-4 mb-2">
+                  {group.label}
+                </p>
+                <div className="space-y-1">
+                  {group.items.map(tab => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-left transition-all ${
+                        activeTab === tab.id 
+                          ? "bg-[#D4AF37] text-black font-medium" 
+                          : "text-stone-400 hover:text-white hover:bg-white/10"
+                      }`}
+                      data-testid={`button-tab-${tab.id}`}
+                    >
+                      <tab.icon size={18} />
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </nav>
           
