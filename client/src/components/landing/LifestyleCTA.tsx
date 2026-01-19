@@ -8,7 +8,6 @@ export function LifestyleCTA() {
       {/* Decorative gold lines */}
       <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
       <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[#D4AF37]/30 to-transparent" />
-      
       <div className="container mx-auto px-4 max-w-7xl">
         <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-20">
           
@@ -63,9 +62,7 @@ export function LifestyleCTA() {
               Oppdag hemmeligheten bak <span className="italic text-[#D4AF37]">gløden</span>
             </h2>
             
-            <p className="text-stone-600 text-lg mb-10 leading-relaxed">
-              Ti tusenvis av nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - vi er her for deg.
-            </p>
+            <p className="text-stone-600 text-lg mb-10 leading-relaxed">Over 50 tusen nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - Royal Tan er tilgjengelig for deg.</p>
             
             <div className="space-y-5 mb-12">
               <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">
