@@ -12,6 +12,10 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-01-19**: Added scheduled content production system with automatic article generation
+- **2026-01-19**: Built admin "Planlegging" tab for managing content schedules (daily/weekly/monthly)
+- **2026-01-19**: Implemented background scheduler service running every minute
+- **2026-01-19**: Added content_schedules and schedule_runs database tables
 - **2026-01-19**: Fixed TypeScript errors in server routes (session and conversion tracking)
 - **2026-01-19**: Updated useAnalytics hook to capture UTM parameters and use correct API format
 - **2026-01-19**: Verified complete order flow: phone lookup → WooCommerce creation → local DB persistence
@@ -53,7 +57,7 @@ Preferred communication style: Simple, everyday language.
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema Location**: `shared/schema.ts`
 - **Migrations**: Drizzle Kit with `db:push` command
-- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions, sessions, page_views, conversions, page_seo, orders, keyword_rankings, funnel_events, ai_recommendations, article_seo_analysis, media_assets, structured_data
+- **Tables**: users, articles (with full SEO fields), categories, keyword_suggestions, sessions, page_views, conversions, page_seo, orders, keyword_rankings, funnel_events, ai_recommendations, article_seo_analysis, media_assets, structured_data, content_schedules, schedule_runs
 - **Session Storage**: memorystore for development
 
 ### Design System
@@ -84,8 +88,17 @@ Preferred communication style: Simple, everyday language.
 - **Media Library**: Image/video upload with Object Storage, alt-text editing
 - **Pages**: SEO management for static pages
 - **AI Generator**: Claude-powered article generation (short/medium/long)
+- **Planlegging**: Scheduled content production with automatic article generation (daily/weekly/monthly)
 - **Keywords**: AI keyword suggestions with save/use tracking
 - **Categories**: Category management for content organization
+
+### Scheduled Content Production
+The scheduler system allows automatic article generation on a schedule:
+- **Frequencies**: Daily, weekly, or monthly article generation
+- **Keywords**: Comma-separated list of target keywords (random selection per run)
+- **Settings**: Target audience, tone, article length, publish immediately or as draft
+- **Background Service**: Runs every minute to check for due schedules (server/scheduler.ts)
+- **Manual Trigger**: "Kjør nå" button to generate articles on demand
 
 ### Authentication & Security
 - **Session-based auth**: Express-session with memorystore
