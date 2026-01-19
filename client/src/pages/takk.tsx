@@ -21,6 +21,7 @@ import { Footer } from "@/components/landing/Footer";
 import optiflowImg from "@assets/stock_images/premium_supplement_b_2b1acf33.jpg";
 import royalBurnerImg from "@assets/stock_images/premium_supplement_b_08c81fcc.jpg";
 import alphaMaxImg from "@assets/stock_images/premium_supplement_b_0a60990c.jpg";
+import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },
@@ -139,8 +140,17 @@ export default function TakkPage() {
       
       <main className="pt-20">
         {/* Hero Section */}
-        <section className="bg-gradient-to-b from-[#1C1C1C] to-[#2a2a2a] text-white py-16" data-testid="section-thank-you-hero">
-          <div className="container mx-auto px-4 text-center">
+        <section 
+          className="relative text-white py-16 overflow-hidden" 
+          data-testid="section-thank-you-hero"
+          style={{
+            backgroundImage: `url(${beachBgImg})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center'
+          }}
+        >
+          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black/70"></div>
+          <div className="container mx-auto px-4 text-center relative z-10">
             <motion.div
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
