@@ -475,8 +475,6 @@ export async function registerRoutes(
         const urlObj = new URL(url, "https://betakaroten.pro");
         session = await storage.createSession({
           visitorId,
-          userAgent: req.headers["user-agent"] || null,
-          ipAddress: req.ip || null,
           referrer: referrer || null,
           utmSource: urlObj.searchParams.get("utm_source") || null,
           utmMedium: urlObj.searchParams.get("utm_medium") || null,
@@ -507,19 +505,21 @@ export async function registerRoutes(
   // Analytics - Track conversions (public, no auth required)
   app.post("/api/analytics/conversion", async (req, res) => {
     try {
-      const { type, sessionId, visitorId, orderId, revenue, metadata } = req.body;
+      const { sessionId, visitorId, orderId, value, utmSource, utmMedium, utmCampaign, landingPage } = req.body;
       
-      if (!type || !visitorId) {
-        return res.status(400).json({ error: "Type and visitorId are required" });
+      if (!visitorId) {
+        return res.status(400).json({ error: "visitorId is required" });
       }
 
       const conversion = await storage.createConversion({
         sessionId: sessionId || null,
         visitorId,
-        type,
         orderId: orderId || null,
-        revenue: revenue || null,
-        metadata: metadata || null,
+        value: value || null,
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+        landingPage: landingPage || null,
       });
 
       res.json({ success: true, conversionId: conversion.id });
