@@ -6,7 +6,7 @@ import { Link } from "wouter";
 export function FeatureSpotlight() {
   return (
     <section className="bg-white overflow-hidden pt-16 md:pt-24" id="benefits">
-      <div className="container mx-auto px-4 max-w-7xl">
+      <div className="container mx-auto px-4">
         <div className="grid md:grid-cols-2 min-h-[600px]">
           {/* Text Content - Left */}
           <motion.div 
