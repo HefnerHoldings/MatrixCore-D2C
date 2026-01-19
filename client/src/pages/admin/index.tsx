@@ -35,7 +35,8 @@ import {
   Target,
   Zap,
   Image,
-  Calendar
+  Calendar,
+  ChevronRight
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,6 +84,9 @@ interface Category {
   name: string;
   slug: string;
   description: string | null;
+  parentId: string | null;
+  sortOrder: number | null;
+  showInNav: boolean | null;
 }
 
 interface Stats {
@@ -2141,6 +2145,8 @@ export default function AdminDashboard() {
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
+  const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [, setLocation] = useLocation();
   
@@ -2275,7 +2281,7 @@ export default function AdminDashboard() {
   });
 
   const createCategoryMutation = useMutation({
-    mutationFn: async (category: { name: string; slug: string }) => {
+    mutationFn: async (category: { name: string; slug: string; parentId?: string | null }) => {
       const res = await fetch("/api/categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2287,6 +2293,31 @@ export default function AdminDashboard() {
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       setNewCategoryName("");
       setNewCategorySlug("");
+      setNewCategoryParentId(null);
+    },
+  });
+
+  const updateCategoryMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: Partial<{ name: string; slug: string; parentId: string | null; sortOrder: number; showInNav: boolean }> }) => {
+      const res = await fetch(`/api/categories/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
+      setEditingCategory(null);
+    },
+  });
+
+  const deleteCategoryMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await fetch(`/api/categories/${id}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
   });
 
@@ -3170,16 +3201,22 @@ export default function AdminDashboard() {
               
               <div className="grid lg:grid-cols-2 gap-8">
                 <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <h3 className="font-medium text-[#1C1C1C] mb-4">Ny kategori</h3>
+                  <h3 className="font-medium text-[#1C1C1C] mb-4">
+                    {editingCategory ? "Rediger kategori" : "Ny kategori"}
+                  </h3>
                   
                   <div className="space-y-4">
                     <div>
                       <label className="block text-sm font-medium text-stone-700 mb-2">Navn</label>
                       <Input
-                        value={newCategoryName}
+                        value={editingCategory ? editingCategory.name : newCategoryName}
                         onChange={(e) => {
-                          setNewCategoryName(e.target.value);
-                          setNewCategorySlug(e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""));
+                          if (editingCategory) {
+                            setEditingCategory({ ...editingCategory, name: e.target.value });
+                          } else {
+                            setNewCategoryName(e.target.value);
+                            setNewCategorySlug(e.target.value.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-æøå]/gi, "").replace(/æ/g, "ae").replace(/ø/g, "o").replace(/å/g, "a"));
+                          }
                         }}
                         placeholder="f.eks. Hudpleie"
                         data-testid="input-category-name"
@@ -3189,47 +3226,169 @@ export default function AdminDashboard() {
                     <div>
                       <label className="block text-sm font-medium text-stone-700 mb-2">Slug (URL)</label>
                       <Input
-                        value={newCategorySlug}
-                        onChange={(e) => setNewCategorySlug(e.target.value)}
+                        value={editingCategory ? editingCategory.slug : newCategorySlug}
+                        onChange={(e) => {
+                          if (editingCategory) {
+                            setEditingCategory({ ...editingCategory, slug: e.target.value });
+                          } else {
+                            setNewCategorySlug(e.target.value);
+                          }
+                        }}
                         placeholder="f.eks. hudpleie"
                         data-testid="input-category-slug"
                       />
                     </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-2">Hovedkategori (valgfritt)</label>
+                      <select
+                        value={(editingCategory ? editingCategory.parentId : newCategoryParentId) || ""}
+                        onChange={(e) => {
+                          const value = e.target.value || null;
+                          if (editingCategory) {
+                            setEditingCategory({ ...editingCategory, parentId: value });
+                          } else {
+                            setNewCategoryParentId(value);
+                          }
+                        }}
+                        className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+                        data-testid="select-category-parent"
+                      >
+                        <option value="">Ingen (toppnivå)</option>
+                        {categories?.filter(c => !editingCategory || c.id !== editingCategory.id).map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.parentId ? "— " : ""}{c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <label className="flex items-center gap-2 text-sm text-stone-700">
+                        <input
+                          type="checkbox"
+                          checked={editingCategory ? (editingCategory.showInNav ?? true) : true}
+                          onChange={(e) => {
+                            if (editingCategory) {
+                              setEditingCategory({ ...editingCategory, showInNav: e.target.checked });
+                            }
+                          }}
+                          disabled={!editingCategory}
+                          className="rounded border-stone-300"
+                          data-testid="checkbox-show-in-nav"
+                        />
+                        Vis i navigasjon
+                      </label>
+                    </div>
                     
-                    <Button
-                      onClick={() => createCategoryMutation.mutate({ name: newCategoryName, slug: newCategorySlug })}
-                      disabled={!newCategoryName.trim() || !newCategorySlug.trim()}
-                      className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
-                      data-testid="button-create-category"
-                    >
-                      Opprett kategori
-                    </Button>
+                    <div className="flex gap-2">
+                      {editingCategory ? (
+                        <>
+                          <Button
+                            onClick={() => updateCategoryMutation.mutate({
+                              id: editingCategory.id,
+                              data: {
+                                name: editingCategory.name,
+                                slug: editingCategory.slug,
+                                parentId: editingCategory.parentId,
+                                showInNav: editingCategory.showInNav ?? true
+                              }
+                            })}
+                            disabled={!editingCategory.name.trim() || !editingCategory.slug.trim()}
+                            className="flex-1 bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                            data-testid="button-update-category"
+                          >
+                            Lagre endringer
+                          </Button>
+                          <Button
+                            onClick={() => setEditingCategory(null)}
+                            variant="outline"
+                            data-testid="button-cancel-edit-category"
+                          >
+                            Avbryt
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          onClick={() => createCategoryMutation.mutate({ 
+                            name: newCategoryName, 
+                            slug: newCategorySlug,
+                            parentId: newCategoryParentId 
+                          })}
+                          disabled={!newCategoryName.trim() || !newCategorySlug.trim()}
+                          className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                          data-testid="button-create-category"
+                        >
+                          Opprett kategori
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 <div className="bg-white rounded-xl p-6 shadow-sm">
-                  <h3 className="font-medium text-[#1C1C1C] mb-4">Eksisterende kategorier</h3>
+                  <h3 className="font-medium text-[#1C1C1C] mb-4">Kategorihierarki</h3>
                   
                   {categories && categories.length > 0 ? (
                     <div className="space-y-2">
-                      {categories.map(category => (
-                        <div 
-                          key={category.id} 
-                          className="flex items-center justify-between p-3 bg-stone-50 rounded-lg"
-                        >
-                          <div>
-                            <p className="font-medium text-[#1C1C1C]">{category.name}</p>
-                            <p className="text-sm text-stone-500">/{category.slug}</p>
+                      {(() => {
+                        const topLevel = categories.filter(c => !c.parentId);
+                        const getChildren = (parentId: string) => categories.filter(c => c.parentId === parentId);
+                        
+                        const renderCategory = (category: Category, depth: number = 0) => (
+                          <div key={category.id}>
+                            <div 
+                              className={`flex items-center justify-between p-3 bg-stone-50 rounded-lg ${depth > 0 ? 'ml-6 border-l-2 border-[#D4AF37]/30' : ''}`}
+                            >
+                              <div className="flex items-center gap-2">
+                                {depth > 0 && <ChevronRight size={14} className="text-stone-400" />}
+                                <div>
+                                  <p className="font-medium text-[#1C1C1C] flex items-center gap-2">
+                                    {category.name}
+                                    {getChildren(category.id).length > 0 && (
+                                      <span className="text-xs bg-[#D4AF37]/20 text-[#D4AF37] px-1.5 py-0.5 rounded">
+                                        {getChildren(category.id).length} under
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="text-sm text-stone-500">/{category.slug}</p>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => setEditingCategory(category)}
+                                  className="text-stone-500 hover:text-[#D4AF37] p-1"
+                                  data-testid={`button-edit-category-${category.id}`}
+                                >
+                                  <Edit size={14} />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    if (confirm("Er du sikker på at du vil slette denne kategorien?")) {
+                                      deleteCategoryMutation.mutate(category.id);
+                                    }
+                                  }}
+                                  className="text-stone-500 hover:text-red-500 p-1"
+                                  data-testid={`button-delete-category-${category.id}`}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                                <a 
+                                  href={`/${category.slug}`}
+                                  target="_blank"
+                                  className="text-[#D4AF37] hover:underline text-sm"
+                                  data-testid={`link-view-category-${category.id}`}
+                                >
+                                  Se →
+                                </a>
+                              </div>
+                            </div>
+                            {getChildren(category.id).map(child => renderCategory(child, depth + 1))}
                           </div>
-                          <a 
-                            href={`/${category.slug}`}
-                            target="_blank"
-                            className="text-[#D4AF37] hover:underline text-sm"
-                          >
-                            Se artikler
-                          </a>
-                        </div>
-                      ))}
+                        );
+                        
+                        return topLevel.map(cat => renderCategory(cat));
+                      })()}
                     </div>
                   ) : (
                     <p className="text-stone-500">Ingen kategorier opprettet ennå.</p>
