@@ -19,8 +19,8 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 
 import optisleepImg from "@assets/stock_images/sleep_supplement_bot_e22675c0.jpg";
-import royalBurnerImg from "@assets/stock_images/white_supplement_bot_a486dfc4.jpg";
-import alphaManImg from "@assets/stock_images/black_supplement_bot_477f8a1f.jpg";
+import royalBurnerImg from "@assets/image_1768787632532.png";
+import alphaManImg from "@assets/image_1768787548547.png";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 
 const nutritionData = [
