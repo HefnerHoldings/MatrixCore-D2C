@@ -145,14 +145,15 @@ export function Header() {
               size="sm" 
               onClick={scrollToOrderForm}
               className={cn(
-                "hidden md:flex items-center gap-2 rounded-full px-6 transition-all duration-300",
+                "hidden md:flex items-center gap-2 rounded-full px-6 transition-all duration-300 hover:scale-105 hover:shadow-lg relative overflow-hidden group",
                 useDarkText 
-                  ? "bg-[#1C1C1C] hover:bg-[#1C1C1C]/90 text-white" 
-                  : "bg-[#FDFCF8] hover:bg-white text-[#1C1C1C]"
+                  ? "bg-[#1C1C1C] hover:bg-[#1C1C1C]/90 text-white hover:shadow-[#D4AF37]/20" 
+                  : "bg-[#FDFCF8] hover:bg-white text-[#1C1C1C] hover:shadow-white/30"
               )}
             >
-              <ShoppingBag size={16} />
-              <span>Bestill Nå</span>
+              <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+              <ShoppingBag size={16} className="relative z-10 group-hover:animate-bounce" />
+              <span className="relative z-10">Bestill Nå</span>
             </Button>
 
             <button 
