@@ -22,6 +22,7 @@ import optisleepImg from "@assets/OptiSleep_-_Flaske_1000x1000_PNG_1768787944642
 import royalBurnerImg from "@assets/image_1768787632532.png";
 import alphaManImg from "@assets/image_1768787548547.png";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
+import contactBgImg from "@assets/generated_images/golden_sunset_beach_paradise.png";
 
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },
@@ -563,8 +564,17 @@ export default function TakkPage() {
         </section>
 
         {/* Contact CTA */}
-        <section className="py-12 bg-[#1C1C1C] text-white" data-testid="section-contact">
-          <div className="container mx-auto px-4 text-center">
+        <section 
+          className="py-16 text-white relative overflow-hidden" 
+          data-testid="section-contact"
+          style={{
+            backgroundImage: `url(${contactBgImg})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center'
+          }}
+        >
+          <div className="absolute inset-0 bg-black/50"></div>
+          <div className="container mx-auto px-4 text-center relative z-10">
             <h3 className="font-serif text-2xl mb-4">Trenger du hjelp?</h3>
             <p className="text-stone-300 mb-6">
               Vårt kundeserviceteam er her for å hjelpe deg.
