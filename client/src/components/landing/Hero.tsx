@@ -4,6 +4,7 @@ import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
+import heroBackgroundImage from "@assets/generated_images/two_tanned_nordic_women_poolside.png";
 
 const benefits = [
   {
@@ -38,27 +39,13 @@ export function Hero() {
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
-      {/* Looping Background Video */}
-      <div className="absolute inset-0 z-0 overflow-hidden">
-        <video 
-          autoPlay 
-          loop 
-          muted
-          playsInline
-          className="absolute inset-0 w-full h-full object-cover"
-          ref={(el) => { 
-            if (el) {
-              el.playbackRate = 0.5;
-              el.muted = true;
-              el.volume = 0;
-            }
-          }}
-        >
-          <source src={heroVideo} type="video/mp4" />
-        </video>
-      </div>
+      {/* Background Image */}
+      <div 
+        className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: `url(${heroBackgroundImage})` }}
+      />
       {/* Clean overlay */}
-      <div className="absolute inset-0 bg-[#FAF9F6]/85 z-0" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#FAF9F6]/80 via-[#FAF9F6]/75 to-[#FAF9F6]/85 z-0" />
       
       <div className="container mx-auto px-4 max-w-7xl relative z-10">
         {/* Header Section */}
