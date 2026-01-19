@@ -7,6 +7,7 @@ import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import type { Article, Category } from "@shared/schema";
+import poolsideHeroImage from "@assets/generated_images/luxury_poolside_with_tropical_palms.png";
 
 export default function Historier() {
   const [, setLocation] = useLocation();
@@ -55,8 +56,13 @@ export default function Historier() {
 
       <main>
         {/* Hero */}
-        <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 bg-gradient-to-b from-[#1C1C1C] to-[#2A2A2A] text-white">
-          <div className="container mx-auto px-4 max-w-5xl">
+        <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 text-white overflow-hidden">
+          <div 
+            className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+            style={{ backgroundImage: `url(${poolsideHeroImage})` }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/85 via-[#1C1C1C]/75 to-[#2A2A2A]/90" />
+          <div className="container mx-auto px-4 max-w-5xl relative z-10">
             <Link href="/" className="inline-flex items-center gap-2 text-stone-400 hover:text-white mb-8 transition-colors">
               <ArrowLeft size={16} />
               <span className="text-sm">Tilbake til forsiden</span>
