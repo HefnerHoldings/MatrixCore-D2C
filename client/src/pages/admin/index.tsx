@@ -58,6 +58,7 @@ import {
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
 import MediaLibrary from "@/components/MediaLibrary";
+import { ArticleStudio } from "./ArticleStudio";
 
 interface Article {
   id: string;
@@ -72,11 +73,15 @@ interface Article {
   publishedAt: string | null;
   scheduledAt: string | null;
   createdAt: string;
+  updatedAt?: string;
   views: number;
   categoryId: string | null;
+  authorId?: string | null;
   ctaHeadline?: string | null;
   ctaSubheadline?: string | null;
   ctaCallToAction?: string | null;
+  featuredImageUrl?: string | null;
+  featuredImageAlt?: string | null;
 }
 
 interface Category {
@@ -2143,6 +2148,8 @@ export default function AdminDashboard() {
   const [keyword, setKeyword] = useState("");
   const [articleLength, setArticleLength] = useState<"short" | "medium" | "long">("medium");
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
+  const [showArticleStudio, setShowArticleStudio] = useState(false);
+  const [studioArticle, setStudioArticle] = useState<Article | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
   const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
@@ -2408,6 +2415,23 @@ export default function AdminDashboard() {
 
   if (!isAuthenticated) {
     return <AdminLogin onLogin={() => setIsAuthenticated(true)} />;
+  }
+
+  if (showArticleStudio) {
+    return (
+      <ArticleStudio 
+        article={studioArticle}
+        onClose={() => {
+          setShowArticleStudio(false);
+          setStudioArticle(null);
+        }}
+        onSave={() => {
+          setShowArticleStudio(false);
+          setStudioArticle(null);
+          queryClient.invalidateQueries({ queryKey: ["articles"] });
+        }}
+      />
+    );
   }
 
   return (
@@ -2964,14 +2988,27 @@ export default function AdminDashboard() {
             >
               <div className="flex items-center justify-between mb-8">
                 <h2 className="text-2xl font-serif text-[#1C1C1C]">Artikler</h2>
-                <Button 
-                  onClick={() => setActiveTab("generate")}
-                  className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
-                  data-testid="button-new-article"
-                >
-                  <Plus size={16} className="mr-2" />
-                  Ny artikkel
-                </Button>
+                <div className="flex gap-2">
+                  <Button 
+                    onClick={() => {
+                      setStudioArticle(null);
+                      setShowArticleStudio(true);
+                    }}
+                    className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                    data-testid="button-new-article"
+                  >
+                    <Plus size={16} className="mr-2" />
+                    Ny artikkel
+                  </Button>
+                  <Button 
+                    onClick={() => setActiveTab("generate")}
+                    variant="outline"
+                    data-testid="button-ai-generate"
+                  >
+                    <Sparkles size={16} className="mr-2" />
+                    AI Generator
+                  </Button>
+                </div>
               </div>
 
               <div className="bg-white rounded-xl shadow-sm overflow-hidden">
@@ -3026,6 +3063,17 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => {
+                                setStudioArticle(article as any);
+                                setShowArticleStudio(true);
+                              }}
+                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors"
+                              title="Rediger artikkel"
+                              data-testid={`button-edit-${article.id}`}
+                            >
+                              <Edit size={16} />
+                            </button>
                             <a 
                               href={`/${article.slug}`} 
                               target="_blank"
