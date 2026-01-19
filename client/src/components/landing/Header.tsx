@@ -88,7 +88,7 @@ export function Header() {
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskutviklet for kvalitet</span>
            <span className="flex items-center gap-2">
              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
-             <span className="text-[#D4AF37]">Premium Ingredients</span> 
+             <span className="text-[#D4AF37]">Premium virkestoffer</span> 
              <span className="text-white/60">—</span>
              <span className="text-white/80">Resultater på 3-6 uker</span>
            </span>
