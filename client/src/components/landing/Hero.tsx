@@ -4,12 +4,11 @@ import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import heroVideo1 from "@assets/generated_videos/seamless_nordic_poolside_loop.mp4";
-import heroVideo2 from "@assets/generated_videos/nordic_woman_beach_sunset_walk.mp4";
-import heroVideo3 from "@assets/generated_videos/tanned_skin_close-up_beauty.mp4";
-import heroVideo4 from "@assets/generated_videos/nordic_friends_yacht_celebration.mp4";
+import heroVideo1 from "@assets/generated_videos/long_nordic_poolside_relaxation.mp4";
+import heroVideo2 from "@assets/generated_videos/long_beach_sunset_walk.mp4";
+import heroVideo3 from "@assets/generated_videos/long_yacht_celebration_clip.mp4";
 
-const heroVideos = [heroVideo1, heroVideo2, heroVideo3, heroVideo4];
+const heroVideos = [heroVideo1, heroVideo2, heroVideo3];
 
 const benefits = [
   {
