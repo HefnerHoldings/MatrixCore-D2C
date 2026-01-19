@@ -19,7 +19,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 
 import optisleepImg from "@assets/stock_images/sleep_supplement_bot_e22675c0.jpg";
-import royalBurnerImg from "@assets/stock_images/premium_supplement_b_08c81fcc.jpg";
+import royalBurnerImg from "@assets/stock_images/white_supplement_bot_a486dfc4.jpg";
 import alphaManImg from "@assets/stock_images/black_supplement_bot_477f8a1f.jpg";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 
@@ -59,8 +59,8 @@ const crossSellProducts = [
   {
     id: "royal-burner",
     name: "Royal Burner",
-    tagline: "Akselererer fettforbrenning og økt energi",
-    description: "Støtter stoffskiftet med naturlige ingredienser.",
+    tagline: "Mindre sult og søtsug",
+    description: "Naturlig kosttilskudd som demper sultfølelsen.",
     image: royalBurnerImg,
     link: "https://royalburner.no",
   },
