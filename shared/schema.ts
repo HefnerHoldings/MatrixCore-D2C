@@ -420,3 +420,23 @@ export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({
 
 export type InsertScheduleRun = z.infer<typeof insertScheduleRunSchema>;
 export type ScheduleRun = typeof scheduleRuns.$inferSelect;
+
+// Article Versions: Track article revision history
+export const articleVersions = pgTable("article_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id).notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  excerpt: text("excerpt"),
+  versionNumber: integer("version_number").notNull(),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertArticleVersionSchema = createInsertSchema(articleVersions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertArticleVersion = z.infer<typeof insertArticleVersionSchema>;
+export type ArticleVersion = typeof articleVersions.$inferSelect;
