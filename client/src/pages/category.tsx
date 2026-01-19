@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
-import { Calendar, ArrowRight, Tag } from "lucide-react";
+import { Calendar, ArrowRight, Tag, ChevronRight, Folder } from "lucide-react";
 import { Link } from "wouter";
 
 interface Article {
@@ -21,6 +21,9 @@ interface Category {
   name: string;
   slug: string;
   description: string | null;
+  parentId: string | null;
+  sortOrder: number | null;
+  showInNav: boolean | null;
 }
 
 export default function CategoryPage() {
@@ -44,6 +47,25 @@ export default function CategoryPage() {
       return res.json();
     },
     enabled: !!slug,
+  });
+
+  const { data: childCategories } = useQuery<Category[]>({
+    queryKey: ["child-categories", category?.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/categories/${category!.id}/children`);
+      return res.json();
+    },
+    enabled: !!category?.id,
+  });
+
+  const { data: parentCategory } = useQuery<Category | null>({
+    queryKey: ["parent-category", category?.parentId],
+    queryFn: async () => {
+      const res = await fetch(`/api/categories/by-id/${category!.parentId}`);
+      if (!res.ok) return null; // Return null instead of throwing
+      return res.json();
+    },
+    enabled: !!category?.parentId,
   });
 
   if (categoryLoading) {
@@ -86,6 +108,21 @@ export default function CategoryPage() {
       
       <main className="pt-32 pb-20">
         <div className="container mx-auto px-4 max-w-5xl">
+          {/* Breadcrumb for subcategories */}
+          {parentCategory && (
+            <nav className="flex items-center gap-2 text-sm text-stone-500 mb-6" data-testid="nav-breadcrumb">
+              <Link href="/historier" className="hover:text-[#D4AF37]" data-testid="link-breadcrumb-stories">
+                Historier
+              </Link>
+              <ChevronRight size={14} />
+              <Link href={`/${parentCategory.slug}`} className="hover:text-[#D4AF37]" data-testid="link-breadcrumb-parent">
+                {parentCategory.name}
+              </Link>
+              <ChevronRight size={14} />
+              <span className="text-[#1C1C1C] font-medium" data-testid="text-breadcrumb-current">{category.name}</span>
+            </nav>
+          )}
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -93,7 +130,7 @@ export default function CategoryPage() {
           >
             <div className="inline-flex items-center gap-2 bg-[#D4AF37]/10 text-[#D4AF37] px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest mb-6">
               <Tag size={12} />
-              <span>Kategori</span>
+              <span>{parentCategory ? "Underkategori" : "Kategori"}</span>
             </div>
             
             <h1 
@@ -109,6 +146,39 @@ export default function CategoryPage() {
               </p>
             )}
           </motion.div>
+
+          {/* Subcategories */}
+          {childCategories && childCategories.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mb-12"
+            >
+              <h2 className="text-lg font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
+                <Folder size={18} className="text-[#D4AF37]" />
+                Underkategorier
+              </h2>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                {childCategories.map((child) => (
+                  <Link
+                    key={child.id}
+                    href={`/${child.slug}`}
+                    className="group bg-stone-50 hover:bg-[#D4AF37]/10 border border-stone-100 hover:border-[#D4AF37]/30 rounded-xl p-4 text-center transition-all"
+                    data-testid={`link-subcategory-${child.slug}`}
+                  >
+                    <h3 className="font-medium text-[#1C1C1C] group-hover:text-[#D4AF37] transition-colors">
+                      {child.name}
+                    </h3>
+                    {child.description && (
+                      <p className="text-xs text-stone-500 mt-1 line-clamp-2">
+                        {child.description}
+                      </p>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            </motion.div>
+          )}
 
           {articlesLoading ? (
             <div className="grid md:grid-cols-2 gap-8">

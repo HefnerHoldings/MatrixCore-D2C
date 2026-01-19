@@ -54,13 +54,18 @@ export async function registerRoutes(
   app.get("/api/categories/tree", async (req, res) => {
     try {
       const all = await storage.getCategories();
-      const buildTree = (parentId: string | null): any[] => {
+      const visited = new Set<string>();
+      const buildTree = (parentId: string | null, depth: number = 0): any[] => {
+        if (depth > 10) return []; // Prevent infinite recursion
         return all
-          .filter(c => c.parentId === parentId)
-          .map(c => ({
-            ...c,
-            children: buildTree(c.id)
-          }));
+          .filter(c => c.parentId === parentId && !visited.has(c.id))
+          .map(c => {
+            visited.add(c.id);
+            return {
+              ...c,
+              children: buildTree(c.id, depth + 1)
+            };
+          });
       };
       res.json(buildTree(null));
     } catch (error) {
@@ -114,9 +119,60 @@ export async function registerRoutes(
     }
   });
 
+  const updateCategorySchema = insertCategorySchema.partial().strict();
+
   app.put("/api/categories/:id", requireAdmin, async (req, res) => {
     try {
-      const category = await storage.updateCategory(req.params.id, req.body);
+      const { id } = req.params;
+      
+      // Validate request body with Zod schema derived from insert schema
+      const parsed = updateCategorySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const updateData = parsed.data;
+
+      // Check name uniqueness if name is being updated
+      if (updateData.name) {
+        const existing = await storage.getCategories();
+        const duplicateName = existing.find(c => c.name === updateData.name && c.id !== id);
+        if (duplicateName) {
+          return res.status(400).json({ error: "En kategori med dette navnet finnes allerede" });
+        }
+      }
+
+      // Check slug uniqueness if slug is being updated  
+      if (updateData.slug) {
+        const existingBySlug = await storage.getCategoryBySlug(updateData.slug);
+        if (existingBySlug && existingBySlug.id !== id) {
+          return res.status(400).json({ error: "En kategori med denne URL-en finnes allerede" });
+        }
+      }
+      
+      // Prevent self-parenting
+      if (updateData.parentId === id) {
+        return res.status(400).json({ error: "En kategori kan ikke være sin egen forelder" });
+      }
+      
+      // Validate parentId exists if provided
+      if (updateData.parentId) {
+        const parent = await storage.getCategoryById(updateData.parentId);
+        if (!parent) {
+          return res.status(400).json({ error: "Hovedkategori finnes ikke" });
+        }
+        // Prevent circular reference - check if parentId would create a cycle
+        let currentParent: typeof parent | undefined = parent;
+        const visited = new Set([id]);
+        while (currentParent?.parentId) {
+          if (visited.has(currentParent.parentId)) {
+            return res.status(400).json({ error: "Sirkulær referanse oppdaget" });
+          }
+          visited.add(currentParent.parentId);
+          currentParent = await storage.getCategoryById(currentParent.parentId);
+        }
+      }
+      
+      const category = await storage.updateCategory(id, updateData);
       if (!category) {
         return res.status(404).json({ error: "Kategori ikke funnet" });
       }
