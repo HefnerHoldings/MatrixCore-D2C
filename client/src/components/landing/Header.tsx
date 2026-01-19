@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { BuyModal } from "./BuyModal";
 import { cn } from "@/lib/utils";
 import { Menu, X, ShoppingBag } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -46,6 +45,25 @@ export function Header() {
         if (element) {
           element.scrollIntoView({ behavior: "smooth" });
         }
+      }
+    }
+  };
+
+  const scrollToOrderForm = () => {
+    setMobileMenuOpen(false);
+    const orderForm = document.getElementById('order-form');
+    if (orderForm) {
+      orderForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      // If not on homepage, navigate there first
+      if (location !== '/') {
+        setLocation('/');
+        setTimeout(() => {
+          const element = document.getElementById('order-form');
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 100);
       }
     }
   };
@@ -126,20 +144,19 @@ export function Header() {
 
           {/* CTA & Mobile Toggle */}
           <div className="flex items-center gap-4">
-            <BuyModal>
-              <Button 
-                size="sm" 
-                className={cn(
-                  "hidden md:flex items-center gap-2 rounded-full px-6 transition-all duration-300",
-                  useDarkText 
-                    ? "bg-[#1C1C1C] hover:bg-[#1C1C1C]/90 text-white" 
-                    : "bg-[#FDFCF8] hover:bg-white text-[#1C1C1C]"
-                )}
-              >
-                <ShoppingBag size={16} />
-                <span>Bestill Nå</span>
-              </Button>
-            </BuyModal>
+            <Button 
+              size="sm" 
+              onClick={scrollToOrderForm}
+              className={cn(
+                "hidden md:flex items-center gap-2 rounded-full px-6 transition-all duration-300",
+                useDarkText 
+                  ? "bg-[#1C1C1C] hover:bg-[#1C1C1C]/90 text-white" 
+                  : "bg-[#FDFCF8] hover:bg-white text-[#1C1C1C]"
+              )}
+            >
+              <ShoppingBag size={16} />
+              <span>Bestill Nå</span>
+            </Button>
 
             <button 
               className={cn(
@@ -174,11 +191,12 @@ export function Header() {
                  </button>
               ))}
               <div className="pt-4">
-                <BuyModal>
-                  <Button className="w-full bg-[#1C1C1C] text-white h-12 text-lg rounded-full">
-                    Bestill Nå - 40% rabatt
-                  </Button>
-                </BuyModal>
+                <Button 
+                  onClick={scrollToOrderForm}
+                  className="w-full bg-[#1C1C1C] text-white h-12 text-lg rounded-full"
+                >
+                  Bestill Nå - 40% rabatt
+                </Button>
               </div>
             </div>
           </motion.div>
