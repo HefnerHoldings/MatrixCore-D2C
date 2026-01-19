@@ -135,9 +135,11 @@ export function Hero() {
               className="hidden lg:flex flex-col gap-12"
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
-                <div key={idx} className="flex flex-col items-end text-right max-w-[200px]">
-                  <benefit.icon size={28} strokeWidth={1.5} className="text-[#D4AF37] mb-3 drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
-                  <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                <div key={idx} className="flex flex-col items-end text-right max-w-[220px]">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h3 className="font-bold text-white text-sm uppercase tracking-wide">{benefit.title}</h3>
+                    <benefit.icon size={20} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
+                  </div>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
               ))}
@@ -176,9 +178,11 @@ export function Hero() {
               className="hidden lg:flex flex-col gap-12"
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
-                <div key={idx} className="flex flex-col items-start text-left max-w-[200px]">
-                  <benefit.icon size={28} strokeWidth={1.5} className="text-[#D4AF37] mb-3 drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
-                  <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                <div key={idx} className="flex flex-col items-start text-left max-w-[220px]">
+                  <div className="flex items-center gap-2 mb-1">
+                    <benefit.icon size={20} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
+                    <h3 className="font-bold text-white text-sm uppercase tracking-wide">{benefit.title}</h3>
+                  </div>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
               ))}
