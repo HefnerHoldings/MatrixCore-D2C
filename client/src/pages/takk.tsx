@@ -138,10 +138,10 @@ export default function TakkPage() {
     <div className="min-h-screen bg-[#F5F2ED]">
       <Header />
       
-      <main className="pt-20">
+      <main>
         {/* Hero Section */}
         <section 
-          className="relative text-white py-16 overflow-hidden" 
+          className="relative text-white pt-32 pb-16 overflow-hidden" 
           data-testid="section-thank-you-hero"
           style={{
             backgroundImage: `url(${beachBgImg})`,
@@ -149,7 +149,7 @@ export default function TakkPage() {
             backgroundPosition: 'top'
           }}
         >
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black/70"></div>
+          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-black/60"></div>
           <div className="container mx-auto px-4 text-center relative z-10">
             <motion.div
               initial={{ opacity: 0, scale: 0.8 }}
