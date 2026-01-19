@@ -12,7 +12,7 @@ export function RoutineSpotlight() {
 
   return (
     <section className="bg-white overflow-hidden">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="grid md:grid-cols-2 min-h-[600px]">
           {/* Text Content - Left */}
           <motion.div 
