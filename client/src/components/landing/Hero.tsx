@@ -136,9 +136,7 @@ export function Hero() {
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-end text-right max-w-[200px]">
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D4AF37]/30 via-[#D4AF37]/20 to-[#D4AF37]/10 flex items-center justify-center mb-3 border border-[#D4AF37]/30 shadow-lg shadow-[#D4AF37]/10 backdrop-blur-sm">
-                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-sm" />
-                  </div>
+                  <benefit.icon size={28} strokeWidth={1.5} className="text-[#D4AF37] mb-3 drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
                   <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
@@ -179,9 +177,7 @@ export function Hero() {
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-start text-left max-w-[200px]">
-                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D4AF37]/30 via-[#D4AF37]/20 to-[#D4AF37]/10 flex items-center justify-center mb-3 border border-[#D4AF37]/30 shadow-lg shadow-[#D4AF37]/10 backdrop-blur-sm">
-                    <benefit.icon size={24} strokeWidth={1.5} className="text-[#D4AF37] drop-shadow-sm" />
-                  </div>
+                  <benefit.icon size={28} strokeWidth={1.5} className="text-[#D4AF37] mb-3 drop-shadow-[0_2px_4px_rgba(212,175,55,0.3)]" />
                   <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
                   <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
