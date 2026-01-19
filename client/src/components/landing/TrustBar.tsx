@@ -17,7 +17,7 @@ export function TrustBar() {
       {/* Bottom gold accent line */}
       <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D4AF37]/50 to-transparent" />
       
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="flex justify-center items-center gap-6 md:gap-12 lg:gap-16 flex-wrap">
           {productConfig.dietaryFlags.map((flag, idx) => {
             const Icon = icons[flag.icon] || CheckCircle;

@@ -10,7 +10,7 @@ import { HelpCircle } from "lucide-react";
 export function FAQ() {
   return (
     <section className="py-24 bg-[#FDFCF8] border-t border-stone-200" id="faq">
-      <div className="container mx-auto px-4">
+      <div className="container mx-auto px-4 max-w-7xl">
         <div className="flex flex-col md:flex-row gap-12 md:gap-24 max-w-6xl mx-auto">
           {/* Header Section */}
           <div className="md:w-1/3">

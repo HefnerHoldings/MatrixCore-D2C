@@ -18,7 +18,7 @@ export function Reviews() {
       />
       <div className="absolute inset-0 bg-background/80 z-0" />
 
-      <div className="container mx-auto px-4 relative z-10">
+      <div className="container mx-auto px-4 max-w-7xl relative z-10">
         <div className="text-center mb-16">
           <h2 className="text-3xl md:text-5xl font-serif text-foreground mb-6">Det sier ekspertene</h2>
           <div className="flex items-center justify-center gap-2">

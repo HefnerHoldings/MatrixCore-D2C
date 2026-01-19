@@ -60,7 +60,7 @@ export function Hero() {
       {/* Clean overlay */}
       <div className="absolute inset-0 bg-[#FAF9F6]/85 z-0" />
       
-      <div className="container mx-auto px-4 relative z-10">
+      <div className="container mx-auto px-4 max-w-7xl relative z-10">
         {/* Header Section */}
         <div className="text-center mb-10">
           <motion.h1 

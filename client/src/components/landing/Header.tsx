@@ -85,7 +85,7 @@ export function Header() {
           isScrolled ? "h-0 py-0 border-0" : "h-10 py-2.5"
         )}
       >
-        <div className="container mx-auto px-4 flex justify-between items-center h-full">
+        <div className="container mx-auto px-4 max-w-7xl flex justify-between items-center h-full">
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskutviklet for kvalitet</span>
            <span className="flex items-center gap-2">
              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
@@ -105,7 +105,7 @@ export function Header() {
             : "bg-transparent border-transparent py-6"
         )}
       >
-        <div className="container mx-auto px-4 flex justify-between items-center">
+        <div className="container mx-auto px-4 max-w-7xl flex justify-between items-center">
           {/* Logo */}
           <div 
             className="flex items-center gap-3 cursor-pointer group"
