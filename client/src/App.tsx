@@ -24,6 +24,7 @@ import TeknologiPage from "@/pages/teknologi";
 import IngredienserrPage from "@/pages/ingredienser";
 import BestillPage from "@/pages/bestill";
 import MaksimalOpptakPage from "@/pages/maksimal-opptak";
+import TakkPage from "@/pages/takk";
 
 const STATIC_ROUTES = [
   "/",
@@ -39,6 +40,7 @@ const STATIC_ROUTES = [
   "/ingredienser",
   "/maksimal-opptak",
   "/bestill",
+  "/takk",
   "/vilkar",
   "/integritetspolicy",
   "/angrerett-retur",
@@ -62,6 +64,7 @@ function Router() {
       <Route path="/ingredienser" component={IngredienserrPage} />
       <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
       <Route path="/bestill" component={BestillPage} />
+      <Route path="/takk" component={TakkPage} />
       <Route path="/vilkar" component={VilkarPage} />
       <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
       <Route path="/angrerett-retur" component={AngrerettReturPage} />
