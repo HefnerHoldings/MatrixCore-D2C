@@ -8,6 +8,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import type { Article, Category } from "@shared/schema";
 import poolsideHeroImage from "@assets/generated_images/medium_shot_poolside_tanned_women.png";
+import marianneImage from "@assets/generated_images/nordic_woman_50s_radiant_tan.png";
+import leneImage from "@assets/generated_images/nordic_woman_30s_healthy_glow.png";
 
 export default function Historier() {
   const [, setLocation] = useLocation();
@@ -92,31 +94,49 @@ export default function Historier() {
             <div className="grid md:grid-cols-2 gap-6">
               <div
                 onClick={() => setLocation("/historier/marianne")}
-                className="group cursor-pointer bg-gradient-to-br from-[#D4AF37]/10 to-[#D4AF37]/5 rounded-xl p-6 border border-stone-200 hover:border-[#D4AF37]/50 transition-colors"
+                className="group cursor-pointer bg-white rounded-xl overflow-hidden border border-stone-200 hover:border-[#D4AF37]/50 transition-colors shadow-sm hover:shadow-md"
               >
-                <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
-                  Kundehistorie
-                </span>
-                <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
-                  Marianne (52) - "Endelig en naturlig glød"
-                </h3>
-                <p className="text-stone-600 text-sm">
-                  Les hvordan Marianne opplevde synlige resultater etter bare noen uker med Royal Tan.
-                </p>
+                <div className="h-48 overflow-hidden">
+                  <img 
+                    src={marianneImage} 
+                    alt="Marianne - Royal Tan kunde" 
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </div>
+                <div className="p-6">
+                  <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
+                    Kundehistorie
+                  </span>
+                  <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
+                    Marianne (52) - "Endelig en naturlig glød"
+                  </h3>
+                  <p className="text-stone-600 text-sm">
+                    Les hvordan Marianne opplevde synlige resultater etter bare noen uker med Royal Tan.
+                  </p>
+                </div>
               </div>
               <div
                 onClick={() => setLocation("/historier/lene")}
-                className="group cursor-pointer bg-gradient-to-br from-[#D4AF37]/10 to-[#D4AF37]/5 rounded-xl p-6 border border-stone-200 hover:border-[#D4AF37]/50 transition-colors"
+                className="group cursor-pointer bg-white rounded-xl overflow-hidden border border-stone-200 hover:border-[#D4AF37]/50 transition-colors shadow-sm hover:shadow-md"
               >
-                <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
-                  Kundehistorie
-                </span>
-                <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
-                  Lene (38) - "Blek hud til naturlig brunfarge"
-                </h3>
-                <p className="text-stone-600 text-sm">
-                  Lene deler sin reise fra blek hud til en naturlig, sunn glød.
-                </p>
+                <div className="h-48 overflow-hidden">
+                  <img 
+                    src={leneImage} 
+                    alt="Lene - Royal Tan kunde" 
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </div>
+                <div className="p-6">
+                  <span className="inline-block bg-[#D4AF37]/20 text-[#D4AF37] font-bold tracking-widest uppercase text-xs px-3 py-1 rounded-full mb-3">
+                    Kundehistorie
+                  </span>
+                  <h3 className="font-serif text-xl text-stone-900 group-hover:text-[#D4AF37] transition-colors mb-2">
+                    Lene (38) - "Blek hud til naturlig brunfarge"
+                  </h3>
+                  <p className="text-stone-600 text-sm">
+                    Lene deler sin reise fra blek hud til en naturlig, sunn glød.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
