@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import heroVideo from "@assets/generated_videos/tanned_women_relaxing_poolside_video.mp4";
+import heroVideo from "@assets/generated_videos/looping_poolside_relaxation_video.mp4";
 
 const benefits = [
   {
