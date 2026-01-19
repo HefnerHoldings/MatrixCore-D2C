@@ -185,7 +185,7 @@ export default function BenefitsPage() {
                   
                   <div className="hidden lg:block">
                     <button 
-                      onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                      onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
                       className="bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-sm tracking-widest uppercase hover:bg-[#D4AF37] transition-all duration-300 shadow-xl hover:shadow-2xl hover:-translate-y-1 flex items-center gap-2"
                     >
                       Start din reise <ArrowRight size={16} />
@@ -263,7 +263,7 @@ export default function BenefitsPage() {
                 {/* Mobile CTA */}
                 <div className="mt-12 lg:hidden text-center">
                   <button 
-                    onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                    onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
                     className="w-full bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-sm tracking-widest uppercase hover:bg-[#D4AF37] transition-all duration-300 shadow-xl"
                   >
                     Bestill Nå
@@ -333,7 +333,7 @@ export default function BenefitsPage() {
                 </div>
 
                 <div className="pt-4">
-                  <button onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-3 bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-[#1C1C1C] font-bold px-8 py-4 rounded-full hover:shadow-lg hover:shadow-[#D4AF37]/30 transition-all duration-300 group">
+                  <button onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })} className="inline-flex items-center gap-3 bg-gradient-to-r from-[#D4AF37] to-[#B8963C] text-[#1C1C1C] font-bold px-8 py-4 rounded-full hover:shadow-lg hover:shadow-[#D4AF37]/30 transition-all duration-300 group">
                     Bestill din prøvepakke i dag 
                     <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
                   </button>

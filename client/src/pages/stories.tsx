@@ -258,7 +258,7 @@ export default function StoriesPage() {
                          </li>
                        </ul>
                        <button 
-                          onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+                          onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
                           className="bg-[#D4AF37] text-black px-6 py-2 rounded-full font-bold text-sm hover:bg-white transition-colors"
                         >
                           Prøv selv - 40% rabatt
@@ -294,7 +294,7 @@ export default function StoriesPage() {
               Bli med de tusenvis av nordmenn som allerede har oppdaget hemmeligheten bak den perfekte gløden.
             </p>
             <button 
-              onClick={() => document.getElementById('order')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
               className="bg-[#1C1C1C] text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-[#D4AF37] hover:shadow-xl transition-all inline-flex items-center gap-2"
             >
               Start din reise i dag <ArrowRight size={20} />
