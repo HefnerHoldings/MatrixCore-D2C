@@ -223,7 +223,7 @@ export function OrderSection() {
                           </div>
                           <Button 
                             type="submit" 
-                            className="h-14 px-8 bg-[#D4AF37] hover:bg-[#C4A030] text-black text-base font-bold rounded-lg transition-all shadow-md"
+                            className="h-14 px-4 md:px-8 bg-[#D4AF37] hover:bg-[#C4A030] text-black text-sm md:text-base font-bold rounded-lg transition-all shadow-md shrink-0"
                             disabled={loading || phoneNumber.length < 8}
                             data-testid="button-phone-submit"
                           >
