@@ -44,8 +44,8 @@ export function Hero() {
         className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: `url(${heroBackgroundImage})` }}
       />
-      {/* Clean overlay */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#FAF9F6]/80 via-[#FAF9F6]/75 to-[#FAF9F6]/85 z-0" />
+      {/* Dark overlay */}
+      <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/75 via-[#1C1C1C]/65 to-[#2A2A2A]/80 z-0" />
       
       <div className="container mx-auto px-4 max-w-7xl relative z-10">
         {/* Header Section */}
@@ -56,14 +56,14 @@ export function Hero() {
             transition={{ delay: 0.1 }}
             className="text-4xl md:text-6xl font-serif leading-[1.1] text-primary mb-4 max-w-3xl mx-auto drop-shadow-sm"
           >
-            <span className="block text-stone-800 text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
+            <span className="block text-white text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
             Solbrune Sommergløden
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="text-lg text-stone-600 max-w-xl mx-auto"
+            className="text-lg text-stone-300 max-w-xl mx-auto"
           >
             Royal Tan kombinerer 21 potente virkestoffer for å gi deg en dypere farge og sunnere hud.
           </motion.p>
@@ -82,11 +82,11 @@ export function Hero() {
             >
               {benefits.slice(0, 2).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-end text-right max-w-[200px]">
-                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center mb-3 text-primary">
+                  <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center mb-3 text-primary">
                     <benefit.icon size={22} />
                   </div>
-                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                  <p className="text-sm text-stone-500 leading-snug">{benefit.description}</p>
+                  <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                  <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
               ))}
             </motion.div>
@@ -119,11 +119,11 @@ export function Hero() {
             >
               {benefits.slice(2, 4).map((benefit, idx) => (
                 <div key={idx} className="flex flex-col items-start text-left max-w-[200px]">
-                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center mb-3 text-primary">
+                  <div className="w-12 h-12 rounded-lg bg-primary/20 flex items-center justify-center mb-3 text-primary">
                     <benefit.icon size={22} />
                   </div>
-                  <h3 className="font-bold text-[#1C1C1C] text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
-                  <p className="text-sm text-stone-500 leading-snug">{benefit.description}</p>
+                  <h3 className="font-bold text-white text-sm uppercase tracking-wide mb-1">{benefit.title}</h3>
+                  <p className="text-sm text-stone-300 leading-snug">{benefit.description}</p>
                 </div>
               ))}
             </motion.div>
@@ -137,12 +137,12 @@ export function Hero() {
             className="lg:hidden grid grid-cols-2 gap-4 mt-8"
           >
             {benefits.map((benefit, idx) => (
-              <div key={idx} className="flex flex-col items-center text-center p-4 bg-white/60 rounded-xl">
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center mb-2 text-primary">
+              <div key={idx} className="flex flex-col items-center text-center p-4 bg-black/40 backdrop-blur-sm rounded-xl border border-white/10">
+                <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center mb-2 text-primary">
                   <benefit.icon size={20} />
                 </div>
-                <h3 className="font-bold text-[#1C1C1C] text-xs uppercase tracking-wide mb-1">{benefit.title}</h3>
-                <p className="text-xs text-stone-500 leading-snug">{benefit.description}</p>
+                <h3 className="font-bold text-white text-xs uppercase tracking-wide mb-1">{benefit.title}</h3>
+                <p className="text-xs text-stone-300 leading-snug">{benefit.description}</p>
               </div>
             ))}
           </motion.div>
@@ -170,9 +170,9 @@ export function Hero() {
           </Button>
           
           {/* Trust badges */}
-          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-stone-600 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-stone-300 text-sm">
             <div className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
               <span>14 dagers angrerett</span>
             </div>
             <div className="flex items-center gap-1.5">
