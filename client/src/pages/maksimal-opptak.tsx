@@ -138,19 +138,19 @@ export default function MaksimalOpptakPage() {
               </h2>
             </motion.div>
 
-            <div className="grid md:grid-cols-3 gap-8">
+            <div className="grid md:grid-cols-3 gap-10">
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.1 }}
-                className="bg-white p-6 rounded-xl shadow-sm text-center"
+                className="bg-white p-8 rounded-2xl shadow-sm text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
-                  <span className="font-serif text-2xl text-[#D4AF37]">1</span>
+                <div className="w-16 h-16 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-5">
+                  <span className="font-serif text-3xl text-[#D4AF37]">1</span>
                 </div>
-                <h3 className="font-medium text-[#1C1C1C] mb-2">Fettløselig opptak</h3>
-                <p className="text-stone-600 text-sm">
+                <h3 className="font-medium text-lg text-[#1C1C1C] mb-3">Fettløselig opptak</h3>
+                <p className="text-stone-600">
                   Betakaroten er fettløselig. Royal Tan er formulert for å tas med måltider for maksimal absorpsjon.
                 </p>
               </motion.div>
@@ -160,13 +160,13 @@ export default function MaksimalOpptakPage() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.2 }}
-                className="bg-white p-6 rounded-xl shadow-sm text-center"
+                className="bg-white p-8 rounded-2xl shadow-sm text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
-                  <span className="font-serif text-2xl text-[#D4AF37]">2</span>
+                <div className="w-16 h-16 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-5">
+                  <span className="font-serif text-3xl text-[#D4AF37]">2</span>
                 </div>
-                <h3 className="font-medium text-[#1C1C1C] mb-2">Lagring i huden</h3>
-                <p className="text-stone-600 text-sm">
+                <h3 className="font-medium text-lg text-[#1C1C1C] mb-3">Lagring i huden</h3>
+                <p className="text-stone-600">
                   Betakaroten lagres i hudcellene og bidrar til en naturlig, gyllen farge over tid.
                 </p>
               </motion.div>
@@ -176,13 +176,13 @@ export default function MaksimalOpptakPage() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.3 }}
-                className="bg-white p-6 rounded-xl shadow-sm text-center"
+                className="bg-white p-8 rounded-2xl shadow-sm text-center"
               >
-                <div className="w-14 h-14 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-4">
-                  <span className="font-serif text-2xl text-[#D4AF37]">3</span>
+                <div className="w-16 h-16 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mx-auto mb-5">
+                  <span className="font-serif text-3xl text-[#D4AF37]">3</span>
                 </div>
-                <h3 className="font-medium text-[#1C1C1C] mb-2">Kobberstøtte</h3>
-                <p className="text-stone-600 text-sm">
+                <h3 className="font-medium text-lg text-[#1C1C1C] mb-3">Kobberstøtte</h3>
+                <p className="text-stone-600">
                   Kobber støtter produksjonen av melanin, som gir huden dens naturlige pigment.
                 </p>
               </motion.div>
