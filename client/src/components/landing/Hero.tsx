@@ -36,7 +36,10 @@ const benefits = [
 
 export function Hero() {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const [nextVideoIndex, setNextVideoIndex] = useState(1);
+  const [isTransitioning, setIsTransitioning] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const nextVideoRef = useRef<HTMLVideoElement>(null);
 
   const scrollToOrderForm = () => {
     const orderForm = document.getElementById('order-form');
@@ -45,8 +48,22 @@ export function Hero() {
     }
   };
 
+  const handleVideoTimeUpdate = () => {
+    if (videoRef.current) {
+      const timeLeft = videoRef.current.duration - videoRef.current.currentTime;
+      if (timeLeft <= 1.5 && !isTransitioning) {
+        setIsTransitioning(true);
+        if (nextVideoRef.current) {
+          nextVideoRef.current.play().catch(() => {});
+        }
+      }
+    }
+  };
+
   const handleVideoEnd = () => {
-    setCurrentVideoIndex((prev) => (prev + 1) % heroVideos.length);
+    setCurrentVideoIndex(nextVideoIndex);
+    setNextVideoIndex((nextVideoIndex + 1) % heroVideos.length);
+    setIsTransitioning(false);
   };
 
   useEffect(() => {
@@ -58,15 +75,24 @@ export function Hero() {
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
-      {/* Background Video */}
+      {/* Background Videos with Crossfade */}
       <div className="absolute inset-0 z-0 overflow-hidden">
+        <video 
+          ref={nextVideoRef}
+          muted
+          playsInline
+          className="absolute inset-0 w-full h-full object-cover"
+        >
+          <source src={heroVideos[nextVideoIndex]} type="video/mp4" />
+        </video>
         <video 
           ref={videoRef}
           autoPlay 
           muted
           playsInline
+          onTimeUpdate={handleVideoTimeUpdate}
           onEnded={handleVideoEnd}
-          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-1000"
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
         >
           <source src={heroVideos[currentVideoIndex]} type="video/mp4" />
         </video>
