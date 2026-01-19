@@ -202,6 +202,10 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       articleId: article.id,
     });
 
+    // Update schedule timestamps (lastRunAt) - don't change nextRunAt for manual runs
+    const currentNextRun = schedule.nextRunAt ? new Date(schedule.nextRunAt) : new Date();
+    await storage.updateScheduleNextRun(schedule.id, currentNextRun, new Date());
+
     return { 
       success: true, 
       message: `Artikkel "${article.title}" opprettet`, 
