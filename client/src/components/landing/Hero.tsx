@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768358433227.png";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo1 from "@assets/generated_videos/long_nordic_poolside_relaxation.mp4";
 import heroVideo2 from "@assets/generated_videos/long_beach_sunset_walk.mp4";
