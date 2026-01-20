@@ -117,9 +117,7 @@ export function Hero() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
             className="text-lg text-stone-300 max-w-xl mx-auto"
-          >
-            Royal Tan kombinerer 21 potente virkestoffer for å gi deg en dypere farge og sunnere hud.
-          </motion.p>
+          >Royal Tan kombinerer 21 potente virkestoffer for å gi deg en dypere farge + sunnere hud, hår og negler.</motion.p>
         </div>
 
         {/* Product with Benefits Layout */}
