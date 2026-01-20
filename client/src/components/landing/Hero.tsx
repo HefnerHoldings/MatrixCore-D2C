@@ -226,7 +226,7 @@ export function Hero() {
             <span className="flex items-center gap-3">
               <span className="flex flex-col items-start leading-tight">
                 <span className="text-base font-bold">Start din glow i dag</span>
-                <span className="text-xs font-medium opacity-80">Første måned kun kr 179,-</span>
+                <span className="text-xs font-medium opacity-80">Velkomsttilbud: 1. pakke kun 179 kr</span>
               </span>
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </span>
