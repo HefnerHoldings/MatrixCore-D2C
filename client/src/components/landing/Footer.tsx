@@ -57,15 +57,15 @@ export function Footer() {
             <ul className="space-y-4 text-sm text-gray-400">
               <li className="flex items-center gap-3">
                 <Mail size={16} className="text-[#D4AF37]" />
-                <a href="mailto:kontakt@royaltan.no" className="hover:text-[#D4AF37] transition-colors">kontakt@royaltan.no</a>
+                <a href="mailto:support@vitapura.com" className="hover:text-[#D4AF37] transition-colors">support@vitapura.com</a>
               </li>
               <li className="flex items-center gap-3">
                 <Phone size={16} className="text-[#D4AF37]" />
-                <span>+47 22 00 00 00</span>
+                <a href="tel:+4737005923" className="hover:text-[#D4AF37] transition-colors">+47 37 00 59 23</a>
               </li>
               <li className="flex items-start gap-3">
                 <MapPin size={16} className="text-[#D4AF37] mt-0.5" />
-                <span>Vita Pura AS<br/>Oslo, Norge</span>
+                <span>Vita Pura AS<br/>Bjørumsvegen 15<br/>4820 Froland</span>
               </li>
             </ul>
           </div>
