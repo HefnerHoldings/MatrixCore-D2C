@@ -114,7 +114,6 @@ export default function SupportPage() {
         canonicalPath="/support"
       />
       <Header />
-      
       <main className="pt-32 pb-20">
         
         {/* HERO SEARCH SECTION */}
@@ -249,9 +248,7 @@ export default function SupportPage() {
               <AlertTriangle className="text-amber-600 shrink-0 mt-1" />
               <div>
                 <h3 className="font-bold text-amber-900 mb-1">Angrerett & Retur</h3>
-                <p className="text-sm text-amber-800/80 leading-relaxed">
-                  Du har 14 dagers angrerett på første pakke. Videre abonnementspakker har ingen angrerett, og retur av disse uten avtale medfører gebyr.
-                </p>
+                <p className="text-sm text-amber-800/80 leading-relaxed">Du har 14 dagers angrerett på første pakke. Videre forsendelser har ingen angrerett, og retur av disse uten avtale medfører gebyrer i henhold til vilkår.</p>
               </div>
             </div>
             <div className="bg-blue-50 border border-blue-100 rounded-2xl p-6 flex gap-4">
@@ -313,7 +310,6 @@ export default function SupportPage() {
 
         </div>
       </main>
-
       <Footer />
     </div>
   );
