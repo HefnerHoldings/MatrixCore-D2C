@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 
 const comparisonData = [
   { label: "Betakaroten", royal: "20 mg (høy styrke)", standard: "7-12 mg (lav til moderat)", icon: Sparkles },
-  { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
+  { label: "Kollagen for hudens struktur", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
   { label: "Piperin for økt opptak", royal: true, standard: false, icon: Award },
