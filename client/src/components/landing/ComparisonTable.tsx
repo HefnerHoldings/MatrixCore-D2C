@@ -1,12 +1,12 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Check, X, Sparkles, Droplets, Heart, Zap, Palette, Award } from "lucide-react";
+import { Check, X, Sparkles, Droplets, Heart, FlaskConical, Palette, Award } from "lucide-react";
 import { motion } from "framer-motion";
 
 const comparisonData = [
   { label: "Betakaroten styrke", royal: "20mg (sterkest)", standard: "7-12mg", icon: Sparkles },
   { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
-  { label: "21 aktive virkestoffer", royal: true, standard: false, icon: Zap },
+  { label: "21 aktive virkestoffer", royal: true, standard: false, icon: FlaskConical },
   { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
 ];
