@@ -9,7 +9,7 @@ const comparisonData = [
   { label: "Kobber - normal pigmentering", royal: true, standard: "- (fåtall)", icon: Palette },
   { label: "Piperin for økt opptak", royal: true, standard: false, icon: Award },
   { label: "Vitamin C/E antioksidant", royal: true, standard: "- (fåtall)", icon: Shield },
-  { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "- (fåtall)", icon: Gem },
+  { label: "Mineralstøtte for hud/hår/negler", royal: true, standard: "- (fåtall)", icon: Gem },
   { label: "Aktive virkestoffer", royal: "21", standard: "3-6", icon: FlaskConical },
   { label: "Utviklet som hel skjønnhetsblend", royal: true, standard: false, icon: Layers },
 ];
