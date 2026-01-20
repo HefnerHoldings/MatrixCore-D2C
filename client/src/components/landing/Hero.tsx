@@ -14,7 +14,7 @@ const benefits = [
   {
     icon: Sun,
     title: "Naturlig Glød",
-    description: "Betakaroten gir naturlig brunfarge uten sol"
+    description: "Betakaroten gir naturlig glød & farge uten sol"
   },
   {
     icon: Droplets,
