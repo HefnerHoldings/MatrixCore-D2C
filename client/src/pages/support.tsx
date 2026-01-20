@@ -82,7 +82,7 @@ export default function SupportPage() {
     },
     {
       question: "Hvordan betaler jeg?",
-      answer: "Produktet sendes alltid sammen med faktura. Du kan velge kortbetaling (automatisk trekk via Stripe) eller faktura (via Finans2/Riverty Norway AS). Fakturaen må betales innen forfallsdato for å unngå purregebyr på 70 kr.",
+      answer: "Faktura sendes alltid sammen med produktet. Betal innen forfallsdato for å unngå gebyrer.",
       category: "payment"
     },
     {
