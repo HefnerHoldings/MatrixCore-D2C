@@ -3,7 +3,7 @@ import { Check, X, Sparkles, Droplets, Heart, FlaskConical, Palette, Award, Shie
 import { motion } from "framer-motion";
 
 const comparisonData = [
-  { label: "Betakaroten styrke", royal: "20mg (sterkest)", standard: "7-12mg", icon: Sparkles },
+  { label: "Betakaroten styrke", royal: "20 mg (høy styrke)", standard: "7-12mg", icon: Sparkles },
   { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
