@@ -1,12 +1,14 @@
 import { productConfig } from "@/lib/productConfig";
-import { CheckCircle, Leaf, Sparkles, Trophy, Star } from "lucide-react";
+import { CheckCircle, Leaf, Sparkles, Trophy, Star, FlaskConical, Zap } from "lucide-react";
 
 const icons: Record<string, any> = {
   CheckCircle,
   Leaf,
   Sparkles,
   Trophy,
-  Star
+  Star,
+  FlaskConical,
+  Zap
 };
 
 export function TrustBar() {

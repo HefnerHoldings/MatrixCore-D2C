@@ -20,7 +20,7 @@ export const productConfig = {
   dietaryFlags: [
     { label: "Premium Quality", icon: "Star" },
     { label: "Hair, Skin & Nails", icon: "Sparkles" },
-    { label: "100% Naturlig", icon: "Leaf" },
+    { label: "21 Active Ingredients", icon: "FlaskConical" },
     { label: "High Potency", icon: "Zap" }
   ],
   
