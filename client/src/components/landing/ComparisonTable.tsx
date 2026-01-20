@@ -10,7 +10,7 @@ const comparisonData = [
   { label: "Piperin for økt opptak", royal: true, standard: false, icon: Award },
   { label: "Vitamin C/E antioksidant", royal: true, standard: "(noen)", icon: Shield },
   { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "(redusert)", icon: Gem },
-  { label: "21 aktive virkestoffer", royal: true, standard: "3-6", icon: FlaskConical },
+  { label: "21 aktive virkestoffer", royal: true, standard: "fåtall", icon: FlaskConical },
   { label: "Utviklet som hel skjønnhetsblend", royal: true, standard: false, icon: Layers },
 ];
 
