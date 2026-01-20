@@ -8,7 +8,7 @@ const comparisonData = [
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
   { label: "21 aktive virkestoffer", royal: true, standard: false, icon: Zap },
   { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
-  { label: "100% vegansk", royal: true, standard: "Varierende", icon: Leaf },
+  { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Leaf },
 ];
 
 export function ComparisonTable() {
