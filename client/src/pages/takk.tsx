@@ -126,13 +126,17 @@ export default function TakkPage() {
 
   const getEstimatedDelivery = () => {
     const today = new Date();
-    const deliveryDate = new Date(today);
-    deliveryDate.setDate(today.getDate() + 3);
-    return deliveryDate.toLocaleDateString("nb-NO", {
-      weekday: "long",
+    const minDate = new Date(today);
+    const maxDate = new Date(today);
+    minDate.setDate(today.getDate() + 3);
+    maxDate.setDate(today.getDate() + 5);
+    
+    const formatDate = (d: Date) => d.toLocaleDateString("nb-NO", {
       day: "numeric",
       month: "long",
     });
+    
+    return `${formatDate(minDate)} - ${formatDate(maxDate)}`;
   };
 
   return (
@@ -543,7 +547,7 @@ export default function TakkPage() {
                       <Truck size={24} className="text-[#D4AF37]" />
                     </div>
                     <p className="text-sm font-medium text-[#1C1C1C]">Rask levering</p>
-                    <p className="text-xs text-stone-500">2-4 virkedager</p>
+                    <p className="text-xs text-stone-500">3-5 virkedager</p>
                   </div>
                   
                   <div className="flex flex-col items-center">
