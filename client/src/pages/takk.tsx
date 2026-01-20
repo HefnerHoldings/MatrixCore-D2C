@@ -193,8 +193,8 @@ export default function TakkPage() {
               className="mt-8 text-sm text-stone-400"
             >
               Har du spørsmål? Kontakt oss på{" "}
-              <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline" data-testid="link-contact-support">
-                kundeservice@vitapura.no
+              <a href="mailto:support@vitapura.com" className="text-[#D4AF37] hover:underline" data-testid="link-contact-support">
+                support@vitapura.com
               </a>
             </motion.p>
           </div>
@@ -219,8 +219,8 @@ export default function TakkPage() {
                 <p className="text-sm text-stone-500 bg-white/50 p-3 rounded-lg border border-stone-200">
                   <strong>Tips:</strong> Hvis du ikke mottar ordrebekreftelsen innen kort tid, 
                   sjekk søppelpost-mappen din. Ved problemer, kontakt kundeservice på{" "}
-                  <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline">
-                    kundeservice@vitapura.no
+                  <a href="mailto:support@vitapura.com" className="text-[#D4AF37] hover:underline">
+                    support@vitapura.com
                   </a>
                 </p>
               </div>
@@ -249,8 +249,8 @@ export default function TakkPage() {
                 </div>
                 <p className="text-xs text-stone-500 mt-4">
                   Hvis pakken ikke ankommer som planlagt, kontakt kundeservice på{" "}
-                  <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline">
-                    kundeservice@vitapura.no
+                  <a href="mailto:support@vitapura.com" className="text-[#D4AF37] hover:underline">
+                    support@vitapura.com
                   </a>
                 </p>
               </div>
@@ -641,12 +641,12 @@ export default function TakkPage() {
             </p>
             <div className="flex flex-wrap justify-center gap-4">
               <a
-                href="mailto:kundeservice@vitapura.no"
+                href="mailto:support@vitapura.com"
                 className="inline-flex items-center gap-2 bg-[#D4AF37] text-black px-6 py-3 rounded-lg font-medium hover:bg-[#C4A032] transition-colors"
                 data-testid="link-contact-email"
               >
                 <Mail size={18} />
-                kundeservice@vitapura.no
+                support@vitapura.com
               </a>
               <a
                 href="tel:+4712345678"
