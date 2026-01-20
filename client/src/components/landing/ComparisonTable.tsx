@@ -1,5 +1,5 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Check, X, Sparkles, Droplets, Heart, FlaskConical, Palette, Award } from "lucide-react";
+import { Check, X, Sparkles, Droplets, Heart, FlaskConical, Palette, Award, Shield, Gem, Layers } from "lucide-react";
 import { motion } from "framer-motion";
 
 const comparisonData = [
@@ -8,7 +8,10 @@ const comparisonData = [
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
   { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
+  { label: "Vitamin C/E antioksidant", royal: true, standard: "(noen)", icon: Shield },
+  { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "(redusert)", icon: Gem },
   { label: "21 aktive virkestoffer", royal: true, standard: false, icon: FlaskConical },
+  { label: "Utviklet som hel skjønnhetsblend", royal: true, standard: false, icon: Layers },
 ];
 
 export function ComparisonTable() {
