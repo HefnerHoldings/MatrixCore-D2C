@@ -100,7 +100,6 @@ export function Hero() {
       </div>
       {/* Dark overlay */}
       <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/75 via-[#1C1C1C]/65 to-[#2A2A2A]/80 z-0" />
-      
       <div className="container mx-auto px-4 max-w-7xl relative z-10">
         {/* Header Section */}
         <div className="text-center mb-10">
@@ -247,7 +246,7 @@ export function Hero() {
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full" />
-              <span>Gratis frakt</span>
+              <span>Trygt levert av Posten</span>
             </div>
           </div>
         </motion.div>
