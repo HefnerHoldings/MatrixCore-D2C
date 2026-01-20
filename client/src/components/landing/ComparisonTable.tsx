@@ -44,6 +44,7 @@ export function ComparisonTable() {
               </div>
               <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-gradient-to-br from-[#D4AF37]/20 to-[#D4AF37]/5 border-x border-[#D4AF37]/20 text-center">
                 <div className="flex flex-col items-center">
+                  <span className="text-[#D4AF37] text-[10px] font-medium mb-1">⭐ Mest komplette formel</span>
                   <span className="text-white font-serif text-lg md:text-xl font-bold">Royal Tan</span>
                   <span className="text-[#D4AF37] text-[9px] uppercase tracking-widest mt-0.5">Premium</span>
                 </div>
@@ -71,11 +72,9 @@ export function ComparisonTable() {
                     <span className="text-stone-700 font-medium text-sm md:text-base">{row.label}</span>
                   </div>
                   
-                  <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#D4AF37]/5 border-x border-[#D4AF37]/10 flex items-center justify-center">
+                  <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#FDF6E8] border-x border-[#D4AF37]/15 flex items-center justify-center">
                     {typeof row.royal === 'boolean' ? (
-                      <div className="w-8 h-8 rounded-full bg-[#1C1C1C] flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
-                        <Check className="w-4 h-4 text-[#D4AF37]" />
-                      </div>
+                      <Check className="w-6 h-6 text-[#D4AF37] stroke-[3]" />
                     ) : (
                       <span className="text-[#1C1C1C] font-bold md:text-base text-center text-[16px]">{row.royal}</span>
                     )}
