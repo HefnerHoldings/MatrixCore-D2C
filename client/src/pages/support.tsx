@@ -89,6 +89,11 @@ export default function SupportPage() {
       question: "Adresseendring",
       answer: "Du må melde adresseendring til oss så raskt som mulig på support@vitapura.com. Kostnader ved forsendelser sendt til feil adresse (f.eks. portogebyr på 79 kr for ny utsendelse) må dekkes av deg som kunde.",
       category: "shipping"
+    },
+    {
+      question: "Jeg har ikke fått svar på e-posten min?",
+      answer: "Kundeservice svarer normalt innen 1-3 virkedager (mandag til fredag, kl. 09:00–15:00). Henvendelser registreres fra dato og tid de mottas, ikke når de blir besvart. Hvis du ikke har fått svar, vennligst sjekk følgende: 1) At du har sendt til riktig e-postadresse (support@vitapura.com) uten skrivefeil. 2) Sjekk spam- og søppelpostmappen din, da vårt svar kan ha havnet der. 3) Legg til support@vitapura.com som en godkjent avsender i din e-postklient.",
+      category: "subscription"
     }
   ];
 
