@@ -192,11 +192,69 @@ export default function TakkPage() {
               transition={{ delay: 0.5 }}
               className="mt-8 text-sm text-stone-400"
             >
-              Har du spørsmål om bestillingen din på noe?{" "}
-              <Link href="/support" className="text-[#D4AF37] hover:underline" data-testid="link-contact-support">
-                Kontakt oss
-              </Link>
+              Har du spørsmål? Kontakt oss på{" "}
+              <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline" data-testid="link-contact-support">
+                kundeservice@vitapura.no
+              </a>
             </motion.p>
+          </div>
+        </section>
+
+        {/* Order Confirmation & Shipping Info Section */}
+        <section className="py-12 bg-white" data-testid="section-order-info">
+          <div className="container mx-auto px-4">
+            <div className="max-w-4xl mx-auto grid md:grid-cols-2 gap-8">
+              {/* Order Confirmation */}
+              <div className="bg-[#F5F2ED] rounded-xl p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 bg-[#D4AF37]/20 rounded-full flex items-center justify-center">
+                    <Mail size={20} className="text-[#D4AF37]" />
+                  </div>
+                  <h3 className="font-serif text-lg text-[#1C1C1C]">Ordrebekreftelse</h3>
+                </div>
+                <p className="text-sm text-stone-600 mb-4">
+                  Du vil motta en ordrebekreftelse på e-post til adressen du oppga ved bestilling. 
+                  Ordrebekreftelsen inneholder alle detaljer om din bestilling.
+                </p>
+                <p className="text-sm text-stone-500 bg-white/50 p-3 rounded-lg border border-stone-200">
+                  <strong>Tips:</strong> Hvis du ikke mottar ordrebekreftelsen innen kort tid, 
+                  sjekk søppelpost-mappen din. Ved problemer, kontakt kundeservice på{" "}
+                  <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline">
+                    kundeservice@vitapura.no
+                  </a>
+                </p>
+              </div>
+
+              {/* Shipping Information */}
+              <div className="bg-[#F5F2ED] rounded-xl p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 bg-[#D4AF37]/20 rounded-full flex items-center justify-center">
+                    <Truck size={20} className="text-[#D4AF37]" />
+                  </div>
+                  <h3 className="font-serif text-lg text-[#1C1C1C]">Leveringsinformasjon</h3>
+                </div>
+                <div className="space-y-3 text-sm text-stone-600">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle size={16} className="text-emerald-500 mt-0.5 shrink-0" />
+                    <p>Din første ordre sendes normalt innen slutten av uken.</p>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <CheckCircle size={16} className="text-emerald-500 mt-0.5 shrink-0" />
+                    <p>Levering tar vanligvis 3-5 virkedager etter sending, avhengig av hvor du bor.</p>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Calendar size={16} className="text-[#D4AF37] mt-0.5 shrink-0" />
+                    <p><strong>Påfølgende leveringer:</strong> Etter første forsendelse vil du motta ny pakke ca. hver 3. måned som avtalt.</p>
+                  </div>
+                </div>
+                <p className="text-xs text-stone-500 mt-4">
+                  Hvis pakken ikke ankommer som planlagt, kontakt kundeservice på{" "}
+                  <a href="mailto:kundeservice@vitapura.no" className="text-[#D4AF37] hover:underline">
+                    kundeservice@vitapura.no
+                  </a>
+                </p>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -251,6 +309,7 @@ export default function TakkPage() {
               <div className="grid lg:grid-cols-2 gap-8">
                 {/* Order Details */}
                 <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-order-details">
+                  <h3 className="font-serif text-lg text-[#1C1C1C] mb-4">Ordredetaljer</h3>
                   <div className="space-y-3 text-sm">
                     <div className="flex justify-between">
                       <span className="text-stone-500">Ordrenummer:</span>
@@ -259,29 +318,27 @@ export default function TakkPage() {
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Dato:</span>
+                      <span className="text-stone-500">Bestillingsdato:</span>
                       <span className="text-[#1C1C1C]">{new Date().toLocaleDateString("nb-NO")} kl. {new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
                     </div>
-                    <div className="border-t border-stone-100 pt-3 mt-3">
-                      <p className="text-stone-500 mb-1">Faktum og tilbakn.:</p>
-                    </div>
                     <div className="flex justify-between">
-                      <span className="text-stone-500">Telefonnummer:</span>
-                      <span className="text-[#1C1C1C]">Oppgitt ved bestilling</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-stone-500">E-postadresse:</span>
-                      <span className="text-[#1C1C1C]">Oppgitt ved bestilling</span>
+                      <span className="text-stone-500">Status:</span>
+                      <span className="text-emerald-600 font-medium" data-testid="text-order-status">Mottatt</span>
                     </div>
                     <div className="border-t border-stone-100 pt-3 mt-3">
-                      <p className="text-stone-500 mb-1">Bestilling etter at:</p>
-                      <p className="text-[#1C1C1C]" data-testid="text-order-status">SMS 3000 mott</p>
+                      <p className="text-stone-500 mb-2">Kontaktinformasjon:</p>
+                      <p className="text-[#1C1C1C]">Telefonnummer og e-post oppgitt ved bestilling</p>
+                    </div>
+                    <div className="border-t border-stone-100 pt-3 mt-3">
+                      <p className="text-stone-500 mb-2">Betalingsmetode:</p>
+                      <p className="text-[#1C1C1C]">Faktura – betal når du mottar varen</p>
                     </div>
                   </div>
                 </div>
 
                 {/* Pricing Breakdown */}
                 <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-pricing">
+                  <h3 className="font-serif text-lg text-[#1C1C1C] mb-4">Din bestilling</h3>
                   <div className="space-y-3">
                     <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
                       <div className="w-20 h-24 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0 p-2">
