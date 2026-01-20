@@ -244,7 +244,7 @@ export default function TakkPage() {
                   </div>
                   <div className="flex items-start gap-3">
                     <Calendar size={16} className="text-[#D4AF37] mt-0.5 shrink-0" />
-                    <p><strong>Påfølgende leveringer:</strong> Etter første forsendelse vil du motta ny pakke ca. hver 3. måned som avtalt.</p>
+                    <p><strong>Påfølgende leveringer:</strong> Første ordinære forsendelse sendes ca. 1 måned etter velkomsttilbudet. Deretter mottar du ny pakke hver 3. måned som avtalt.</p>
                   </div>
                 </div>
                 <p className="text-xs text-stone-500 mt-4">
