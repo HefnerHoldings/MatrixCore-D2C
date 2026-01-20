@@ -6,11 +6,11 @@ const comparisonData = [
   { label: "Betakaroten", royal: "20 mg (høy styrke)", standard: "7-12 mg (lav til moderat)", icon: Sparkles },
   { label: "Kollagen for hudens struktur", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
-  { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
+  { label: "Kobber - normal pigmentering", royal: true, standard: "- (fåtall)", icon: Palette },
   { label: "Piperin for økt opptak", royal: true, standard: false, icon: Award },
-  { label: "Vitamin C/E antioksidant", royal: true, standard: "(noen)", icon: Shield },
-  { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "(redusert)", icon: Gem },
-  { label: "21 aktive virkestoffer", royal: true, standard: "fåtall", icon: FlaskConical },
+  { label: "Vitamin C/E antioksidant", royal: true, standard: "- (fåtall)", icon: Shield },
+  { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "- (fåtall)", icon: Gem },
+  { label: "21 aktive virkestoffer", royal: true, standard: "3-6", icon: FlaskConical },
   { label: "Utviklet som hel skjønnhetsblend", royal: true, standard: false, icon: Layers },
 ];
 
