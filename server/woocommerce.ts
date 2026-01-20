@@ -215,6 +215,7 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
     const order = await wooFetch("/orders", {
       method: "POST",
       body: JSON.stringify({
+        status: "processing",
         payment_method: "invoice",
         payment_method_title: "Faktura",
         set_paid: false,
@@ -240,6 +241,13 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
           {
             product_id: SUBSCRIPTION_PRODUCT_ID,
             quantity: 1,
+          },
+        ],
+        shipping_lines: [
+          {
+            method_id: "flat_rate",
+            method_title: "Frakt",
+            total: "49.00",
           },
         ],
         meta_data: [
