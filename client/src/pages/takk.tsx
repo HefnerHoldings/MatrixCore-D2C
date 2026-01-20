@@ -377,15 +377,18 @@ export default function TakkPage() {
                         <span className="text-[#1C1C1C]">{getEstimatedDelivery()}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-stone-500">Første ordinære fakturering:</span>
+                        <span className="text-stone-500">Første ordinære forsendelse:</span>
                         <span className="text-[#1C1C1C]">
                           {(() => {
                             const d = new Date();
-                            d.setMonth(d.getMonth() + 3);
+                            d.setMonth(d.getMonth() + 1);
                             return d.toLocaleDateString("nb-NO");
                           })()}
                         </span>
                       </div>
+                      <p className="text-xs text-stone-500 mt-2">
+                        Deretter sendes ny pakke hver 3. måned.
+                      </p>
                     </div>
                   </div>
                 </div>
