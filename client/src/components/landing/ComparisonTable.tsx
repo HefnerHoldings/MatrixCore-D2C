@@ -7,7 +7,7 @@ const comparisonData = [
   { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
-  { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
+  { label: "Piperin for økt opptak", royal: true, standard: false, icon: Award },
   { label: "Vitamin C/E antioksidant", royal: true, standard: "(noen)", icon: Shield },
   { label: "Mineralstøtte for hud/hår/negler", royal: "(sink, folat osv.)", standard: "(redusert)", icon: Gem },
   { label: "21 aktive virkestoffer", royal: true, standard: false, icon: FlaskConical },
