@@ -6,9 +6,9 @@ const comparisonData = [
   { label: "Betakaroten styrke", royal: "20mg (sterkest)", standard: "7-12mg", icon: Sparkles },
   { label: "Kollagen for hud", royal: true, standard: false, icon: Droplets },
   { label: "Biotin for hår & negler", royal: true, standard: false, icon: Heart },
-  { label: "21 aktive virkestoffer", royal: true, standard: false, icon: FlaskConical },
-  { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
   { label: "Kobber - normal pigmentering", royal: true, standard: false, icon: Palette },
+  { label: "Piperin for 150% økt opptak", royal: true, standard: false, icon: Award },
+  { label: "21 aktive virkestoffer", royal: true, standard: false, icon: FlaskConical },
 ];
 
 export function ComparisonTable() {
