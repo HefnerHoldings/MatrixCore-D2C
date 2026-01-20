@@ -77,7 +77,7 @@ export function ComparisonTable() {
                         <Check className="w-4 h-4 text-[#D4AF37]" />
                       </div>
                     ) : (
-                      <span className="text-[#1C1C1C] font-bold text-sm md:text-base text-center">{row.royal}</span>
+                      <span className="text-[#1C1C1C] font-bold md:text-base text-center text-[16px]">{row.royal}</span>
                     )}
                   </div>
                   
