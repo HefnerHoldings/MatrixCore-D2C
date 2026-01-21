@@ -1,144 +1,19 @@
-import { useState } from "react";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
-import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, FlaskConical, ChevronUp, ChevronDown } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, BadgeCheck, Beaker } from "lucide-react";
 import { Link } from "wouter";
-import { Button } from "@/components/ui/button";
 import heroImage from "@assets/generated_images/royal_tan_production_facility_line.png";
 import { OrderSection } from "@/components/landing/OrderSection";
-
-function ProductInfoAccordion() {
-  const [openSection, setOpenSection] = useState<string | null>(null);
-
-  const toggleSection = (section: string) => {
-    setOpenSection(openSection === section ? null : section);
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      className="mt-12 bg-white rounded-2xl border border-stone-200 overflow-hidden divide-y divide-stone-200"
-    >
-      {/* Næringsinnhold */}
-      <div>
-        <button
-          onClick={() => toggleSection('nutrition')}
-          className="w-full px-6 py-4 flex items-center justify-center gap-2 hover:bg-stone-50 transition-colors"
-        >
-          <span className="font-semibold text-stone-900">Næringsinnhold</span>
-          {openSection === 'nutrition' ? (
-            <ChevronUp className="w-5 h-5 text-[#D4AF37]" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-[#D4AF37]" />
-          )}
-        </button>
-        <AnimatePresence>
-          {openSection === 'nutrition' && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden"
-            >
-              <div className="px-6 pb-6">
-                <p className="text-sm text-stone-600 mb-4 font-medium">Innhold per daglig dose:</p>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-stone-200">
-                        <th className="text-left py-2 text-stone-500 font-medium"></th>
-                        <th className="text-right py-2 text-stone-500 font-medium"></th>
-                        <th className="text-right py-2 text-stone-500 font-medium text-xs">1)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      <tr><td className="py-2 text-stone-700">Kollagen</td><td className="text-right py-2 text-stone-900">300mg</td><td className="text-right py-2 text-stone-400">/</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin C</td><td className="text-right py-2 text-stone-900">200mg</td><td className="text-right py-2 text-stone-600">250%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Kolinbitartrat</td><td className="text-right py-2 text-stone-900">83mg</td><td className="text-right py-2 text-stone-400">/</td></tr>
-                      <tr><td className="py-2 text-stone-700">Lecithin</td><td className="text-right py-2 text-stone-900">40mg</td><td className="text-right py-2 text-stone-400">/</td></tr>
-                      <tr><td className="py-2 text-stone-700">Betakaroten</td><td className="text-right py-2 text-stone-900">20mg</td><td className="text-right py-2 text-stone-400">/</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B3</td><td className="text-right py-2 text-stone-900">16mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin E</td><td className="text-right py-2 text-stone-900">12mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Sink</td><td className="text-right py-2 text-stone-900">10mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B5</td><td className="text-right py-2 text-stone-900">6mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Mangan</td><td className="text-right py-2 text-stone-900">2mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Piperin</td><td className="text-right py-2 text-stone-900">1.5mg</td><td className="text-right py-2 text-stone-400">/</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B6</td><td className="text-right py-2 text-stone-900">1,4mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B2</td><td className="text-right py-2 text-stone-900">1,4mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B1</td><td className="text-right py-2 text-stone-900">1,1mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Kobber</td><td className="text-right py-2 text-stone-900">1mg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Folsyre</td><td className="text-right py-2 text-stone-900">200µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Biotin</td><td className="text-right py-2 text-stone-900">200µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Selen</td><td className="text-right py-2 text-stone-900">100µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Jod</td><td className="text-right py-2 text-stone-900">100µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Krom</td><td className="text-right py-2 text-stone-900">40µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                      <tr><td className="py-2 text-stone-700">Vitamin B12</td><td className="text-right py-2 text-stone-900">10µg</td><td className="text-right py-2 text-stone-600">100%</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-xs text-stone-500 mt-4">1) % av daglig referanseverdi</p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Full ingrediensliste */}
-      <div>
-        <button
-          onClick={() => toggleSection('ingredients')}
-          className="w-full px-6 py-4 flex items-center justify-center gap-2 hover:bg-stone-50 transition-colors"
-        >
-          <span className="font-semibold text-stone-900">Full ingrediensliste</span>
-          {openSection === 'ingredients' ? (
-            <ChevronUp className="w-5 h-5 text-[#D4AF37]" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-[#D4AF37]" />
-          )}
-        </button>
-        <AnimatePresence>
-          {openSection === 'ingredients' && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden"
-            >
-              <div className="px-6 pb-6 space-y-4">
-                <div>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    <span className="font-medium text-stone-900">Aktive ingredienser:</span> kollagen (storfe), L-askorbinsyre (vitamin C), naturlig betakaroten, kolinbitartrat, lecithinpulver (<em>Helianthus annuus</em>), sinksitrat (sink), nikotinamid (vitamin B3), D-alfa-tokoferylsuccinatsyre (vitamin E), natriumselenitt (selen), kalsiumpantotenat (vitamin B5), mangansulfat (mangan), kobbersulfat (kobber), pyridoksinhydroklorid (vitamin B6), sort pepperekstrakt (<em>Piper nigrum</em>) (Piperin), riboflavin (vitamin B2), tiaminhydroklorid (vitamin B1), cyanocobalamin (vitamin B12), krom picolinate (krom), folsyre, D-biotin (biotin/vitamin B7), Kaliumjodid (jod).
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-stone-600 leading-relaxed">
-                    <span className="font-medium text-stone-900">Andre ingredienser:</span> Fyllstoffer (dikalsiumfosfat, mikrokrystallinsk cellulose), fargestoffer (svart gulrotjuicepulver, gurkemeieekstrakt (<em>Curcuma longa</em> L.)), klumpeforebyggende middel (kryssbundet natriumkarboksymetylcellulose, silikondioksid, magnesiumsalter av fettsyrer), overflatebehandlingsmidler (hydroksypropylmetylcellulose og glyserol).
-                  </p>
-                </div>
-                <p className="text-sm text-stone-600 font-medium">Allergener: Ingen.</p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      </motion.div>
-  );
-}
 
 export default function Teknologi() {
   return (
     <div className="min-h-screen bg-background">
       <SEOHead 
         title="Teknologien bak Royal Tan | Betakaroten.pro"
-        description="Oppdag den avanserte formuleringen bak Royal Tan. Lær om Black Carrot-ekstrakt, Gold Source betakaroten og de 21 aktive ingrediensene som gir deg en naturlig, gyllen glød."
-        keywords="betakaroten teknologi, black carrot ekstrakt, gold source betakaroten, naturlig brunfarge, royal tan ingredienser"
+        description="Oppdag den avanserte formuleringen bak Royal Tan. Lær om Black Carrot-ekstrakt, Gold Source betakaroten og bio-enhancers som maksimerer opptaket."
+        keywords="betakaroten teknologi, black carrot ekstrakt, gold source betakaroten, naturlig brunfarge, piperin opptak"
         canonicalPath="/teknologi"
       />
       
@@ -170,10 +45,10 @@ export default function Teknologi() {
                 Vitenskap & Teknologi
               </span>
               <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl mb-6">
-                Teknologien bak <span className="text-[#D4AF37]">Royal Tan</span>
+                Hvorfor <span className="text-[#D4AF37]">Royal Tan</span> virker
               </h1>
               <p className="text-xl text-stone-300 leading-relaxed max-w-2xl">
-                En unik formulering med 21 aktive ingredienser, utviklet for å gi deg en dyp, naturlig glød – helt uten sol.
+                Vitenskapen bak formuleringen – fra råstoffkvalitet til bio-enhancers som maksimerer opptak.
               </p>
             </motion.div>
           </div>
@@ -243,7 +118,7 @@ export default function Teknologi() {
                     <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
                       <span className="text-xs text-black font-bold">2</span>
                     </div>
-                    <span className="text-stone-300">Rike på antocyaniner (antioksidanter)</span>
+                    <span className="text-stone-300">Rik på antocyaniner (antioksidanter)</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
@@ -269,7 +144,7 @@ export default function Teknologi() {
           </div>
         </section>
 
-        {/* 21 Ingredients */}
+        {/* Bio-enhancers */}
         <section className="py-16 md:py-20 bg-white">
           <div className="container mx-auto px-4 max-w-4xl">
             <motion.div
@@ -279,11 +154,11 @@ export default function Teknologi() {
               className="text-center mb-12"
             >
               <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/10 flex items-center justify-center mb-6 mx-auto">
-                <FlaskConical className="w-7 h-7 text-[#D4AF37]" />
+                <Beaker className="w-7 h-7 text-[#D4AF37]" />
               </div>
-              <h2 className="font-serif text-3xl text-stone-900 mb-4">21 Aktive Ingredienser</h2>
+              <h2 className="font-serif text-3xl text-stone-900 mb-4">Bio-enhancers: Nøkkelen til opptak</h2>
               <p className="text-stone-600 max-w-2xl mx-auto">
-                Royal Tan inneholder en komplett formulering med vitaminer, mineraler og naturlige ekstrakter som jobber sammen for optimal effekt.
+                Det hjelper ikke å ta betakaroten hvis kroppen ikke klarer å absorbere det. Derfor har vi inkludert tre kraftige bio-enhancers.
               </p>
             </motion.div>
 
@@ -295,13 +170,14 @@ export default function Teknologi() {
                 transition={{ delay: 0 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Pigmentering & Glød</h3>
-                <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Betakaroten (20 mg)</li>
-                  <li>• Svart gulrotjuicepulver</li>
-                  <li>• Kobber (1 mg)</li>
-                  <li>• Piperin (1.5 mg)</li>
-                </ul>
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
+                  <Zap className="w-5 h-5 text-black" />
+                </div>
+                <h3 className="font-semibold text-stone-900 mb-2">Piperin</h3>
+                <p className="text-sm text-stone-600 mb-3">Fra sort pepper (<em>Piper nigrum</em>)</p>
+                <p className="text-sm text-stone-600">
+                  Studier viser at piperin kan øke opptaket av betakaroten med opptil 150-200%. Det fungerer ved å hemme enzymer som normalt bryter ned næringsstoffer før de absorberes.
+                </p>
               </motion.div>
 
               <motion.div
@@ -311,13 +187,14 @@ export default function Teknologi() {
                 transition={{ delay: 0.1 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Hud, Hår & Negler</h3>
-                <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Kollagen (300 mg)</li>
-                  <li>• Biotin (200 µg)</li>
-                  <li>• Sink (10 mg)</li>
-                  <li>• Vitamin C (200 mg)</li>
-                </ul>
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
+                  <FlaskRound className="w-5 h-5 text-black" />
+                </div>
+                <h3 className="font-semibold text-stone-900 mb-2">Lecithin</h3>
+                <p className="text-sm text-stone-600 mb-3">Fra solsikke (<em>Helianthus annuus</em>)</p>
+                <p className="text-sm text-stone-600">
+                  Betakaroten er fettløselig. Lecithin emulgerer virkestoffene og sikrer opptak i tarmen – selv om du spiser et magert måltid.
+                </p>
               </motion.div>
 
               <motion.div
@@ -327,18 +204,28 @@ export default function Teknologi() {
                 transition={{ delay: 0.2 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Vitaminer & Mineraler</h3>
-                <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Vitamin E (12 mg)</li>
-                  <li>• Selen (100 µg)</li>
-                  <li>• B-vitaminkompleks</li>
-                  <li>• Mangan (2 mg)</li>
-                </ul>
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
+                  <Sparkles className="w-5 h-5 text-black" />
+                </div>
+                <h3 className="font-semibold text-stone-900 mb-2">Kolinbitartrat</h3>
+                <p className="text-sm text-stone-600 mb-3">Essensielt næringsstoff</p>
+                <p className="text-sm text-stone-600">
+                  Støtter cellemembranene og bidrar til normal fettmetabolisme. Dette sikrer at de fettløselige vitaminene transporteres effektivt i kroppen.
+                </p>
               </motion.div>
             </div>
 
-            {/* Product Info Accordion */}
-            <ProductInfoAccordion />
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="mt-8 bg-[#1C1C1C] text-white rounded-2xl p-8 text-center"
+            >
+              <p className="text-lg font-medium mb-2">Resultatet?</p>
+              <p className="text-stone-300">
+                Du får mer effekt ut av hver milligram betakaroten sammenlignet med vanlige tilskudd uten bio-enhancers.
+              </p>
+            </motion.div>
           </div>
         </section>
 
@@ -358,30 +245,30 @@ export default function Teknologi() {
                 <div>
                   <h2 className="font-serif text-2xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
                   <p className="text-stone-600 leading-relaxed mb-6">
-                    Royal Tan produseres under strenge kvalitetskontroller ved en GMP-sertifisert fasilitet. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                    Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
                   </p>
                   <ul className="grid md:grid-cols-2 gap-4">
                     <li className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <Zap className="w-3 h-3 text-green-600" />
+                        <BadgeCheck className="w-3 h-3 text-green-600" />
                       </div>
                       <span className="text-stone-700 text-sm">GMP-sertifisert produksjon</span>
                     </li>
                     <li className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <Zap className="w-3 h-3 text-green-600" />
+                        <BadgeCheck className="w-3 h-3 text-green-600" />
                       </div>
                       <span className="text-stone-700 text-sm">EFSA-godkjente ingredienser</span>
                     </li>
                     <li className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <Zap className="w-3 h-3 text-green-600" />
+                        <Factory className="w-3 h-3 text-green-600" />
                       </div>
-                      <span className="text-stone-700 text-sm">Produsert i henhold til gjeldende EU-regelverk</span>
+                      <span className="text-stone-700 text-sm">Produsert i henhold til EU-regelverk</span>
                     </li>
                     <li className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <Zap className="w-3 h-3 text-green-600" />
+                        <BadgeCheck className="w-3 h-3 text-green-600" />
                       </div>
                       <span className="text-stone-700 text-sm">Gluten- og laktosefri</span>
                     </li>
@@ -392,9 +279,25 @@ export default function Teknologi() {
           </div>
         </section>
 
+        {/* CTA to Virkestoffer */}
+        <section className="py-16 bg-white">
+          <div className="container mx-auto px-4 max-w-4xl text-center">
+            <h2 className="font-serif text-2xl text-stone-900 mb-4">Vil du se alle ingrediensene?</h2>
+            <p className="text-stone-600 mb-6">
+              Se full oversikt over alle 21 aktive ingredienser med nøyaktige doser og vitenskapelig dokumenterte effekter.
+            </p>
+            <Link href="/virkestoffer">
+              <span data-testid="link-virkestoffer" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black font-semibold px-6 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
+                Se alle virkestoffer
+                <Sparkles className="w-4 h-4" />
+              </span>
+            </Link>
+          </div>
+        </section>
+
         <OrderSection />
       </main>
-      
+
       <Footer />
     </div>
   );

@@ -6,8 +6,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useEffect } from "react";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
-import BenefitsPage from "@/pages/benefits";
-import HowItWorksPage from "@/pages/how-it-works";
 import SupportPage from "@/pages/support";
 import HistorierPage from "@/pages/historier";
 import ArtikkelPage from "@/pages/artikkel";
@@ -22,7 +20,8 @@ import VilkarPage from "@/pages/vilkar";
 import IntegritetspolicyPage from "@/pages/integritetspolicy";
 import AngrerettReturPage from "@/pages/angrerett-retur";
 import TeknologiPage from "@/pages/teknologi";
-import IngredienserrPage from "@/pages/ingredienser";
+import VirkestofferPage from "@/pages/virkestoffer";
+import SlikFungererDetPage from "@/pages/slik-fungerer-det";
 import BestillPage from "@/pages/bestill";
 import MaksimalOpptakPage from "@/pages/maksimal-opptak";
 import TakkPage from "@/pages/takk";
@@ -39,16 +38,15 @@ function ScrollToTop() {
 
 const STATIC_ROUTES = [
   "/",
-  "/fordeler",
   "/slik-fungerer-det",
+  "/virkestoffer",
+  "/teknologi",
   "/support",
   "/historier",
   "/historier/marianne",
   "/historier/lene",
   "/logos",
   "/admin",
-  "/teknologi",
-  "/ingredienser",
   "/maksimal-opptak",
   "/bestill",
   "/takk",
@@ -61,8 +59,9 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
-      <Route path="/fordeler" component={BenefitsPage} />
-      <Route path="/slik-fungerer-det" component={HowItWorksPage} />
+      <Route path="/slik-fungerer-det" component={SlikFungererDetPage} />
+      <Route path="/virkestoffer" component={VirkestofferPage} />
+      <Route path="/teknologi" component={TeknologiPage} />
       <Route path="/support" component={SupportPage} />
       <Route path="/historier" component={HistorierPage} />
       <Route path="/historier/marianne" component={CaseStudyPage} />
@@ -71,8 +70,6 @@ function Router() {
       <Route path="/kategori/:slug" component={KategoriPage} />
       <Route path="/logos" component={Logos} />
       <Route path="/admin" component={AdminDashboard} />
-      <Route path="/teknologi" component={TeknologiPage} />
-      <Route path="/ingredienser" component={IngredienserrPage} />
       <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
       <Route path="/bestill" component={BestillPage} />
       <Route path="/takk" component={TakkPage} />
