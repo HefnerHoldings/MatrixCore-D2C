@@ -54,7 +54,7 @@ export function TrustTransition() {
 
               <div className="bg-stone-50 rounded-xl p-4 border border-stone-200">
                 <p className="text-stone-600 text-sm">
-                  Etter intro: 299,-/mnd – <span className="font-medium text-stone-900">ingen binding, avslutt når som helst</span>
+                  Etter velkomsttilbud: ordinærpris 299,- for 30 dagers forbruk – <span className="font-medium text-stone-900">ingen binding, avslutt når som helst</span>
                 </p>
               </div>
             </div>
