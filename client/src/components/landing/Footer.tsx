@@ -16,9 +16,7 @@ export function Footer() {
               </h3>
               <p className="text-[10px] text-gray-500 uppercase tracking-[0.3em] mt-1">by Vita Pura</p>
             </div>
-            <p className="text-gray-400 text-sm leading-relaxed max-w-xs">
-              Norges mest potente betakarotentilskudd. 21 virkestoffer for naturlig glød, sterkere hud, hår og negler.
-            </p>
+            <p className="text-gray-400 text-sm leading-relaxed max-w-xs">Solbrun sommerglød – innenfra. En helhetlig skjønnhetsformel, ikke bare Norges mest potente betakarotentilskudd. 21 virkestoffer for naturlig glød, sterkere hud, hår og negler.</p>
             <div className="flex gap-4 pt-2">
               <a href="#" className="w-10 h-10 rounded-full bg-white/5 hover:bg-[#D4AF37]/20 flex items-center justify-center transition-colors group">
                 <Instagram size={18} className="text-gray-400 group-hover:text-[#D4AF37]" />
@@ -71,7 +69,6 @@ export function Footer() {
           </div>
         </div>
       </div>
-      
       {/* Compliance Block */}
       {productConfig.compliance.showDisclaimer && (
         <div className="border-t border-white/5 bg-[#080808]">
@@ -91,7 +88,6 @@ export function Footer() {
           </div>
         </div>
       )}
-
       {/* Bottom Bar */}
       <div className="border-t border-white/5 bg-black">
         <div className="container mx-auto px-4 py-6">
