@@ -42,9 +42,9 @@ export function ComparisonTable() {
               <div className="col-span-6 md:col-span-5 p-5 md:p-6">
                 <span className="text-stone-400 text-sm font-medium">Egenskap</span>
               </div>
-              <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-gradient-to-br from-[#D4AF37]/20 to-[#D4AF37]/5 border-x border-[#D4AF37]/20 text-center">
+              <div className="col-span-3 md:col-span-4 p-5 md:p-6 text-center" style={{ boxShadow: '0 0 0 1px rgba(212,175,55,0.18)' }}>
                 <div className="flex flex-col items-center">
-                  <span className="text-[#D4AF37] text-[10px] font-medium mb-1">⭐ Mest komplette formel</span>
+                  <span className="inline-flex items-center px-2.5 py-1 mb-2 rounded-full border border-[#D4AF37]/60 text-[#B89A3A] text-[11px] font-medium uppercase tracking-[0.07em]">⭐ Mest komplette formel</span>
                   <span className="text-white font-serif text-lg md:text-xl font-bold">Royal Tan</span>
                   <span className="text-[#D4AF37] text-[9px] uppercase tracking-widest mt-0.5">Premium</span>
                 </div>
@@ -72,7 +72,7 @@ export function ComparisonTable() {
                     <span className="text-stone-700 font-medium text-sm md:text-base">{row.label}</span>
                   </div>
                   
-                  <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#FDF6E8] border-x border-[#D4AF37]/15 flex items-center justify-center">
+                  <div className="col-span-3 md:col-span-4 p-5 md:p-6 flex items-center justify-center" style={{ boxShadow: '0 0 0 1px rgba(212,175,55,0.18)' }}>
                     {typeof row.royal === 'boolean' ? (
                       <Check className="w-6 h-6 text-[#D4AF37] stroke-[3]" />
                     ) : (
@@ -100,7 +100,7 @@ export function ComparisonTable() {
               <div className="col-span-6 md:col-span-5 p-5 md:p-6">
                 <span className="text-stone-400 text-sm">Vår anbefaling</span>
               </div>
-              <div className="col-span-3 md:col-span-4 p-5 md:p-6 bg-[#D4AF37]/20 border-x border-[#D4AF37]/30 flex items-center justify-center">
+              <div className="col-span-3 md:col-span-4 p-5 md:p-6 flex items-center justify-center" style={{ boxShadow: '0 0 0 1px rgba(212,175,55,0.18)' }}>
                 <div className="flex items-center gap-2">
                   <Award className="w-5 h-5 text-[#D4AF37]" />
                   <span className="text-white font-bold text-sm md:text-base">Best i test</span>
