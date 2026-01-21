@@ -10,7 +10,7 @@ export default function VilkarPage() {
         <div className="container mx-auto px-4 max-w-4xl">
           <h1 className="text-4xl md:text-5xl font-serif text-[#1C1C1C] mb-8">Kjøpsbetingelser</h1>
           
-          <div className="prose prose-stone max-w-none">
+          <div className="prose prose-stone max-w-none text-stone-700">
             <p className="text-lg text-stone-600 mb-8">
               Kjøpsbetingelsene gjelder for alt salg av varer fra Vita Pura AS til forbrukere ved salg fra nettbutikk. 
               Ordrebekreftelse og bestilling utgjør sammen med disse betingelser det samlede avtalegrunnlaget for handelen.
