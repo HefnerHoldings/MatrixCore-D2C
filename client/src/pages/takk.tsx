@@ -23,6 +23,10 @@ import royalBurnerImg from "@assets/RB_bottle_takk_for_kjøpet_1769027666999.png
 import alphaManImg from "@assets/image_1768787548547.png";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 import contactBgImg from "@assets/generated_images/golden_sunset_beach_paradise.png";
+import rivertyLogo from "@assets/image_1769028584732.png";
+import postenLogo from "@assets/image_1769028605413.png";
+import bringLogo from "@assets/image_1769028616263.png";
+import postnordLogo from "@assets/image_1769028622192.png";
 
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },
@@ -503,27 +507,13 @@ export default function TakkPage() {
                   Trygg Handel – Trygt Fremt
                 </h3>
                 
-                <div className="flex flex-wrap items-center justify-center gap-8 mb-6">
-                  <div className="flex items-center gap-2">
-                    <div className="bg-[#00A3E0] text-white font-bold px-3 py-1 rounded text-sm">
-                      RIVERTY
-                    </div>
-                  </div>
-                  <span className="text-stone-400 text-sm">av</span>
-                  <div className="flex items-center gap-2">
-                    <div className="bg-green-600 text-white font-bold px-3 py-1 rounded text-sm flex items-center gap-1">
-                      <ShieldCheck size={14} />
-                      postbetalt
-                    </div>
-                  </div>
-                </div>
+                <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">Vår betrodde betalingspartner Riverty Norway AS gir deg 14 dagers betalingsutsettelse med faktura. Pakken fraktes raskt og trygt med Bring, Posten eller PostNord, avhengig av hvor du befinner deg i landet. Kontakt oss om du savner en forsendelse.<br/>Ved spørsmål angående betaling og faktura, vennligst kontakt Riverty Norway AS ved å sende epost til kundeservice@riverty.no</p>
 
-                <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">Vår betrodde betalingspartner Riverty Norway AS gir deg 14 dagers betalingsutsettelse med faktura. Pakken fraktes raskt og trygt med Bring, Posten eller PostNord, avhengig av hvor du befinner deg i landet. Kontakt oss om du savner en forsendelse. Ved spørsmål angående betaling og faktura, vennligst kontakt Riverty Norway AS ved å sende epost til kundeservice@riverty.no</p>
-
-                <div className="text-center mb-6">
-                  <a href="https://riverty.no" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] hover:underline text-sm">
-                    https://riverty.no
-                  </a>
+                <div className="flex flex-wrap items-center justify-center gap-6 mb-6">
+                  <img src={rivertyLogo} alt="Riverty" className="h-6" />
+                  <img src={bringLogo} alt="Bring" className="h-6" />
+                  <img src={postenLogo} alt="Posten" className="h-6" />
+                  <img src={postnordLogo} alt="PostNord" className="h-6" />
                 </div>
                 
                 <div className="grid sm:grid-cols-3 gap-6 text-center border-t border-stone-100 pt-6">
