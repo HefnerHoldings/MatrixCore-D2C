@@ -19,7 +19,7 @@ const benefits = [
   {
     icon: Droplets,
     title: "Hudstruktur",
-    description: "Viktig for hudens struktur, elastisitet og fuktighet"
+    description: "Kollagen styrker hudens struktur, elastisitet og fuktighet"
   },
   {
     icon: Zap,
