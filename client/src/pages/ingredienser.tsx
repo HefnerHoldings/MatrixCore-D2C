@@ -251,27 +251,27 @@ export default function Ingredienser() {
 
             <div className="grid md:grid-cols-4 gap-4">
               {[
-                "Betakaroten",
-                "Black Carrot-ekstrakt",
-                "Kobber",
-                "Biotin",
-                "Sink",
-                "Vitamin E",
+                "Kollagen",
                 "Vitamin C",
-                "Vitamin A",
-                "Selen",
-                "Lykopin",
-                "Astaxantin",
-                "Lutein",
-                "Zeaxantin",
-                "Vitamin B2",
+                "Kolinbitartrat",
+                "Lecithin",
+                "Betakaroten",
                 "Vitamin B3",
-                "Vitamin B6",
-                "Folat",
-                "Jern",
+                "Vitamin E",
+                "Sink",
+                "Vitamin B5",
                 "Mangan",
+                "Piperin",
+                "Vitamin B6",
+                "Vitamin B2",
+                "Vitamin B1",
+                "Kobber",
+                "Folsyre",
+                "Biotin",
+                "Selen",
+                "Jod",
                 "Krom",
-                "Molybden"
+                "Vitamin B12"
               ].map((ingredient, idx) => (
                 <motion.div
                   key={ingredient}

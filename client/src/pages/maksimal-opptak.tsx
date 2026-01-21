@@ -93,7 +93,7 @@ export default function MaksimalOpptakPage() {
                       <Beaker className="text-[#D4AF37]" size={20} />
                     </div>
                     <div>
-                      <h3 className="font-medium text-[#1C1C1C] mb-1">15 mg Betakaroten</h3>
+                      <h3 className="font-medium text-[#1C1C1C] mb-1">20 mg Betakaroten</h3>
                       <p className="text-stone-600 text-sm">Høykonsentrert dose fra naturlige kilder for optimal effekt.</p>
                     </div>
                   </div>
