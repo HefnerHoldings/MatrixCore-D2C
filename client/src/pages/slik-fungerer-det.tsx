@@ -3,6 +3,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { SEOHead } from "@/components/SEOHead";
+import { Link } from "wouter";
 import { 
   Sun, 
   Clock, 
@@ -11,7 +12,8 @@ import {
   Info,
   Calendar,
   Droplets,
-  Sparkles
+  Sparkles,
+  Zap
 } from "lucide-react";
 import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
 
@@ -42,22 +44,22 @@ export default function SlikFungererDetPage() {
     {
       week: "Uke 1-2",
       title: "Oppstart",
-      description: "Kroppen begynner å absorbere og lagre betakaroten i underhuden. Du vil kanskje ikke se synlige endringer ennå."
+      description: "Kroppen begynner å absorbere og lagre betakaroten i underhuden. Kobber støtter oppbyggingen av melaninlagre. Du vil kanskje ikke se synlige endringer ennå, men mange merker at neglene føles sterkere."
     },
     {
       week: "Uke 3-4",
       title: "Første resultater",
-      description: "De fleste opplever en merkbar endring i hudtonen. Huden får en varmere, mer gyllen undertone."
+      description: "De fleste opplever en merkbar endring i hudtonen. Huden får en varmere, mer gyllen undertone. Mange rapporterer også om sterkere og mer glansfullt hår."
     },
     {
       week: "Uke 5-6",
       title: "Full effekt",
-      description: "Betakarotenlagrene i huden er fullt oppbygget. Du har nå en naturlig, jevn glød som varer så lenge du fortsetter."
+      description: "Betakarotenlagrene i huden er fullt oppbygget, og melaninproduksjonen er optimalisert. Du har nå en naturlig, jevn glød – og ved soleksponering blir du raskere og dypere brun."
     },
     {
       week: "Vedlikehold",
       title: "Kontinuerlig bruk",
-      description: "Fortsett med daglig dosering for å opprettholde fargen. Mange bruker Royal Tan hele året for en konstant sunn glød."
+      description: "Fortsett med daglig dosering for å opprettholde fargen, sterkere negler og glansfullt hår. Mange bruker Royal Tan hele året for en konstant sunn glød."
     }
   ];
 
@@ -131,7 +133,7 @@ export default function SlikFungererDetPage() {
                 transition={{ delay: 0.2 }}
                 className="text-lg text-gray-400 max-w-xl leading-relaxed"
               >
-                En enkel daglig rutine som gir deg naturlig glød uten sol eller solarium. Lær hvordan du får best mulig resultat.
+                En enkel daglig rutine som gir deg naturlig glød – og raskere, dypere brunfarge når du er i solen. Lær hvordan du får best mulig resultat.
               </motion.p>
             </div>
           </div>
@@ -256,6 +258,58 @@ export default function SlikFungererDetPage() {
           </div>
         </section>
 
+        {/* Sun exposure section */}
+        <section className="py-16 bg-[#1C1C1C] text-white">
+          <div className="container mx-auto px-4 max-w-4xl">
+            <div className="grid md:grid-cols-2 gap-12 items-center">
+              <div>
+                <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center mb-6">
+                  <Sun className="w-7 h-7 text-[#D4AF37]" />
+                </div>
+                <h2 className="font-serif text-3xl mb-4">Raskere og dypere brun i solen</h2>
+                <p className="text-stone-300 leading-relaxed mb-4">
+                  Når huden eksponeres for solstråler, aktiveres melaninproduksjonen. Royal Tan forsterker denne effekten: Kobber bidrar til normal hudpigmentering, mens betakaroten lagres i huden og gir en gyllen undertone.
+                </p>
+                <p className="text-stone-300 leading-relaxed">
+                  Resultatet? Du blir raskere brun, fargen blir dypere og mer jevn – og holder seg lenger. Bruk alltid solkrem for å beskytte huden.
+                </p>
+              </div>
+              <div className="bg-gradient-to-br from-[#2A2A2A] to-[#1C1C1C] rounded-2xl p-8 border border-stone-700">
+                <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
+                  <Zap className="w-5 h-5 text-[#D4AF37]" />
+                  Slik bygges melaninlagrene
+                </h3>
+                <ul className="space-y-3 text-sm">
+                  <li className="flex items-start gap-3">
+                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
+                      <span className="text-xs text-black font-bold">1</span>
+                    </div>
+                    <span className="text-stone-300">Kobber aktiverer enzymet tyrosinase</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
+                      <span className="text-xs text-black font-bold">2</span>
+                    </div>
+                    <span className="text-stone-300">Tyrosinase omdanner tyrosin til melanin</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
+                      <span className="text-xs text-black font-bold">3</span>
+                    </div>
+                    <span className="text-stone-300">Melanin lagres i huden og gir naturlig brunfarge</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
+                      <span className="text-xs text-black font-bold">4</span>
+                    </div>
+                    <span className="text-stone-300">Solstråler forsterker og aktiverer prosessen</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Tips */}
         <section className="py-16 bg-stone-50">
           <div className="container mx-auto px-4 max-w-4xl">
@@ -263,7 +317,7 @@ export default function SlikFungererDetPage() {
               <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Tips for best resultat</h2>
             </div>
 
-            <div className="grid md:grid-cols-3 gap-6">
+            <div className="grid md:grid-cols-4 gap-6">
               <div className="bg-white rounded-xl p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Droplets className="w-5 h-5 text-[#D4AF37]" />
@@ -280,12 +334,35 @@ export default function SlikFungererDetPage() {
               </div>
               <div className="bg-white rounded-xl p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
+                  <Sun className="w-5 h-5 text-[#D4AF37]" />
+                </div>
+                <h3 className="font-bold text-stone-900 mb-2">Sol forsterker</h3>
+                <p className="text-stone-600 text-sm">Soleksponering aktiverer melaninproduksjonen og gir dypere farge.</p>
+              </div>
+              <div className="bg-white rounded-xl p-6 border border-stone-200">
+                <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Sparkles className="w-5 h-5 text-[#D4AF37]" />
                 </div>
                 <h3 className="font-bold text-stone-900 mb-2">Gi det tid</h3>
                 <p className="text-stone-600 text-sm">Full effekt tar 4-6 uker. Resultatene er verdt ventetiden.</p>
               </div>
             </div>
+          </div>
+        </section>
+
+        {/* Link to Virkestoffer */}
+        <section className="py-16 bg-white">
+          <div className="container mx-auto px-4 max-w-4xl text-center">
+            <h2 className="font-serif text-2xl text-stone-900 mb-4">Mer enn bare brunfarge</h2>
+            <p className="text-stone-600 mb-6 max-w-2xl mx-auto">
+              Royal Tan inneholder hele <Link href="/virkestoffer"><span className="text-[#D4AF37] font-semibold hover:underline cursor-pointer">21 aktive virkestoffer</span></Link> for helhetlig finere hud, sterkere hår og negler. Biotin, sink og kollagen jobber sammen for synlige resultater innenfra.
+            </p>
+            <Link href="/virkestoffer">
+              <span data-testid="link-virkestoffer-cta" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black font-semibold px-6 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
+                Se alle virkestoffer
+                <Sparkles className="w-4 h-4" />
+              </span>
+            </Link>
           </div>
         </section>
 
