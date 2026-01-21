@@ -10,7 +10,7 @@ export default function IntegritetspolicyPage() {
         <div className="container mx-auto px-4 max-w-4xl">
           <h1 className="text-4xl md:text-5xl font-serif text-[#1C1C1C] mb-8">Integritetspolicyen</h1>
           
-          <div className="prose prose-stone max-w-none">
+          <div className="prose prose-stone max-w-none text-stone-700">
             <h2 className="text-2xl font-serif text-[#1C1C1C] mt-8 mb-4">Behandling av personopplysninger i Vita Pura AS</h2>
             <p className="mb-4">
               Når du er i kontakt med oss som kunde behandler Vita Pura AS personopplysninger om deg. 
