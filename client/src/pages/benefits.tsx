@@ -138,7 +138,7 @@ export default function BenefitsPage() {
               className="text-lg md:text-xl text-stone-600 max-w-2xl mx-auto mb-10 leading-relaxed"
             >
               Royal Tan™ er utviklet for deg som ikke vil velge mellom en dyp brunfarge og sunn hud. 
-              Vi har samlet <strong>12 aktive ingredienser</strong> i én kraftig tablett.
+              Vi har samlet <strong>21 aktive ingredienser</strong> i én kraftig tablett.
             </motion.p>
 
             <motion.div
@@ -157,7 +157,7 @@ export default function BenefitsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={16} className="text-[#D4AF37]" />
-                <span>100% Vegansk</span>
+                <span>Gluten- og laktosefri</span>
               </div>
             </motion.div>
           </div>

@@ -5,7 +5,7 @@ export const productConfig = {
   price: 349,
   currency: "kr",
   servingsPerContainer: 60,
-  dosageText: "2 tabletter daglig",
+  dosageText: "2 tabletter daglig, tas med mat",
   
   activeIngredients: [
     { name: "Kollagen", amount: "300 mg" },
