@@ -44,8 +44,8 @@ export function ComparisonTable() {
               </div>
               <div className="col-span-3 md:col-span-4 p-5 md:p-6 text-center" style={{ boxShadow: 'inset 1px 0 0 rgba(212,175,55,0.12), inset -1px 0 0 rgba(212,175,55,0.12)' }}>
                 <div className="flex flex-col items-center">
+                  <span className="inline-flex items-center px-2.5 py-1 mb-2 rounded-full text-[9px] uppercase tracking-widest" style={{ border: '1px solid rgba(212,175,55,0.35)', color: '#D4AF37' }}>⭐ Mest komplette formel</span>
                   <span className="text-white font-serif text-lg md:text-xl font-bold">Royal Tan</span>
-                  <span className="text-[#D4AF37] text-[9px] uppercase tracking-widest mt-0.5">⭐ Mest komplette formel</span>
                 </div>
               </div>
               <div className="col-span-3 p-5 md:p-6 text-center">
