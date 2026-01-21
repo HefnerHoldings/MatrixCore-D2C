@@ -102,7 +102,7 @@ const faqItems = [
   },
   {
     q: "Hvordan betaler jeg for produktet?",
-    a: "Vi tilbyr betaling via Klarna, kort og Vipps. Du kan velge å betale direkte eller benytte Klarnas delbetaling.",
+    a: "Faktura følger med produktet.",
   },
 ];
 
