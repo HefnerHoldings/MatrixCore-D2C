@@ -518,10 +518,7 @@ export default function TakkPage() {
                   </div>
                 </div>
 
-                <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">
-                  Royal Tan selges betryggande gjennom Riverty Norways AS per dag 14-dagers betalingsfrist med fakturatyje. Faktura hadde som og trygt være Send.
-                  Med abonnett angående rabatt og Mange, mottar regelmessig faste Royal Tan til av-4 uker og 1 måned opsi for.
-                </p>
+                <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">Vår betrodde betalingspartner Riverty Norway AS gir deg 14 dagers betalingsutsettelse med faktura. Pakken fraktes raskt og trygt med Bring, Posten eller PostNord, avhengig av hvor du befinner deg i landet. Kontakt oss om du savner en forsendelse. Ved spørsmål angående betaling og faktura, vennligst kontakt Riverty Norway AS ved å sende epost til kundeservice@riverty.no</p>
 
                 <div className="text-center mb-6">
                   <a href="https://riverty.no" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] hover:underline text-sm">
