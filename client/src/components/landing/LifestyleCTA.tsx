@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import lifestyleImage from "@assets/mira_11_kopi_1768377368456.jpg";
-import { Trophy, ShieldCheck, ArrowRight } from "lucide-react";
+import { Trophy, FlaskConical, ArrowRight, ShieldCheck } from "lucide-react";
 
 export function LifestyleCTA() {
   return (
@@ -50,8 +50,8 @@ export function LifestyleCTA() {
                    <ShieldCheck size={20} className="text-white" />
                  </div>
                  <div>
-                   <p className="text-xs text-[#D4AF37] uppercase tracking-wide font-bold">Trygt kjøp</p>
-                   <p className="text-sm font-serif text-[#1C1C1C]">100% Fornøydgaranti</p>
+                   <p className="text-xs text-[#D4AF37] uppercase tracking-wide font-bold">EU-kvalitet</p>
+                   <p className="text-sm font-serif text-[#1C1C1C]">GMP-sertifisert</p>
                  </div>
                </div>
             </div>
@@ -79,11 +79,11 @@ export function LifestyleCTA() {
               
               <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">
                 <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 shadow-lg shadow-[#D4AF37]/20">
-                  <ShieldCheck size={26} strokeWidth={1.5} className="text-white" />
+                  <FlaskConical size={26} strokeWidth={1.5} className="text-white" />
                 </div>
                 <div>
-                  <h3 className="font-serif text-xl text-[#1C1C1C] mb-1 group-hover:text-[#D4AF37] transition-colors">Risikofritt</h3>
-                  <p className="text-stone-500 leading-relaxed text-sm">Vi er så sikre på effekten at vi gir deg pengene tilbake om du ikke er 100% fornøyd.</p>
+                  <h3 className="font-serif text-xl text-[#1C1C1C] mb-1 group-hover:text-[#D4AF37] transition-colors">Vitenskapelig formulert</h3>
+                  <p className="text-stone-500 leading-relaxed text-sm">Alle 21 virkestoffer har dokumentert effekt. Nøye utvalgt basert på forskning og EFSA godkjente helsepåstander.</p>
                 </div>
               </div>
             </div>
