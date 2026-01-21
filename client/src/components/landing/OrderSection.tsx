@@ -180,7 +180,7 @@ export function OrderSection() {
                   <>
                     <div className="mb-8">
                       <h2 className="font-serif text-3xl lg:text-4xl text-white mb-2">Bestill Royal Tan™</h2>
-                      <p className="text-stone-400 mb-6">Spar penger på ditt abonnement. 14 dagers angrerett.</p>
+                      <p className="text-stone-400 mb-6"> En helhetlig skjønnhetsformel, ikke bare betakaroten - For en solbrun sommerglød, innenfra.</p>
                       
                       <ul className="space-y-3 mb-8">
                          <li className="flex items-start gap-3 text-stone-300 text-sm">
