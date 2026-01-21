@@ -193,7 +193,7 @@ export function OrderSection() {
                          </li>
                          <li className="flex items-start gap-3 text-stone-300 text-sm">
                            <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                           <span><strong className="text-white">Fri frakt:</strong> Levert rett hjem i din postkasse.</span>
+                           <span><strong className="text-white">Trygg frakt med Posten:</strong> Levert rett hjem i din postkasse.</span>
                          </li>
                       </ul>
                     </div>
