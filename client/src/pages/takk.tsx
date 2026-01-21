@@ -93,10 +93,6 @@ const faqItems = [
     a: "Sjekk søppelpost-mappen din. Hvis du ikke finner bekreftelsen, kontakt kundeservice med ditt telefonnummer så hjelper vi deg.",
   },
   {
-    q: "Jeg bestiller regelmessig flere produkter. Har jeg rett til abonnementsrabatt på alle?",
-    a: "Ja, alle produkter i abonnementet ditt får automatisk abonnementsrabatt på hver levering.",
-  },
-  {
     q: "Hvor får jeg pakken? Hvor lang tid tar leveransen? Hvordan varsles jeg om pakkelevering?",
     a: "Pakken sendes til adressen du oppga ved bestilling. Du mottar SMS og e-post med sporingsinformasjon når pakken sendes.",
   },
