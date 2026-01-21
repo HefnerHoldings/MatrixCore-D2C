@@ -32,7 +32,8 @@ export function Footer() {
             <h4 className="text-xs font-bold text-white uppercase tracking-widest mb-6">Navigasjon</h4>
             <ul className="space-y-3 text-sm text-gray-400">
               <li><a href="/slik-fungerer-det" className="hover:text-[#D4AF37] transition-colors">Slik fungerer det</a></li>
-              <li><a href="/fordeler" className="hover:text-[#D4AF37] transition-colors">Virkestoffer</a></li>
+              <li><a href="/virkestoffer" className="hover:text-[#D4AF37] transition-colors">Virkestoffer</a></li>
+              <li><a href="/teknologi" className="hover:text-[#D4AF37] transition-colors">Teknologi</a></li>
               <li><a href="/historier" className="hover:text-[#D4AF37] transition-colors">Historier</a></li>
               <li><a href="#order-form" className="hover:text-[#D4AF37] transition-colors">Bestill nå</a></li>
             </ul>

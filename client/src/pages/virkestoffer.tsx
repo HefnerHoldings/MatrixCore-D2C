@@ -7,8 +7,12 @@ import { SEOHead } from "@/components/SEOHead";
 import { 
   FlaskConical,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  Shield,
+  CheckCircle2,
+  ArrowRight
 } from "lucide-react";
+import { Link } from "wouter";
 import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
 
 function NutritionAccordion() {
@@ -397,6 +401,62 @@ export default function VirkestofferPage() {
               <p className="text-stone-600">Alle doser og full ingrediensliste</p>
             </div>
             <NutritionAccordion />
+          </div>
+        </section>
+
+        {/* EU Quality Section */}
+        <section className="py-16 bg-white">
+          <div className="container mx-auto px-4 max-w-4xl">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="bg-gradient-to-br from-[#F9F6F0] to-[#F5F0E6] rounded-2xl p-8 md:p-12 border border-stone-200"
+            >
+              <div className="flex items-start gap-6">
+                <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
+                  <Shield className="w-7 h-7 text-black" />
+                </div>
+                <div>
+                  <h2 className="font-serif text-2xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
+                  <p className="text-stone-600 leading-relaxed mb-6">
+                    Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                  </p>
+                  <ul className="grid md:grid-cols-2 gap-4 mb-6">
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
+                        <CheckCircle2 className="w-3 h-3 text-green-600" />
+                      </div>
+                      <span className="text-stone-700 text-sm">GMP-sertifisert produksjon</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
+                        <CheckCircle2 className="w-3 h-3 text-green-600" />
+                      </div>
+                      <span className="text-stone-700 text-sm">EFSA-godkjente ingredienser</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
+                        <CheckCircle2 className="w-3 h-3 text-green-600" />
+                      </div>
+                      <span className="text-stone-700 text-sm">Produsert i henhold til EU-regelverk</span>
+                    </li>
+                    <li className="flex items-center gap-3">
+                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
+                        <CheckCircle2 className="w-3 h-3 text-green-600" />
+                      </div>
+                      <span className="text-stone-700 text-sm">Gluten- og laktosefri</span>
+                    </li>
+                  </ul>
+                  <Link href="/teknologi">
+                    <span data-testid="link-teknologi" className="inline-flex items-center gap-2 text-[#D4AF37] font-semibold hover:underline cursor-pointer">
+                      Les mer om teknologien bak Royal Tan
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
+                  </Link>
+                </div>
+              </div>
+            </motion.div>
           </div>
         </section>
 

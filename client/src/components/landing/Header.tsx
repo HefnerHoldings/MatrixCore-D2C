@@ -71,8 +71,7 @@ export function Header() {
   const navItems = [
     { label: 'Slik fungerer det', path: '/slik-fungerer-det' },
     { label: 'Virkestoffer', path: '/virkestoffer' },
-    { label: 'Teknologi', path: '/teknologi' },
-    { label: 'Historier', path: '/historier' }
+    { label: 'Support', path: '/support' }
   ];
 
   return (
