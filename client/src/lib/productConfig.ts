@@ -99,7 +99,7 @@ export const productConfig = {
     {
       name: "Camilla R.",
       rating: 5,
-      text: "Jeg har prøvd mange typer betakaroten, men Royal Tan er den første som faktisk gir en dyp brunfarge uten oransje skjær. Elsker at den også gjør huden mykere!"
+      text: "Jeg har prøvd mange typer betakaroten, men Royal Tan er den første som faktisk gir en dyp brunfarge uten oransje skjær. Elsker at den også gjør håret og neglene sterkere!"
     },
     {
       name: "Silje, Hudpleier",
