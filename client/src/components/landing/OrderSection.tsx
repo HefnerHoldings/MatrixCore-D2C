@@ -185,7 +185,7 @@ export function OrderSection() {
                       <ul className="space-y-3 mb-8">
                          <li className="flex items-start gap-3 text-stone-300 text-sm">
                            <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
-                           <span><strong className="text-white">Velkomsttilbud -40%:</strong> Første pakke til kun kr 179,- (Ord. kr 299,-)</span>
+                           <span><strong className="text-white">Velkomsttilbud -40%:</strong> 1. pakke til kun kr 179,- (Ord. kr 299,- for 30 dagers forbruk)</span>
                          </li>
                          <li className="flex items-start gap-3 text-stone-300 text-sm">
                            <div className="mt-1 bg-[#D4AF37] w-1.5 h-1.5 rounded-full shrink-0" />
