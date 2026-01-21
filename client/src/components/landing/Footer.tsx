@@ -43,10 +43,9 @@ export function Footer() {
           <div className="md:col-span-2">
             <h4 className="text-xs font-bold text-white uppercase tracking-widest mb-6">Kundeservice</h4>
             <ul className="space-y-3 text-sm text-gray-400">
-              <li><a href="/kundeservice" className="hover:text-[#D4AF37] transition-colors">Support</a></li>
-              <li><a href="/kundeservice#faq" className="hover:text-[#D4AF37] transition-colors">FAQ</a></li>
-              <li><a href="#" className="hover:text-[#D4AF37] transition-colors">Frakt & Levering</a></li>
-              <li><a href="#" className="hover:text-[#D4AF37] transition-colors">Retur & Angrerett</a></li>
+              <li><a href="/support" className="hover:text-[#D4AF37] transition-colors">Support</a></li>
+              <li><a href="/support#faq" className="hover:text-[#D4AF37] transition-colors">FAQ</a></li>
+              <li><a href="/support#retur" className="hover:text-[#D4AF37] transition-colors">Retur & Angrerett</a></li>
             </ul>
           </div>
           
