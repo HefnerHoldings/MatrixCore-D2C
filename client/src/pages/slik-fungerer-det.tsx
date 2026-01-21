@@ -270,9 +270,14 @@ export default function SlikFungererDetPage() {
                 <p className="text-stone-300 leading-relaxed mb-4">
                   Når huden eksponeres for solstråler, aktiveres melaninproduksjonen. Royal Tan forsterker denne effekten: Kobber bidrar til normal hudpigmentering, mens betakaroten lagres i huden og gir en gyllen undertone.
                 </p>
-                <p className="text-stone-300 leading-relaxed">
+                <p className="text-stone-300 leading-relaxed mb-4">
                   Resultatet? Du blir raskere brun, fargen blir dypere og mer jevn – og holder seg lenger. Bruk alltid solkrem for å beskytte huden.
                 </p>
+                <Link href="/teknologi">
+                  <span data-testid="link-teknologi-science" className="inline-flex items-center gap-2 text-[#D4AF37] text-sm font-medium hover:underline cursor-pointer">
+                    Les mer om vitenskapen bak Royal Tan →
+                  </span>
+                </Link>
               </div>
               <div className="bg-gradient-to-br from-[#2A2A2A] to-[#1C1C1C] rounded-2xl p-8 border border-stone-700">
                 <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
