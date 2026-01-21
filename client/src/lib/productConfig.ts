@@ -71,7 +71,7 @@ export const productConfig = {
   faq: [
     {
       question: "Hvordan tar jeg Royal Tan?",
-      answer: "Anbefalt dose er 1-2 tabletter daglig. Svelges hel med et glass vann. For best opptak av de fettløselige vitaminene, anbefaler vi å ta tablettene i forbindelse med et måltid."
+      answer: "Anbefalt dose er 2 tabletter daglig, tas med mat. Svelges hel med et glass vann. Matfett øker opptaket av fettløselige vitaminer som betakaroten og vitamin E."
     },
     {
       question: "Hvor lenge før soling bør jeg starte?",
@@ -91,7 +91,7 @@ export const productConfig = {
     },
     {
       question: "Inneholder det allergener?",
-      answer: "Royal Tan er fritt for gluten, laktose, sukker og gelatin. Det er 100% vegansk og produsert under strenge kvalitetskrav."
+      answer: "Royal Tan er fritt for gluten, laktose og sukker. Produktet inneholder kollagen fra storfe. Produsert under strenge kvalitetskrav i EU-godkjent GMP-fabriek."
     },
     {
       question: "Er det trygt for gravide og ammende?",

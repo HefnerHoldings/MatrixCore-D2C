@@ -328,6 +328,63 @@ export default function HowItWorksPage() {
           </div>
         </section>
 
+        {/* Anbefalt bruk */}
+        <section className="py-20 bg-stone-50">
+          <div className="container mx-auto px-4 max-w-4xl">
+            <div className="text-center mb-12">
+              <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block">Anbefalt bruk</span>
+              <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Slik tar du Royal Tan</h2>
+            </div>
+
+            <div className="bg-white rounded-2xl p-8 md:p-10 border border-stone-200 shadow-sm">
+              <div className="grid md:grid-cols-2 gap-8">
+                <div>
+                  <h3 className="font-semibold text-stone-900 mb-4 flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-full bg-[#D4AF37] flex items-center justify-center">
+                      <span className="text-sm text-black font-bold">2</span>
+                    </div>
+                    Daglig dose
+                  </h3>
+                  <p className="text-stone-600 leading-relaxed mb-4">
+                    Anbefalt daglig dose: <strong>2 tabletter</strong>. Tas med mat for best opptak av fettløselige vitaminer som betakaroten og vitamin E.
+                  </p>
+                  <p className="text-stone-600 leading-relaxed">
+                    Boksen inneholder 60 tabletter som tilsvarer en måneds forbruk. Anbefalt daglig dose bør ikke overskrides.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold text-stone-900 mb-4 flex items-center gap-2">
+                    <Info size={18} className="text-[#D4AF37]" />
+                    Viktig informasjon
+                  </h3>
+                  <ul className="text-stone-600 text-sm leading-relaxed space-y-2">
+                    <li className="flex items-start gap-2">
+                      <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />
+                      <span>Kosttilskudd erstatter ikke et variert og balansert kosthold</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />
+                      <span>Ikke anbefalt for gravide eller ammende uten legesamtale</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />
+                      <span>Kontakt lege hvis du bruker medisiner</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />
+                      <span>Ikke beregnet for personer under 18 år</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <CheckCircle2 size={16} className="text-green-600 mt-0.5 shrink-0" />
+                      <span>Oppbevares kjølig og tørt, utilgjengelig for barn</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* FAQ */}
         <section className="py-24 bg-white" id="faq">
           <div className="container mx-auto px-4 max-w-4xl">

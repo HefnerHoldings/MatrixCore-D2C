@@ -128,41 +128,7 @@ function ProductInfoAccordion() {
         </AnimatePresence>
       </div>
 
-      {/* Anbefalt bruk */}
-      <div>
-        <button
-          onClick={() => toggleSection('usage')}
-          className="w-full px-6 py-4 flex items-center justify-center gap-2 hover:bg-stone-50 transition-colors"
-        >
-          <span className="font-semibold text-stone-900">Anbefalt bruk</span>
-          {openSection === 'usage' ? (
-            <ChevronUp className="w-5 h-5 text-[#D4AF37]" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-[#D4AF37]" />
-          )}
-        </button>
-        <AnimatePresence>
-          {openSection === 'usage' && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden"
-            >
-              <div className="px-6 pb-6 space-y-4">
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Anbefalt daglig dose: 2 tabletter. Tas med mat. Anbefalt daglig dose bør ikke overskrides. Boksen inneholder 60 tabletter som tilsvarer en måneds forbruk.
-                </p>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Kosttilskudd skal ikke brukes som en erstatning for et variert og balansert kosthold og en sunn livsstil. Ikke anbefalt for bruk av gravide eller ammende kvinner. Hvis du tar noen medisiner, ta kontakt med lege før bruk. Avslutt bruken og kontakt lege hvis bivirkninger oppstår. Ikke beregnet for bruk av personer under 18 år. Oppbevares på et kjølig og tørt sted, som er utilgjengelig for barn.
-                </p>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </motion.div>
+      </motion.div>
   );
 }
 
