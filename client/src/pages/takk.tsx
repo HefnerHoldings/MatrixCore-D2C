@@ -532,7 +532,7 @@ export default function TakkPage() {
                       <ShieldCheck size={24} className="text-[#D4AF37]" />
                     </div>
                     <p className="text-sm font-medium text-[#1C1C1C]">Trygg betaling</p>
-                    <p className="text-xs text-stone-500">Med Klarna og kort</p>
+                    <p className="text-xs text-stone-500">Med Rivertys fakturaløsning</p>
                   </div>
                   
                   <div className="flex flex-col items-center">
