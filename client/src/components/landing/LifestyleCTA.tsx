@@ -64,7 +64,7 @@ export function LifestyleCTA() {
               Oppdag hemmeligheten bak <span className="italic text-[#D4AF37]">gløden</span>
             </h2>
             
-            <p className="text-stone-600 text-lg mb-10 leading-relaxed">Over 50 tusen nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - Royal Tan er tilgjengelig for deg.</p>
+            <p className="text-stone-600 text-lg mb-10 leading-relaxed">Over 50 tusen nordmenn har allerede oppdaget effekten av Royal Tan. Enten du forbereder deg til ferie, bryllup, eller bare ønsker den daglige gløden - Royal Tan er der for deg.</p>
             
             <div className="space-y-5 mb-12">
               <div className="group flex gap-5 p-5 rounded-xl bg-white border border-stone-100 hover:border-[#D4AF37]/30 hover:shadow-lg hover:shadow-[#D4AF37]/10 transition-all duration-300">
