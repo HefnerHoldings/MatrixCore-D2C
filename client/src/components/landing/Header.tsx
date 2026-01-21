@@ -69,10 +69,10 @@ export function Header() {
   };
 
   const navItems = [
-    { label: 'Slik fungerer det', path: '/fordeler' },
-    { label: 'Virkestoffer', path: '/slik-fungerer-det' },
-    { label: 'Historier', path: '/historier' },
-    { label: 'Support', path: '/support' }
+    { label: 'Slik fungerer det', path: '/slik-fungerer-det' },
+    { label: 'Virkestoffer', path: '/virkestoffer' },
+    { label: 'Teknologi', path: '/teknologi' },
+    { label: 'Historier', path: '/historier' }
   ];
 
   return (
