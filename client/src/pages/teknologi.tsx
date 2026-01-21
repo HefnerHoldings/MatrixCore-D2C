@@ -231,7 +231,7 @@ export default function Teknologi() {
                 <div>
                   <h2 className="font-serif text-2xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
                   <p className="text-stone-600 leading-relaxed mb-6">
-                    Royal Tan produseres i EU under strenge kvalitetskontroller. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd.
+                    Royal Tan produseres under strenge kvalitetskontroller, GMP-sertifisert fasilitet og Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd.
                   </p>
                   <ul className="grid md:grid-cols-2 gap-4">
                     <li className="flex items-center gap-3">
@@ -250,7 +250,7 @@ export default function Teknologi() {
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
                         <Zap className="w-3 h-3 text-green-600" />
                       </div>
-                      <span className="text-stone-700 text-sm">100% vegansk formulering</span>
+                      <span className="text-stone-700 text-sm">Produsert i henhold til gjeldende EU-regelverk</span>
                     </li>
                     <li className="flex items-center gap-3">
                       <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
