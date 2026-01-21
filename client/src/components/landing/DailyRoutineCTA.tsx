@@ -55,7 +55,7 @@ export function DailyRoutineCTA() {
             <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-6 block">Din daglige rutine</span>
             
             <h2 className="text-3xl md:text-5xl font-serif text-stone-900 mb-6 leading-tight">
-              Én til to tabletter <br/>om dagen er nok
+              To tabletter daglig<br/>med mat
             </h2>
             
             <p className="text-stone-600 text-lg font-light leading-relaxed mb-10 max-w-md">
