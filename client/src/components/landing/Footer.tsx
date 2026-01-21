@@ -17,6 +17,14 @@ export function Footer() {
               <p className="text-[10px] text-gray-500 uppercase tracking-[0.3em] mt-1">by Vita Pura</p>
             </div>
             <p className="text-gray-400 text-sm leading-relaxed max-w-xs">Solbrun sommerglød – innenfra. En helhetlig skjønnhetsformel, ikke bare Norges mest potente betakarotentilskudd. 21 virkestoffer for naturlig glød, sterkere hud, hår og negler.</p>
+            <a 
+              href="https://royaltan.no" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-[#D4AF37] text-sm font-medium hover:text-[#E5C76B] transition-colors mt-4"
+            >
+              Bestill på royaltan.no →
+            </a>
             <div className="flex gap-4 pt-2">
               <a href="#" className="w-10 h-10 rounded-full bg-white/5 hover:bg-[#D4AF37]/20 flex items-center justify-center transition-colors group">
                 <Instagram size={18} className="text-gray-400 group-hover:text-[#D4AF37]" />
@@ -45,7 +53,7 @@ export function Footer() {
             <ul className="space-y-3 text-sm text-gray-400">
               <li><a href="/support" className="hover:text-[#D4AF37] transition-colors">Support</a></li>
               <li><a href="/support#faq" className="hover:text-[#D4AF37] transition-colors">FAQ</a></li>
-              <li><a href="/support#retur" className="hover:text-[#D4AF37] transition-colors">Retur & Angrerett</a></li>
+              <li><a href="/angrerett-retur" className="hover:text-[#D4AF37] transition-colors">Retur & Angrerett</a></li>
             </ul>
           </div>
           
