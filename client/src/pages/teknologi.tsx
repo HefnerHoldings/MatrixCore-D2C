@@ -234,7 +234,7 @@ export default function Teknologi() {
                   </thead>
                   <tbody className="divide-y divide-stone-100">
                     <tr><td className="px-6 py-2.5 text-stone-700">Kollagen</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">300 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
-                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin C</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">200 mg</td><td className="text-right px-6 py-2.5 text-[#D4AF37] font-medium">250%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin C</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">200 mg</td><td className="text-right px-6 py-2.5 text-stone-600">250%</td></tr>
                     <tr><td className="px-6 py-2.5 text-stone-700">Kolinbitartrat</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">83 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
                     <tr><td className="px-6 py-2.5 text-stone-700">Lecithin</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">40 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
                     <tr><td className="px-6 py-2.5 text-stone-700">Betakaroten</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">20 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
