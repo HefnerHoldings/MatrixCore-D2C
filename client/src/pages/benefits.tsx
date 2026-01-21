@@ -316,7 +316,7 @@ export default function BenefitsPage() {
 
                 <div className="space-y-5">
                   {[
-                    { num: "01", title: "Kun 1 tablett daglig", desc: "Glem kompliserte rutiner. En liten tablett om dagen er alt som skal til for å dekke dagsbehovet." },
+                    { num: "01", title: "2 tabletter daglig med mat", desc: "En enkel rutine er alt som skal til. Ta 2 tabletter med et måltid for optimal effekt." },
                     { num: "02", title: "Synlig effekt på 4 uker", desc: "De fleste av våre kunder rapporterer om en dypere glød og mykere hud allerede etter første måned." },
                     { num: "03", title: "Trygghet i hver pakke", desc: "Produsert under strenge kvalitetskrav i Norge. Ingen skjulte tilsetningsstoffer." }
                   ].map((item, idx) => (

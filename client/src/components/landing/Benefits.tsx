@@ -99,7 +99,7 @@ export function Benefits() {
                 <div className="space-y-4 mb-8">
                   <div className="flex items-center gap-3">
                     <Droplets className="w-5 h-5 text-[#D4AF37]" />
-                    <span className="text-stone-600">Ta 1-2 tabletter med et glass vann</span>
+                    <span className="text-stone-600">Ta 2 tabletter daglig med mat</span>
                   </div>
                   <div className="flex items-center gap-3">
                     <Check className="w-5 h-5 text-[#D4AF37]" />

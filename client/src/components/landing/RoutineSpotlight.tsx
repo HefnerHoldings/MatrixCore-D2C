@@ -39,7 +39,7 @@ export function RoutineSpotlight() {
                 </div>
                 <div>
                   <h4 className="font-serif text-stone-900 font-medium text-lg mb-1">Enkelt inntak</h4>
-                  <p className="text-sm text-stone-500 font-light">Ta 1-2 tabletter med et glass vann.</p>
+                  <p className="text-sm text-stone-500 font-light">Ta 2 tabletter daglig med mat.</p>
                 </div>
               </div>
               <div className="flex items-start gap-4">
