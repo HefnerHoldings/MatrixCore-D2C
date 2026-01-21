@@ -171,12 +171,12 @@ export default function Teknologi() {
                 transition={{ delay: 0 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Pigmentering</h3>
+                <h3 className="font-semibold text-stone-900 mb-3">Pigmentering & Glød</h3>
                 <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Betakaroten (Gold Source)</li>
-                  <li>• Black Carrot-ekstrakt</li>
-                  <li>• Kobber (melaninproduksjon)</li>
-                  <li>• Lykopin</li>
+                  <li>• Betakaroten (20 mg)</li>
+                  <li>• Svart gulrotjuicepulver</li>
+                  <li>• Kobber (1 mg)</li>
+                  <li>• Piperin (1.5 mg)</li>
                 </ul>
               </motion.div>
 
@@ -187,12 +187,12 @@ export default function Teknologi() {
                 transition={{ delay: 0.1 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Hudpleie</h3>
+                <h3 className="font-semibold text-stone-900 mb-3">Hud, Hår & Negler</h3>
                 <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Biotin (vitamin B7)</li>
-                  <li>• Sink</li>
-                  <li>• Vitamin E</li>
-                  <li>• Vitamin C</li>
+                  <li>• Kollagen (300 mg)</li>
+                  <li>• Biotin (200 µg)</li>
+                  <li>• Sink (10 mg)</li>
+                  <li>• Vitamin C (200 mg)</li>
                 </ul>
               </motion.div>
 
@@ -203,15 +203,89 @@ export default function Teknologi() {
                 transition={{ delay: 0.2 }}
                 className="bg-stone-50 rounded-xl p-6 border border-stone-200"
               >
-                <h3 className="font-semibold text-stone-900 mb-3">Antioksidanter</h3>
+                <h3 className="font-semibold text-stone-900 mb-3">Vitaminer & Mineraler</h3>
                 <ul className="text-sm text-stone-600 space-y-2">
-                  <li>• Selen</li>
-                  <li>• Astaxantin</li>
-                  <li>• Antocyaniner</li>
-                  <li>• Vitamin A</li>
+                  <li>• Vitamin E (12 mg)</li>
+                  <li>• Selen (100 µg)</li>
+                  <li>• B-vitaminkompleks</li>
+                  <li>• Mangan (2 mg)</li>
                 </ul>
               </motion.div>
             </div>
+
+            {/* Full Nutrition Table */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="mt-12 bg-white rounded-2xl border border-stone-200 overflow-hidden"
+            >
+              <div className="bg-stone-100 px-6 py-4 border-b border-stone-200">
+                <h3 className="font-semibold text-stone-900">Fullstendig næringsinnhold per daglig dose (2 tabletter)</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-stone-100">
+                      <th className="text-left px-6 py-3 text-stone-500 font-medium">Ingrediens</th>
+                      <th className="text-right px-6 py-3 text-stone-500 font-medium">Mengde</th>
+                      <th className="text-right px-6 py-3 text-stone-500 font-medium">% DRV*</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    <tr><td className="px-6 py-2.5 text-stone-700">Kollagen</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">300 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin C</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">200 mg</td><td className="text-right px-6 py-2.5 text-[#D4AF37] font-medium">250%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Kolinbitartrat</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">83 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Lecithin</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">40 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Betakaroten</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">20 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B3 (Niacin)</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">16 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin E</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">12 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Sink</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">10 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B5 (Pantotensyre)</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">6 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Mangan</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">2 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Piperin</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">1.5 mg</td><td className="text-right px-6 py-2.5 text-stone-400">–</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B6</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">1.4 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B2 (Riboflavin)</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">1.4 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B1 (Tiamin)</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">1.1 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Kobber</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">1 mg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Folsyre</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">200 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Biotin</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">200 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Selen</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">100 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Jod</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">100 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Krom</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">40 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                    <tr><td className="px-6 py-2.5 text-stone-700">Vitamin B12</td><td className="text-right px-6 py-2.5 text-stone-900 font-medium">10 µg</td><td className="text-right px-6 py-2.5 text-stone-600">100%</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div className="px-6 py-4 bg-stone-50 border-t border-stone-200">
+                <p className="text-xs text-stone-500">* DRV = Daglig referanseverdi. Anbefalt daglig dose: 2 tabletter. Tas med mat. Boksen inneholder 60 tabletter (30 dagers forbruk).</p>
+              </div>
+            </motion.div>
+
+            {/* Other Ingredients & Warnings */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="mt-8 grid md:grid-cols-2 gap-6"
+            >
+              <div className="bg-stone-50 rounded-xl p-6 border border-stone-200">
+                <h4 className="font-semibold text-stone-900 mb-3">Andre ingredienser</h4>
+                <p className="text-sm text-stone-600 leading-relaxed">
+                  Fyllstoffer (dikalsiumfosfat, mikrokrystallinsk cellulose), fargestoffer (svart gulrotjuicepulver, gurkemeieekstrakt), klumpeforebyggende middel, overflatebehandlingsmidler.
+                </p>
+                <p className="text-sm text-stone-500 mt-3 font-medium">Allergener: Ingen.</p>
+              </div>
+              <div className="bg-amber-50 rounded-xl p-6 border border-amber-200">
+                <h4 className="font-semibold text-stone-900 mb-3">Viktig informasjon</h4>
+                <ul className="text-sm text-stone-600 space-y-2">
+                  <li>• Ikke anbefalt for gravide eller ammende</li>
+                  <li>• Ikke beregnet for personer under 18 år</li>
+                  <li>• Skal ikke erstatte et variert kosthold</li>
+                  <li>• Oppbevares utilgjengelig for barn</li>
+                </ul>
+              </div>
+            </motion.div>
           </div>
         </section>
 

@@ -5,17 +5,21 @@ export const productConfig = {
   price: 349,
   currency: "kr",
   servingsPerContainer: 60,
-  dosageText: "1 tablett daglig",
+  dosageText: "2 tabletter daglig",
   
   activeIngredients: [
-    { name: "Betakaroten (Gold Source)", amount: "15 mg" },
-    { name: "Biotin", amount: "2500 µg (5000%*)" },
+    { name: "Kollagen", amount: "300 mg" },
+    { name: "Vitamin C", amount: "200 mg (250%*)" },
+    { name: "Betakaroten", amount: "20 mg" },
+    { name: "Vitamin E", amount: "12 mg (100%*)" },
     { name: "Sink", amount: "10 mg (100%*)" },
-    { name: "Kobber", amount: "1 mg (100%*)" },
-    { name: "Vitamin C", amount: "80 mg (100%*)" }
+    { name: "Biotin", amount: "200 µg (100%*)" },
+    { name: "Selen", amount: "100 µg (100%*)" },
+    { name: "Piperin", amount: "1.5 mg" },
+    { name: "Kobber", amount: "1 mg (100%*)" }
   ],
   
-  otherIngredients: "Mikrokrystallinsk cellulose, kalsiumkarbonat, betakaroten (fra Dunaliella salina), overflatebehandlingsmiddel, antiklumpemiddel.",
+  otherIngredients: "Fyllstoffer (dikalsiumfosfat, mikrokrystallinsk cellulose), fargestoffer (svart gulrotjuicepulver, gurkemeieekstrakt), klumpeforebyggende middel (kryssbundet natriumkarboksymetylcellulose, silikondioksid, magnesiumsalter av fettsyrer), overflatebehandlingsmidler (hydroksypropylmetylcellulose og glyserol).",
   
   dietaryFlags: [
     { label: "Premium Quality", icon: "Star" },
