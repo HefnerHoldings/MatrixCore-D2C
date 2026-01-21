@@ -20,9 +20,7 @@ export function FeatureSpotlight() {
             <h2 className="text-3xl md:text-5xl font-serif text-[#1C1C1C] mb-6 leading-tight">
               Royal Tan er ikke bare betakaroten.
             </h2>
-            <p className="text-stone-600 text-lg font-light leading-relaxed mb-8">
-              Det er en komplett skjønnhetsprodukt designet for perfeksjon. Den unike formuleringen er designet for å gi en dypere og mer varig glød.
-            </p>
+            <p className="text-stone-600 text-lg font-light leading-relaxed mb-8">Det er et komplett skjønnhetsprodukt designet for perfeksjon. Den unike formuleringen er utviklet for å gi en dypere og mer varig glød.</p>
             
             <Link href="/teknologi" className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit">
               <span className="uppercase tracking-widest text-xs border-b border-[#D4AF37] pb-1 group-hover:border-[#1C1C1C] transition-colors">Les mer om teknologien</span>
