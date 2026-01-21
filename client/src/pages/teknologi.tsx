@@ -4,7 +4,7 @@ import { SEOHead } from "@/components/SEOHead";
 import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, BadgeCheck, Beaker } from "lucide-react";
 import { Link } from "wouter";
-import heroImage from "@assets/generated_images/lab_scene_with_tiny_royal_tan_bottles.png";
+import heroImage from "@assets/generated_images/production_line_matte_caps_no_boxes.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
