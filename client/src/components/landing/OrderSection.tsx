@@ -379,7 +379,7 @@ export function OrderSection() {
                   </div>
                   <div className="flex items-center gap-2 text-[10px] font-bold text-stone-500 uppercase tracking-wide">
                     <ShieldCheck size={14} />
-                    <span>Trygg Betaling</span>
+                    <span>Sikker Betaling med faktura</span>
                   </div>
                 </div>
               )}
