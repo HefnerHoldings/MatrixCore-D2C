@@ -318,7 +318,7 @@ export default function BenefitsPage() {
                   {[
                     { num: "01", title: "2 tabletter daglig med mat", desc: "En enkel rutine er alt som skal til. Ta 2 tabletter med et måltid for optimal effekt." },
                     { num: "02", title: "Synlig effekt på 4 uker", desc: "De fleste av våre kunder rapporterer om en dypere glød og mykere hud allerede etter første måned." },
-                    { num: "03", title: "Trygghet i hver pakke", desc: "Produsert under strenge kvalitetskrav i Norge. Ingen skjulte tilsetningsstoffer." }
+                    { num: "03", title: "Trygghet i hver pakke", desc: "Produsert under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Gluten- og laktosefri." }
                   ].map((item, idx) => (
                     <div key={idx} className="group flex gap-5 p-4 rounded-xl bg-white/5 border border-[#D4AF37]/10 hover:border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-all duration-300">
                       <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-[#D4AF37] to-[#B8963C] flex items-center justify-center shrink-0 text-[#1C1C1C] font-bold text-sm font-mono shadow-lg shadow-[#D4AF37]/20">
