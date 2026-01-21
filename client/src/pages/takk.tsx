@@ -645,14 +645,6 @@ export default function TakkPage() {
                 <Mail size={18} />
                 support@vitapura.com
               </a>
-              <a
-                href="tel:+4712345678"
-                className="inline-flex items-center gap-2 border border-[#D4AF37] text-[#D4AF37] px-6 py-3 rounded-lg font-medium hover:bg-[#D4AF37] hover:text-black transition-colors"
-                data-testid="link-contact-phone"
-              >
-                <Phone size={18} />
-                +47 123 45 678
-              </a>
             </div>
           </div>
         </section>
