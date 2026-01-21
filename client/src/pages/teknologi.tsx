@@ -231,7 +231,7 @@ export default function Teknologi() {
                 <div>
                   <h2 className="font-serif text-2xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
                   <p className="text-stone-600 leading-relaxed mb-6">
-                    Royal Tan produseres under strenge kvalitetskontroller, GMP-sertifisert fasilitet og Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                    Royal Tan produseres under strenge kvalitetskontroller ved en GMP-sertifisert fasilitet. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
                   </p>
                   <ul className="grid md:grid-cols-2 gap-4">
                     <li className="flex items-center gap-3">
