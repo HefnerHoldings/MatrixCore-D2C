@@ -462,7 +462,7 @@ export default function TakkPage() {
                       (kryssbundet natriumkarboksymetylcellulose, silikondioksid, magnesiumsalter av fettsyrer), 
                       overflatebehandlingsmidler (hydroksypropylmetylcellulose og glyserol).
                     </p>
-                    <p><strong>Allergener:</strong> Inneholder kollagen fra storfe.</p>
+                    <p><strong>Allergener:</strong> Ingen.</p>
                   </div>
                 )}
               </div>
