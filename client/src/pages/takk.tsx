@@ -170,9 +170,7 @@ export default function TakkPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3 }}
               className="text-lg text-stone-300 max-w-2xl mx-auto mb-6"
-            >
-              Din ordre er mottatt og vil bli behandlet så raskt som mulig. Du har bestilt et produkt på abonnement, så du vil motta flere pakker hvert kvartal.
-            </motion.p>
+            >Din ordre er mottatt og vil bli behandlet så raskt som mulig. Nedenfor er en oppsummering, du får også en ordrebekreftelse på e-post med detaljer. Ta kontakt dersom noe ikke stemmer.</motion.p>
 
             <motion.div
               initial={{ opacity: 0 }}
