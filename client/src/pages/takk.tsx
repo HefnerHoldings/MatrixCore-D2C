@@ -27,6 +27,7 @@ import rivertyLogo from "@assets/image_1769028584732.png";
 import postenLogo from "@assets/image_1769028605413.png";
 import bringLogo from "@assets/image_1769028616263.png";
 import postnordLogo from "@assets/image_1769028622192.png";
+import royalTanProduct from "@assets/RT_HWO_RT_flaske_og_boks_PNG_dark_shadow_1769075208534.png";
 
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },
@@ -344,7 +345,7 @@ export default function TakkPage() {
                   <div className="space-y-3">
                     <div className="flex items-start gap-4 pb-4 border-b border-stone-100">
                       <div className="w-20 h-24 bg-[#F5F2ED] rounded-lg flex items-center justify-center flex-shrink-0 p-2">
-                        <img src="/royal-tan-bottle.png" alt="Royal Tan" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.parentElement!.innerHTML = '<div class="text-[#D4AF37] font-serif text-xs text-center">ROYAL<br/>TAN</div>'; }} />
+                        <img src={royalTanProduct} alt="Royal Tan" className="w-full h-full object-contain" />
                       </div>
                       <div className="flex-1 text-sm">
                         <p className="font-medium text-[#1C1C1C]">ROYAL TAN</p>
