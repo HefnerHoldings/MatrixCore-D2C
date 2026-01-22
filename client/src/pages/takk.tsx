@@ -450,17 +450,19 @@ export default function TakkPage() {
                 {expandedSections.ingredients && (
                   <div className="px-4 pb-4 text-sm text-stone-600 leading-relaxed">
                     <p className="mb-2">
-                      <strong>Aktive ingredienser:</strong> kollagen (storfe), L-askorbinsyre (vitamin C), 
-                      naturlig betakaroten, kolinbitartrat, lecithinpulver, sinksitrat, nikotinamid, 
-                      D-alfa-tokoferylsuccinatsyre, natriumselenitt, kalsiumpantotenat, mangansulfat, 
-                      kobbersulfat, pyridoksinhydroklorid, sort pepperekstrakt (Piperin), riboflavin, 
-                      tiaminhydroklorid, cyanocobalamin, krom picolinate, folsyre, D-biotin, Kaliumjodid.
+                      <strong>Aktive ingredienser:</strong> Kollagen (storfe), L-askorbinsyre (vitamin C), 
+                      naturlig betakaroten, kolinbitartrat, lecithinpulver, sinksitrat, nikotinamid (vitamin B3), 
+                      D-alfa-tokoferylsuccinatsyre (vitamin E), natriumselenitt, kalsiumpantotenat (vitamin B5), mangansulfat, 
+                      kobbersulfat, pyridoksinhydroklorid (vitamin B6), sort pepperekstrakt (Piperin), riboflavin (vitamin B2), 
+                      tiaminhydroklorid (vitamin B1), cyanocobalamin (vitamin B12), krom picolinate, folsyre, D-biotin, kaliumjodid.
                     </p>
                     <p className="mb-2">
-                      <strong>Andre ingredienser:</strong> Fyllstoffer, fargestoffer (svart gulrotjuicepulver, 
-                      gurkemeieekstrakt), klumpeforebyggende midler.
+                      <strong>Andre ingredienser:</strong> Fyllstoffer (dikalsiumfosfat, mikrokrystallinsk cellulose), 
+                      fargestoffer (svart gulrotjuicepulver, gurkemeieekstrakt), klumpeforebyggende middel 
+                      (kryssbundet natriumkarboksymetylcellulose, silikondioksid, magnesiumsalter av fettsyrer), 
+                      overflatebehandlingsmidler (hydroksypropylmetylcellulose og glyserol).
                     </p>
-                    <p><strong>Allergener:</strong> Ingen.</p>
+                    <p><strong>Allergener:</strong> Inneholder kollagen fra storfe.</p>
                   </div>
                 )}
               </div>
