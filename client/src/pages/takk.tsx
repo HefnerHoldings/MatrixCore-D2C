@@ -508,37 +508,11 @@ export default function TakkPage() {
                 
                 <p className="text-sm text-stone-600 text-center mb-6 max-w-2xl mx-auto">Vår betrodde betalingspartner Riverty Norway AS gir deg 14 dagers betalingsutsettelse med faktura. Pakken fraktes raskt og trygt med Bring, Posten eller PostNord, avhengig av hvor du befinner deg i landet. Kontakt oss om du savner en forsendelse.<br/>Ved spørsmål angående betaling og faktura, vennligst kontakt Riverty Norway AS ved å sende epost til kundeservice@riverty.no</p>
 
-                <div className="flex flex-wrap items-center justify-center gap-6 mb-6">
+                <div className="flex flex-wrap items-center justify-center gap-6">
                   <img src={rivertyLogo} alt="Riverty" className="h-6" />
                   <img src={bringLogo} alt="Bring" className="h-6" />
                   <img src={postenLogo} alt="Posten" className="h-6" />
                   <img src={postnordLogo} alt="PostNord" className="h-6" />
-                </div>
-                
-                <div className="grid sm:grid-cols-3 gap-6 text-center border-t border-stone-100 pt-6">
-                  <div className="flex flex-col items-center">
-                    <div className="w-12 h-12 bg-[#F5F2ED] rounded-full flex items-center justify-center mb-3">
-                      <ShieldCheck size={24} className="text-[#D4AF37]" />
-                    </div>
-                    <p className="text-sm font-medium text-[#1C1C1C]">Trygg betaling</p>
-                    <p className="text-xs text-stone-500">Med Rivertys fakturaløsning</p>
-                  </div>
-                  
-                  <div className="flex flex-col items-center">
-                    <div className="w-12 h-12 bg-[#F5F2ED] rounded-full flex items-center justify-center mb-3">
-                      <Truck size={24} className="text-[#D4AF37]" />
-                    </div>
-                    <p className="text-sm font-medium text-[#1C1C1C]">Rask levering</p>
-                    <p className="text-xs text-stone-500">3-5 virkedager</p>
-                  </div>
-                  
-                  <div className="flex flex-col items-center">
-                    <div className="w-12 h-12 bg-[#F5F2ED] rounded-full flex items-center justify-center mb-3">
-                      <Clock size={24} className="text-[#D4AF37]" />
-                    </div>
-                    <p className="text-sm font-medium text-[#1C1C1C]">Ingen bindingstid</p>
-                    <p className="text-xs text-stone-500">Avslutt når som helst</p>
-                  </div>
                 </div>
               </div>
             </div>
