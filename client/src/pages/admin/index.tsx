@@ -89,9 +89,14 @@ interface Category {
   name: string;
   slug: string;
   description: string | null;
+  content: string | null;
   parentId: string | null;
   sortOrder: number | null;
   showInNav: boolean | null;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  ogImage: string | null;
+  template: string | null;
 }
 
 interface Stats {
@@ -3756,6 +3761,76 @@ export default function AdminDashboard() {
                         Vis i navigasjon
                       </label>
                     </div>
+
+                    {editingCategory && (
+                      <>
+                        <div className="border-t border-stone-200 pt-4 mt-4">
+                          <h4 className="font-medium text-stone-700 mb-3">SEO-innstillinger</h4>
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-sm font-medium text-stone-700 mb-1">SEO-tittel</label>
+                              <Input
+                                value={editingCategory.metaTitle || ""}
+                                onChange={(e) => setEditingCategory({ ...editingCategory, metaTitle: e.target.value })}
+                                placeholder="Tilpasset tittel for søkemotorer"
+                                data-testid="input-category-meta-title"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-sm font-medium text-stone-700 mb-1">Meta-beskrivelse</label>
+                              <Textarea
+                                value={editingCategory.metaDescription || ""}
+                                onChange={(e) => setEditingCategory({ ...editingCategory, metaDescription: e.target.value })}
+                                placeholder="Beskrivelse for søkemotorer (150-160 tegn)"
+                                className="h-20"
+                                data-testid="input-category-meta-description"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-sm font-medium text-stone-700 mb-1">OG-bilde URL</label>
+                              <Input
+                                value={editingCategory.ogImage || ""}
+                                onChange={(e) => setEditingCategory({ ...editingCategory, ogImage: e.target.value })}
+                                placeholder="https://..."
+                                data-testid="input-category-og-image"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-stone-200 pt-4 mt-4">
+                          <h4 className="font-medium text-stone-700 mb-3">Mal og utseende</h4>
+                          <div>
+                            <label className="block text-sm font-medium text-stone-700 mb-1">Kategori-mal</label>
+                            <select
+                              value={editingCategory.template || "default"}
+                              onChange={(e) => setEditingCategory({ ...editingCategory, template: e.target.value })}
+                              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+                              data-testid="select-category-template"
+                            >
+                              <option value="default">Standard (rutenett)</option>
+                              <option value="list">Listevisning</option>
+                              <option value="magazine">Magasin-stil</option>
+                              <option value="cards">Kort-layout</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-stone-200 pt-4 mt-4">
+                          <h4 className="font-medium text-stone-700 mb-3">Kategori-innhold</h4>
+                          <div>
+                            <label className="block text-sm font-medium text-stone-700 mb-1">Innledning/beskrivelse (HTML)</label>
+                            <Textarea
+                              value={editingCategory.content || ""}
+                              onChange={(e) => setEditingCategory({ ...editingCategory, content: e.target.value })}
+                              placeholder="<p>Utfyllende beskrivelse av kategorien som vises øverst på kategorisiden...</p>"
+                              className="h-32 font-mono text-xs"
+                              data-testid="input-category-content"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
                     
                     <div className="flex gap-2">
                       {editingCategory ? (
@@ -3767,7 +3842,12 @@ export default function AdminDashboard() {
                                 name: editingCategory.name,
                                 slug: editingCategory.slug,
                                 parentId: editingCategory.parentId,
-                                showInNav: editingCategory.showInNav ?? true
+                                showInNav: editingCategory.showInNav ?? true,
+                                metaTitle: editingCategory.metaTitle || null,
+                                metaDescription: editingCategory.metaDescription || null,
+                                ogImage: editingCategory.ogImage || null,
+                                content: editingCategory.content || null,
+                                template: editingCategory.template || "default"
                               }
                             })}
                             disabled={!editingCategory.name.trim() || !editingCategory.slug.trim()}
