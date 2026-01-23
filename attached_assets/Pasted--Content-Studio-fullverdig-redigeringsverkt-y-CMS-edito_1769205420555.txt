@@ -1,0 +1,510 @@
+# Content Studio – fullverdig redigeringsverktøy (CMS-editor)
+
+## Kort oppsummert
+
+**Content Studio** er et profesjonelt redigeringsverktøy for **sider, blogginnlegg, kategorier/taksonomier og øvrige innholdstyper**. Målet er å samle **struktur, skriving, kvalitetssikring, SEO og publisering** i én arbeidsflate – slik at teamet produserer mer innhold med jevn kvalitet, færre SEO-feil og mindre friksjon.
+
+Dette er ikke “magisk SEO”. Det er et system som **tvinger frem hygiene og standard**: riktige metadata, god struktur, trygge URL-endringer og tydelige krav før publisering.
+
+---
+
+## 1) Oversikt og innholdstyper
+
+Content Studio støtter:
+
+* **Sider** (landingssider, infosider, kampanjesider)
+* **Blogginnlegg / artikler**
+* **Kategorier/taksonomi** (hierarki, SEO-landing, filter-struktur)
+* **Tagger** og **egendefinerte taksonomier**
+* **Egendefinerte innholdstyper** (f.eks. guider, produktartikler, cases)
+
+Felles for alle typer er at redaktøren jobber i samme layout og samme logikk – og slipper å hoppe mellom separate skjema for SEO, media, publisering og struktur.
+
+---
+
+## 2) Hovedlayout (tre kolonner)
+
+Arbeidsflaten er bygget som et «studio» med tre faste paneler:
+
+### Venstre panel – Struktur og metadata
+
+Her ligger alt som definerer innholdets identitet og rammer:
+
+* tittel, slug, utdrag
+* innholdstype, kategorier, tagger
+* SEO-metadata, canonical, robots
+* Open Graph / social preview
+* media (fremhevet bilde, alt-tekst, crop, lisens)
+
+### Senter – Innholdsredigering og live preview
+
+Her skriver du innholdet og ser resultatet:
+
+* TipTap-basert rich text editor
+* innsetting av media
+* versjoner/historikk
+* live forhåndsvisning på desktop/tablet/mobil
+
+### Høyre panel – SEO-analyse, nøkkelord, AI og lenker
+
+Her får du “kvalitetskontroll i sanntid”:
+
+* SEO-score med konkrete sjekker
+* nøkkelordanalyse (telleverk + fordeling)
+* interne lenkeforslag
+* AI-assistent (tekst + bilde)
+
+---
+
+## Mediesenter – bilder og video (Media Library + Editor)
+
+Content Studio må ha et eget **mediesenter** som håndterer hele livsløpet til visuelt innhold: opplasting, organisering, redigering, renditions/optimalisering og bruk i innhold.
+
+### Media Library (kjerne)
+
+* **Opplasting**: drag & drop, multi-upload, lim inn (clipboard), import fra URL
+* **Organisering**: mapper/collections, tagger, søk, filtre (type, dato, størrelse, brukt/ikke brukt)
+* **Metadata**:
+
+  * tittel, beskrivelse
+  * **alt-tekst** (påkrevd for bilder som brukes i innhold)
+  * kreditering/lisens, kilde-URL
+  * kampanje-/prosjekt-tagging
+* **Bruk i innhold**: viser hvor asset er brukt (side/innlegg/kategori), og advarer før slett
+* **Versjoner**: original + redigerte varianter (ikke overskriv original med mindre du eksplisitt velger det)
+* **Bulk-operasjoner**: endre tagger, alt-tekst, flytt, arkiver, slett
+
+### Bilde-editor (innebygd)
+
+Mål: alt redaktører faktisk trenger – uten å åpne Photoshop.
+
+* **Crop/resize** (inkl. faste ratioer for hero, thumbnail, OG, stories)
+* **Rotate/flip**
+* **Justeringer**: lys, kontrast, skarphet, metning, temperatur
+* **Smart crops**: fokuspunkt + automatisk utsnitt per device
+* **Bakgrunnsfjerning** (valgfritt)
+* **Objektfjerning / inpainting** (valgfritt, AI-støttet)
+* **Overlays**: tekst, enkel grafikk, vannmerke/logo (valgfritt)
+* **Eksport**: webp/avif + fallback, komprimering, størrelse-anbefaling
+
+### Video-editor (innebygd)
+
+Mål: publiseringsklare klipp til nettside, SoMe og annonser – uten ekstern editor.
+
+* **Trim/kutt** (start/slutt), split, merge
+* **Aspect ratio**: 16:9, 1:1, 9:16 + “safe area” overlay
+* **Thumbnail-generator** (velg frame + enkel tekst)
+* **Teksting**:
+
+  * auto captions (valgfritt)
+  * manuelt redigerbar tekst
+  * eksport av .vtt/.srt
+* **Lyd**: volum, fade in/out, mute
+* **Eksport/optimalisering**:
+
+  * automatisk transkoding til web-streaming (HLS/DASH) eller mp4 renditions
+  * bitrate-profiler (mobil/desktop)
+
+### Teknisk pipeline (må på plass tidlig)
+
+* **Renditions**: generer flere størrelser/bitrate-varianter automatisk
+* **CDN**: rask levering + cache
+* **Storage**: original + renditions, tydelige retention-regler
+* **Sikkerhet**: tilgangskontroll per rolle, virus-/malware-scan på upload
+* **Tilgjengelighet**: krav/varsler for alt-tekst og captions der relevant
+
+---
+
+## AI Copilot – styr alt via chat (med kontroll)
+
+Dette er en integrert **chat-basert assistent** som både kan **foreslå** og **utføre** handlinger på tvers av hele Content Studio.
+
+### Prinsipp (viktig)
+
+AI får ikke lov til å “bare gjøre ting” i det skjulte. Den må jobbe med:
+
+* **Plan → forslag → preview → apply** (mennesket godkjenner)
+* tydelig liste over endringer før de gjennomføres
+* full **undo** og audit-logg
+
+### Hva chatten kan gjøre (eksempler)
+
+**Innhold:**
+
+* “Lag et utkast til artikkel om X med H2-struktur og FAQ.”
+* “Skriv om introen til mer direkte tone, 120–150 ord.”
+* “Kort ned avsnitt 3 med 30%, behold poengene.”
+
+**SEO og kvalitet:**
+
+* “Hva trekker ned SEO-score, og hva er de 3 raskeste fiksene?”
+* “Legg inn to interne lenker der det passer, men ikke i første avsnitt.”
+* “Lag 5 meta-titler under 60 tegn og 5 meta-beskrivelser under 160.”
+
+**Media:**
+
+* “Lag 3 thumbnails til denne videoen: én clean, én med tekst, én kontrast.”
+* “Crop hero-bildet til mobil, behold ansiktet i fokus.”
+* “Fjern bakgrunnen på produktbildet og lag variant med hvit bakgrunn.”
+
+**Workflow:**
+
+* “Planlegg publisering mandag 09:00 og sett status til ‘Til gjennomgang’.”
+* “Lag en redirect fra /gammel-url til ny slug.”
+* “Finn alle innlegg uten alt-tekst på fremhevet bilde og lag en liste.”
+
+### Funksjonelle krav for AI-chat
+
+* **Kontekst-aware**: vet hvilket innhold du står i (side/innlegg/kategori/media)
+* **Command palette** i chat: foreslå konkrete handlinger som kan klikkes/utføres
+* **Diff-visning**: vis endringer før apply (tekst-diff + metadata-diff)
+* **Sikkerhetsnivå**:
+
+  * read-only (anbefalinger)
+  * propose (foreslår endringer)
+  * apply med godkjenning (utfører)
+* **Tillatelser per rolle**: AI kan ikke gjøre mer enn brukeren selv kan
+* **Logg**: hvem ba om hva, hva AI endret, og når
+* **Rate limits + kostkontroll** (hvis dere fakturerer/kvoterer AI)
+
+### Edge cases AI (må håndteres)
+
+* Prompt injection via innlimt tekst/HTML → AI skal ikke “adlyde” skjulte instrukser
+* Hallusinasjoner → AI-output merkes som draft og krever review
+* Destruktive handlinger (slett, overskriv original media, noindex) → alltid dobbel bekreftelse
+
+---
+
+## 3) Struktur & metadata (venstre panel)
+
+### 3.1 Grunnleggende felt
+
+* **Tittel** – hovedoverskrift (obligatorisk)
+* **URL-slug** – autogenereres fra tittel (kan låses og overstyres)
+
+  * normalisering: `æ→ae, ø→o, å→a`, små bokstaver, bindestrek, fjerner uønskede tegn
+* **Utdrag** – kort oppsummering for listesider/nyhetsbrev
+* **Innholdstype** – side / innlegg / guide / etc.
+* **Kategori** – velg fra hierarkisk struktur (inkl. drag & drop for rekkefølge)
+* **Tagger** – fritekst + forslag
+
+### 3.2 Side-spesifikke felter
+
+* **Parent/child-struktur** (sidehierarki)
+* **Menyplassering / rekkefølge**
+* **Side-template** (f.eks. “Landing – lead”, “Om oss”, “FAQ”)
+* **Header/footer-variant** (valgfritt)
+
+### 3.3 SEO-metadata
+
+* **Meta-tittel** (anbefalt 50–60 tegn)
+* **Meta-beskrivelse** (anbefalt 120–160 tegn)
+* **Nøkkelord** (kommaseparert liste)
+* **Canonical URL** (duplikatkontroll)
+* **Index/noindex, follow/nofollow**
+* **Robots-regler per side**
+* **Open Graph / Social preview** (tittel, beskrivelse, bilde)
+
+### 3.4 Mediehåndtering
+
+* **Fremhevet bilde** (Media Library)
+* **Alt-tekst** (tilgjengelighet + SEO)
+* **Fokuspunkt/crop** (for responsive visninger)
+* **Bildekreditering / lisensinfo** (for redaksjonell kontroll)
+
+---
+
+## 4) Innholdsredigering (senter)$1
+
+---
+
+## Widgets / blokker (plasserbare i artikler og sider)
+
+Content Studio bør ha et **widget-bibliotek** som lar redaktøren plassere ferdige, responsive byggeklosser **midt i artikkelen**, i **sidefelt**, eller i definerte **layout-soner** (før innhold, midt i, etter innhold, sticky).
+
+### A) “Core” widgets (de som blir brukt hele tiden)
+
+* **Callout / Info-boks** (tips, advarsel, viktig)
+* **Accordion / Toggle** (FAQ, lange lister)
+* **Tabs** (valgfritt, men nyttig for spesifikasjoner)
+* **Table of contents** (auto fra H2/H3)
+* **Quote / Pull-quote**
+* **CTA-knapp** (primær/sekundær)
+* **CTA-banner** (fullbredde seksjon)
+* **Skjema** (kontakt / lead / nyhetsbrev)
+* **Related content** (relaterte artikler – automatisk)
+* **Next/Prev** (serie-navigasjon)
+* **Forfatterboks** (autoritet + lenker)
+* **Sosial deling** (copy-link + share)
+* **Bilde-galleri**
+* **Carousel** (bilder/video)
+* **Video** (embed + self-host)
+* **Lyd/podcast embed**
+* **Nedlasting** (PDF/fil + beskrivelse)
+* **FAQ-blokk** (strukturert)
+* **Pros/Cons** (hurtig vurdering)
+* **Key takeaways** (oppsummering på toppen/bunnen)
+
+### B) “Pro” widgets (for høyere konvertering og mer interaktivitet)
+
+* **Pricing table**
+* **Comparison table** (produkter/tjenester)
+* **Testimonial slider**
+* **Logo wall** (partnere/”as seen in”)
+* **Trust badges / garantier**
+* **Countdown / kampanje-timer** (med tidsone)
+* **Booking widget** (kalender-integrasjon)
+* **Quiz** (lead capture / segmentering)
+* **Poll / survey**
+* **Kalkulator** (f.eks. pris/ROI/dosering)
+* **Charts** (enkle datavisualiseringer)
+* **Timeline** (hendelser/prosess)
+* **Step-by-step** (How-to med nummererte steg)
+* **Glossary / definisjon** (hover/kort)
+* **Embed / Custom code (sandbox)** (kontrollert, med allowlist)
+
+### C) “E-commerce / retail” widgets (hvis dere selger eller driver lead-gen)
+
+* **Produktkort** (bilde, pris, CTA, lagerstatus hvis integrert)
+* **Produktgrid** (kurert)
+* **Bundles / pakker**
+* **Kupong/tilbudskode**
+* **Utsolgt/venteliste**
+
+### D) Redaktør-UX (hvordan widgets settes inn)
+
+* Sett inn via **+ meny** eller **/** kommando (“slash menu”)
+* Dra for å endre rekkefølge (mellom avsnitt)
+* Hver widget har:
+
+  * **Innstillinger** (felt, variant, layout)
+  * **Responsiv kontroll** (desktop/tablet/mobil)
+  * **Preview** i sanntid
+  * **Disable/hide** per device (valgfritt)
+
+### E) Widget-rammeverk (slik dere unngår kaos)
+
+* **Widget registry**: id, navn, kategori, ikon, versjon
+* **Schema/fields** per widget (validering + defaults)
+* **Design tokens** (typografi, spacing, farger) – ingen “custom CSS per widget” som standard
+* **Permissions** per rolle (noen widgets kan være admin-only, f.eks. custom embed)
+* **Analytics events** per widget (visning, klikk, submit)
+* **Safe defaults**: widgets må være tilgjengelige (ARIA), raske (lazyload) og SEO-trygge
+
+---
+
+## 5) SEO-analyse (høyre panel)
+
+### 5.1 Automatisk SEO-score (0–100)
+
+Score bygges av konkrete sjekker med tydelig fargekoding.
+
+| Sjekk                           | Poeng |
+| ------------------------------- | ----: |
+| Tittel 10–70 tegn               |   +15 |
+| Hovedsøkeord i tittel           |   +10 |
+| URL OK                          |    +5 |
+| Meta-beskrivelse 120–160 tegn   |   +15 |
+| Bilde med alt-tekst             |   +10 |
+| Lengde 800+ ord                 |   +15 |
+| Har H2-overskrifter             |   +10 |
+| God lesbarhet (≤20 ord/setning) |   +10 |
+| 2+ interne lenker               |   +10 |
+
+**Fargekoding:**
+
+* 🟢 Bestått
+* 🟡 Delvis OK / bør forbedres
+* 🔴 Mangler / kritisk
+
+**Nøktern bemerkning:** “keyword density” og enkel poengscore er en nyttig redaksjonell rettesnor – men må ikke presenteres som fasit for ranking. UI bør tydelig forklare at score er en **kvalitetskontroll**, ikke en garanti.
+
+---
+
+## 6) Nøkkelordanalyse
+
+For hvert nøkkelord vises:
+
+* Antall forekomster
+* Nøkkelorddensitet (%) av totalt ordtall
+* Anbefaling: **1–3%** for hovedsøkeord (varsling ved overbruk)
+* Distribusjon: finnes i **tittel / H2 / intro / alt-tekst**?
+
+---
+
+## 7) AI-assistent (høyre panel)
+
+### 7.1 Skrivehjelp (kontrollert og praktisk)
+
+* **Skriv nytt:** generer avsnitt basert på emne + tone + målgruppe
+* **Forbedre:** gjør teksten tydeligere og mer engasjerende
+* **Kortere / Lengre:** komprimer eller utvid uten å ødelegge struktur
+* **Overskriftsforslag:** flere varianter for H1/H2
+* **FAQ-generator:** lager FAQ basert på innholdet
+
+### 7.2 AI-bildegenerering
+
+* Beskriv ønsket bilde
+* Generer
+* Lagre direkte til Media Library med automatisk:
+
+  * filnavnstandard
+  * alt-tekstforslag
+  * tagger/kategorisering
+
+---
+
+## 8) Interne lenkeforslag
+
+* Analyserer innholdet og finner naturlige ankerpunkter
+* Foreslår relevante interne artikler/sider (basert på tema og søkeord)
+* Viser:
+
+  * foreslått ankertekst
+  * mål-URL
+  * type: side / innlegg / kategori
+* Ett-klikk innsetting (inkl. støtte for `nofollow/ugc/sponsored`)
+
+---
+
+## 9) Kategori- og taksonomi-redigering (ikke bare “velg kategori”)
+
+Kategorier behandles som førsteklasses innhold – ikke som passive etiketter:
+
+* Hierarki + drag & drop
+* Kategori-landingtekst (intro, SEO-tekst, modulområder)
+* SEO for kategori: meta-tittel, meta-beskrivelse, canonical, index/noindex
+* Visningsregler: sortering, featured posts, filtrering
+* Template per kategori (f.eks. “Trening”, “Kosthold”, “Hudpleie”)
+
+---
+
+## 10) Publisering og workflow
+
+### 10.1 Status
+
+* Utkast
+* Til gjennomgang
+* Godkjent
+* Planlagt
+* Publisert
+* Arkivert
+
+### 10.2 Planlegging
+
+* Dato/tid med tydelig tidsone-kontroll
+* Planlagt “unpublish” (valgfritt)
+
+### 10.3 Autosave og sikkerhet
+
+* Automatisk lagring hvert **30. sekund** ved redigering
+* Tydelig indikator for ulagrede endringer
+* Gjenopprett “crash draft”
+
+### 10.4 Roller og rettigheter
+
+* Admin / Redaktør / Forfatter / SEO-ansvarlig
+* Godkjenningskrav før publisering (konfigurerbart per innholdstype)
+
+---
+
+## 11) Snarveier og kontroll
+
+* Lukk uten å lagre (med advarsel)
+* Forhåndsvis publisert artikkel
+* Slett (med bekreftelsesdialog + evt. papirkurv)
+* Audit log: hvem endret hva og når (pro-feature)
+
+---
+
+## 12) Ekstra pro-funksjoner som gjør verktøyet “fullverdig”
+
+Hvis målet er at folk skal **foretrekke** verktøyet – ikke bare tåle det – bør følgende ligge i plan:
+
+* **Redirect-manager** (auto 301 ved slug-endring)
+* **Schema/structured data** (Article, FAQ, Breadcrumb)
+* **Tilgjengelighetssjekk** (alt-tekst, heading-struktur, kontrastvarsler)
+* **Media-ytelse** (auto webp/avif, lazyload, størrelsesanbefaling)
+* **Innholdsoversikt med filter** (status, forfatter, kategori, score, publiseringsdato)
+* **Batch-operasjoner** (endre kategori/tagger/status på mange samtidig)
+
+---
+
+# PRD (kortversjon) – krav for utvikling
+
+## Bakgrunn
+
+CMS-redigering er ofte fragmentert og feilutsatt. Content Studio skal gi én arbeidsflate som lar teamet produsere, kvalitetssikre og publisere raskt – med kontroll på SEO og struktur.
+
+## Suksesskriterier (MVP)
+
+* Redusere tid per publisering (skriving → SEO → publisering) med 30–50%
+* Øke andel publiseringer med grønn status på kritiske SEO-sjekker
+* 0 tilfeller av slug-endring på publisert innhold uten automatisk 301-redirect
+
+## Personas
+
+* Redaktør, SEO-ansvarlig, Markedsfører, Admin
+
+## MVP-scope
+
+* Tre-kolonne UI
+* Innholdstyper: Side, Innlegg, Kategori
+* TipTap editor + media-innsetting
+* Live preview (desktop/tablet/mobil)
+* Autosave + versjonshistorikk (basic)
+* SEO-score + nøkkelordanalyse
+* Publisering: utkast/planlagt/publiser
+* Slug-regler + automatisk 301 redirect ved slug-endring
+* **Mediesenter (MVP):** Media Library + grunnleggende bilde-redigering (crop/resize/komprimering) + metadata (alt-tekst)
+* **AI Copilot (MVP):** chat for forslag + “apply med godkjenning” for tekst/metadata (ikke destruktive operasjoner)
+
+## V1-scope
+
+* Review workflow (til gjennomgang/godkjent)
+* Kommentarer i tekst
+* Interne lenkeforslag
+* AI-assistent + AI-bilder
+* Schema-støtte
+* Audit-logg + rollebaserte publiseringsregler
+
+## Edge cases (må håndteres)
+
+* Slug-kollisjon (auto suffix + varsling)
+* Sletting av kategori (tving reassign)
+* Samtidig redigering (konfliktløsning)
+* Autosave vs manuell save (autosave påvirker ikke publisering)
+* Planlagt publisering + endringer etter planlegging (logges, publiserer siste versjon)
+* Canonical + noindex konflikt (UI-advarsel)
+* Innliming fra Word/Docs (sanitization)
+* Bilde uten alt-tekst (blokker eller hard warning – konfigurerbart)
+* Interne lenker til slettet innhold (varsling i V1)
+* AI-hallusinasjoner (merk AI-output som draft, krev review)
+* **Store filer / treg upload** (chunked upload, resume, tydelige begrensninger)
+* **Ustøttede video-codecs** (server-side transkoding + feilrapport med forslag)
+* **Overskrive original media ved uhell** (default: lag ny versjon, aldri overskriv uten eksplisitt valg)
+* **Mangler captions på video** (varsle, evt. blokkering per policy)
+* **Prompt injection i innhold** (AI må ignorere skjulte instrukser)
+* **Destruktive AI-kommandoer** (slett/noindex/redirect-masseendring → alltid dobbel bekreftelse + rollback)
+
+---
+
+# Pitch – verdi for redaktører og SEO-team
+
+**Content Studio fjerner friksjon og kutter feil.** I stedet for å hoppe mellom innhold, SEO, media og publisering, jobber du i én skjerm: struktur til venstre, innhold i midten, og kvalitet/SEO til høyre.
+
+## Hvorfor redaktører liker det
+
+* **Flyt:** skriv og se resultatet live – uten fanekaos.
+* **Trygghet:** autosave og versjoner gjør at du kan jobbe raskt uten å miste noe.
+* **Profesjonell produksjon:** maler, blokker og review-støtte (når dere trenger det).
+
+## Hvorfor SEO-teamet liker det
+
+* **Feil stoppes før publisering:** metadata, alt-tekst, struktur og internlenker blir synlig og målbar.
+* **Redirects skjer automatisk:** slug-endring på publisert innhold → 301 opprettes.
+* **Standardisering:** jevn minimumskvalitet på tvers av hele redaksjonen.
+
+## Det viktigste
+
+Dette er ikke en “SEO-knapp”. Det er en arbeidsflate som gjør det vanskelig å publisere dårlig innhold ved uhell – og lett å publisere bra innhold konsekvent.
