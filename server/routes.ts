@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA } from "./anthropic";
+import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
@@ -476,6 +476,57 @@ export async function registerRoutes(
     } catch (error: any) {
       console.error("Article improvement error:", error);
       res.status(500).json({ error: error.message || "Kunne ikke forbedre artikkel" });
+    }
+  });
+
+  app.post("/api/ai/copilot", requireAdmin, async (req, res) => {
+    try {
+      const { message, context, history, articleId } = req.body;
+      if (!message) {
+        return res.status(400).json({ error: "Melding er påkrevd" });
+      }
+      const response = await copilotChat({
+        message,
+        context: context || { title: "", content: "", excerpt: "" },
+        history: history || [],
+      });
+
+      const auditLog = await storage.createAiAuditLog({
+        articleId: articleId || null,
+        action: "copilot_chat",
+        userMessage: message,
+        aiResponse: response.response,
+        suggestionType: response.suggestion?.type || null,
+        suggestionPreview: response.suggestion?.preview || null,
+        wasApplied: false,
+        metadata: JSON.stringify({ context: { title: context?.title } }),
+      });
+
+      res.json({ ...response, auditLogId: auditLog.id });
+    } catch (error: any) {
+      console.error("Copilot chat error:", error);
+      res.status(500).json({ error: error.message || "Kunne ikke behandle forespørsel" });
+    }
+  });
+
+  app.post("/api/ai/audit-log/:id/applied", requireAdmin, async (req, res) => {
+    try {
+      await storage.markAuditLogApplied(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Mark audit log applied error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/ai/audit-logs", requireAdmin, async (req, res) => {
+    try {
+      const articleId = req.query.articleId as string | undefined;
+      const logs = await storage.getAiAuditLogs({ articleId, limit: 50 });
+      res.json(logs);
+    } catch (error: any) {
+      console.error("Get audit logs error:", error);
+      res.status(500).json({ error: error.message });
     }
   });
 

@@ -45,6 +45,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor } from "@/components/RichTextEditor";
+import { AICopilotChat } from "@/components/AICopilotChat";
 import type { Category, ArticleVersion } from "@shared/schema";
 
 interface ArticleInput {
@@ -159,6 +160,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [advancedSeoOpen, setAdvancedSeoOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [showCopilot, setShowCopilot] = useState(false);
   
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiImagePrompt, setAiImagePrompt] = useState("");
@@ -676,6 +678,17 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           >
             <Calendar size={18} className="mr-2" />
             Planlegg
+          </Button>
+
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => setShowCopilot(!showCopilot)}
+            className={`border-white/20 text-white hover:bg-white/10 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
+            data-testid="button-toggle-copilot"
+          >
+            <Sparkles size={18} className="mr-2" />
+            AI Copilot
           </Button>
           
           <Button 
@@ -1550,6 +1563,42 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* AI Copilot Panel */}
+      <AnimatePresence>
+        {showCopilot && (
+          <motion.div
+            initial={{ opacity: 0, x: 400 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 400 }}
+            transition={{ duration: 0.3 }}
+            className="fixed right-4 top-20 bottom-4 w-96 z-50"
+          >
+            <AICopilotChat
+              articleId={articleId}
+              articleTitle={title}
+              articleContent={content}
+              articleExcerpt={excerpt}
+              onApplySuggestion={(type, suggestion) => {
+                if (type === "content") {
+                  setContent((prev) => prev + "\n\n" + suggestion);
+                  toast({ title: "Forslag brukt", description: "Innholdet er lagt til." });
+                } else if (type === "title") {
+                  setTitle(suggestion);
+                  toast({ title: "Tittel oppdatert", description: "Ny tittel er satt." });
+                } else if (type === "seo") {
+                  setMetaDescription(suggestion);
+                  toast({ title: "SEO oppdatert", description: "Meta-beskrivelse er oppdatert." });
+                } else {
+                  setContent(suggestion);
+                  toast({ title: "Innhold erstattet", description: "Artikkelen er oppdatert med forbedringen." });
+                }
+              }}
+              onClose={() => setShowCopilot(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>

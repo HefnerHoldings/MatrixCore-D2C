@@ -21,7 +21,8 @@ import {
   type ContentSchedule, type InsertContentSchedule, contentSchedules,
   type ScheduleRun, type InsertScheduleRun, scheduleRuns,
   type ArticleVersion, type InsertArticleVersion, articleVersions,
-  type Redirect, type InsertRedirect, redirects
+  type Redirect, type InsertRedirect, redirects,
+  type AiAuditLog, type InsertAiAuditLog, aiAuditLogs
 } from "@shared/schema";
 
 export interface IStorage {
@@ -176,6 +177,11 @@ export interface IStorage {
   deleteRedirect(id: string): Promise<boolean>;
   incrementRedirectHitCount(id: string): Promise<void>;
   createAutoRedirect(fromPath: string, toPath: string, articleId?: string, categoryId?: string): Promise<Redirect>;
+
+  // AI Audit Logs
+  createAiAuditLog(log: InsertAiAuditLog): Promise<AiAuditLog>;
+  getAiAuditLogs(options?: { articleId?: string; limit?: number }): Promise<AiAuditLog[]>;
+  markAuditLogApplied(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1100,6 +1106,28 @@ export class DatabaseStorage implements IStorage {
       createdBy: 'auto'
     }).returning();
     return newRedirect;
+  }
+
+  // AI Audit Logs
+  async createAiAuditLog(log: InsertAiAuditLog): Promise<AiAuditLog> {
+    const [created] = await db.insert(aiAuditLogs).values(log).returning();
+    return created;
+  }
+
+  async getAiAuditLogs(options?: { articleId?: string; limit?: number }): Promise<AiAuditLog[]> {
+    let query = db.select().from(aiAuditLogs);
+    
+    if (options?.articleId) {
+      query = query.where(eq(aiAuditLogs.articleId, options.articleId)) as typeof query;
+    }
+    
+    return query.orderBy(desc(aiAuditLogs.createdAt)).limit(options?.limit || 50);
+  }
+
+  async markAuditLogApplied(id: string): Promise<void> {
+    await db.update(aiAuditLogs)
+      .set({ wasApplied: true })
+      .where(eq(aiAuditLogs.id, id));
   }
 }
 

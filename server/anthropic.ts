@@ -183,3 +183,85 @@ Returner kun JSON (ingen markdown):
 
   return JSON.parse(jsonMatch[0]) as ArticleCTA;
 }
+
+export interface CopilotRequest {
+  message: string;
+  context: {
+    title: string;
+    content: string;
+    excerpt: string;
+  };
+  history?: Array<{ role: string; content: string }>;
+}
+
+export interface CopilotResponse {
+  response: string;
+  suggestion?: {
+    type: "content" | "title" | "seo" | "improvement";
+    preview: string;
+  };
+}
+
+export async function copilotChat(request: CopilotRequest): Promise<CopilotResponse> {
+  const systemPrompt = `Du er en ekspert skriveassistent for Royal Tan, et norsk betakaroten-kosttilskuddselskap. 
+Du hjelper innholdsskapere med å skrive og forbedre bloggartikler på norsk.
+
+Artikkelkontekst:
+- Tittel: ${request.context.title || "(ingen tittel)"}
+- Sammendrag: ${request.context.excerpt || "(ingen sammendrag)"}
+- Innhold (forkortet): ${request.context.content.substring(0, 2000)}${request.context.content.length > 2000 ? "..." : ""}
+
+Dine oppgaver inkluderer:
+1. Forbedre SEO (søkeord, meta-beskrivelser, overskrifter)
+2. Skrive nye avsnitt eller seksjoner
+3. Forenkle eller forbedre tekst
+4. Foreslå bedre titler og overskrifter
+5. Gi tilbakemelding på innholdet
+
+VIKTIGE RETNINGSLINJER:
+- Skriv alltid på norsk (bokmål)
+- Unngå medisinske påstander - følg EFSA-regler
+- Vær hjelpsom og konstruktiv
+- Gi konkrete, handlingsrettede forslag
+
+Når du gir et konkret forslag som kan brukes direkte, formater det som JSON i slutten av svaret:
+{"suggestion":{"type":"content|title|seo|improvement","preview":"forslaget her"}}
+
+Hvis du bare svarer på spørsmål uten et konkret forslag, inkluder ikke JSON.`;
+
+  const messages = [
+    ...(request.history || []).map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    })),
+    { role: "user" as const, content: request.message },
+  ];
+
+  const response = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    system: systemPrompt,
+    messages,
+  });
+
+  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+
+  const jsonMatch = responseText.match(/\{"suggestion":\s*\{[^}]+\}\}/);
+  let suggestion: CopilotResponse["suggestion"] | undefined;
+  let cleanResponse = responseText;
+
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]);
+      suggestion = parsed.suggestion;
+      cleanResponse = responseText.replace(jsonMatch[0], "").trim();
+    } catch {
+      // Ignorer JSON-parsefeil
+    }
+  }
+
+  return {
+    response: cleanResponse,
+    suggestion,
+  };
+}
