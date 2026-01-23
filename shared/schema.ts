@@ -517,3 +517,24 @@ export const insertRedirectSchema = createInsertSchema(redirects).omit({
 
 export type InsertRedirect = z.infer<typeof insertRedirectSchema>;
 export type Redirect = typeof redirects.$inferSelect;
+
+export const aiAuditLogs = pgTable("ai_audit_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id),
+  action: text("action").notNull(), // 'copilot_chat', 'generate_article', 'improve_article'
+  userMessage: text("user_message"),
+  aiResponse: text("ai_response"),
+  suggestionType: text("suggestion_type"), // 'content', 'title', 'seo', 'improvement'
+  suggestionPreview: text("suggestion_preview"),
+  wasApplied: boolean("was_applied").default(false),
+  metadata: text("metadata"), // JSON string for additional context
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiAuditLogSchema = createInsertSchema(aiAuditLogs).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAiAuditLog = z.infer<typeof insertAiAuditLogSchema>;
+export type AiAuditLog = typeof aiAuditLogs.$inferSelect;

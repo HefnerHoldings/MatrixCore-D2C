@@ -17,10 +17,21 @@ import {
   Image as ImageIcon,
   Undo,
   Redo,
-  Minus
+  Minus,
+  MessageSquare,
+  ListCollapse,
+  Megaphone
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
+import { 
+  CalloutExtension, 
+  AccordionExtension, 
+  CTAExtension, 
+  TOCExtension, 
+  RelatedContentExtension,
+  SlashCommandExtension 
+} from "./editor-widgets";
 
 interface RichTextEditorProps {
   content: string;
@@ -59,6 +70,12 @@ export function RichTextEditor({
       Placeholder.configure({
         placeholder,
       }),
+      CalloutExtension,
+      AccordionExtension,
+      CTAExtension,
+      TOCExtension,
+      RelatedContentExtension,
+      SlashCommandExtension,
     ],
     content,
     onUpdate: ({ editor }) => {
@@ -226,6 +243,38 @@ export function RichTextEditor({
             <ImageIcon size={16} />
           </ToolbarButton>
         )}
+
+        <div className="w-px h-6 bg-stone-200 mx-1" />
+
+        <ToolbarButton
+          onClick={() => editor.chain().focus().insertContent({
+            type: "callout",
+            attrs: { type: "info", title: "", content: "" },
+          }).run()}
+          title="Callout-boks"
+        >
+          <MessageSquare size={16} />
+        </ToolbarButton>
+
+        <ToolbarButton
+          onClick={() => editor.chain().focus().insertContent({
+            type: "accordionWidget",
+            attrs: { items: [{ title: "", content: "" }] },
+          }).run()}
+          title="Accordion (FAQ)"
+        >
+          <ListCollapse size={16} />
+        </ToolbarButton>
+
+        <ToolbarButton
+          onClick={() => editor.chain().focus().insertContent({
+            type: "ctaWidget",
+            attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" },
+          }).run()}
+          title="CTA-blokk"
+        >
+          <Megaphone size={16} />
+        </ToolbarButton>
 
         <div className="flex-1" />
 
