@@ -58,6 +58,15 @@ export const articles = pgTable("articles", {
   ctaCallToAction: text("cta_call_to_action"),
   featuredImageUrl: text("featured_image_url"),
   featuredImageAlt: text("featured_image_alt"),
+  canonicalUrl: text("canonical_url"),
+  noIndex: boolean("no_index").default(false),
+  noFollow: boolean("no_follow").default(false),
+  ogTitle: text("og_title"),
+  ogDescription: text("og_description"),
+  ogImage: text("og_image"),
+  twitterTitle: text("twitter_title"),
+  twitterDescription: text("twitter_description"),
+  twitterImage: text("twitter_image"),
 });
 
 export const insertArticleSchema = createInsertSchema(articles).omit({
