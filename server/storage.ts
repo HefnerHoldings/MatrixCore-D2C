@@ -15,6 +15,8 @@ import {
   type AiRecommendation, type InsertAiRecommendation, aiRecommendations,
   type ArticleSeoAnalysis, type InsertArticleSeoAnalysis, articleSeoAnalysis,
   type MediaAsset, type InsertMediaAsset, mediaAssets,
+  type MediaUsage, type InsertMediaUsage, mediaUsage,
+  type MediaRendition, type InsertMediaRendition, mediaRenditions,
   type StructuredData, type InsertStructuredData, structuredData,
   type ContentSchedule, type InsertContentSchedule, contentSchedules,
   type ScheduleRun, type InsertScheduleRun, scheduleRuns,
@@ -127,6 +129,17 @@ export interface IStorage {
   createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset>;
   updateMediaAsset(id: string, data: Partial<InsertMediaAsset>): Promise<MediaAsset | undefined>;
   deleteMediaAsset(id: string): Promise<boolean>;
+
+  // Media Usage Tracking
+  getMediaUsage(mediaAssetId: string): Promise<MediaUsage[]>;
+  trackMediaUsage(usage: InsertMediaUsage): Promise<MediaUsage>;
+  removeMediaUsage(mediaAssetId: string, entityId: string, entityType: string): Promise<boolean>;
+  getMediaUsedIn(entityId: string, entityType: string): Promise<MediaAsset[]>;
+
+  // Media Renditions
+  getMediaRenditions(mediaAssetId: string): Promise<MediaRendition[]>;
+  createMediaRendition(rendition: InsertMediaRendition): Promise<MediaRendition>;
+  deleteMediaRenditions(mediaAssetId: string): Promise<boolean>;
 
   // Structured Data
   getStructuredData(options?: { pageType?: string; pagePath?: string }): Promise<StructuredData[]>;
@@ -782,6 +795,76 @@ export class DatabaseStorage implements IStorage {
 
   async deleteMediaAsset(id: string): Promise<boolean> {
     await db.delete(mediaAssets).where(eq(mediaAssets.id, id));
+    return true;
+  }
+
+  // Media Usage Tracking
+  async getMediaUsage(mediaAssetId: string): Promise<MediaUsage[]> {
+    return db.select()
+      .from(mediaUsage)
+      .where(eq(mediaUsage.mediaAssetId, mediaAssetId))
+      .orderBy(desc(mediaUsage.createdAt));
+  }
+
+  async trackMediaUsage(usage: InsertMediaUsage): Promise<MediaUsage> {
+    const existing = await db.select()
+      .from(mediaUsage)
+      .where(and(
+        eq(mediaUsage.mediaAssetId, usage.mediaAssetId),
+        eq(mediaUsage.entityId, usage.entityId),
+        eq(mediaUsage.entityType, usage.entityType)
+      ));
+    
+    if (existing.length > 0) {
+      return existing[0];
+    }
+
+    const [created] = await db.insert(mediaUsage).values(usage).returning();
+    return created;
+  }
+
+  async removeMediaUsage(mediaAssetId: string, entityId: string, entityType: string): Promise<boolean> {
+    await db.delete(mediaUsage).where(
+      and(
+        eq(mediaUsage.mediaAssetId, mediaAssetId),
+        eq(mediaUsage.entityId, entityId),
+        eq(mediaUsage.entityType, entityType)
+      )
+    );
+    return true;
+  }
+
+  async getMediaUsedIn(entityId: string, entityType: string): Promise<MediaAsset[]> {
+    const usages = await db.select()
+      .from(mediaUsage)
+      .where(and(
+        eq(mediaUsage.entityId, entityId),
+        eq(mediaUsage.entityType, entityType)
+      ));
+    
+    if (usages.length === 0) return [];
+
+    const assetIds = usages.map(u => u.mediaAssetId);
+    return db.select()
+      .from(mediaAssets)
+      .where(sql`${mediaAssets.id} = ANY(${assetIds})`);
+  }
+
+  // Media Renditions
+  async getMediaRenditions(mediaAssetId: string): Promise<MediaRendition[]> {
+    return db.select()
+      .from(mediaRenditions)
+      .where(eq(mediaRenditions.mediaAssetId, mediaAssetId))
+      .orderBy(mediaRenditions.name);
+  }
+
+  async createMediaRendition(rendition: InsertMediaRendition): Promise<MediaRendition> {
+    const [created] = await db.insert(mediaRenditions).values(rendition).returning();
+    return created;
+  }
+
+  async deleteMediaRenditions(mediaAssetId: string): Promise<boolean> {
+    await db.delete(mediaRenditions).where(eq(mediaRenditions.mediaAssetId, mediaAssetId));
     return true;
   }
 
