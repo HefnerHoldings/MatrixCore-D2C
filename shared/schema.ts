@@ -22,9 +22,14 @@ export const categories = pgTable("categories", {
   name: text("name").notNull().unique(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
+  content: text("content"),
   parentId: varchar("parent_id"),
   sortOrder: integer("sort_order").default(0),
   showInNav: boolean("show_in_nav").default(true),
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  ogImage: text("og_image"),
+  template: text("template").default("default"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
