@@ -331,8 +331,35 @@ export const mediaAssets = pgTable("media_assets", {
   thumbnailPath: text("thumbnail_path"), // For videos
   tags: text("tags"), // Comma-separated tags
   aiGenerated: boolean("ai_generated").default(false),
+  focalPointX: integer("focal_point_x").default(50), // Focal point X percentage (0-100)
+  focalPointY: integer("focal_point_y").default(50), // Focal point Y percentage (0-100)
+  cropData: text("crop_data"), // JSON string with crop settings {x, y, width, height}
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Media Renditions: Different sizes/crops of original media
+export const mediaRenditions = pgTable("media_renditions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mediaAssetId: varchar("media_asset_id").references(() => mediaAssets.id, { onDelete: "cascade" }).notNull(),
+  name: text("name").notNull(), // 'thumbnail', 'medium', 'large', 'og-image'
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  size: integer("size"),
+  objectPath: text("object_path").notNull(),
+  url: text("url"),
+  format: text("format"), // 'webp', 'jpeg', 'png'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Media Usage: Track where media is used
+export const mediaUsage = pgTable("media_usage", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  mediaAssetId: varchar("media_asset_id").references(() => mediaAssets.id, { onDelete: "cascade" }).notNull(),
+  usageType: text("usage_type").notNull(), // 'article_featured', 'article_content', 'category', 'page'
+  entityId: varchar("entity_id").notNull(), // article id, category id, page id
+  entityType: text("entity_type").notNull(), // 'article', 'category', 'page'
+  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const insertMediaAssetSchema = createInsertSchema(mediaAssets).omit({
@@ -343,6 +370,20 @@ export const insertMediaAssetSchema = createInsertSchema(mediaAssets).omit({
 
 export type InsertMediaAsset = z.infer<typeof insertMediaAssetSchema>;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
+
+export const insertMediaRenditionSchema = createInsertSchema(mediaRenditions).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertMediaRendition = z.infer<typeof insertMediaRenditionSchema>;
+export type MediaRendition = typeof mediaRenditions.$inferSelect;
+
+export const insertMediaUsageSchema = createInsertSchema(mediaUsage).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertMediaUsage = z.infer<typeof insertMediaUsageSchema>;
+export type MediaUsage = typeof mediaUsage.$inferSelect;
 
 // Structured Data: JSON-LD schemas for SEO/LLM
 export const structuredData = pgTable("structured_data", {

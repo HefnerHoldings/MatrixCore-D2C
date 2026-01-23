@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
   Image as ImageIcon, 
@@ -10,7 +10,11 @@ import {
   X,
   Check,
   Edit,
-  Copy
+  Copy,
+  Target,
+  FileText,
+  Link2,
+  AlertCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +25,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import { useUpload } from "@/hooks/use-upload";
 
 interface MediaAsset {
@@ -38,6 +48,19 @@ interface MediaAsset {
   width: number | null;
   height: number | null;
   aiGenerated: boolean;
+  focalPointX: number | null;
+  focalPointY: number | null;
+  cropData: string | null;
+  createdAt: string;
+}
+
+interface MediaUsage {
+  id: string;
+  mediaAssetId: string;
+  usageType: string;
+  entityId: string;
+  entityType: string;
+  entityName?: string;
   createdAt: string;
 }
 
@@ -52,9 +75,13 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
   const [editingAsset, setEditingAsset] = useState<MediaAsset | null>(null);
   const [altText, setAltText] = useState("");
   const [title, setTitle] = useState("");
+  const [focalPointX, setFocalPointX] = useState(50);
+  const [focalPointY, setFocalPointY] = useState(50);
   const [showAiImageDialog, setShowAiImageDialog] = useState(false);
   const [aiImagePrompt, setAiImagePrompt] = useState("");
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [activeTab, setActiveTab] = useState<"info" | "focal" | "usage">("info");
+  const focalPointRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
 
   const { uploadFile, isUploading, progress } = useUpload({
@@ -75,11 +102,17 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
   });
 
   const updateAssetMutation = useMutation({
-    mutationFn: async ({ id, altText, title }: { id: string; altText: string; title: string }) => {
+    mutationFn: async ({ id, altText, title, focalPointX, focalPointY }: { 
+      id: string; 
+      altText: string; 
+      title: string;
+      focalPointX?: number;
+      focalPointY?: number;
+    }) => {
       const res = await fetch(`/api/media/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ altText, title }),
+        body: JSON.stringify({ altText, title, focalPointX, focalPointY }),
       });
       return res.json();
     },
@@ -87,6 +120,16 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
       queryClient.invalidateQueries({ queryKey: ["media-assets"] });
       setEditingAsset(null);
     },
+  });
+
+  const { data: usageData = [] } = useQuery<MediaUsage[]>({
+    queryKey: ["media-usage", editingAsset?.id],
+    queryFn: async () => {
+      if (!editingAsset) return [];
+      const res = await fetch(`/api/media/${editingAsset.id}/usage`);
+      return res.json();
+    },
+    enabled: !!editingAsset && activeTab === "usage",
   });
 
   const deleteAssetMutation = useMutation({
@@ -156,8 +199,19 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
       setEditingAsset(asset);
       setAltText(asset.altText || "");
       setTitle(asset.title || "");
+      setFocalPointX(asset.focalPointX ?? 50);
+      setFocalPointY(asset.focalPointY ?? 50);
+      setActiveTab("info");
     }
   };
+
+  const handleFocalPointClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+    setFocalPointX(Math.max(0, Math.min(100, x)));
+    setFocalPointY(Math.max(0, Math.min(100, y)));
+  }, []);
 
   const getAssetUrl = (asset: MediaAsset) => {
     if (asset.url) return asset.url;
@@ -286,8 +340,12 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
                         setEditingAsset(asset);
                         setAltText(asset.altText || "");
                         setTitle(asset.title || "");
+                        setFocalPointX(asset.focalPointX ?? 50);
+                        setFocalPointY(asset.focalPointY ?? 50);
+                        setActiveTab("info");
                       }}
                       className="p-2 bg-white rounded-full hover:bg-stone-100"
+                      data-testid={`button-edit-media-${asset.id}`}
                     >
                       <Edit size={16} />
                     </button>
@@ -312,76 +370,180 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
 
       {/* Edit Asset Dialog */}
       <Dialog open={!!editingAsset && !selectionMode} onOpenChange={() => setEditingAsset(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Rediger mediefil</DialogTitle>
           </DialogHeader>
           {editingAsset && (
-            <div className="space-y-4">
-              <div className="aspect-video bg-stone-100 rounded-lg overflow-hidden">
-                {editingAsset.type === "image" ? (
-                  <img
-                    src={getAssetUrl(editingAsset)}
-                    alt={editingAsset.altText || ""}
-                    className="w-full h-full object-contain"
-                  />
-                ) : (
-                  <video src={getAssetUrl(editingAsset)} controls className="w-full h-full" />
-                )}
-              </div>
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} className="w-full">
+              <TabsList className="grid w-full grid-cols-3 mb-4">
+                <TabsTrigger value="info" className="flex items-center gap-2">
+                  <FileText size={14} />
+                  Info
+                </TabsTrigger>
+                <TabsTrigger value="focal" className="flex items-center gap-2" disabled={editingAsset.type !== "image"}>
+                  <Target size={14} />
+                  Fokuspunkt
+                </TabsTrigger>
+                <TabsTrigger value="usage" className="flex items-center gap-2">
+                  <Link2 size={14} />
+                  Brukt i
+                </TabsTrigger>
+              </TabsList>
 
-              <div>
-                <label className="block text-sm font-medium text-stone-700 mb-2">
-                  Tittel
-                </label>
-                <Input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Bildetittel"
-                  data-testid="input-media-title"
-                />
-              </div>
+              <TabsContent value="info" className="space-y-4">
+                <div className="aspect-video bg-stone-100 rounded-lg overflow-hidden">
+                  {editingAsset.type === "image" ? (
+                    <img
+                      src={getAssetUrl(editingAsset)}
+                      alt={editingAsset.altText || ""}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <video src={getAssetUrl(editingAsset)} controls className="w-full h-full" />
+                  )}
+                </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium text-stone-700">
-                    Alt-tekst (for SEO og tilgjengelighet)
+                <div>
+                  <label className="block text-sm font-medium text-stone-700 mb-2">
+                    Tittel
                   </label>
+                  <Input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Bildetittel"
+                    data-testid="input-media-title"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-sm font-medium text-stone-700 flex items-center gap-2">
+                      Alt-tekst (for SEO og tilgjengelighet)
+                      {!altText && (
+                        <span className="inline-flex items-center gap-1 text-amber-600 text-xs">
+                          <AlertCircle size={12} />
+                          Påkrevd
+                        </span>
+                      )}
+                    </label>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => generateAltTextMutation.mutate(editingAsset.id)}
+                      disabled={generateAltTextMutation.isPending}
+                      className="gap-1 text-xs"
+                      data-testid="button-generate-alt"
+                    >
+                      <Sparkles size={12} />
+                      {generateAltTextMutation.isPending ? "Genererer..." : "AI-generer"}
+                    </Button>
+                  </div>
+                  <Textarea
+                    value={altText}
+                    onChange={(e) => setAltText(e.target.value)}
+                    placeholder="Beskrivende tekst for skjermlesere og søkemotorer"
+                    rows={3}
+                    className={!altText ? "border-amber-300 focus:border-amber-500" : ""}
+                    data-testid="input-media-alt"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 p-3 bg-stone-50 rounded-lg">
+                  <code className="flex-1 text-xs text-stone-600 truncate">
+                    {getAssetUrl(editingAsset)}
+                  </code>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => generateAltTextMutation.mutate(editingAsset.id)}
-                    disabled={generateAltTextMutation.isPending}
-                    className="gap-1 text-xs"
-                    data-testid="button-generate-alt"
+                    onClick={() => copyUrl(getAssetUrl(editingAsset))}
                   >
-                    <Sparkles size={12} />
-                    {generateAltTextMutation.isPending ? "Genererer..." : "AI-generer"}
+                    <Copy size={14} />
                   </Button>
                 </div>
-                <Textarea
-                  value={altText}
-                  onChange={(e) => setAltText(e.target.value)}
-                  placeholder="Beskrivende tekst for skjermlesere og søkemotorer"
-                  rows={3}
-                  data-testid="input-media-alt"
-                />
-              </div>
 
-              <div className="flex items-center gap-2 p-3 bg-stone-50 rounded-lg">
-                <code className="flex-1 text-xs text-stone-600 truncate">
-                  {getAssetUrl(editingAsset)}
-                </code>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => copyUrl(getAssetUrl(editingAsset))}
+                {editingAsset.width && editingAsset.height && (
+                  <div className="text-xs text-stone-500">
+                    Dimensjoner: {editingAsset.width} × {editingAsset.height}px
+                    {editingAsset.size && ` • ${(editingAsset.size / 1024).toFixed(1)} KB`}
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="focal" className="space-y-4">
+                <div className="text-sm text-stone-600 mb-2">
+                  Klikk på bildet for å sette fokuspunktet. Dette brukes for automatisk beskjæring.
+                </div>
+                <div 
+                  ref={focalPointRef}
+                  className="relative aspect-video bg-stone-100 rounded-lg overflow-hidden cursor-crosshair"
+                  onClick={handleFocalPointClick}
+                  data-testid="focal-point-editor"
                 >
-                  <Copy size={14} />
-                </Button>
-              </div>
+                  <img
+                    src={getAssetUrl(editingAsset)}
+                    alt={editingAsset.altText || ""}
+                    className="w-full h-full object-contain pointer-events-none"
+                  />
+                  <div 
+                    className="absolute w-8 h-8 -ml-4 -mt-4 rounded-full border-4 border-[#D4AF37] bg-[#D4AF37]/30 pointer-events-none shadow-lg"
+                    style={{ left: `${focalPointX}%`, top: `${focalPointY}%` }}
+                  >
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Target size={14} className="text-[#D4AF37]" />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-center gap-4 text-sm text-stone-600">
+                  <span>X: {focalPointX}%</span>
+                  <span>Y: {focalPointY}%</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => { setFocalPointX(50); setFocalPointY(50); }}
+                  >
+                    Tilbakestill
+                  </Button>
+                </div>
+              </TabsContent>
 
-              <div className="flex justify-end gap-2">
+              <TabsContent value="usage" className="space-y-4">
+                <div className="text-sm text-stone-600 mb-2">
+                  Se hvor denne mediefilen er brukt i innholdet.
+                </div>
+                {usageData.length === 0 ? (
+                  <div className="text-center py-8 text-stone-400">
+                    <Link2 size={32} className="mx-auto mb-2" />
+                    <p>Ikke brukt noe sted ennå</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {usageData.map((usage) => (
+                      <div key={usage.id} className="flex items-center justify-between p-3 bg-stone-50 rounded-lg">
+                        <div>
+                          <div className="font-medium text-sm">{usage.entityName || usage.entityId}</div>
+                          <div className="text-xs text-stone-500">
+                            {usage.entityType === 'article' ? 'Artikkel' : 
+                             usage.entityType === 'category' ? 'Kategori' : 'Side'}
+                            {' • '}
+                            {usage.usageType === 'article_featured' ? 'Fremhevet bilde' :
+                             usage.usageType === 'article_content' ? 'I innhold' :
+                             usage.usageType}
+                          </div>
+                        </div>
+                        <a 
+                          href={usage.entityType === 'article' ? `/admin?tab=articles` : '#'}
+                          className="text-xs text-[#D4AF37] hover:underline"
+                        >
+                          Vis →
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
+
+              <div className="flex justify-end gap-2 pt-4 border-t mt-4">
                 <Button variant="outline" onClick={() => setEditingAsset(null)}>
                   Avbryt
                 </Button>
@@ -390,14 +552,17 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
                     id: editingAsset.id,
                     altText,
                     title,
+                    focalPointX,
+                    focalPointY,
                   })}
+                  disabled={!altText.trim()}
                   className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
                   data-testid="button-save-media"
                 >
                   Lagre
                 </Button>
               </div>
-            </div>
+            </Tabs>
           )}
         </DialogContent>
       </Dialog>

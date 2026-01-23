@@ -300,6 +300,29 @@ export async function registerRoutes(
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
+      
+      // Track featured image usage if changed
+      if (parsed.data.featuredImage && existingArticle) {
+        // Remove old usage if featured image changed
+        if (existingArticle.featuredImage && existingArticle.featuredImage !== parsed.data.featuredImage) {
+          // Find the media asset by URL/path
+          const oldAssets = await storage.getMediaAssets({ search: existingArticle.featuredImage, limit: 1 });
+          if (oldAssets.length > 0) {
+            await storage.removeMediaUsage(oldAssets[0].id, article.id, 'article');
+          }
+        }
+        // Track new usage
+        const newAssets = await storage.getMediaAssets({ search: parsed.data.featuredImage, limit: 1 });
+        if (newAssets.length > 0) {
+          await storage.trackMediaUsage({
+            mediaAssetId: newAssets[0].id,
+            entityId: article.id,
+            entityType: 'article',
+            usageType: 'article_featured'
+          });
+        }
+      }
+      
       res.json(article);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke oppdatere artikkel" });
@@ -1152,12 +1175,29 @@ export async function registerRoutes(
 
   app.put("/api/media/:id", requireAdmin, async (req, res) => {
     try {
-      const asset = await storage.updateMediaAsset(req.params.id, req.body);
-      if (!asset) {
+      const { altText, title, focalPointX, focalPointY } = req.body;
+      
+      // Get current asset to check if it's an image
+      const currentAsset = await storage.getMediaAssetById(req.params.id);
+      if (!currentAsset) {
         return res.status(404).json({ error: "Media asset not found" });
       }
+      
+      // Validate required alt-text for images
+      if (currentAsset.type === 'image' && (!altText || !altText.trim())) {
+        return res.status(400).json({ error: "Alt-tekst er påkrevd for bilder" });
+      }
+      
+      const asset = await storage.updateMediaAsset(req.params.id, {
+        altText: altText?.trim(),
+        title: title?.trim(),
+        focalPointX: typeof focalPointX === 'number' ? focalPointX : currentAsset.focalPointX,
+        focalPointY: typeof focalPointY === 'number' ? focalPointY : currentAsset.focalPointY,
+      });
+      
       res.json(asset);
     } catch (error) {
+      console.error("Update media error:", error);
       res.status(500).json({ error: "Could not update media asset" });
     }
   });
@@ -1168,6 +1208,57 @@ export async function registerRoutes(
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Could not delete media asset" });
+    }
+  });
+
+  // Media Usage Tracking
+  app.get("/api/media/:id/usage", async (req, res) => {
+    try {
+      const usages = await storage.getMediaUsage(req.params.id);
+      
+      // Enrich usage data with entity names
+      const enrichedUsages = await Promise.all(usages.map(async (usage) => {
+        let entityName = usage.entityId;
+        if (usage.entityType === 'article') {
+          const article = await storage.getArticleById(usage.entityId);
+          entityName = article?.title || usage.entityId;
+        } else if (usage.entityType === 'category') {
+          const category = await storage.getCategoryById(usage.entityId);
+          entityName = category?.name || usage.entityId;
+        }
+        return { ...usage, entityName };
+      }));
+      
+      res.json(enrichedUsages);
+    } catch (error) {
+      console.error("Get media usage error:", error);
+      res.status(500).json({ error: "Could not fetch media usage" });
+    }
+  });
+
+  app.post("/api/media/:id/usage", requireAdmin, async (req, res) => {
+    try {
+      const { entityId, entityType, usageType } = req.body;
+      const usage = await storage.trackMediaUsage({
+        mediaAssetId: req.params.id,
+        entityId,
+        entityType,
+        usageType
+      });
+      res.json(usage);
+    } catch (error) {
+      console.error("Track media usage error:", error);
+      res.status(500).json({ error: "Could not track media usage" });
+    }
+  });
+
+  app.delete("/api/media/:id/usage", requireAdmin, async (req, res) => {
+    try {
+      const { entityId, entityType } = req.body;
+      await storage.removeMediaUsage(req.params.id, entityId, entityType);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Could not remove media usage" });
     }
   });
 
