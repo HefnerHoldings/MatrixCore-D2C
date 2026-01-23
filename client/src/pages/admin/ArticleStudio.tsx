@@ -61,6 +61,15 @@ interface ArticleInput {
   featuredImageUrl?: string | null;
   featuredImageAlt?: string | null;
   scheduledAt?: string | null;
+  canonicalUrl?: string | null;
+  noIndex?: boolean | null;
+  noFollow?: boolean | null;
+  ogTitle?: string | null;
+  ogDescription?: string | null;
+  ogImage?: string | null;
+  twitterTitle?: string | null;
+  twitterDescription?: string | null;
+  twitterImage?: string | null;
 }
 
 interface ArticleStudioProps {
@@ -122,6 +131,15 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [featuredImageUrl, setFeaturedImageUrl] = useState(article?.featuredImageUrl || "");
   const [featuredImageAlt, setFeaturedImageAlt] = useState(article?.featuredImageAlt || "");
   const [scheduledAt, setScheduledAt] = useState(article?.scheduledAt || "");
+  const [canonicalUrl, setCanonicalUrl] = useState(article?.canonicalUrl || "");
+  const [noIndex, setNoIndex] = useState(article?.noIndex || false);
+  const [noFollow, setNoFollow] = useState(article?.noFollow || false);
+  const [ogTitle, setOgTitle] = useState(article?.ogTitle || "");
+  const [ogDescription, setOgDescription] = useState(article?.ogDescription || "");
+  const [ogImage, setOgImage] = useState(article?.ogImage || "");
+  const [twitterTitle, setTwitterTitle] = useState(article?.twitterTitle || "");
+  const [twitterDescription, setTwitterDescription] = useState(article?.twitterDescription || "");
+  const [twitterImage, setTwitterImage] = useState(article?.twitterImage || "");
   
   const [viewMode, setViewMode] = useState<ViewMode>("desktop");
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -138,6 +156,8 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [seoOpen, setSeoOpen] = useState(true);
   const [keywordsOpen, setKeywordsOpen] = useState(true);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [advancedSeoOpen, setAdvancedSeoOpen] = useState(false);
+  const [socialOpen, setSocialOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   
   const [aiPrompt, setAiPrompt] = useState("");
@@ -357,6 +377,15 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         featuredImageAlt,
         publishedAt: (newStatus === "published" || status === "published") ? new Date().toISOString() : null,
         scheduledAt: newStatus === "scheduled" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        canonicalUrl: canonicalUrl || null,
+        noIndex,
+        noFollow,
+        ogTitle: ogTitle || null,
+        ogDescription: ogDescription || null,
+        ogImage: ogImage || null,
+        twitterTitle: twitterTitle || null,
+        twitterDescription: twitterDescription || null,
+        twitterImage: twitterImage || null,
       };
 
       if (article?.id) {
@@ -1237,6 +1266,169 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                     ))}
                   </div>
                 )}
+              </CollapsibleContent>
+            </Collapsible>
+
+            {/* Advanced SEO */}
+            <Collapsible open={advancedSeoOpen} onOpenChange={setAdvancedSeoOpen}>
+              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
+                {advancedSeoOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                <FileText size={16} />
+                Avansert SEO
+              </CollapsibleTrigger>
+              <CollapsibleContent className="py-2 space-y-3">
+                <div>
+                  <Label className="text-xs">Canonical URL</Label>
+                  <Input
+                    value={canonicalUrl}
+                    onChange={(e) => setCanonicalUrl(e.target.value)}
+                    placeholder="https://betakaroten.pro/..."
+                    className="h-8 text-sm mt-1"
+                    data-testid="input-canonical-url"
+                  />
+                  <p className="text-xs text-stone-400 mt-1">La stå tom for å bruke standard URL</p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-xs">Indeksering</Label>
+                  <div className="flex flex-col gap-2">
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={noIndex}
+                        onChange={(e) => setNoIndex(e.target.checked)}
+                        className="rounded border-stone-300"
+                        data-testid="checkbox-noindex"
+                      />
+                      <span className="text-stone-600">noindex</span>
+                      <span className="text-xs text-stone-400">- Ikke vis i søkemotorer</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={noFollow}
+                        onChange={(e) => setNoFollow(e.target.checked)}
+                        className="rounded border-stone-300"
+                        data-testid="checkbox-nofollow"
+                      />
+                      <span className="text-stone-600">nofollow</span>
+                      <span className="text-xs text-stone-400">- Ikke følg lenker</span>
+                    </label>
+                  </div>
+                </div>
+
+                {(noIndex || noFollow) && (
+                  <div className="p-2 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800">
+                    <AlertCircle size={12} className="inline mr-1" />
+                    {noIndex && noFollow 
+                      ? "Denne siden vil ikke bli indeksert, og lenker vil ikke bli fulgt."
+                      : noIndex 
+                        ? "Denne siden vil ikke bli vist i søkeresultater."
+                        : "Lenker på denne siden vil ikke bli fulgt av søkemotorer."
+                    }
+                  </div>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+
+            {/* Social Media / Open Graph */}
+            <Collapsible open={socialOpen} onOpenChange={setSocialOpen}>
+              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
+                {socialOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                <ExternalLink size={16} />
+                Sosiale medier
+              </CollapsibleTrigger>
+              <CollapsibleContent className="py-2 space-y-3">
+                <div className="p-3 bg-stone-50 rounded-lg space-y-2">
+                  <p className="text-xs font-medium text-stone-600">Facebook / Open Graph</p>
+                  <div>
+                    <Label className="text-xs">Tittel</Label>
+                    <Input
+                      value={ogTitle}
+                      onChange={(e) => setOgTitle(e.target.value)}
+                      placeholder={metaTitle || title || "Tittel..."}
+                      className="h-8 text-sm mt-1"
+                      data-testid="input-og-title"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Beskrivelse</Label>
+                    <Textarea
+                      value={ogDescription}
+                      onChange={(e) => setOgDescription(e.target.value)}
+                      placeholder={metaDescription || "Beskrivelse..."}
+                      rows={2}
+                      className="text-sm mt-1"
+                      data-testid="input-og-description"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Bilde URL</Label>
+                    <Input
+                      value={ogImage}
+                      onChange={(e) => setOgImage(e.target.value)}
+                      placeholder={featuredImageUrl || "https://..."}
+                      className="h-8 text-sm mt-1"
+                      data-testid="input-og-image"
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 bg-stone-50 rounded-lg space-y-2">
+                  <p className="text-xs font-medium text-stone-600">Twitter</p>
+                  <div>
+                    <Label className="text-xs">Tittel</Label>
+                    <Input
+                      value={twitterTitle}
+                      onChange={(e) => setTwitterTitle(e.target.value)}
+                      placeholder={ogTitle || metaTitle || title || "Tittel..."}
+                      className="h-8 text-sm mt-1"
+                      data-testid="input-twitter-title"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Beskrivelse</Label>
+                    <Textarea
+                      value={twitterDescription}
+                      onChange={(e) => setTwitterDescription(e.target.value)}
+                      placeholder={ogDescription || metaDescription || "Beskrivelse..."}
+                      rows={2}
+                      className="text-sm mt-1"
+                      data-testid="input-twitter-description"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Bilde URL</Label>
+                    <Input
+                      value={twitterImage}
+                      onChange={(e) => setTwitterImage(e.target.value)}
+                      placeholder={ogImage || featuredImageUrl || "https://..."}
+                      className="h-8 text-sm mt-1"
+                      data-testid="input-twitter-image"
+                    />
+                  </div>
+                </div>
+
+                {/* Social Preview */}
+                <div className="border rounded-lg overflow-hidden">
+                  <p className="text-xs font-medium text-stone-500 px-3 py-2 bg-stone-100">Forhåndsvisning</p>
+                  <div className="p-3 space-y-2">
+                    {(ogImage || featuredImageUrl) && (
+                      <img 
+                        src={ogImage || featuredImageUrl || ""} 
+                        alt="Social preview"
+                        className="w-full h-32 object-cover rounded"
+                      />
+                    )}
+                    <p className="font-medium text-sm text-stone-800">
+                      {ogTitle || metaTitle || title || "Tittel"}
+                    </p>
+                    <p className="text-xs text-stone-500 line-clamp-2">
+                      {ogDescription || metaDescription || excerpt || "Beskrivelse..."}
+                    </p>
+                    <p className="text-xs text-stone-400">betakaroten.pro</p>
+                  </div>
+                </div>
               </CollapsibleContent>
             </Collapsible>
 
