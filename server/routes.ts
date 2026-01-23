@@ -277,6 +277,25 @@ export async function registerRoutes(
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.message });
       }
+      
+      // Check if slug is being changed on a published article
+      const existingArticle = await storage.getArticleById(req.params.id);
+      if (existingArticle && parsed.data.slug && parsed.data.slug !== existingArticle.slug) {
+        // Only create redirect if article was already published
+        if (existingArticle.status === 'published' || existingArticle.publishedAt) {
+          try {
+            await storage.createAutoRedirect(
+              `/${existingArticle.slug}`,
+              `/${parsed.data.slug}`,
+              existingArticle.id,
+              undefined
+            );
+          } catch (redirectError) {
+            console.log('Redirect creation skipped (may already exist):', redirectError);
+          }
+        }
+      }
+      
       const article = await storage.updateArticle(req.params.id, parsed.data);
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -1312,6 +1331,70 @@ export async function registerRoutes(
       res.json(runs);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke hente kjøringslogg" });
+    }
+  });
+
+  // Redirect management routes
+  app.get("/api/redirects", requireAdmin, async (req, res) => {
+    try {
+      const isActive = req.query.isActive === 'true' ? true : req.query.isActive === 'false' ? false : undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+      const redirects = await storage.getRedirects({ isActive, limit });
+      res.json(redirects);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente redirects" });
+    }
+  });
+
+  app.post("/api/redirects", requireAdmin, async (req, res) => {
+    try {
+      const redirect = await storage.createRedirect(req.body);
+      res.status(201).json(redirect);
+    } catch (error: any) {
+      if (error.code === '23505') {
+        return res.status(400).json({ error: "En redirect fra denne URLen eksisterer allerede" });
+      }
+      res.status(500).json({ error: "Kunne ikke opprette redirect" });
+    }
+  });
+
+  app.put("/api/redirects/:id", requireAdmin, async (req, res) => {
+    try {
+      const redirect = await storage.updateRedirect(req.params.id, req.body);
+      if (!redirect) {
+        return res.status(404).json({ error: "Redirect ikke funnet" });
+      }
+      res.json(redirect);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere redirect" });
+    }
+  });
+
+  app.delete("/api/redirects/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteRedirect(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette redirect" });
+    }
+  });
+
+  // Check for redirects - used by frontend to handle 301/302
+  app.get("/api/check-redirect", async (req, res) => {
+    try {
+      const path = req.query.path as string;
+      if (!path) {
+        return res.json({ redirect: null });
+      }
+      const redirect = await storage.getRedirectByFromPath(path);
+      if (redirect) {
+        await storage.incrementRedirectHitCount(redirect.id);
+        res.json({ redirect: { to: redirect.toPath, statusCode: redirect.statusCode } });
+      } else {
+        res.json({ redirect: null });
+      }
+    } catch (error) {
+      res.json({ redirect: null });
     }
   });
 
