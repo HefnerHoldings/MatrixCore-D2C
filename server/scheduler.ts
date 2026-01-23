@@ -120,6 +120,16 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
 
 export async function runScheduler(): Promise<void> {
   try {
+    const publishedCount = await storage.publishScheduledArticles();
+    if (publishedCount > 0) {
+      console.log(`[Scheduler] Published ${publishedCount} scheduled article(s)`);
+    }
+
+    const unpublishedCount = await storage.unpublishScheduledArticles();
+    if (unpublishedCount > 0) {
+      console.log(`[Scheduler] Unpublished ${unpublishedCount} article(s)`);
+    }
+
     const dueSchedules = await storage.getDueSchedules();
     
     if (dueSchedules.length === 0) {

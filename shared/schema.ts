@@ -54,10 +54,13 @@ export const articles = pgTable("articles", {
   status: text("status").notNull().default("draft"),
   publishedAt: timestamp("published_at"),
   scheduledAt: timestamp("scheduled_at"),
+  unpublishAt: timestamp("unpublish_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
   views: integer("views").default(0).notNull(),
   authorId: varchar("author_id").references(() => users.id),
+  editedBy: varchar("edited_by").references(() => users.id),
+  version: integer("version").default(1).notNull(),
   ctaHeadline: text("cta_headline"),
   ctaSubheadline: text("cta_subheadline"),
   ctaCallToAction: text("cta_call_to_action"),
@@ -79,6 +82,7 @@ export const insertArticleSchema = createInsertSchema(articles).omit({
   createdAt: true,
   updatedAt: true,
   views: true,
+  version: true,
 });
 
 export type InsertArticle = z.infer<typeof insertArticleSchema>;

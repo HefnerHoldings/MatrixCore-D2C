@@ -62,6 +62,8 @@ interface ArticleInput {
   featuredImageUrl?: string | null;
   featuredImageAlt?: string | null;
   scheduledAt?: string | null;
+  unpublishAt?: string | null;
+  version?: number;
   canonicalUrl?: string | null;
   noIndex?: boolean | null;
   noFollow?: boolean | null;
@@ -132,6 +134,8 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [featuredImageUrl, setFeaturedImageUrl] = useState(article?.featuredImageUrl || "");
   const [featuredImageAlt, setFeaturedImageAlt] = useState(article?.featuredImageAlt || "");
   const [scheduledAt, setScheduledAt] = useState(article?.scheduledAt || "");
+  const [unpublishAt, setUnpublishAt] = useState(article?.unpublishAt || "");
+  const [articleVersion, setArticleVersion] = useState<number>(article?.version || 1);
   const [canonicalUrl, setCanonicalUrl] = useState(article?.canonicalUrl || "");
   const [noIndex, setNoIndex] = useState(article?.noIndex || false);
   const [noFollow, setNoFollow] = useState(article?.noFollow || false);
@@ -379,6 +383,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         featuredImageAlt,
         publishedAt: (newStatus === "published" || status === "published") ? new Date().toISOString() : null,
         scheduledAt: newStatus === "scheduled" && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        unpublishAt: unpublishAt ? new Date(unpublishAt).toISOString() : null,
         canonicalUrl: canonicalUrl || null,
         noIndex,
         noFollow,
@@ -391,11 +396,34 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       };
 
       if (article?.id) {
-        await apiRequest("PUT", `/api/articles/${article.id}`, articleData);
+        const response = await apiRequest("PUT", `/api/articles/${article.id}`, {
+          ...articleData,
+          expectedVersion: articleVersion
+        });
+        const result = await response.json();
+        
+        if (result.conflict) {
+          toast({
+            title: "Konflikt oppdaget",
+            description: "En annen bruker har redigert artikkelen. Siden vil lastes på nytt.",
+            variant: "destructive",
+          });
+          queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+          window.location.reload();
+          return;
+        }
+        
+        if (result.version) {
+          setArticleVersion(result.version);
+        }
         
         await apiRequest("POST", `/api/articles/${article.id}/versions`, {});
       } else {
-        await apiRequest("POST", "/api/articles", articleData);
+        const response = await apiRequest("POST", "/api/articles", articleData);
+        const newArticle = await response.json();
+        if (newArticle.version) {
+          setArticleVersion(newArticle.version);
+        }
       }
 
       setLastSaved(new Date());
@@ -578,13 +606,15 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           </Button>
           
           <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-32 bg-white/10 border-white/20 text-white" data-testid="select-status">
+            <SelectTrigger className="w-36 bg-white/10 border-white/20 text-white" data-testid="select-status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="draft">Utkast</SelectItem>
-              <SelectItem value="published">Publisert</SelectItem>
+              <SelectItem value="in_review">Til godkjenning</SelectItem>
               <SelectItem value="scheduled">Planlagt</SelectItem>
+              <SelectItem value="published">Publisert</SelectItem>
+              <SelectItem value="archived">Arkivert</SelectItem>
             </SelectContent>
           </Select>
 
@@ -1550,6 +1580,19 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                 min={new Date().toISOString().slice(0, 16)}
                 data-testid="input-scheduled-at"
               />
+            </div>
+            <div>
+              <Label>Automatisk avpublisering (valgfritt)</Label>
+              <Input
+                type="datetime-local"
+                value={unpublishAt}
+                onChange={(e) => setUnpublishAt(e.target.value)}
+                min={scheduledAt || new Date().toISOString().slice(0, 16)}
+                data-testid="input-unpublish-at"
+              />
+              <p className="text-xs text-stone-500 mt-1">
+                Artikkelen arkiveres automatisk på dette tidspunktet
+              </p>
             </div>
           </div>
           <DialogFooter>

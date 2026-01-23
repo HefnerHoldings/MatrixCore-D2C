@@ -45,10 +45,13 @@ export interface IStorage {
   getArticlesByCategory(categorySlug: string): Promise<Article[]>;
   createArticle(article: InsertArticle): Promise<Article>;
   updateArticle(id: string, article: Partial<InsertArticle>): Promise<Article | undefined>;
+  updateArticleWithVersionCheck(id: string, article: Partial<InsertArticle>, expectedVersion: number): Promise<{ success: boolean; article?: Article; conflict?: boolean }>;
   deleteArticle(id: string): Promise<boolean>;
   incrementArticleViews(id: string): Promise<number>;
   getScheduledArticles(): Promise<Article[]>;
   publishScheduledArticles(): Promise<number>;
+  getArticlesToUnpublish(): Promise<Article[]>;
+  unpublishScheduledArticles(): Promise<number>;
   
   getKeywordSuggestions(options?: { used?: boolean }): Promise<KeywordSuggestion[]>;
   createKeywordSuggestion(keyword: InsertKeywordSuggestion): Promise<KeywordSuggestion>;
@@ -347,6 +350,62 @@ export class DatabaseStorage implements IStorage {
     }
     
     return scheduled.length;
+  }
+
+  async getArticlesToUnpublish(): Promise<Article[]> {
+    const now = new Date();
+    return db.select()
+      .from(articles)
+      .where(and(
+        eq(articles.status, "published"),
+        lte(articles.unpublishAt, now)
+      ));
+  }
+
+  async unpublishScheduledArticles(): Promise<number> {
+    const now = new Date();
+    const toUnpublish = await this.getArticlesToUnpublish();
+    
+    for (const article of toUnpublish) {
+      await db.update(articles)
+        .set({ 
+          status: "archived", 
+          unpublishAt: null,
+          updatedAt: now 
+        })
+        .where(eq(articles.id, article.id));
+    }
+    
+    return toUnpublish.length;
+  }
+
+  async updateArticleWithVersionCheck(
+    id: string, 
+    article: Partial<InsertArticle>, 
+    expectedVersion: number
+  ): Promise<{ success: boolean; article?: Article; conflict?: boolean }> {
+    const current = await this.getArticleById(id);
+    if (!current) return { success: false };
+    
+    if (current.version !== expectedVersion) {
+      return { success: false, conflict: true, article: current };
+    }
+    
+    const [updated] = await db.update(articles).set({
+      ...article,
+      version: current.version + 1,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(articles.id, id),
+      eq(articles.version, expectedVersion)
+    )).returning();
+    
+    if (!updated) {
+      const latest = await this.getArticleById(id);
+      return { success: false, conflict: true, article: latest };
+    }
+    
+    return { success: true, article: updated };
   }
 
   async getKeywordSuggestions(options?: { used?: boolean }): Promise<KeywordSuggestion[]> {

@@ -272,8 +272,9 @@ export async function registerRoutes(
 
   app.put("/api/articles/:id", requireAdmin, async (req, res) => {
     try {
+      const { expectedVersion, ...articleData } = req.body;
       const updateSchema = insertArticleSchema.partial();
-      const parsed = updateSchema.safeParse(req.body);
+      const parsed = updateSchema.safeParse(articleData);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.message });
       }
@@ -296,9 +297,21 @@ export async function registerRoutes(
         }
       }
       
-      const article = await storage.updateArticle(req.params.id, parsed.data);
-      if (!article) {
-        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      let article;
+      if (expectedVersion !== undefined && expectedVersion !== null) {
+        const result = await storage.updateArticleWithVersionCheck(req.params.id, parsed.data, expectedVersion);
+        if (result.conflict) {
+          return res.json({ conflict: true, article: result.article, version: result.article?.version });
+        }
+        if (!result.success) {
+          return res.status(404).json({ error: "Artikkel ikke funnet" });
+        }
+        article = result.article;
+      } else {
+        article = await storage.updateArticle(req.params.id, parsed.data);
+        if (!article) {
+          return res.status(404).json({ error: "Artikkel ikke funnet" });
+        }
       }
       
       // Track featured image usage if changed
