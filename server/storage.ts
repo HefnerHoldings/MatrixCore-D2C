@@ -18,7 +18,8 @@ import {
   type StructuredData, type InsertStructuredData, structuredData,
   type ContentSchedule, type InsertContentSchedule, contentSchedules,
   type ScheduleRun, type InsertScheduleRun, scheduleRuns,
-  type ArticleVersion, type InsertArticleVersion, articleVersions
+  type ArticleVersion, type InsertArticleVersion, articleVersions,
+  type Redirect, type InsertRedirect, redirects
 } from "@shared/schema";
 
 export interface IStorage {
@@ -153,6 +154,15 @@ export interface IStorage {
   createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion>;
   getLatestVersionNumber(articleId: string): Promise<number>;
   getArticleVersionById(id: string): Promise<ArticleVersion | undefined>;
+
+  // Redirects
+  getRedirects(options?: { isActive?: boolean; limit?: number }): Promise<Redirect[]>;
+  getRedirectByFromPath(fromPath: string): Promise<Redirect | undefined>;
+  createRedirect(redirect: InsertRedirect): Promise<Redirect>;
+  updateRedirect(id: string, data: Partial<InsertRedirect>): Promise<Redirect | undefined>;
+  deleteRedirect(id: string): Promise<boolean>;
+  incrementRedirectHitCount(id: string): Promise<void>;
+  createAutoRedirect(fromPath: string, toPath: string, articleId?: string, categoryId?: string): Promise<Redirect>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -912,6 +922,101 @@ export class DatabaseStorage implements IStorage {
   async getArticleVersionById(id: string): Promise<ArticleVersion | undefined> {
     const [version] = await db.select().from(articleVersions).where(eq(articleVersions.id, id));
     return version;
+  }
+
+  // Redirects
+  async getRedirects(options?: { isActive?: boolean; limit?: number }): Promise<Redirect[]> {
+    let query = db.select().from(redirects);
+    
+    if (options?.isActive !== undefined) {
+      query = query.where(eq(redirects.isActive, options.isActive)) as typeof query;
+    }
+    
+    return query.orderBy(desc(redirects.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getRedirectByFromPath(fromPath: string): Promise<Redirect | undefined> {
+    const normalizedPath = fromPath.startsWith('/') ? fromPath : `/${fromPath}`;
+    const [redirect] = await db.select().from(redirects)
+      .where(and(
+        eq(redirects.fromPath, normalizedPath),
+        eq(redirects.isActive, true)
+      ));
+    return redirect;
+  }
+
+  async createRedirect(redirect: InsertRedirect): Promise<Redirect> {
+    const normalizedRedirect = {
+      ...redirect,
+      fromPath: redirect.fromPath.startsWith('/') ? redirect.fromPath : `/${redirect.fromPath}`,
+      toPath: redirect.toPath.startsWith('/') ? redirect.toPath : `/${redirect.toPath}`,
+    };
+    const [newRedirect] = await db.insert(redirects).values(normalizedRedirect).returning();
+    return newRedirect;
+  }
+
+  async updateRedirect(id: string, data: Partial<InsertRedirect>): Promise<Redirect | undefined> {
+    const updateData: any = { ...data, updatedAt: new Date() };
+    if (data.fromPath) {
+      updateData.fromPath = data.fromPath.startsWith('/') ? data.fromPath : `/${data.fromPath}`;
+    }
+    if (data.toPath) {
+      updateData.toPath = data.toPath.startsWith('/') ? data.toPath : `/${data.toPath}`;
+    }
+    const [updated] = await db.update(redirects)
+      .set(updateData)
+      .where(eq(redirects.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteRedirect(id: string): Promise<boolean> {
+    const result = await db.delete(redirects).where(eq(redirects.id, id));
+    return true;
+  }
+
+  async incrementRedirectHitCount(id: string): Promise<void> {
+    await db.update(redirects)
+      .set({ 
+        hitCount: sql`${redirects.hitCount} + 1`,
+        lastHitAt: new Date()
+      })
+      .where(eq(redirects.id, id));
+  }
+
+  async createAutoRedirect(fromPath: string, toPath: string, articleId?: string, categoryId?: string): Promise<Redirect> {
+    const normalizedFrom = fromPath.startsWith('/') ? fromPath : `/${fromPath}`;
+    const normalizedTo = toPath.startsWith('/') ? toPath : `/${toPath}`;
+    
+    // Check if redirect already exists
+    const existing = await db.select().from(redirects)
+      .where(eq(redirects.fromPath, normalizedFrom));
+    
+    if (existing.length > 0) {
+      // Update existing redirect to point to new destination
+      const [updated] = await db.update(redirects)
+        .set({ 
+          toPath: normalizedTo, 
+          updatedAt: new Date(),
+          articleId: articleId || existing[0].articleId,
+          categoryId: categoryId || existing[0].categoryId
+        })
+        .where(eq(redirects.id, existing[0].id))
+        .returning();
+      return updated;
+    }
+    
+    // Create new redirect
+    const [newRedirect] = await db.insert(redirects).values({
+      fromPath: normalizedFrom,
+      toPath: normalizedTo,
+      statusCode: 301,
+      isActive: true,
+      articleId,
+      categoryId,
+      createdBy: 'auto'
+    }).returning();
+    return newRedirect;
   }
 }
 

@@ -440,3 +440,30 @@ export const insertArticleVersionSchema = createInsertSchema(articleVersions).om
 
 export type InsertArticleVersion = z.infer<typeof insertArticleVersionSchema>;
 export type ArticleVersion = typeof articleVersions.$inferSelect;
+
+// URL Redirects: Automatic 301 redirects when slugs change
+export const redirects = pgTable("redirects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  fromPath: text("from_path").notNull().unique(),
+  toPath: text("to_path").notNull(),
+  statusCode: integer("status_code").default(301), // 301 permanent, 302 temporary
+  isActive: boolean("is_active").default(true),
+  hitCount: integer("hit_count").default(0),
+  lastHitAt: timestamp("last_hit_at"),
+  articleId: varchar("article_id").references(() => articles.id),
+  categoryId: varchar("category_id").references(() => categories.id),
+  createdBy: text("created_by"), // 'auto' for automatic, username for manual
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertRedirectSchema = createInsertSchema(redirects).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  hitCount: true,
+  lastHitAt: true,
+});
+
+export type InsertRedirect = z.infer<typeof insertRedirectSchema>;
+export type Redirect = typeof redirects.$inferSelect;
