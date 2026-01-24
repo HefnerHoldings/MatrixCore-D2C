@@ -556,9 +556,10 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
                     focalPointY,
                   })}
                   disabled={!altText.trim()}
-                  className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                  className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium"
                   data-testid="button-save-media"
                 >
+                  <Check size={16} />
                   Lagre
                 </Button>
               </div>
@@ -603,7 +604,7 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
               <Button
                 onClick={handleGenerateAiImage}
                 disabled={isGeneratingImage || !aiImagePrompt.trim()}
-                className="bg-[#D4AF37] hover:bg-[#C4A030] text-black gap-2"
+                className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium"
                 data-testid="button-generate-image"
               >
                 <Sparkles size={16} className={isGeneratingImage ? "animate-spin" : ""} />

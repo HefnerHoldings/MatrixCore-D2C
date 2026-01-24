@@ -717,17 +717,17 @@ function KeywordsTab() {
             <Button
               onClick={handleGenerateKeywords}
               disabled={isGenerating || !topic.trim()}
-              className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+              className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3 shadow-sm"
               data-testid="button-generate-keywords"
             >
               {isGenerating ? (
                 <>
-                  <Sparkles size={16} className="mr-2 animate-spin" />
+                  <Sparkles size={18} className="animate-spin" />
                   Genererer...
                 </>
               ) : (
                 <>
-                  <Sparkles size={16} className="mr-2" />
+                  <Sparkles size={18} />
                   Generer søkeord
                 </>
               )}
@@ -3445,24 +3445,25 @@ export default function AdminDashboard() {
             >
               <div className="flex items-center justify-between mb-8">
                 <h2 className="text-2xl font-serif text-[#1C1C1C]">Artikler</h2>
-                <div className="flex gap-2">
+                <div className="flex gap-3">
                   <Button 
                     onClick={() => {
                       setStudioArticle(null);
                       setShowArticleStudio(true);
                     }}
-                    className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                    className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium px-4 py-2 shadow-sm"
                     data-testid="button-new-article"
                   >
-                    <Plus size={16} className="mr-2" />
+                    <Plus size={18} />
                     Ny artikkel
                   </Button>
                   <Button 
                     onClick={() => setActiveTab("generate")}
                     variant="outline"
+                    className="flex items-center gap-2 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium px-4 py-2"
                     data-testid="button-ai-generate"
                   >
-                    <Sparkles size={16} className="mr-2" />
+                    <Sparkles size={18} />
                     AI Generator
                   </Button>
                 </div>
@@ -3476,12 +3477,12 @@ export default function AdminDashboard() {
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      variant="outline"
                       onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
                       disabled={bulkPublishMutation.isPending}
+                      className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white font-medium"
                       data-testid="button-bulk-publish"
                     >
-                      <CheckCircle className="h-4 w-4 mr-1" />
+                      <CheckCircle className="h-4 w-4" />
                       Publiser
                     </Button>
                     <Button
@@ -3489,15 +3490,16 @@ export default function AdminDashboard() {
                       variant="outline"
                       onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
                       disabled={bulkArchiveMutation.isPending}
+                      className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium"
                       data-testid="button-bulk-archive"
                     >
-                      <Clock className="h-4 w-4 mr-1" />
+                      <Clock className="h-4 w-4" />
                       Arkiver
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                      className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium"
                       onClick={() => {
                         if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
                           bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
@@ -3506,13 +3508,14 @@ export default function AdminDashboard() {
                       disabled={bulkDeleteMutation.isPending}
                       data-testid="button-bulk-delete"
                     >
-                      <Trash2 className="h-4 w-4 mr-1" />
+                      <Trash2 className="h-4 w-4" />
                       Slett
                     </Button>
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
+                    className="text-stone-500 hover:text-stone-700"
                     onClick={() => setSelectedArticleIds(new Set())}
                   >
                     Avbryt
@@ -3701,17 +3704,17 @@ export default function AdminDashboard() {
                     <Button
                       onClick={handleGenerateArticle}
                       disabled={isGenerating || !keyword.trim()}
-                      className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                      className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3 shadow-sm"
                       data-testid="button-generate"
                     >
                       {isGenerating ? (
                         <>
-                          <Sparkles size={16} className="mr-2 animate-spin" />
+                          <Sparkles size={18} className="animate-spin" />
                           Genererer...
                         </>
                       ) : (
                         <>
-                          <Sparkles size={16} className="mr-2" />
+                          <Sparkles size={18} />
                           Generer artikkel
                         </>
                       )}
@@ -3728,16 +3731,19 @@ export default function AdminDashboard() {
                           onClick={() => handleSaveGeneratedArticle("draft")}
                           variant="outline"
                           size="sm"
+                          className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium"
                           data-testid="button-save-draft"
                         >
+                          <FileText size={14} />
                           Lagre som utkast
                         </Button>
                         <Button
                           onClick={() => handleSaveGeneratedArticle("published")}
                           size="sm"
-                          className="bg-green-600 hover:bg-green-700 text-white"
+                          className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white font-medium"
                           data-testid="button-publish-now"
                         >
+                          <CheckCircle size={14} />
                           Publiser nå
                         </Button>
                       </div>
@@ -4033,9 +4039,10 @@ export default function AdminDashboard() {
                             parentId: newCategoryParentId 
                           })}
                           disabled={!newCategoryName.trim() || !newCategorySlug.trim()}
-                          className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                          className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3 shadow-sm"
                           data-testid="button-create-category"
                         >
+                          <Plus size={18} />
                           Opprett kategori
                         </Button>
                       )}
