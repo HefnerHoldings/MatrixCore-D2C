@@ -11,6 +11,12 @@ import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 
+declare global {
+  interface Window {
+    fbq?: (...args: unknown[]) => void;
+  }
+}
+
 export default function Bestill() {
   const [step, setStep] = useState<"phone" | "details" | "success">("phone");
   const [loading, setLoading] = useState(false);
@@ -63,6 +69,19 @@ export default function Bestill() {
     
     setLoading(false);
     setStep("details");
+    
+    // Meta Pixel: InitiateCheckout event
+    if (window.fbq) {
+      window.fbq('track', 'InitiateCheckout', {
+        content_name: 'Royal Tan Betakaroten',
+        content_category: 'Kosttilskudd',
+        content_ids: ['royal-tan-betakaroten'],
+        content_type: 'product',
+        num_items: 1,
+        currency: 'NOK',
+        value: 228
+      });
+    }
   };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
@@ -103,6 +122,20 @@ export default function Bestill() {
       
       if (data.success) {
         setStep("success");
+        
+        // Meta Pixel: Purchase event
+        if (window.fbq) {
+          window.fbq('track', 'Purchase', {
+            content_name: 'Royal Tan Betakaroten',
+            content_category: 'Kosttilskudd',
+            currency: 'NOK',
+            value: 228,
+            content_type: 'product',
+            content_ids: ['royal-tan-betakaroten'],
+            num_items: 1,
+            order_id: data.orderId?.toString()
+          });
+        }
       } else {
         toast({
           title: "Noe gikk galt",
