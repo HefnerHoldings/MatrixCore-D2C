@@ -1618,7 +1618,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             className="fixed right-4 top-20 bottom-4 w-96 z-50"
           >
             <AICopilotChat
-              articleId={articleId}
+              articleId={article?.id}
               articleTitle={title}
               articleContent={content}
               articleExcerpt={excerpt}

@@ -36,7 +36,9 @@ import {
   Zap,
   Image,
   Calendar,
-  ChevronRight
+  ChevronRight,
+  FileStack,
+  Download
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,6 +61,9 @@ import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
 import MediaLibrary from "@/components/MediaLibrary";
 import { ArticleStudio } from "./ArticleStudio";
+import { NewsletterTab } from "@/components/NewsletterTab";
+import { TemplatesTab } from "@/components/TemplatesTab";
+import { ContentCalendar } from "@/components/ContentCalendar";
 
 interface Article {
   id: string;
@@ -118,7 +123,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar";
 
 interface KeywordSuggestion {
   id: string;
@@ -2549,6 +2554,7 @@ export default function AdminDashboard() {
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [showArticleStudio, setShowArticleStudio] = useState(false);
   const [studioArticle, setStudioArticle] = useState<Article | null>(null);
+  const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategorySlug, setNewCategorySlug] = useState("");
   const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
@@ -2664,6 +2670,54 @@ export default function AdminDashboard() {
     },
   });
 
+  const bulkPublishMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const res = await fetch("/api/articles/bulk/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setSelectedArticleIds(new Set());
+    },
+  });
+
+  const bulkArchiveMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const res = await fetch("/api/articles/bulk/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setSelectedArticleIds(new Set());
+    },
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const res = await fetch("/api/articles/bulk/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setSelectedArticleIds(new Set());
+    },
+  });
+
   const publishArticleMutation = useMutation({
     mutationFn: async (id: string) => {
       const res = await fetch(`/api/articles/${id}/publish`, { method: "POST" });
@@ -2704,7 +2758,7 @@ export default function AdminDashboard() {
   });
 
   const updateCategoryMutation = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<{ name: string; slug: string; parentId: string | null; sortOrder: number; showInNav: boolean }> }) => {
+    mutationFn: async ({ id, data }: { id: string; data: Partial<{ name: string; slug: string; parentId: string | null; sortOrder: number; showInNav: boolean; metaTitle: string | null; metaDescription: string | null; ogImage: string | null; content: string | null; template: string }> }) => {
       const res = await fetch(`/api/categories/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -2786,6 +2840,7 @@ export default function AdminDashboard() {
       items: [
         { id: "generate" as const, label: "AI Generator", icon: Sparkles },
         { id: "schedules" as const, label: "Planlegging", icon: Calendar },
+        { id: "calendar" as const, label: "Kalender", icon: Calendar },
         { id: "keywords" as const, label: "Søkeord", icon: Search },
       ]
     },
@@ -2794,6 +2849,7 @@ export default function AdminDashboard() {
       items: [
         { id: "analytics" as const, label: "Analytikk", icon: BarChart3 },
         { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
+        { id: "newsletter" as const, label: "Nyhetsbrev", icon: Mail },
       ]
     },
     {
@@ -2801,6 +2857,7 @@ export default function AdminDashboard() {
       items: [
         { id: "pages" as const, label: "Sider", icon: FileCode },
         { id: "redirects" as const, label: "Redirects", icon: ExternalLink },
+        { id: "templates" as const, label: "Maler", icon: FileStack },
       ]
     },
   ];
@@ -3411,10 +3468,77 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
+              {selectedArticleIds.size > 0 && (
+                <div className="bg-stone-100 border-b border-stone-200 px-6 py-3 flex items-center gap-4">
+                  <span className="text-sm text-stone-600">
+                    {selectedArticleIds.size} artikkel(er) valgt
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
+                      disabled={bulkPublishMutation.isPending}
+                      data-testid="button-bulk-publish"
+                    >
+                      <CheckCircle className="h-4 w-4 mr-1" />
+                      Publiser
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
+                      disabled={bulkArchiveMutation.isPending}
+                      data-testid="button-bulk-archive"
+                    >
+                      <Clock className="h-4 w-4 mr-1" />
+                      Arkiver
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                      onClick={() => {
+                        if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
+                          bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
+                        }
+                      }}
+                      disabled={bulkDeleteMutation.isPending}
+                      data-testid="button-bulk-delete"
+                    >
+                      <Trash2 className="h-4 w-4 mr-1" />
+                      Slett
+                    </Button>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedArticleIds(new Set())}
+                  >
+                    Avbryt
+                  </Button>
+                </div>
+              )}
+
               <div className="bg-white rounded-xl shadow-sm overflow-hidden">
                 <table className="w-full">
                   <thead className="bg-stone-50 border-b border-stone-200">
                     <tr>
+                      <th className="w-12 px-4 py-4">
+                        <input
+                          type="checkbox"
+                          checked={(articles?.length ?? 0) > 0 && selectedArticleIds.size === (articles?.length ?? 0)}
+                          onChange={(e) => {
+                            if (e.target.checked && articles) {
+                              setSelectedArticleIds(new Set(articles.map(a => a.id)));
+                            } else {
+                              setSelectedArticleIds(new Set());
+                            }
+                          }}
+                          className="rounded border-stone-300"
+                          data-testid="checkbox-select-all"
+                        />
+                      </th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Tittel</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">SEO</th>
                       <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Status</th>
@@ -3425,7 +3549,24 @@ export default function AdminDashboard() {
                   </thead>
                   <tbody>
                     {articles?.map(article => (
-                      <tr key={article.id} className="border-b border-stone-100 last:border-0 hover:bg-stone-50">
+                      <tr key={article.id} className={`border-b border-stone-100 last:border-0 hover:bg-stone-50 ${selectedArticleIds.has(article.id) ? 'bg-blue-50' : ''}`}>
+                        <td className="w-12 px-4 py-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedArticleIds.has(article.id)}
+                            onChange={(e) => {
+                              const newSet = new Set(selectedArticleIds);
+                              if (e.target.checked) {
+                                newSet.add(article.id);
+                              } else {
+                                newSet.delete(article.id);
+                              }
+                              setSelectedArticleIds(newSet);
+                            }}
+                            className="rounded border-stone-300"
+                            data-testid={`checkbox-article-${article.id}`}
+                          />
+                        </td>
                         <td className="px-6 py-4">
                           <p className="font-medium text-[#1C1C1C]">{article.title}</p>
                           <p className="text-sm text-stone-500">/{article.slug}</p>
@@ -3665,12 +3806,32 @@ export default function AdminDashboard() {
             <SchedulesTab />
           )}
 
+          {activeTab === "calendar" && (
+            <ContentCalendar 
+              onArticleClick={(articleId) => {
+                const article = articles?.find(a => a.id === articleId);
+                if (article) {
+                  setStudioArticle(article);
+                  setShowArticleStudio(true);
+                }
+              }}
+            />
+          )}
+
           {activeTab === "pages" && (
             <PagesTab />
           )}
 
           {activeTab === "redirects" && (
             <RedirectsTab />
+          )}
+
+          {activeTab === "newsletter" && (
+            <NewsletterTab />
+          )}
+
+          {activeTab === "templates" && (
+            <TemplatesTab />
           )}
 
           {activeTab === "categories" && (

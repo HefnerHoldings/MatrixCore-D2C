@@ -547,3 +547,50 @@ export const insertAiAuditLogSchema = createInsertSchema(aiAuditLogs).omit({
 
 export type InsertAiAuditLog = z.infer<typeof insertAiAuditLogSchema>;
 export type AiAuditLog = typeof aiAuditLogs.$inferSelect;
+
+// Newsletter Subscribers
+export const newsletterSubscribers = pgTable("newsletter_subscribers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  source: text("source").default("website"), // 'website', 'checkout', 'popup', 'footer'
+  status: text("status").default("active"), // 'active', 'unsubscribed', 'bounced'
+  confirmedAt: timestamp("confirmed_at"),
+  unsubscribedAt: timestamp("unsubscribed_at"),
+  metadata: text("metadata"), // JSON for additional data like preferences
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertNewsletterSubscriberSchema = createInsertSchema(newsletterSubscribers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertNewsletterSubscriber = z.infer<typeof insertNewsletterSubscriberSchema>;
+export type NewsletterSubscriber = typeof newsletterSubscribers.$inferSelect;
+
+// Article Templates
+export const articleTemplates = pgTable("article_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  content: text("content").notNull(), // Template content with placeholders
+  categoryId: varchar("category_id").references(() => categories.id),
+  isDefault: boolean("is_default").default(false),
+  usageCount: integer("usage_count").default(0),
+  createdBy: varchar("created_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertArticleTemplateSchema = createInsertSchema(articleTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  usageCount: true,
+});
+
+export type InsertArticleTemplate = z.infer<typeof insertArticleTemplateSchema>;
+export type ArticleTemplate = typeof articleTemplates.$inferSelect;

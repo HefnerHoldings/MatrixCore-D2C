@@ -1,9 +1,25 @@
 import { productConfig } from "@/lib/productConfig";
 import { AlertCircle, Mail, Phone, MapPin, Instagram, Facebook } from "lucide-react";
+import { NewsletterSignup } from "@/components/NewsletterSignup";
 
 export function Footer() {
   return (
     <footer className="bg-[#0C0C0C] text-white">
+      {/* Newsletter Section */}
+      <div className="border-b border-white/5">
+        <div className="container mx-auto px-4 max-w-7xl py-12">
+          <div className="max-w-md mx-auto md:max-w-none md:flex md:items-center md:justify-between md:gap-8">
+            <div className="text-center md:text-left mb-6 md:mb-0">
+              <h3 className="text-xl font-serif text-white mb-2">Få eksklusive tips og tilbud</h3>
+              <p className="text-gray-400 text-sm">Meld deg på vårt nyhetsbrev for hudpleietips og nyheter.</p>
+            </div>
+            <div className="flex-1 max-w-md">
+              <NewsletterSignup source="footer" compact />
+            </div>
+          </div>
+        </div>
+      </div>
+      
       {/* Main Footer */}
       <div className="container mx-auto px-4 max-w-7xl py-16 md:py-20">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-8">
