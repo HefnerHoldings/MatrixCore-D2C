@@ -2894,14 +2894,14 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen bg-stone-100 font-sans">
       <div className="flex">
-        <aside className="w-64 bg-[#1C1C1C] min-h-screen p-6 fixed flex flex-col">
+        <aside className="w-64 bg-[#1C1C1C] h-screen p-6 fixed flex flex-col overflow-hidden">
           <Link href="/">
             <h1 className="text-xl font-serif text-white mb-8">
               <span className="text-[#D4AF37]">Royal Tan</span> Admin
             </h1>
           </Link>
           
-          <nav className="space-y-4 flex-1">
+          <nav className="space-y-4 flex-1 overflow-y-auto">
             {menuGroups.map((group) => (
               <div key={group.label}>
                 <p className="text-xs font-medium text-stone-500 uppercase tracking-wider px-4 mb-2">
