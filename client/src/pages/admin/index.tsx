@@ -2954,14 +2954,14 @@ export default function AdminDashboard() {
                     variant="outline" 
                     size="sm"
                     onClick={() => setActiveTab("analytics")}
-                    className="gap-2"
+                    className="flex items-center gap-2 border-stone-300 text-stone-700 hover:bg-stone-100"
                   >
                     <BarChart3 size={14} />
                     Full analyse
                   </Button>
                   <Button 
                     onClick={() => setActiveTab("generate")}
-                    className="bg-[#D4AF37] hover:bg-[#C4A030] text-black gap-2"
+                    className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black"
                     size="sm"
                   >
                     <Sparkles size={14} />
