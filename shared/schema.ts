@@ -594,3 +594,32 @@ export const insertArticleTemplateSchema = createInsertSchema(articleTemplates).
 
 export type InsertArticleTemplate = z.infer<typeof insertArticleTemplateSchema>;
 export type ArticleTemplate = typeof articleTemplates.$inferSelect;
+
+// Sites (multi-site management with WooCommerce and Stripe)
+export const sites = pgTable("sites", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  displayName: text("display_name"),
+  siteType: text("site_type").default("woocommerce"),
+  baseUrl: text("base_url").notNull(),
+  wooConsumerKey: text("woo_consumer_key"),
+  wooConsumerSecret: text("woo_consumer_secret"),
+  themeColor: text("theme_color").default("#D4AF37"),
+  logoUrl: text("logo_url"),
+  stripeEnabled: boolean("stripe_enabled").default(false),
+  stripePublishableKey: text("stripe_publishable_key"),
+  stripeSecretKey: text("stripe_secret_key"),
+  stripeWebhookSecret: text("stripe_webhook_secret"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSiteSchema = createInsertSchema(sites).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSite = z.infer<typeof insertSiteSchema>;
+export type Site = typeof sites.$inferSelect;
