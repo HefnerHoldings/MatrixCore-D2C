@@ -22,7 +22,9 @@ import {
   type ScheduleRun, type InsertScheduleRun, scheduleRuns,
   type ArticleVersion, type InsertArticleVersion, articleVersions,
   type Redirect, type InsertRedirect, redirects,
-  type AiAuditLog, type InsertAiAuditLog, aiAuditLogs
+  type AiAuditLog, type InsertAiAuditLog, aiAuditLogs,
+  type NewsletterSubscriber, type InsertNewsletterSubscriber, newsletterSubscribers,
+  type ArticleTemplate, type InsertArticleTemplate, articleTemplates
 } from "@shared/schema";
 
 export interface IStorage {
@@ -185,6 +187,22 @@ export interface IStorage {
   createAiAuditLog(log: InsertAiAuditLog): Promise<AiAuditLog>;
   getAiAuditLogs(options?: { articleId?: string; limit?: number }): Promise<AiAuditLog[]>;
   markAuditLogApplied(id: string): Promise<void>;
+
+  // Newsletter
+  getNewsletterSubscribers(options?: { status?: string; limit?: number; offset?: number }): Promise<NewsletterSubscriber[]>;
+  getNewsletterSubscriberByEmail(email: string): Promise<NewsletterSubscriber | undefined>;
+  createNewsletterSubscriber(subscriber: InsertNewsletterSubscriber): Promise<NewsletterSubscriber>;
+  updateNewsletterSubscriber(id: string, subscriber: Partial<InsertNewsletterSubscriber>): Promise<NewsletterSubscriber | undefined>;
+  deleteNewsletterSubscriber(id: string): Promise<boolean>;
+  getNewsletterStats(): Promise<{ total: number; active: number; unsubscribed: number }>;
+
+  // Article Templates
+  getArticleTemplates(): Promise<ArticleTemplate[]>;
+  getArticleTemplateById(id: string): Promise<ArticleTemplate | undefined>;
+  createArticleTemplate(template: InsertArticleTemplate): Promise<ArticleTemplate>;
+  updateArticleTemplate(id: string, template: Partial<InsertArticleTemplate>): Promise<ArticleTemplate | undefined>;
+  deleteArticleTemplate(id: string): Promise<boolean>;
+  incrementTemplateUsage(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1187,6 +1205,101 @@ export class DatabaseStorage implements IStorage {
     await db.update(aiAuditLogs)
       .set({ wasApplied: true })
       .where(eq(aiAuditLogs.id, id));
+  }
+
+  // Newsletter
+  async getNewsletterSubscribers(options?: { status?: string; limit?: number; offset?: number }): Promise<NewsletterSubscriber[]> {
+    let query = db.select().from(newsletterSubscribers);
+    
+    if (options?.status) {
+      query = query.where(eq(newsletterSubscribers.status, options.status)) as typeof query;
+    }
+    
+    query = query.orderBy(desc(newsletterSubscribers.createdAt)) as typeof query;
+    
+    if (options?.limit) {
+      query = query.limit(options.limit) as typeof query;
+    }
+    if (options?.offset) {
+      query = query.offset(options.offset) as typeof query;
+    }
+    
+    return query;
+  }
+
+  async getNewsletterSubscriberByEmail(email: string): Promise<NewsletterSubscriber | undefined> {
+    const [subscriber] = await db.select().from(newsletterSubscribers)
+      .where(eq(newsletterSubscribers.email, email.toLowerCase()));
+    return subscriber;
+  }
+
+  async createNewsletterSubscriber(subscriber: InsertNewsletterSubscriber): Promise<NewsletterSubscriber> {
+    const [created] = await db.insert(newsletterSubscribers).values({
+      ...subscriber,
+      email: subscriber.email.toLowerCase(),
+    }).returning();
+    return created;
+  }
+
+  async updateNewsletterSubscriber(id: string, subscriber: Partial<InsertNewsletterSubscriber>): Promise<NewsletterSubscriber | undefined> {
+    const [updated] = await db.update(newsletterSubscribers)
+      .set({ ...subscriber, updatedAt: new Date() })
+      .where(eq(newsletterSubscribers.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteNewsletterSubscriber(id: string): Promise<boolean> {
+    await db.delete(newsletterSubscribers).where(eq(newsletterSubscribers.id, id));
+    return true;
+  }
+
+  async getNewsletterStats(): Promise<{ total: number; active: number; unsubscribed: number }> {
+    const all = await db.select({ count: count() }).from(newsletterSubscribers);
+    const active = await db.select({ count: count() }).from(newsletterSubscribers)
+      .where(eq(newsletterSubscribers.status, 'active'));
+    const unsubscribed = await db.select({ count: count() }).from(newsletterSubscribers)
+      .where(eq(newsletterSubscribers.status, 'unsubscribed'));
+    
+    return {
+      total: all[0]?.count || 0,
+      active: active[0]?.count || 0,
+      unsubscribed: unsubscribed[0]?.count || 0,
+    };
+  }
+
+  // Article Templates
+  async getArticleTemplates(): Promise<ArticleTemplate[]> {
+    return db.select().from(articleTemplates).orderBy(desc(articleTemplates.usageCount));
+  }
+
+  async getArticleTemplateById(id: string): Promise<ArticleTemplate | undefined> {
+    const [template] = await db.select().from(articleTemplates).where(eq(articleTemplates.id, id));
+    return template;
+  }
+
+  async createArticleTemplate(template: InsertArticleTemplate): Promise<ArticleTemplate> {
+    const [created] = await db.insert(articleTemplates).values(template).returning();
+    return created;
+  }
+
+  async updateArticleTemplate(id: string, template: Partial<InsertArticleTemplate>): Promise<ArticleTemplate | undefined> {
+    const [updated] = await db.update(articleTemplates)
+      .set({ ...template, updatedAt: new Date() })
+      .where(eq(articleTemplates.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteArticleTemplate(id: string): Promise<boolean> {
+    await db.delete(articleTemplates).where(eq(articleTemplates.id, id));
+    return true;
+  }
+
+  async incrementTemplateUsage(id: string): Promise<void> {
+    await db.update(articleTemplates)
+      .set({ usageCount: sql`${articleTemplates.usageCount} + 1` })
+      .where(eq(articleTemplates.id, id));
   }
 }
 

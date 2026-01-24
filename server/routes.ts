@@ -315,17 +315,16 @@ export async function registerRoutes(
       }
       
       // Track featured image usage if changed
-      if (parsed.data.featuredImage && existingArticle) {
+      if (parsed.data.featuredImageUrl && existingArticle && article) {
         // Remove old usage if featured image changed
-        if (existingArticle.featuredImage && existingArticle.featuredImage !== parsed.data.featuredImage) {
-          // Find the media asset by URL/path
-          const oldAssets = await storage.getMediaAssets({ search: existingArticle.featuredImage, limit: 1 });
+        if (existingArticle.featuredImageUrl && existingArticle.featuredImageUrl !== parsed.data.featuredImageUrl) {
+          const oldAssets = await storage.getMediaAssets({ search: existingArticle.featuredImageUrl, limit: 1 });
           if (oldAssets.length > 0) {
             await storage.removeMediaUsage(oldAssets[0].id, article.id, 'article');
           }
         }
         // Track new usage
-        const newAssets = await storage.getMediaAssets({ search: parsed.data.featuredImage, limit: 1 });
+        const newAssets = await storage.getMediaAssets({ search: parsed.data.featuredImageUrl, limit: 1 });
         if (newAssets.length > 0) {
           await storage.trackMediaUsage({
             mediaAssetId: newAssets[0].id,
@@ -348,6 +347,67 @@ export async function registerRoutes(
       res.status(204).send();
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke slette artikkel" });
+    }
+  });
+
+  // Bulk Operations
+  app.post("/api/articles/bulk/publish", requireAdmin, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!ids || !Array.isArray(ids)) {
+        return res.status(400).json({ error: "Ugyldig forespørsel" });
+      }
+      
+      let updated = 0;
+      for (const id of ids) {
+        const article = await storage.updateArticle(id, { 
+          status: 'published', 
+          publishedAt: new Date() 
+        });
+        if (article) updated++;
+      }
+      
+      res.json({ success: true, updated });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke publisere artikler" });
+    }
+  });
+
+  app.post("/api/articles/bulk/archive", requireAdmin, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!ids || !Array.isArray(ids)) {
+        return res.status(400).json({ error: "Ugyldig forespørsel" });
+      }
+      
+      let updated = 0;
+      for (const id of ids) {
+        const article = await storage.updateArticle(id, { status: 'archived' });
+        if (article) updated++;
+      }
+      
+      res.json({ success: true, updated });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke arkivere artikler" });
+    }
+  });
+
+  app.post("/api/articles/bulk/delete", requireAdmin, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!ids || !Array.isArray(ids)) {
+        return res.status(400).json({ error: "Ugyldig forespørsel" });
+      }
+      
+      let deleted = 0;
+      for (const id of ids) {
+        await storage.deleteArticle(id);
+        deleted++;
+      }
+      
+      res.json({ success: true, deleted });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette artikler" });
     }
   });
 
@@ -402,25 +462,67 @@ export async function registerRoutes(
   app.post("/api/ai/suggest-links", requireAdmin, async (req, res) => {
     try {
       const { content, articleId } = req.body;
-      const articles = await storage.getArticles({ status: "published", limit: 50 });
+      if (!content || content.length < 100) {
+        return res.json({ suggestions: [] });
+      }
+
+      const articles = await storage.getArticles({ status: "published", limit: 100 });
       const otherArticles = articles.filter(a => a.id !== articleId);
-      
-      const suggestions = otherArticles
-        .filter(article => {
-          const keywords = article.keywords?.split(",").map(k => k.trim().toLowerCase()) || [];
-          const contentLower = content.toLowerCase();
-          return keywords.some(kw => kw && contentLower.includes(kw));
-        })
-        .slice(0, 5)
-        .map(article => ({
-          title: article.title,
-          slug: article.slug,
-          url: `/${article.slug}`,
-          relevance: "keyword match"
-        }));
-      
-      res.json({ suggestions });
-    } catch (error) {
+
+      if (otherArticles.length === 0) {
+        return res.json({ suggestions: [] });
+      }
+
+      const articleList = otherArticles.map(a => ({
+        id: a.id,
+        title: a.title,
+        slug: a.slug,
+        excerpt: a.excerpt || '',
+        keywords: a.keywords || '',
+      }));
+
+      const anthropic = new Anthropic({
+        apiKey: process.env.ANTHROPIC_API_KEY,
+      });
+
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 1000,
+        messages: [
+          {
+            role: "user",
+            content: `Analyser dette innholdet og foreslå interne lenker til relevante artikler.
+
+INNHOLD SOM REDIGERES:
+${content.slice(0, 2000)}
+
+TILGJENGELIGE ARTIKLER:
+${JSON.stringify(articleList, null, 2)}
+
+Returner et JSON-array med maksimalt 5 forslag. Hvert forslag skal ha:
+- title: Tittelen på artikkelen
+- slug: Slug for lenken
+- url: URL med ledende slash (f.eks. "/artikkel-slug")
+- relevance: Kort forklaring på hvorfor denne lenken er relevant
+
+Svar KUN med valid JSON, ingen annen tekst.`
+          }
+        ],
+      });
+
+      const textContent = response.content.find(c => c.type === 'text');
+      if (!textContent || textContent.type !== 'text') {
+        return res.json({ suggestions: [] });
+      }
+
+      try {
+        const suggestions = JSON.parse(textContent.text);
+        res.json({ suggestions: Array.isArray(suggestions) ? suggestions : [] });
+      } catch (parseError) {
+        res.json({ suggestions: [] });
+      }
+    } catch (error: any) {
+      console.error("Link suggestion error:", error);
       res.status(500).json({ error: "Kunne ikke generere lenkeforslag" });
     }
   });
@@ -1550,6 +1652,171 @@ export async function registerRoutes(
       }
     } catch (error) {
       res.json({ redirect: null });
+    }
+  });
+
+  // Newsletter Subscribers
+  app.get("/api/newsletter/subscribers", requireAdmin, async (_req, res) => {
+    try {
+      const subscribers = await storage.getNewsletterSubscribers({ limit: 500 });
+      res.json(subscribers);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente abonnenter" });
+    }
+  });
+
+  app.get("/api/newsletter/stats", requireAdmin, async (_req, res) => {
+    try {
+      const stats = await storage.getNewsletterStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  app.post("/api/newsletter/subscribe", async (req, res) => {
+    try {
+      const { email, name, source } = req.body;
+      if (!email) {
+        return res.status(400).json({ error: "E-post er påkrevd" });
+      }
+      
+      const existing = await storage.getNewsletterSubscriberByEmail(email);
+      if (existing) {
+        if (existing.status === 'unsubscribed') {
+          const updated = await storage.updateNewsletterSubscriber(existing.id, {
+            status: 'active',
+            unsubscribedAt: null,
+          });
+          return res.json({ success: true, subscriber: updated, resubscribed: true });
+        }
+        return res.json({ success: true, subscriber: existing, alreadySubscribed: true });
+      }
+      
+      const subscriber = await storage.createNewsletterSubscriber({
+        email,
+        name: name || null,
+        source: source || 'website',
+        status: 'active',
+        confirmedAt: new Date(),
+      });
+      res.json({ success: true, subscriber });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke registrere abonnement" });
+    }
+  });
+
+  app.post("/api/newsletter/unsubscribe", async (req, res) => {
+    try {
+      const { email } = req.body;
+      if (!email) {
+        return res.status(400).json({ error: "E-post er påkrevd" });
+      }
+      
+      const existing = await storage.getNewsletterSubscriberByEmail(email);
+      if (!existing) {
+        return res.status(404).json({ error: "Abonnent ikke funnet" });
+      }
+      
+      await storage.updateNewsletterSubscriber(existing.id, {
+        status: 'unsubscribed',
+        unsubscribedAt: new Date(),
+      });
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke avslutte abonnement" });
+    }
+  });
+
+  app.delete("/api/newsletter/subscribers/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteNewsletterSubscriber(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette abonnent" });
+    }
+  });
+
+  app.get("/api/newsletter/export", requireAdmin, async (_req, res) => {
+    try {
+      const subscribers = await storage.getNewsletterSubscribers({ status: 'active' });
+      const csv = [
+        'email,name,source,created_at',
+        ...subscribers.map(s => 
+          `${s.email},${s.name || ''},${s.source || ''},${s.createdAt.toISOString()}`
+        )
+      ].join('\n');
+      
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename=newsletter-subscribers.csv');
+      res.send(csv);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke eksportere abonnenter" });
+    }
+  });
+
+  // Article Templates
+  app.get("/api/templates", requireAdmin, async (_req, res) => {
+    try {
+      const templates = await storage.getArticleTemplates();
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente maler" });
+    }
+  });
+
+  app.get("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente mal" });
+    }
+  });
+
+  app.post("/api/templates", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.createArticleTemplate(req.body);
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette mal" });
+    }
+  });
+
+  app.put("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.updateArticleTemplate(req.params.id, req.body);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere mal" });
+    }
+  });
+
+  app.delete("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteArticleTemplate(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette mal" });
+    }
+  });
+
+  app.post("/api/templates/:id/use", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      await storage.incrementTemplateUsage(req.params.id);
+      res.json({ content: template.content });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke bruke mal" });
     }
   });
 
