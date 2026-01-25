@@ -1477,16 +1477,23 @@ export class DatabaseStorage implements IStorage {
 
   // Product Reviews
   async getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]> {
-    let query = db.select().from(productReviews).orderBy(desc(productReviews.createdAt));
+    if (options?.status && options?.limit) {
+      return db.select().from(productReviews)
+        .where(eq(productReviews.status, options.status))
+        .orderBy(desc(productReviews.createdAt))
+        .limit(options.limit);
+    }
     if (options?.status) {
-      query = db.select().from(productReviews)
+      return db.select().from(productReviews)
         .where(eq(productReviews.status, options.status))
         .orderBy(desc(productReviews.createdAt));
     }
     if (options?.limit) {
-      return query.limit(options.limit);
+      return db.select().from(productReviews)
+        .orderBy(desc(productReviews.createdAt))
+        .limit(options.limit);
     }
-    return query;
+    return db.select().from(productReviews).orderBy(desc(productReviews.createdAt));
   }
 
   async getProductReviewById(id: string): Promise<ProductReview | undefined> {
@@ -1632,16 +1639,23 @@ export class DatabaseStorage implements IStorage {
 
   // Video Reviews
   async getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]> {
-    let query = db.select().from(videoReviews).orderBy(desc(videoReviews.createdAt));
+    if (options?.status && options?.limit) {
+      return db.select().from(videoReviews)
+        .where(eq(videoReviews.status, options.status))
+        .orderBy(desc(videoReviews.createdAt))
+        .limit(options.limit);
+    }
     if (options?.status) {
-      query = db.select().from(videoReviews)
+      return db.select().from(videoReviews)
         .where(eq(videoReviews.status, options.status))
         .orderBy(desc(videoReviews.createdAt));
     }
     if (options?.limit) {
-      return query.limit(options.limit);
+      return db.select().from(videoReviews)
+        .orderBy(desc(videoReviews.createdAt))
+        .limit(options.limit);
     }
-    return query;
+    return db.select().from(videoReviews).orderBy(desc(videoReviews.createdAt));
   }
 
   async getVideoReviewById(id: string): Promise<VideoReview | undefined> {
