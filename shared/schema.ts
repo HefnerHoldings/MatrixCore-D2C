@@ -548,24 +548,40 @@ export const insertAiAuditLogSchema = createInsertSchema(aiAuditLogs).omit({
 export type InsertAiAuditLog = z.infer<typeof insertAiAuditLogSchema>;
 export type AiAuditLog = typeof aiAuditLogs.$inferSelect;
 
-// Newsletter Subscribers
+// Newsletter Subscribers: Multi-brand newsletter with interest categories
 export const newsletterSubscribers = pgTable("newsletter_subscribers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Contact info
   email: text("email").notNull().unique(),
-  name: text("name"),
-  source: text("source").default("website"), // 'website', 'checkout', 'popup', 'footer'
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  phone: text("phone"),
+  // Demographics
+  gender: text("gender"), // 'mann', 'kvinne', 'annet'
+  ageGroup: text("age_group"), // '18-24', '25-34', '35-44', '45-54', '55+'
+  // Interest categories (JSON array of selected interests)
+  interests: text("interests"), // JSON: ['solbrun', 'hudpleie', 'trening', etc.]
+  // Consent and status
+  consentGiven: boolean("consent_given").default(false).notNull(),
+  consentText: text("consent_text"), // The consent text shown at signup
+  consentTimestamp: timestamp("consent_timestamp"),
   status: text("status").default("active"), // 'active', 'unsubscribed', 'bounced'
-  confirmedAt: timestamp("confirmed_at"),
-  unsubscribedAt: timestamp("unsubscribed_at"),
-  metadata: text("metadata"), // JSON for additional data like preferences
+  // Tracking
+  source: text("source"), // 'footer', 'popup', 'checkout', etc.
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  // Timestamps
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  unsubscribedAt: timestamp("unsubscribed_at"),
 });
 
 export const insertNewsletterSubscriberSchema = createInsertSchema(newsletterSubscribers).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  unsubscribedAt: true,
 });
 
 export type InsertNewsletterSubscriber = z.infer<typeof insertNewsletterSubscriberSchema>;
