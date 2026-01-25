@@ -9,6 +9,7 @@ import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes, generateApiKey } from "./api-v1";
 import { z } from "zod";
+import Anthropic from "@anthropic-ai/sdk";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -514,7 +515,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
         ],
       });
 
-      const textContent = response.content.find(c => c.type === 'text');
+      const textContent = response.content.find((c: { type: string }) => c.type === 'text');
       if (!textContent || textContent.type !== 'text') {
         return res.json({ suggestions: [] });
       }
@@ -2025,6 +2026,58 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   // ============ PRODUCT REVIEWS ============
   
+  // Get approved reviews for public display
+  app.get("/api/reviews", async (req, res) => {
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+      const reviews = await storage.getProductReviews({ status: "approved", limit });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        customerName: r.customerName,
+        rating: r.rating,
+        title: r.title,
+        content: r.content,
+        solbrunGlod: r.solbrunGlod,
+        hudkvalitet: r.hudkvalitet,
+        har: r.har,
+        negler: r.negler,
+        generellEffekt: r.generellEffekt,
+        verifiedPurchase: r.verifiedPurchase,
+        helpfulCount: r.helpfulCount,
+        createdAt: r.createdAt,
+      }));
+      res.json(publicReviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  // Get public review stats
+  app.get("/api/reviews/stats", async (req, res) => {
+    try {
+      const stats = await storage.getReviewStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  // Get approved video reviews for public display
+  app.get("/api/video-reviews", async (req, res) => {
+    try {
+      const reviews = await storage.getVideoReviews({ status: "approved" });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        firstName: r.firstName,
+        videoUrl: r.videoUrl,
+        thumbnailUrl: r.thumbnailUrl,
+      }));
+      res.json(publicReviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
+    }
+  });
+
   // Get all product reviews (admin only)
   app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
     try {
