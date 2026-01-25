@@ -1712,9 +1712,28 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.post("/api/newsletter/subscribe", async (req, res) => {
     try {
-      const { email, name, source } = req.body;
+      const { 
+        email, 
+        firstName, 
+        lastName, 
+        phone, 
+        gender, 
+        ageGroup, 
+        interests, 
+        source,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        consentGiven,
+        consentText
+      } = req.body;
+      
       if (!email) {
         return res.status(400).json({ error: "E-post er påkrevd" });
+      }
+      
+      if (!consentGiven) {
+        return res.status(400).json({ error: "Du må godta vilkårene" });
       }
       
       const existing = await storage.getNewsletterSubscriberByEmail(email);
@@ -1722,7 +1741,15 @@ Svar KUN med valid JSON, ingen annen tekst.`
         if (existing.status === 'unsubscribed') {
           const updated = await storage.updateNewsletterSubscriber(existing.id, {
             status: 'active',
-            unsubscribedAt: null,
+            firstName: firstName || existing.firstName,
+            lastName: lastName || existing.lastName,
+            phone: phone || existing.phone,
+            gender: gender || existing.gender,
+            ageGroup: ageGroup || existing.ageGroup,
+            interests: interests ? JSON.stringify(interests) : existing.interests,
+            consentGiven: true,
+            consentText,
+            consentTimestamp: new Date(),
           });
           return res.json({ success: true, subscriber: updated, resubscribed: true });
         }
@@ -1731,10 +1758,20 @@ Svar KUN med valid JSON, ingen annen tekst.`
       
       const subscriber = await storage.createNewsletterSubscriber({
         email,
-        name: name || null,
-        source: source || 'website',
+        firstName: firstName || null,
+        lastName: lastName || null,
+        phone: phone || null,
+        gender: gender || null,
+        ageGroup: ageGroup || null,
+        interests: interests ? JSON.stringify(interests) : null,
+        source: source || 'footer',
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+        consentGiven: true,
+        consentText,
+        consentTimestamp: new Date(),
         status: 'active',
-        confirmedAt: new Date(),
       });
       res.json({ success: true, subscriber });
     } catch (error) {
@@ -1756,7 +1793,6 @@ Svar KUN med valid JSON, ingen annen tekst.`
       
       await storage.updateNewsletterSubscriber(existing.id, {
         status: 'unsubscribed',
-        unsubscribedAt: new Date(),
       });
       res.json({ success: true });
     } catch (error) {
@@ -1777,9 +1813,9 @@ Svar KUN med valid JSON, ingen annen tekst.`
     try {
       const subscribers = await storage.getNewsletterSubscribers({ status: 'active' });
       const csv = [
-        'email,name,source,created_at',
+        'email,first_name,last_name,phone,gender,age_group,interests,source,created_at',
         ...subscribers.map(s => 
-          `${s.email},${s.name || ''},${s.source || ''},${s.createdAt.toISOString()}`
+          `${s.email},${s.firstName || ''},${s.lastName || ''},${s.phone || ''},${s.gender || ''},${s.ageGroup || ''},${s.interests || ''},${s.source || ''},${s.createdAt.toISOString()}`
         )
       ].join('\n');
       
