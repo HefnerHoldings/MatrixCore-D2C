@@ -28,7 +28,10 @@ import {
   type Site, type InsertSite, sites,
   type ApiKey, type InsertApiKey, apiKeys,
   type Webhook, type InsertWebhook, webhooks,
-  type WebhookDelivery, webhookDeliveries
+  type WebhookDelivery, webhookDeliveries,
+  type ProductReview, type InsertProductReview, productReviews,
+  type VideoReview, type InsertVideoReview, videoReviews,
+  type ReviewHelpfulVote, reviewHelpfulVotes
 } from "@shared/schema";
 
 export interface IStorage {
@@ -207,6 +210,38 @@ export interface IStorage {
   updateArticleTemplate(id: string, template: Partial<InsertArticleTemplate>): Promise<ArticleTemplate | undefined>;
   deleteArticleTemplate(id: string): Promise<boolean>;
   incrementTemplateUsage(id: string): Promise<void>;
+
+  // Product Reviews
+  getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]>;
+  getProductReviewById(id: string): Promise<ProductReview | undefined>;
+  createProductReview(review: InsertProductReview): Promise<ProductReview>;
+  updateProductReview(id: string, review: Partial<InsertProductReview>): Promise<ProductReview | undefined>;
+  approveProductReview(id: string, rewardCode: string): Promise<ProductReview | undefined>;
+  rejectProductReview(id: string, reason: string): Promise<ProductReview | undefined>;
+  deleteProductReview(id: string): Promise<boolean>;
+  voteReviewHelpful(reviewId: string, visitorId: string, isHelpful: boolean): Promise<void>;
+  getReviewStats(): Promise<{
+    totalReviews: number;
+    approvedReviews: number;
+    pendingReviews: number;
+    averageRating: number;
+    attributeAverages: {
+      solbrunGlod: number;
+      hudkvalitet: number;
+      har: number;
+      negler: number;
+      generellEffekt: number;
+    };
+  }>;
+
+  // Video Reviews
+  getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]>;
+  getVideoReviewById(id: string): Promise<VideoReview | undefined>;
+  createVideoReview(review: InsertVideoReview): Promise<VideoReview>;
+  updateVideoReview(id: string, review: Partial<InsertVideoReview>): Promise<VideoReview | undefined>;
+  approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined>;
+  rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined>;
+  deleteVideoReview(id: string): Promise<boolean>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1438,6 +1473,221 @@ export class DatabaseStorage implements IStorage {
       .where(eq(webhookDeliveries.webhookId, webhookId))
       .orderBy(desc(webhookDeliveries.createdAt))
       .limit(limit);
+  }
+
+  // Product Reviews
+  async getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]> {
+    let query = db.select().from(productReviews).orderBy(desc(productReviews.createdAt));
+    if (options?.status) {
+      query = db.select().from(productReviews)
+        .where(eq(productReviews.status, options.status))
+        .orderBy(desc(productReviews.createdAt));
+    }
+    if (options?.limit) {
+      return query.limit(options.limit);
+    }
+    return query;
+  }
+
+  async getProductReviewById(id: string): Promise<ProductReview | undefined> {
+    const [review] = await db.select().from(productReviews).where(eq(productReviews.id, id));
+    return review;
+  }
+
+  async createProductReview(review: InsertProductReview): Promise<ProductReview> {
+    const [created] = await db.insert(productReviews).values(review).returning();
+    return created;
+  }
+
+  async updateProductReview(id: string, review: Partial<InsertProductReview>): Promise<ProductReview | undefined> {
+    const [updated] = await db.update(productReviews)
+      .set(review)
+      .where(eq(productReviews.id, id))
+      .returning();
+    return updated;
+  }
+
+  async approveProductReview(id: string, rewardCode: string): Promise<ProductReview | undefined> {
+    const [approved] = await db.update(productReviews)
+      .set({
+        status: 'approved',
+        rewardCode: rewardCode,
+        approvedAt: new Date(),
+      })
+      .where(eq(productReviews.id, id))
+      .returning();
+    return approved;
+  }
+
+  async rejectProductReview(id: string, reason: string): Promise<ProductReview | undefined> {
+    const [rejected] = await db.update(productReviews)
+      .set({
+        status: 'rejected',
+        rejectionReason: reason,
+      })
+      .where(eq(productReviews.id, id))
+      .returning();
+    return rejected;
+  }
+
+  async deleteProductReview(id: string): Promise<boolean> {
+    await db.delete(reviewHelpfulVotes).where(eq(reviewHelpfulVotes.reviewId, id));
+    await db.delete(productReviews).where(eq(productReviews.id, id));
+    return true;
+  }
+
+  async voteReviewHelpful(reviewId: string, visitorId: string, isHelpful: boolean): Promise<void> {
+    // Check if already voted
+    const [existingVote] = await db.select().from(reviewHelpfulVotes)
+      .where(and(
+        eq(reviewHelpfulVotes.reviewId, reviewId),
+        eq(reviewHelpfulVotes.visitorId, visitorId)
+      ));
+
+    if (existingVote) {
+      // Update existing vote
+      if (existingVote.isHelpful !== isHelpful) {
+        await db.update(reviewHelpfulVotes)
+          .set({ isHelpful })
+          .where(eq(reviewHelpfulVotes.id, existingVote.id));
+        
+        // Update counts
+        if (isHelpful) {
+          await db.update(productReviews)
+            .set({
+              helpfulCount: sql`${productReviews.helpfulCount} + 1`,
+              notHelpfulCount: sql`${productReviews.notHelpfulCount} - 1`
+            })
+            .where(eq(productReviews.id, reviewId));
+        } else {
+          await db.update(productReviews)
+            .set({
+              helpfulCount: sql`${productReviews.helpfulCount} - 1`,
+              notHelpfulCount: sql`${productReviews.notHelpfulCount} + 1`
+            })
+            .where(eq(productReviews.id, reviewId));
+        }
+      }
+    } else {
+      // Create new vote
+      await db.insert(reviewHelpfulVotes).values({
+        reviewId,
+        visitorId,
+        isHelpful
+      });
+      
+      // Update counts
+      if (isHelpful) {
+        await db.update(productReviews)
+          .set({ helpfulCount: sql`${productReviews.helpfulCount} + 1` })
+          .where(eq(productReviews.id, reviewId));
+      } else {
+        await db.update(productReviews)
+          .set({ notHelpfulCount: sql`${productReviews.notHelpfulCount} + 1` })
+          .where(eq(productReviews.id, reviewId));
+      }
+    }
+  }
+
+  async getReviewStats(): Promise<{
+    totalReviews: number;
+    approvedReviews: number;
+    pendingReviews: number;
+    averageRating: number;
+    attributeAverages: {
+      solbrunGlod: number;
+      hudkvalitet: number;
+      har: number;
+      negler: number;
+      generellEffekt: number;
+    };
+  }> {
+    const allReviews = await db.select().from(productReviews);
+    const approvedReviews = allReviews.filter(r => r.status === 'approved');
+    const pendingReviews = allReviews.filter(r => r.status === 'pending');
+
+    const avgRating = approvedReviews.length > 0
+      ? approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length
+      : 0;
+
+    const getAvg = (field: keyof ProductReview) => {
+      const values = approvedReviews.filter(r => r[field] !== null).map(r => r[field] as number);
+      return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+    };
+
+    return {
+      totalReviews: allReviews.length,
+      approvedReviews: approvedReviews.length,
+      pendingReviews: pendingReviews.length,
+      averageRating: Math.round(avgRating * 10) / 10,
+      attributeAverages: {
+        solbrunGlod: Math.round(getAvg('solbrunGlod') * 10) / 10,
+        hudkvalitet: Math.round(getAvg('hudkvalitet') * 10) / 10,
+        har: Math.round(getAvg('har') * 10) / 10,
+        negler: Math.round(getAvg('negler') * 10) / 10,
+        generellEffekt: Math.round(getAvg('generellEffekt') * 10) / 10,
+      }
+    };
+  }
+
+  // Video Reviews
+  async getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]> {
+    let query = db.select().from(videoReviews).orderBy(desc(videoReviews.createdAt));
+    if (options?.status) {
+      query = db.select().from(videoReviews)
+        .where(eq(videoReviews.status, options.status))
+        .orderBy(desc(videoReviews.createdAt));
+    }
+    if (options?.limit) {
+      return query.limit(options.limit);
+    }
+    return query;
+  }
+
+  async getVideoReviewById(id: string): Promise<VideoReview | undefined> {
+    const [review] = await db.select().from(videoReviews).where(eq(videoReviews.id, id));
+    return review;
+  }
+
+  async createVideoReview(review: InsertVideoReview): Promise<VideoReview> {
+    const [created] = await db.insert(videoReviews).values(review).returning();
+    return created;
+  }
+
+  async updateVideoReview(id: string, review: Partial<InsertVideoReview>): Promise<VideoReview | undefined> {
+    const [updated] = await db.update(videoReviews)
+      .set(review)
+      .where(eq(videoReviews.id, id))
+      .returning();
+    return updated;
+  }
+
+  async approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined> {
+    const [approved] = await db.update(videoReviews)
+      .set({
+        status: 'approved',
+        giftCardCode: giftCardCode,
+        approvedAt: new Date(),
+      })
+      .where(eq(videoReviews.id, id))
+      .returning();
+    return approved;
+  }
+
+  async rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined> {
+    const [rejected] = await db.update(videoReviews)
+      .set({
+        status: 'rejected',
+        rejectionReason: reason,
+      })
+      .where(eq(videoReviews.id, id))
+      .returning();
+    return rejected;
+  }
+
+  async deleteVideoReview(id: string): Promise<boolean> {
+    await db.delete(videoReviews).where(eq(videoReviews.id, id));
+    return true;
   }
 }
 
