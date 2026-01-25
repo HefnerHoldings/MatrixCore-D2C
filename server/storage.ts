@@ -24,7 +24,11 @@ import {
   type Redirect, type InsertRedirect, redirects,
   type AiAuditLog, type InsertAiAuditLog, aiAuditLogs,
   type NewsletterSubscriber, type InsertNewsletterSubscriber, newsletterSubscribers,
-  type ArticleTemplate, type InsertArticleTemplate, articleTemplates
+  type ArticleTemplate, type InsertArticleTemplate, articleTemplates,
+  type Site, type InsertSite, sites,
+  type ApiKey, type InsertApiKey, apiKeys,
+  type Webhook, type InsertWebhook, webhooks,
+  type WebhookDelivery, webhookDeliveries
 } from "@shared/schema";
 
 export interface IStorage {
@@ -1300,6 +1304,140 @@ export class DatabaseStorage implements IStorage {
     await db.update(articleTemplates)
       .set({ usageCount: sql`${articleTemplates.usageCount} + 1` })
       .where(eq(articleTemplates.id, id));
+  }
+
+  // Sites
+  async getSites(): Promise<Site[]> {
+    return db.select().from(sites).orderBy(desc(sites.createdAt));
+  }
+
+  async getSiteById(id: string): Promise<Site | undefined> {
+    const [site] = await db.select().from(sites).where(eq(sites.id, id));
+    return site;
+  }
+
+  async getSiteByName(name: string): Promise<Site | undefined> {
+    const [site] = await db.select().from(sites).where(eq(sites.name, name));
+    return site;
+  }
+
+  async createSite(site: InsertSite): Promise<Site> {
+    const [created] = await db.insert(sites).values(site).returning();
+    return created;
+  }
+
+  async updateSite(id: string, site: Partial<InsertSite>): Promise<Site | undefined> {
+    const [updated] = await db.update(sites)
+      .set({ ...site, updatedAt: new Date() })
+      .where(eq(sites.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteSite(id: string): Promise<boolean> {
+    await db.delete(sites).where(eq(sites.id, id));
+    return true;
+  }
+
+  // API Keys
+  async getApiKeys(): Promise<ApiKey[]> {
+    return db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt));
+  }
+
+  async getApiKeyById(id: string): Promise<ApiKey | undefined> {
+    const [key] = await db.select().from(apiKeys).where(eq(apiKeys.id, id));
+    return key;
+  }
+
+  async getApiKeyByHash(keyHash: string): Promise<ApiKey | undefined> {
+    const [key] = await db.select().from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
+    return key;
+  }
+
+  async createApiKey(key: InsertApiKey): Promise<ApiKey> {
+    const [created] = await db.insert(apiKeys).values(key).returning();
+    return created;
+  }
+
+  async updateApiKey(id: string, key: Partial<InsertApiKey>): Promise<ApiKey | undefined> {
+    const [updated] = await db.update(apiKeys)
+      .set(key)
+      .where(eq(apiKeys.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateApiKeyLastUsed(id: string): Promise<void> {
+    await db.update(apiKeys)
+      .set({ lastUsedAt: new Date() })
+      .where(eq(apiKeys.id, id));
+  }
+
+  async deleteApiKey(id: string): Promise<boolean> {
+    await db.delete(apiKeys).where(eq(apiKeys.id, id));
+    return true;
+  }
+
+  // Webhooks
+  async getWebhooks(): Promise<Webhook[]> {
+    return db.select().from(webhooks).orderBy(desc(webhooks.createdAt));
+  }
+
+  async getWebhookById(id: string): Promise<Webhook | undefined> {
+    const [webhook] = await db.select().from(webhooks).where(eq(webhooks.id, id));
+    return webhook;
+  }
+
+  async getActiveWebhooksForEvent(event: string): Promise<Webhook[]> {
+    return db.select().from(webhooks)
+      .where(and(
+        eq(webhooks.isActive, true),
+        sql`${event} = ANY(${webhooks.events})`
+      ));
+  }
+
+  async createWebhook(webhook: InsertWebhook): Promise<Webhook> {
+    const [created] = await db.insert(webhooks).values(webhook).returning();
+    return created;
+  }
+
+  async updateWebhook(id: string, webhook: Partial<InsertWebhook>): Promise<Webhook | undefined> {
+    const [updated] = await db.update(webhooks)
+      .set(webhook)
+      .where(eq(webhooks.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateWebhookStatus(id: string, success: boolean): Promise<void> {
+    if (success) {
+      await db.update(webhooks)
+        .set({ lastTriggeredAt: new Date(), failureCount: 0 })
+        .where(eq(webhooks.id, id));
+    } else {
+      await db.update(webhooks)
+        .set({ lastTriggeredAt: new Date(), failureCount: sql`${webhooks.failureCount} + 1` })
+        .where(eq(webhooks.id, id));
+    }
+  }
+
+  async deleteWebhook(id: string): Promise<boolean> {
+    await db.delete(webhookDeliveries).where(eq(webhookDeliveries.webhookId, id));
+    await db.delete(webhooks).where(eq(webhooks.id, id));
+    return true;
+  }
+
+  // Webhook Deliveries
+  async createWebhookDelivery(delivery: Omit<WebhookDelivery, 'id' | 'createdAt'>): Promise<WebhookDelivery> {
+    const [created] = await db.insert(webhookDeliveries).values(delivery).returning();
+    return created;
+  }
+
+  async getWebhookDeliveries(webhookId: string, limit: number = 50): Promise<WebhookDelivery[]> {
+    return db.select().from(webhookDeliveries)
+      .where(eq(webhookDeliveries.webhookId, webhookId))
+      .orderBy(desc(webhookDeliveries.createdAt))
+      .limit(limit);
   }
 }
 

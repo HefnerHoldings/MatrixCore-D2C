@@ -7,6 +7,7 @@ import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchem
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
+import { registerApiV1Routes, generateApiKey } from "./api-v1";
 import { z } from "zod";
 
 const orderDataSchema = z.object({
@@ -28,6 +29,9 @@ export async function registerRoutes(
   
   // Register object storage routes for file uploads
   registerObjectStorageRoutes(app);
+  
+  // Register external API v1 routes
+  registerApiV1Routes(app);
 
   app.post("/api/admin/login", adminLogin);
   app.post("/api/admin/logout", adminLogout);
@@ -1817,6 +1821,205 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json({ content: template.content });
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke bruke mal" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: API KEYS MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const keys = await storage.getApiKeys();
+      const safeKeys = keys.map(k => ({
+        id: k.id,
+        name: k.name,
+        keyPrefix: k.keyPrefix,
+        permissions: k.permissions,
+        rateLimit: k.rateLimit,
+        isActive: k.isActive,
+        lastUsedAt: k.lastUsedAt,
+        expiresAt: k.expiresAt,
+        createdAt: k.createdAt,
+      }));
+      res.json(safeKeys);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente API-nøkler" });
+    }
+  });
+
+  app.post("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const { key, prefix, hash } = generateApiKey();
+      const apiKeyRecord = await storage.createApiKey({
+        name: req.body.name,
+        keyHash: hash,
+        keyPrefix: prefix,
+        permissions: req.body.permissions || ['*'],
+        rateLimit: req.body.rateLimit || 1000,
+        isActive: true,
+        expiresAt: req.body.expiresAt || null,
+      });
+      res.status(201).json({ 
+        ...apiKeyRecord,
+        key,
+        message: 'Lagre denne API-nøkkelen - den vises ikke igjen'
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette API-nøkkel" });
+    }
+  });
+
+  app.put("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+    try {
+      const apiKeyRecord = await storage.updateApiKey(req.params.id, {
+        name: req.body.name,
+        permissions: req.body.permissions,
+        rateLimit: req.body.rateLimit,
+        isActive: req.body.isActive,
+        expiresAt: req.body.expiresAt,
+      });
+      if (!apiKeyRecord) {
+        return res.status(404).json({ error: "API-nøkkel ikke funnet" });
+      }
+      res.json(apiKeyRecord);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere API-nøkkel" });
+    }
+  });
+
+  app.delete("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteApiKey(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette API-nøkkel" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: WEBHOOKS MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/webhooks", requireAdmin, async (req, res) => {
+    try {
+      const webhooks = await storage.getWebhooks();
+      const safeWebhooks = webhooks.map(w => ({
+        ...w,
+        secret: '••••••••',
+      }));
+      res.json(safeWebhooks);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente webhooks" });
+    }
+  });
+
+  app.post("/api/admin/webhooks", requireAdmin, async (req, res) => {
+    try {
+      const { randomBytes } = await import('crypto');
+      const secret = randomBytes(32).toString('hex');
+      const webhook = await storage.createWebhook({ ...req.body, secret });
+      res.status(201).json(webhook);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette webhook" });
+    }
+  });
+
+  app.put("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+    try {
+      const { secret, ...rest } = req.body;
+      const webhook = await storage.updateWebhook(req.params.id, rest);
+      if (!webhook) {
+        return res.status(404).json({ error: "Webhook ikke funnet" });
+      }
+      res.json({ ...webhook, secret: '••••••••' });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere webhook" });
+    }
+  });
+
+  app.delete("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteWebhook(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette webhook" });
+    }
+  });
+
+  app.get("/api/admin/webhooks/:id/deliveries", requireAdmin, async (req, res) => {
+    try {
+      const deliveries = await storage.getWebhookDeliveries(req.params.id, 50);
+      res.json(deliveries);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente leveranser" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: SITES MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      const allSites = await storage.getSites();
+      const safeSites = allSites.map(site => ({
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      }));
+      res.json(safeSites);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente sider" });
+    }
+  });
+
+  app.get("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.getSiteById(req.params.id);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      const safeSite = {
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      };
+      res.json(safeSite);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente side" });
+    }
+  });
+
+  app.post("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.createSite(req.body);
+      res.status(201).json(site);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette side" });
+    }
+  });
+
+  app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.updateSite(req.params.id, req.body);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      res.json(site);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere side" });
+    }
+  });
+
+  app.delete("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteSite(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette side" });
     }
   });
 

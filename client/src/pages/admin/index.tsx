@@ -38,7 +38,9 @@ import {
   Calendar,
   ChevronRight,
   FileStack,
-  Download
+  Download,
+  Key,
+  Webhook
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,6 +66,7 @@ import { ArticleStudio } from "./ArticleStudio";
 import { NewsletterTab } from "@/components/NewsletterTab";
 import { TemplatesTab } from "@/components/TemplatesTab";
 import { ContentCalendar } from "@/components/ContentCalendar";
+import { IntegrationsTab } from "@/components/IntegrationsTab";
 
 interface Article {
   id: string;
@@ -123,7 +126,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations";
 
 interface KeywordSuggestion {
   id: string;
@@ -2858,6 +2861,7 @@ export default function AdminDashboard() {
         { id: "pages" as const, label: "Sider", icon: FileCode },
         { id: "redirects" as const, label: "Redirects", icon: ExternalLink },
         { id: "templates" as const, label: "Maler", icon: FileStack },
+        { id: "integrations" as const, label: "Integrasjoner", icon: Key },
       ]
     },
   ];
@@ -4120,6 +4124,10 @@ export default function AdminDashboard() {
                 </div>
               </div>
             </motion.div>
+          )}
+
+          {activeTab === "integrations" && (
+            <IntegrationsTab />
           )}
         </main>
       </div>
