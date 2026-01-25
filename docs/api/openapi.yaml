@@ -1,0 +1,646 @@
+openapi: 3.0.3
+info:
+  title: Betakaroten.pro External API
+  description: |
+    Komplett API for ekstern administrasjon av Betakaroten.pro plattformen.
+    
+    ## Autentisering
+    Alle endepunkter krever en gyldig API-nøkkel i Authorization-headeren:
+    ```
+    Authorization: Bearer btk_your_api_key
+    ```
+  version: 1.0.0
+  contact:
+    email: support@betakaroten.pro
+
+servers:
+  - url: https://betakaroten.pro/api/v1
+    description: Produksjon
+
+security:
+  - BearerAuth: []
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API Key
+
+  schemas:
+    Article:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        slug:
+          type: string
+        content:
+          type: string
+        excerpt:
+          type: string
+        status:
+          type: string
+          enum: [draft, published, scheduled, archived]
+        metaTitle:
+          type: string
+        metaDescription:
+          type: string
+        categoryId:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        views:
+          type: integer
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        description:
+          type: string
+        parentId:
+          type: string
+
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        zipCode:
+          type: string
+        total:
+          type: number
+        wooOrderId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Subscriber:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [active, unsubscribed]
+        createdAt:
+          type: string
+          format: date-time
+
+    Webhook:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        url:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+        isActive:
+          type: boolean
+        lastTriggeredAt:
+          type: string
+          format: date-time
+        failureCount:
+          type: integer
+
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        keyPrefix:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        rateLimit:
+          type: integer
+        isActive:
+          type: boolean
+        lastUsedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    Site:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        displayName:
+          type: string
+        siteType:
+          type: string
+        baseUrl:
+          type: string
+        themeColor:
+          type: string
+        logoUrl:
+          type: string
+        stripeEnabled:
+          type: boolean
+        isActive:
+          type: boolean
+
+    AnalyticsOverview:
+      type: object
+      properties:
+        totalPageViews:
+          type: integer
+        uniqueVisitors:
+          type: integer
+        totalConversions:
+          type: integer
+        conversionRate:
+          type: number
+        averageSessionDuration:
+          type: number
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+    Success:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: object
+
+paths:
+  /analytics/overview:
+    get:
+      tags: [Analytics]
+      summary: Hent analysesammendrag
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            default: 30
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/AnalyticsOverview'
+
+  /analytics/pageviews:
+    get:
+      tags: [Analytics]
+      summary: Hent sidevisninger
+      parameters:
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 1000
+      responses:
+        '200':
+          description: OK
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: Hent alle ordrer
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Order'
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Hent spesifikk ordre
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Ikke funnet
+
+  /orders/{id}/status:
+    put:
+      tags: [Orders]
+      summary: Oppdater ordrestatus
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+      responses:
+        '200':
+          description: OK
+
+  /articles:
+    get:
+      tags: [Articles]
+      summary: Hent alle artikler
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, published, scheduled]
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Article'
+    post:
+      tags: [Articles]
+      summary: Opprett ny artikkel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, slug, content]
+              properties:
+                title:
+                  type: string
+                slug:
+                  type: string
+                content:
+                  type: string
+                excerpt:
+                  type: string
+                status:
+                  type: string
+                categoryId:
+                  type: string
+                metaTitle:
+                  type: string
+                metaDescription:
+                  type: string
+      responses:
+        '201':
+          description: Opprettet
+
+  /articles/{id}:
+    get:
+      tags: [Articles]
+      summary: Hent spesifikk artikkel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Ikke funnet
+    put:
+      tags: [Articles]
+      summary: Oppdater artikkel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Articles]
+      summary: Slett artikkel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Hent alle kategorier
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Categories]
+      summary: Opprett ny kategori
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                description:
+                  type: string
+                parentId:
+                  type: string
+      responses:
+        '201':
+          description: Opprettet
+
+  /subscribers:
+    get:
+      tags: [Subscribers]
+      summary: Hent alle abonnenter
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, unsubscribed]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Subscribers]
+      summary: Opprett ny abonnent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                name:
+                  type: string
+      responses:
+        '201':
+          description: Opprettet
+
+  /webhooks:
+    get:
+      tags: [Webhooks]
+      summary: Hent alle webhooks
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Webhooks]
+      summary: Opprett ny webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+                events:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - order.created
+                      - order.updated
+                      - order.completed
+                      - article.created
+                      - article.updated
+                      - article.published
+                      - article.deleted
+                      - subscriber.created
+                      - subscriber.unsubscribed
+      responses:
+        '201':
+          description: Opprettet
+
+  /sites:
+    get:
+      tags: [Sites]
+      summary: Hent alle sider
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Sites]
+      summary: Opprett ny side
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, baseUrl]
+              properties:
+                name:
+                  type: string
+                displayName:
+                  type: string
+                siteType:
+                  type: string
+                baseUrl:
+                  type: string
+                wooConsumerKey:
+                  type: string
+                wooConsumerSecret:
+                  type: string
+                themeColor:
+                  type: string
+                logoUrl:
+                  type: string
+                stripeEnabled:
+                  type: boolean
+                stripePublishableKey:
+                  type: string
+                stripeSecretKey:
+                  type: string
+      responses:
+        '201':
+          description: Opprettet
+
+  /api-keys:
+    get:
+      tags: [API Keys]
+      summary: Hent alle API-nøkler
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [API Keys]
+      summary: Opprett ny API-nøkkel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                permissions:
+                  type: array
+                  items:
+                    type: string
+                rateLimit:
+                  type: integer
+                expiresAt:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Opprettet
+
+tags:
+  - name: Analytics
+    description: Analytikk og rapportering
+  - name: Orders
+    description: Ordrehåndtering
+  - name: Articles
+    description: Artikkeladministrasjon
+  - name: Categories
+    description: Kategoriadministrasjon
+  - name: Subscribers
+    description: Nyhetsbrevabonnenter
+  - name: Webhooks
+    description: Webhook-administrasjon
+  - name: Sites
+    description: Multi-site administrasjon
+  - name: API Keys
+    description: API-nøkkeladministrasjon
