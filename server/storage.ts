@@ -242,6 +242,8 @@ export interface IStorage {
   approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined>;
   rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined>;
   deleteVideoReview(id: string): Promise<boolean>;
+  markProductReviewRewardSent(id: string): Promise<ProductReview | undefined>;
+  markVideoReviewGiftSent(id: string): Promise<VideoReview | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1702,6 +1704,28 @@ export class DatabaseStorage implements IStorage {
   async deleteVideoReview(id: string): Promise<boolean> {
     await db.delete(videoReviews).where(eq(videoReviews.id, id));
     return true;
+  }
+
+  async markProductReviewRewardSent(id: string): Promise<ProductReview | undefined> {
+    const [updated] = await db.update(productReviews)
+      .set({
+        rewardSent: true,
+        rewardSentAt: new Date(),
+      })
+      .where(eq(productReviews.id, id))
+      .returning();
+    return updated;
+  }
+
+  async markVideoReviewGiftSent(id: string): Promise<VideoReview | undefined> {
+    const [updated] = await db.update(videoReviews)
+      .set({
+        giftCardSent: true,
+        giftCardSentAt: new Date(),
+      })
+      .where(eq(videoReviews.id, id))
+      .returning();
+    return updated;
   }
 }
 

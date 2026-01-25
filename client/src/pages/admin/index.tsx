@@ -40,7 +40,8 @@ import {
   FileStack,
   Download,
   Key,
-  Webhook
+  Webhook,
+  Star
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +68,7 @@ import { NewsletterTab } from "@/components/NewsletterTab";
 import { TemplatesTab } from "@/components/TemplatesTab";
 import { ContentCalendar } from "@/components/ContentCalendar";
 import { IntegrationsTab } from "@/components/IntegrationsTab";
+import { ReviewsTab } from "@/components/ReviewsTab";
 
 interface Article {
   id: string;
@@ -126,7 +128,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews";
 
 interface KeywordSuggestion {
   id: string;
@@ -2852,6 +2854,7 @@ export default function AdminDashboard() {
       items: [
         { id: "analytics" as const, label: "Analytikk", icon: BarChart3 },
         { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
+        { id: "reviews" as const, label: "Anmeldelser", icon: Star },
         { id: "newsletter" as const, label: "Nyhetsbrev", icon: Mail },
       ]
     },
@@ -4128,6 +4131,10 @@ export default function AdminDashboard() {
 
           {activeTab === "integrations" && (
             <IntegrationsTab />
+          )}
+
+          {activeTab === "reviews" && (
+            <ReviewsTab />
           )}
         </main>
       </div>
