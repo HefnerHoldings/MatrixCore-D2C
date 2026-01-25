@@ -5,7 +5,6 @@ import { FeatureSpotlight } from "@/components/landing/FeatureSpotlight";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { Reviews } from "@/components/landing/Reviews";
 import { FAQ } from "@/components/landing/FAQ";
-import { ComplianceBlock } from "@/components/landing/ComplianceBlock";
 import { Footer } from "@/components/landing/Footer";
 import { StickyCTA } from "@/components/landing/StickyCTA";
 import { ComparisonTable } from "@/components/landing/ComparisonTable";
@@ -15,6 +14,7 @@ import { OrderSection } from "@/components/landing/OrderSection";
 import { TrustTransition } from "@/components/landing/TrustTransition";
 import { motion, useScroll, useSpring } from "framer-motion";
 import { SEOHead } from "@/components/SEOHead";
+import { ReviewSection } from "@/components/ReviewSection";
 
 import { Header } from "@/components/landing/Header";
 
@@ -54,6 +54,7 @@ export default function Home() {
         <OrderSection />
         <LifestyleCTA />
         <div id="reviews"><Reviews /></div>
+        <ReviewSection />
         <FAQ />
         <ImageCTA />
       </main>
