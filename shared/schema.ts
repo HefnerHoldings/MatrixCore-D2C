@@ -684,3 +684,104 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
 });
 
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
+
+// Product Reviews: Written customer reviews with ratings
+export const productReviews = pgTable("product_reviews", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").references(() => orders.id),
+  customerEmail: text("customer_email").notNull(),
+  customerName: text("customer_name").notNull(),
+  rating: integer("rating").notNull(), // 1-5 stars
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  // Attribute ratings (1-5 each) - specific to Royal Tan
+  solbrunGlod: integer("solbrun_glod"), // Natural tan glow result
+  hudkvalitet: integer("hudkvalitet"), // Skin quality improvement
+  har: integer("har"), // Hair health/shine
+  negler: integer("negler"), // Nail strength
+  generellEffekt: integer("generell_effekt"), // Overall effectiveness
+  // Images attached to review
+  images: text("images"), // JSON array of image URLs
+  // Moderation
+  status: text("status").default("pending"), // 'pending', 'approved', 'rejected'
+  rejectionReason: text("rejection_reason"),
+  verifiedPurchase: boolean("verified_purchase").default(false),
+  // Engagement
+  helpfulCount: integer("helpful_count").default(0),
+  notHelpfulCount: integer("not_helpful_count").default(0),
+  // Reward
+  rewardCode: text("reward_code"),
+  rewardSent: boolean("reward_sent").default(false),
+  rewardSentAt: timestamp("reward_sent_at"),
+  // Timestamps
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at"),
+  moderatedBy: varchar("moderated_by"),
+});
+
+export const insertProductReviewSchema = createInsertSchema(productReviews).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+  helpfulCount: true,
+  notHelpfulCount: true,
+  rewardSent: true,
+  rewardSentAt: true,
+});
+
+export type InsertProductReview = z.infer<typeof insertProductReviewSchema>;
+export type ProductReview = typeof productReviews.$inferSelect;
+
+// Video Reviews: Video testimonials from customers
+export const videoReviews = pgTable("video_reviews", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Customer info
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  birthdate: text("birthdate"),
+  socialMediaLink: text("social_media_link"),
+  // Video content
+  videoUrl: text("video_url").notNull(), // Object storage URL
+  videoPath: text("video_path"), // Object storage path
+  thumbnailUrl: text("thumbnail_url"),
+  duration: integer("duration"), // Video duration in seconds
+  // Moderation
+  status: text("status").default("pending"), // 'pending', 'approved', 'rejected'
+  rejectionReason: text("rejection_reason"),
+  moderatorNotes: text("moderator_notes"), // Internal notes
+  // Reward
+  giftCardCode: text("gift_card_code"),
+  giftCardSent: boolean("gift_card_sent").default(false),
+  giftCardSentAt: timestamp("gift_card_sent_at"),
+  // Terms acceptance
+  termsAccepted: boolean("terms_accepted").default(false),
+  ageConfirmed: boolean("age_confirmed").default(false), // 18+
+  // Timestamps
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at"),
+  moderatedBy: varchar("moderated_by"),
+});
+
+export const insertVideoReviewSchema = createInsertSchema(videoReviews).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+  giftCardSent: true,
+  giftCardSentAt: true,
+});
+
+export type InsertVideoReview = z.infer<typeof insertVideoReviewSchema>;
+export type VideoReview = typeof videoReviews.$inferSelect;
+
+// Review Helpful Votes: Track who voted on which reviews
+export const reviewHelpfulVotes = pgTable("review_helpful_votes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reviewId: varchar("review_id").references(() => productReviews.id).notNull(),
+  visitorId: text("visitor_id").notNull(),
+  isHelpful: boolean("is_helpful").notNull(), // true = helpful, false = not helpful
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ReviewHelpfulVote = typeof reviewHelpfulVotes.$inferSelect;
