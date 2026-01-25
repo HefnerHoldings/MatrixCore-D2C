@@ -785,3 +785,18 @@ export const reviewHelpfulVotes = pgTable("review_helpful_votes", {
 });
 
 export type ReviewHelpfulVote = typeof reviewHelpfulVotes.$inferSelect;
+
+// ============ DATABASE INDEXES ============
+// These SQL commands should be run to improve query performance:
+// CREATE INDEX idx_articles_status ON articles(status);
+// CREATE INDEX idx_articles_slug ON articles(slug);
+// CREATE INDEX idx_articles_category ON articles(category_id);
+// CREATE INDEX idx_articles_published ON articles(published_at);
+// CREATE INDEX idx_categories_slug ON categories(slug);
+// CREATE INDEX idx_categories_parent ON categories(parent_id);
+// CREATE INDEX idx_page_views_session ON page_views(session_id);
+// CREATE INDEX idx_page_views_created ON page_views(created_at);
+// CREATE INDEX idx_orders_status ON orders(status);
+// CREATE INDEX idx_orders_created ON orders(created_at);
+// CREATE INDEX idx_product_reviews_status ON product_reviews(status);
+// CREATE INDEX idx_video_reviews_status ON video_reviews(status);

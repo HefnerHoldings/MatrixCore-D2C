@@ -11,6 +11,7 @@ import { registerApiV1Routes, generateApiKey } from "./api-v1";
 import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import rateLimit from "express-rate-limit";
+import { generateSitemap, generateRobotsTxt } from "./sitemap";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -67,6 +68,7 @@ export async function registerRoutes(
   app.get("/api/categories", async (req, res) => {
     try {
       const { parentId, topLevel } = req.query;
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       if (topLevel === "true") {
         const categories = await storage.getTopLevelCategories();
         return res.json(categories);
@@ -225,6 +227,9 @@ export async function registerRoutes(
   app.get("/api/articles", async (req, res) => {
     try {
       const { status, categoryId, limit } = req.query;
+      if (status === 'published') {
+        res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=30');
+      }
       const articles = await storage.getArticles({
         status: status as string | undefined,
         categoryId: categoryId as string | undefined,
@@ -2081,6 +2086,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Get public review stats
   app.get("/api/reviews/stats", async (req, res) => {
     try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       const stats = await storage.getReviewStats();
       res.json(stats);
     } catch (error) {
@@ -2331,6 +2337,32 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(review);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
+    }
+  });
+
+  // Sitemap and robots.txt
+  app.get("/sitemap.xml", async (req, res) => {
+    try {
+      const baseUrl = req.protocol + '://' + req.get('host');
+      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
+      res.set('Content-Type', 'application/xml');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(sitemap);
+    } catch (error) {
+      console.error('Sitemap generation error:', error);
+      res.status(500).send('Error generating sitemap');
+    }
+  });
+
+  app.get("/robots.txt", async (req, res) => {
+    try {
+      const baseUrl = req.protocol + '://' + req.get('host');
+      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
+      res.set('Content-Type', 'text/plain');
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.send(robots);
+    } catch (error) {
+      res.status(500).send('Error generating robots.txt');
     }
   });
 

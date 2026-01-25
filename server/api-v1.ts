@@ -11,8 +11,11 @@ const apiV1Limiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => {
-    return req.headers.authorization || req.ip || 'anonymous';
+    const authHeader = req.headers.authorization;
+    if (authHeader) return authHeader;
+    return 'anonymous';
   },
+  validate: { xForwardedForHeader: false, ip: false },
 });
 
 declare module 'express-serve-static-core' {
