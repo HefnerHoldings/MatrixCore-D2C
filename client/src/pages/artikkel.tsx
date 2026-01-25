@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { OrderSection } from "@/components/landing/OrderSection";
 import type { Article, Category } from "@shared/schema";
+import { sanitizeHtml } from "@/lib/sanitize";
 
 export default function Artikkel() {
   const { slug } = useParams<{ slug: string }>();
@@ -183,7 +184,7 @@ export default function Artikkel() {
                 prose-strong:text-stone-900
                 prose-ul:my-6 prose-li:text-stone-700
                 prose-blockquote:border-l-[#D4AF37] prose-blockquote:text-stone-600 prose-blockquote:italic"
-              dangerouslySetInnerHTML={{ __html: article.content.replace(/\n/g, "<br />") }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content.replace(/\n/g, "<br />")) }}
             />
 
             {/* Share buttons */}

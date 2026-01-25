@@ -6,6 +6,7 @@ import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 import { Calendar, ArrowRight, Tag, ChevronRight, Folder } from "lucide-react";
 import { Link } from "wouter";
+import { sanitizeHtml } from "@/lib/sanitize";
 
 interface Article {
   id: string;
@@ -159,7 +160,7 @@ export default function CategoryPage() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               className="mb-12 prose prose-stone max-w-none"
-              dangerouslySetInnerHTML={{ __html: category.content }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(category.content) }}
             />
           )}
 

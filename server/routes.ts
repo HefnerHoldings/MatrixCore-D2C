@@ -10,6 +10,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes, generateApiKey } from "./api-v1";
 import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
+import rateLimit from "express-rate-limit";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -34,7 +35,32 @@ export async function registerRoutes(
   // Register external API v1 routes
   registerApiV1Routes(app);
 
-  app.post("/api/admin/login", adminLogin);
+  // Rate limiting for sensitive endpoints
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 5, // 5 attempts per window
+    message: { error: "For mange innloggingsforsøk. Prøv igjen om 15 minutter." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const orderLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 10, // 10 orders per minute
+    message: { error: "For mange forespørsler. Prøv igjen om litt." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const apiLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 100, // 100 requests per minute for general API
+    message: { error: "Rate limit exceeded. Please slow down." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  app.post("/api/admin/login", loginLimiter, adminLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
 
@@ -750,7 +776,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   }, 60000);
 
   // WooCommerce Order Integration
-  app.post("/api/order/lookup", async (req, res) => {
+  app.post("/api/order/lookup", orderLimiter, async (req, res) => {
     try {
       const { phone } = req.body;
       if (!phone || typeof phone !== "string") {
@@ -764,7 +790,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/order/create", async (req, res) => {
+  app.post("/api/order/create", orderLimiter, async (req, res) => {
     try {
       const parsed = orderDataSchema.safeParse(req.body);
       
