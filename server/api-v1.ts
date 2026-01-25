@@ -2,6 +2,18 @@ import { Express, Request, Response, NextFunction } from "express";
 import { storage } from "./storage";
 import { createHash, randomBytes } from "crypto";
 import { triggerWebhook } from "./webhook-service";
+import rateLimit from "express-rate-limit";
+
+const apiV1Limiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 100,
+  message: { error: 'Rate limit exceeded. Please slow down.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    return req.headers.authorization || req.ip || 'anonymous';
+  },
+});
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -76,6 +88,9 @@ function checkPermission(permission: string) {
 }
 
 export function registerApiV1Routes(app: Express) {
+  
+  // Apply rate limiting to all API v1 routes
+  app.use("/api/v1", apiV1Limiter);
   
   // ============================================
   // ANALYTICS ENDPOINTS

@@ -6,6 +6,7 @@ import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 import { Calendar, Clock, Eye, ChevronRight, Tag, Home } from "lucide-react";
 import { Link } from "wouter";
+import { sanitizeHtml } from "@/lib/sanitize";
 
 interface Article {
   id: string;
@@ -202,7 +203,7 @@ export default function ArticlePage() {
                 prose-strong:text-[#1C1C1C]
                 prose-ul:my-6 prose-li:my-2
                 prose-img:rounded-xl prose-img:shadow-lg"
-              dangerouslySetInnerHTML={{ __html: article.content }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content) }}
               data-testid="content-article-body"
             />
           </motion.div>
