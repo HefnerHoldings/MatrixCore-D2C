@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
-import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema } from "@shared/schema";
+import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
@@ -1710,8 +1710,30 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  const newsletterSubscribeSchema = z.object({
+    email: z.string().email("Ugyldig e-postadresse"),
+    firstName: z.string().optional().nullable(),
+    lastName: z.string().optional().nullable(),
+    phone: z.string().optional().nullable(),
+    gender: z.enum(["male", "female", "other", "prefer_not_to_say"]).optional().nullable(),
+    ageGroup: z.enum(["18-24", "25-34", "35-44", "45-54", "55-64", "65+"]).optional().nullable(),
+    interests: z.array(z.string()).optional(),
+    source: z.string().optional().nullable(),
+    utmSource: z.string().optional().nullable(),
+    utmMedium: z.string().optional().nullable(),
+    utmCampaign: z.string().optional().nullable(),
+    consentGiven: z.literal(true, { errorMap: () => ({ message: "Du må godta vilkårene" }) }),
+    consentText: z.string().min(1, "Samtykketekst er påkrevd"),
+  });
+
   app.post("/api/newsletter/subscribe", async (req, res) => {
     try {
+      const parseResult = newsletterSubscribeSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        const errorMessage = parseResult.error.errors[0]?.message || "Ugyldig data";
+        return res.status(400).json({ error: errorMessage });
+      }
+      
       const { 
         email, 
         firstName, 
@@ -1724,17 +1746,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
         utmSource,
         utmMedium,
         utmCampaign,
-        consentGiven,
         consentText
-      } = req.body;
-      
-      if (!email) {
-        return res.status(400).json({ error: "E-post er påkrevd" });
-      }
-      
-      if (!consentGiven) {
-        return res.status(400).json({ error: "Du må godta vilkårene" });
-      }
+      } = parseResult.data;
       
       const existing = await storage.getNewsletterSubscriberByEmail(email);
       if (existing) {
