@@ -10,8 +10,13 @@ export function Footer() {
         <div className="container mx-auto px-4 max-w-7xl py-12">
           <div className="max-w-md mx-auto md:max-w-none md:flex md:items-center md:justify-between md:gap-8">
             <div className="text-center md:text-left mb-6 md:mb-0">
-              <h3 className="text-xl font-serif text-white mb-2">Få eksklusive tips og tilbud</h3>
-              <p className="text-gray-400 text-sm">Meld deg på vårt nyhetsbrev for hudpleietips og nyheter.</p>
+              <div className="flex items-center justify-center md:justify-start gap-2 mb-2">
+                <span className="text-xs uppercase tracking-widest text-[#D4AF37]">Vita Pura</span>
+                <span className="text-xs text-gray-600">•</span>
+                <span className="text-xs uppercase tracking-widest text-gray-500">Nyhetsbrev</span>
+              </div>
+              <h3 className="text-xl font-serif text-white mb-2">Hold deg oppdatert på helse og skjønnhet</h3>
+              <p className="text-gray-400 text-sm">Få eksklusive tilbud, nye produkter og våre beste tips for naturlig velvære.</p>
             </div>
             <div className="flex-1 max-w-md">
               <NewsletterSignup source="footer" compact />
