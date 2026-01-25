@@ -14,7 +14,7 @@ const ALLOWED_TAGS = [
 const ALLOWED_ATTR = [
   'href', 'target', 'rel', 'title', 'alt',
   'src', 'width', 'height', 'loading', 'decoding',
-  'class', 'id', 'style',
+  'class', 'id',
   'controls', 'autoplay', 'muted', 'loop', 'poster',
   'type', 'frameborder', 'allowfullscreen', 'allow',
   'colspan', 'rowspan',
