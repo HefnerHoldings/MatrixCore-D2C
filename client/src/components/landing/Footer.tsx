@@ -6,13 +6,11 @@ export function Footer() {
   return (
     <footer className="bg-[#0C0C0C] text-white">
       {/* Newsletter Section */}
-      <div className="border-b border-white/5">
-        <div className="container mx-auto px-4 max-w-7xl py-12">
-          <div className="max-w-2xl mx-auto">
-            <NewsletterSignupEnhanced source="footer" showIncentive={true} />
-          </div>
-        </div>
+      <div className="container mx-auto px-4 max-w-7xl py-12">
+        <NewsletterSignupEnhanced source="footer" showIncentive={true} />
       </div>
+      
+      <div className="border-b border-white/5" />
       
       {/* Main Footer */}
       <div className="container mx-auto px-4 max-w-7xl py-16 md:py-20">
