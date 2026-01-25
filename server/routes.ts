@@ -2232,10 +2232,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Mark reward as sent (admin only)
   app.post("/api/admin/reviews/:id/mark-reward-sent", requireAdmin, async (req, res) => {
     try {
-      const review = await storage.updateProductReview(req.params.id, {
-        rewardSent: true,
-        rewardSentAt: new Date(),
-      });
+      const review = await storage.markProductReviewRewardSent(req.params.id);
       if (!review) {
         return res.status(404).json({ error: "Anmeldelse ikke funnet" });
       }
@@ -2248,10 +2245,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Mark video gift card as sent (admin only)
   app.post("/api/admin/video-reviews/:id/mark-gift-sent", requireAdmin, async (req, res) => {
     try {
-      const review = await storage.updateVideoReview(req.params.id, {
-        giftCardSent: true,
-        giftCardSentAt: new Date(),
-      });
+      const review = await storage.markVideoReviewGiftSent(req.params.id);
       if (!review) {
         return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
       }
