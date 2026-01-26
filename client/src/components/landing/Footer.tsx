@@ -1,16 +1,14 @@
 import { productConfig } from "@/lib/productConfig";
 import { AlertCircle, Mail, Phone, MapPin, Instagram, Facebook } from "lucide-react";
-import { NewsletterSignupEnhanced } from "@/components/NewsletterSignupEnhanced";
+import { NewsletterFooterCompact } from "@/components/NewsletterFooterCompact";
 
 export function Footer() {
   return (
     <footer className="bg-[#0C0C0C] text-white">
       {/* Newsletter Section */}
-      <div className="container mx-auto px-4 max-w-7xl py-12">
-        <NewsletterSignupEnhanced source="footer" showIncentive={true} />
+      <div className="container mx-auto px-4 max-w-7xl border-b border-white/5">
+        <NewsletterFooterCompact source="footer" />
       </div>
-      
-      <div className="border-b border-white/5" />
       
       {/* Main Footer */}
       <div className="container mx-auto px-4 max-w-7xl py-16 md:py-20">

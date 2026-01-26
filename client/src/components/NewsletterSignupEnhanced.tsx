@@ -20,7 +20,7 @@ const INTEREST_OPTIONS = [
   { id: "mental_helse", label: "Mental helse" },
 ];
 
-const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group AS og tilknyttede selskaper, inkludert Vita Pura, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
+const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Vita Pura, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
 
 interface NewsletterSignupEnhancedProps {
   source?: string;
