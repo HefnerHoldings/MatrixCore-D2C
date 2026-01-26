@@ -8,6 +8,7 @@ import heroImage from "@assets/royal_tan_laboratory_jpg_1769075679353.jpg";
 import piperinImg from "@/assets/images/piperin.png";
 import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
+import euQualityLabImg from "@/assets/images/eu-quality-lab.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -239,49 +240,54 @@ export default function Teknologi() {
         </section>
 
         {/* Quality & Safety */}
-        <section className="py-16 md:py-20 bg-stone-50">
-          <div className="container mx-auto px-4 max-w-4xl">
+        <section className="py-16 md:py-24 bg-stone-50">
+          <div className="container mx-auto px-4 max-w-5xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="bg-white rounded-2xl p-8 md:p-12 border border-stone-200 shadow-sm"
+              className="bg-white rounded-3xl overflow-hidden border border-stone-200 shadow-lg"
             >
-              <div className="flex items-start gap-6">
-                <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
-                  <Shield className="w-7 h-7 text-black" />
+              <div className="aspect-[21/9] w-full overflow-hidden">
+                <img src={euQualityLabImg} alt="EU-godkjent laboratorium" className="w-full h-full object-cover" />
+              </div>
+              <div className="p-8 md:p-12">
+                <div className="flex items-start gap-6 mb-8">
+                  <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
+                    <Shield className="w-7 h-7 text-black" />
+                  </div>
+                  <div>
+                    <h2 className="font-serif text-3xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
+                    <p className="text-stone-600 leading-relaxed text-lg">
+                      Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="font-serif text-2xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
-                  <p className="text-stone-600 leading-relaxed mb-6">
-                    Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
-                  </p>
-                  <ul className="grid md:grid-cols-2 gap-4">
-                    <li className="flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <BadgeCheck className="w-3 h-3 text-green-600" />
-                      </div>
-                      <span className="text-stone-700 text-sm">GMP-sertifisert produksjon</span>
-                    </li>
-                    <li className="flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <BadgeCheck className="w-3 h-3 text-green-600" />
-                      </div>
-                      <span className="text-stone-700 text-sm">EFSA-godkjente ingredienser</span>
-                    </li>
-                    <li className="flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <Factory className="w-3 h-3 text-green-600" />
-                      </div>
-                      <span className="text-stone-700 text-sm">Produsert i henhold til EU-regelverk</span>
-                    </li>
-                    <li className="flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-green-100 flex items-center justify-center">
-                        <BadgeCheck className="w-3 h-3 text-green-600" />
-                      </div>
-                      <span className="text-stone-700 text-sm">Gluten- og laktosefri</span>
-                    </li>
-                  </ul>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">GMP-sertifisert produksjon</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">EFSA-godkjente ingredienser</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <Factory className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">Produsert i henhold til EU-regelverk</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">Gluten- og laktosefri</span>
+                  </div>
                 </div>
               </div>
             </motion.div>
