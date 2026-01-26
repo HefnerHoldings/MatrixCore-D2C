@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
@@ -20,10 +20,38 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import supportVideo1 from "@/assets/videos/support-hero-1.mp4";
+import supportVideo2 from "@/assets/videos/support-hero-2.mp4";
+import supportVideo3 from "@/assets/videos/support-hero-3.mp4";
+import supportVideo4 from "@/assets/videos/support-hero-4.mp4";
+
+const heroVideos = [supportVideo1, supportVideo2, supportVideo3, supportVideo4];
 
 export default function SupportPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string | null>("all");
+  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    
+    const handleEnded = () => {
+      setCurrentVideoIndex((prev) => (prev + 1) % heroVideos.length);
+    };
+    
+    video.addEventListener('ended', handleEnded);
+    return () => video.removeEventListener('ended', handleEnded);
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.load();
+      video.play().catch(() => {});
+    }
+  }, [currentVideoIndex]);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
 
   const categories = [
@@ -118,10 +146,17 @@ export default function SupportPage() {
         
         {/* HERO SEARCH SECTION */}
         <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center rounded-b-[3rem] shadow-xl mb-12 relative overflow-hidden">
-          {/* Abstract background elements */}
-          <div className="absolute top-0 left-0 w-full h-full overflow-hidden opacity-10 pointer-events-none">
-            <div className="absolute -top-20 -left-20 w-96 h-96 bg-[#D4AF37] rounded-full blur-[100px]" />
-            <div className="absolute top-1/2 right-0 w-64 h-64 bg-stone-500 rounded-full blur-[80px]" />
+          {/* Video background */}
+          <div className="absolute inset-0 overflow-hidden">
+            <video
+              ref={videoRef}
+              src={heroVideos[currentVideoIndex]}
+              muted
+              playsInline
+              autoPlay
+              className="w-full h-full object-cover opacity-30"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/60 via-[#1C1C1C]/40 to-[#1C1C1C]/80" />
           </div>
 
           <div className="max-w-3xl mx-auto relative z-10">
