@@ -1,0 +1,117 @@
+Include Selected Events and Parameters in Your Payload
+Your colleague has defined the required events and parameters for a complete Conversions API set up.
+Set Up Add payment info Event
+The addition of customer payment information during a checkout process.
+Event Parameters
+Event Time
+Event Name
+Event Source URL
+Action Source
+Event ID
+Customer Information Parameters
+Email
+Phone
+Gender
+Last Name
+First Name
+City
+Zip Code
+Country
+Client IP Address - Do Not Hash
+Client User Agent - Do Not Hash
+Click ID (fbc) Cookie - Do Not Hash
+Browser ID (fbp) Cookie - Do Not Hash
+Subscription ID - Do Not Hash
+Set Up Subscribe Event
+The start of a paid subscription for a product or service you offer.
+Event Parameters
+Event Time
+Event Name
+Event Source URL
+Action Source
+Event ID
+Customer Information Parameters
+Client User Agent - Do Not Hash
+Click ID (fbc) Cookie - Do Not Hash
+Email
+Client IP Address - Do Not Hash
+City
+Browser ID (fbp) Cookie - Do Not Hash
+Phone
+Subscription ID - Do Not Hash
+Set Up View content Event
+A visit to a content page you care about, such as a product page, landing page or article. Information about the page viewed can be passed to Facebook for use in dynamic ads.
+Event Parameters
+Event Time
+Event Name
+Event Source URL
+Action Source
+Event ID
+Customer Information Parameters
+Client User Agent - Do Not Hash
+Email
+Client IP Address - Do Not Hash
+Phone
+Set Up Initiate checkout Event
+The start of a checkout process.
+Event Parameters
+Event Time
+Event Name
+Event Source URL
+Action Source
+Event ID
+Customer Information Parameters
+Email
+Phone
+Zip Code
+Country
+Client IP Address - Do Not Hash
+Client User Agent - Do Not Hash
+Click ID (fbc) Cookie - Do Not Hash
+Browser ID (fbp) Cookie - Do Not Hash
+Subscription ID - Do Not Hash
+Set Up Purchase Event
+The completion of a purchase, usually signified by receiving order/purchase confirmation or a transaction receipt.
+Event Parameters
+Event Time
+Event Name
+Event Source URL
+Action Source
+Event ID
+Currency
+Value
+Customer Information Parameters
+Email
+Phone
+Last Name
+First Name
+City
+State
+Zip Code
+External ID
+Client IP Address - Do Not Hash
+Client User Agent - Do Not Hash
+Click ID (fbc) Cookie - Do Not Hash
+Browser ID (fbp) Cookie - Do Not Hash
+Subscription ID - Do Not Hash
+Event Transaction Time
+The event_time parameter is the event transaction time. The specified time may be earlier than the time you send the event to Facebook. If the event_time is greater than 7 days in the past, we return an error for the entire request and process no events. Learn More
+Deduplicating Pixel and Server Events
+Facebook tries to deduplicate identical events sent through both the Meta Pixel and the Conversions API. We determine if events are identical based on their event ID and event name. Learn More
+Batching Events
+You can send up to 1,000 events in data. However, for optimal performance, we recommend sending events as soon as they occur. If any event you send within a batch is invalid, we reject the entire batch. Learn More
+Test Your Events
+Use a test ID to send test events directly from your server to verify that they're received correctly by Facebook.
+Learn More
+Debug Conversions API Issues
+Step 3: Don't forget to monitor your event metrics
+Once you've sent enough data through the Conversions API, you'll be able to monitor 3 metrics that indicate the health of your events. Monitoring each metric lets you see how it's performing and how you can help improve its results with best practices, which can lead to better ad performance and help lower your cost per result.
+Event match quality
+This metric shows how effective your customer information may be at matching event instances to a Facebook account.
+Rate of deduplication
+This metric shows the percentage of events from the pixel and the Conversions API that were deduplicated to achieve accurate counting.
+Data freshness
+This metric shows the delay between the time the event occurred and when we received it to evaluate how likely a person is to take your desired action after seeing your ad.
+Conversions API event coverage
+Sending the same events from both browser and server gives you more accurate data, so you can improve audience targeting and help lower your cost per result.
+Visit the Help Center to learn more about each metric and its best practices. To see each metric, go to its tab in an event details page.
