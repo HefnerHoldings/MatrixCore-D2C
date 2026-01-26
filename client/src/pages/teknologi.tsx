@@ -282,7 +282,7 @@ export default function Teknologi() {
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="bg-white rounded-3xl overflow-hidden border border-stone-200 shadow-lg"
+              className="bg-white rounded-lg overflow-hidden border border-stone-200 shadow-lg"
             >
               <div className="aspect-[21/9] w-full overflow-hidden">
                 <img src={euQualityLabImg} alt="EU-godkjent laboratorium" className="w-full h-full object-cover" />
