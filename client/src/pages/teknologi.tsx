@@ -5,6 +5,9 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, BadgeCheck, Beaker } from "lucide-react";
 import { Link } from "wouter";
 import heroImage from "@assets/royal_tan_laboratory_jpg_1769075679353.jpg";
+import piperinImg from "@/assets/images/piperin.png";
+import lecithinImg from "@/assets/images/lecithin.png";
+import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -168,16 +171,18 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0 }}
-                className="bg-white/5 rounded-xl p-6 border border-white/10"
+                className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
-                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
-                  <Zap className="w-5 h-5 text-black" />
+                <div className="aspect-square w-full overflow-hidden">
+                  <img src={piperinImg} alt="Piperin fra sort pepper" className="w-full h-full object-cover" />
                 </div>
-                <h3 className="font-semibold text-white mb-2">Piperin</h3>
-                <p className="text-sm text-[#D4AF37]/80 mb-3">Fra sort pepper (<em>Piper nigrum</em>)</p>
-                <p className="text-sm text-gray-400">
-                  Studier viser at piperin kan øke opptaket av betakaroten med opptil 150-200%. Det fungerer ved å hemme enzymer som normalt bryter ned næringsstoffer før de absorberes.
-                </p>
+                <div className="p-6">
+                  <h3 className="font-semibold text-white mb-2">Piperin</h3>
+                  <p className="text-sm text-[#D4AF37]/80 mb-3">Fra sort pepper (<em>Piper nigrum</em>)</p>
+                  <p className="text-sm text-gray-400">
+                    Studier viser at piperin kan øke opptaket av betakaroten med opptil 150-200%. Det fungerer ved å hemme enzymer som normalt bryter ned næringsstoffer før de absorberes.
+                  </p>
+                </div>
               </motion.div>
 
               <motion.div
@@ -185,16 +190,18 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.1 }}
-                className="bg-white/5 rounded-xl p-6 border border-white/10"
+                className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
-                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
-                  <FlaskRound className="w-5 h-5 text-black" />
+                <div className="aspect-square w-full overflow-hidden">
+                  <img src={lecithinImg} alt="Lecithin fra solsikke" className="w-full h-full object-cover" />
                 </div>
-                <h3 className="font-semibold text-white mb-2">Lecithin</h3>
-                <p className="text-sm text-[#D4AF37]/80 mb-3">Fra solsikke (<em>Helianthus annuus</em>)</p>
-                <p className="text-sm text-gray-400">
-                  Betakaroten er fettløselig. Lecithin emulgerer virkestoffene og sikrer opptak i tarmen – selv om du spiser et magert måltid.
-                </p>
+                <div className="p-6">
+                  <h3 className="font-semibold text-white mb-2">Lecithin</h3>
+                  <p className="text-sm text-[#D4AF37]/80 mb-3">Fra solsikke (<em>Helianthus annuus</em>)</p>
+                  <p className="text-sm text-gray-400">
+                    Betakaroten er fettløselig. Lecithin emulgerer virkestoffene og sikrer opptak i tarmen – selv om du spiser et magert måltid.
+                  </p>
+                </div>
               </motion.div>
 
               <motion.div
@@ -202,16 +209,18 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.2 }}
-                className="bg-white/5 rounded-xl p-6 border border-white/10"
+                className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
-                <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
-                  <Sparkles className="w-5 h-5 text-black" />
+                <div className="aspect-square w-full overflow-hidden">
+                  <img src={kolinbitartratImg} alt="Kolinbitartrat molekyl" className="w-full h-full object-cover" />
                 </div>
-                <h3 className="font-semibold text-white mb-2">Kolinbitartrat</h3>
-                <p className="text-sm text-[#D4AF37]/80 mb-3">Essensielt næringsstoff</p>
-                <p className="text-sm text-gray-400">
-                  Støtter cellemembranene og bidrar til normal fettmetabolisme. Dette sikrer at de fettløselige vitaminene transporteres effektivt i kroppen.
-                </p>
+                <div className="p-6">
+                  <h3 className="font-semibold text-white mb-2">Kolinbitartrat</h3>
+                  <p className="text-sm text-[#D4AF37]/80 mb-3">Essensielt næringsstoff</p>
+                  <p className="text-sm text-gray-400">
+                    Støtter cellemembranene og bidrar til normal fettmetabolisme. Dette sikrer at de fettløselige vitaminene transporteres effektivt i kroppen.
+                  </p>
+                </div>
               </motion.div>
             </div>
 
