@@ -80,14 +80,22 @@ export function NewsletterFooterCompact({ source = "footer" }: NewsletterFooterC
             Hold deg oppdatert
           </h3>
           
+          <p className="text-gray-400 text-sm mb-4">
+            Meld deg på for å motta tilpasset innhold basert på dine interesser.
+          </p>
+          
           <ul className="space-y-2 text-sm text-gray-400">
             <li className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#D4AF37]/70" />
-              Tips for naturlig solbrun glød
+              Tips for naturlig solbrun glød og hudpleie
             </li>
             <li className="flex items-center gap-2">
               <Mail className="w-4 h-4 text-[#D4AF37]/70" />
-              Eksklusive tilbud og nyheter
+              Eksklusive tilbud og rabatter
+            </li>
+            <li className="flex items-center gap-2">
+              <Gift className="w-4 h-4 text-[#D4AF37]/70" />
+              Nyheter om helse, trening og kosthold
             </li>
           </ul>
         </div>
