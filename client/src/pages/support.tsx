@@ -31,24 +31,39 @@ export default function SupportPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<string | null>("all");
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const [nextVideoIndex, setNextVideoIndex] = useState(1);
+  const [isTransitioning, setIsTransitioning] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const nextVideoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     
-    const handleEnded = () => {
-      setCurrentVideoIndex((prev) => (prev + 1) % heroVideos.length);
+    const handleTimeUpdate = () => {
+      if (video.duration - video.currentTime < 0.5 && !isTransitioning) {
+        setIsTransitioning(true);
+        nextVideoRef.current?.play().catch(() => {});
+      }
     };
     
+    const handleEnded = () => {
+      setCurrentVideoIndex(nextVideoIndex);
+      setNextVideoIndex((nextVideoIndex + 1) % heroVideos.length);
+      setIsTransitioning(false);
+    };
+    
+    video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('ended', handleEnded);
-    return () => video.removeEventListener('ended', handleEnded);
-  }, []);
+    return () => {
+      video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('ended', handleEnded);
+    };
+  }, [nextVideoIndex, isTransitioning]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (video) {
-      video.load();
       video.play().catch(() => {});
     }
   }, [currentVideoIndex]);
@@ -146,7 +161,7 @@ export default function SupportPage() {
         
         {/* HERO SEARCH SECTION */}
         <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center rounded-b-[3rem] shadow-xl mb-12 relative overflow-hidden">
-          {/* Video background */}
+          {/* Video background with crossfade */}
           <div className="absolute inset-0 overflow-hidden">
             <video
               ref={videoRef}
@@ -154,7 +169,15 @@ export default function SupportPage() {
               muted
               playsInline
               autoPlay
-              className="w-full h-full object-cover opacity-30"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${isTransitioning ? 'opacity-0' : 'opacity-30'}`}
+            />
+            <video
+              ref={nextVideoRef}
+              src={heroVideos[nextVideoIndex]}
+              muted
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${isTransitioning ? 'opacity-30' : 'opacity-0'}`}
             />
             <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/60 via-[#1C1C1C]/40 to-[#1C1C1C]/80" />
           </div>
