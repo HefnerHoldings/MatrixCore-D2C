@@ -145,7 +145,7 @@ export default function Teknologi() {
         </section>
 
         {/* Bio-enhancers */}
-        <section className="py-16 md:py-20 bg-white">
+        <section className="py-16 md:py-24 bg-[#0C0C0C]">
           <div className="container mx-auto px-4 max-w-4xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -153,11 +153,11 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="text-center mb-12"
             >
-              <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/10 flex items-center justify-center mb-6 mx-auto">
+              <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center mb-6 mx-auto">
                 <Beaker className="w-7 h-7 text-[#D4AF37]" />
               </div>
-              <h2 className="font-serif text-3xl text-stone-900 mb-4">Bio-enhancers: Nøkkelen til opptak</h2>
-              <p className="text-stone-600 max-w-2xl mx-auto">
+              <h2 className="font-serif text-3xl text-white mb-4">Bio-enhancers: Nøkkelen til opptak</h2>
+              <p className="text-gray-400 max-w-2xl mx-auto">
                 Det hjelper ikke å ta betakaroten hvis kroppen ikke klarer å absorbere det. Derfor har vi inkludert tre kraftige bio-enhancers.
               </p>
             </motion.div>
@@ -168,14 +168,14 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0 }}
-                className="bg-stone-50 rounded-xl p-6 border border-stone-200"
+                className="bg-white/5 rounded-xl p-6 border border-white/10"
               >
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
                   <Zap className="w-5 h-5 text-black" />
                 </div>
-                <h3 className="font-semibold text-stone-900 mb-2">Piperin</h3>
-                <p className="text-sm text-stone-600 mb-3">Fra sort pepper (<em>Piper nigrum</em>)</p>
-                <p className="text-sm text-stone-600">
+                <h3 className="font-semibold text-white mb-2">Piperin</h3>
+                <p className="text-sm text-[#D4AF37]/80 mb-3">Fra sort pepper (<em>Piper nigrum</em>)</p>
+                <p className="text-sm text-gray-400">
                   Studier viser at piperin kan øke opptaket av betakaroten med opptil 150-200%. Det fungerer ved å hemme enzymer som normalt bryter ned næringsstoffer før de absorberes.
                 </p>
               </motion.div>
@@ -185,14 +185,14 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.1 }}
-                className="bg-stone-50 rounded-xl p-6 border border-stone-200"
+                className="bg-white/5 rounded-xl p-6 border border-white/10"
               >
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
                   <FlaskRound className="w-5 h-5 text-black" />
                 </div>
-                <h3 className="font-semibold text-stone-900 mb-2">Lecithin</h3>
-                <p className="text-sm text-stone-600 mb-3">Fra solsikke (<em>Helianthus annuus</em>)</p>
-                <p className="text-sm text-stone-600">
+                <h3 className="font-semibold text-white mb-2">Lecithin</h3>
+                <p className="text-sm text-[#D4AF37]/80 mb-3">Fra solsikke (<em>Helianthus annuus</em>)</p>
+                <p className="text-sm text-gray-400">
                   Betakaroten er fettløselig. Lecithin emulgerer virkestoffene og sikrer opptak i tarmen – selv om du spiser et magert måltid.
                 </p>
               </motion.div>
@@ -202,14 +202,14 @@ export default function Teknologi() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: 0.2 }}
-                className="bg-stone-50 rounded-xl p-6 border border-stone-200"
+                className="bg-white/5 rounded-xl p-6 border border-white/10"
               >
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center mb-4">
                   <Sparkles className="w-5 h-5 text-black" />
                 </div>
-                <h3 className="font-semibold text-stone-900 mb-2">Kolinbitartrat</h3>
-                <p className="text-sm text-stone-600 mb-3">Essensielt næringsstoff</p>
-                <p className="text-sm text-stone-600">
+                <h3 className="font-semibold text-white mb-2">Kolinbitartrat</h3>
+                <p className="text-sm text-[#D4AF37]/80 mb-3">Essensielt næringsstoff</p>
+                <p className="text-sm text-gray-400">
                   Støtter cellemembranene og bidrar til normal fettmetabolisme. Dette sikrer at de fettløselige vitaminene transporteres effektivt i kroppen.
                 </p>
               </motion.div>
@@ -219,10 +219,10 @@ export default function Teknologi() {
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="mt-8 bg-[#1C1C1C] text-white rounded-2xl p-8 text-center"
+              className="mt-10 bg-[#D4AF37]/10 border border-[#D4AF37]/20 rounded-2xl p-8 text-center"
             >
-              <p className="text-lg font-medium mb-2">Resultatet?</p>
-              <p className="text-stone-300">
+              <p className="text-lg font-medium text-[#D4AF37] mb-2">Resultatet?</p>
+              <p className="text-gray-300">
                 Du får mer effekt ut av hver milligram betakaroten sammenlignet med vanlige tilskudd uten bio-enhancers.
               </p>
             </motion.div>
