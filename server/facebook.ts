@@ -1,0 +1,247 @@
+import crypto from 'crypto';
+
+const FB_PIXEL_ID = process.env.FB_PIXEL_ID;
+const FB_ACCESS_TOKEN = process.env.FB_CONVERSIONS_API_TOKEN;
+const FB_API_VERSION = 'v21.0';
+const FB_API_URL = `https://graph.facebook.com/${FB_API_VERSION}/${FB_PIXEL_ID}/events`;
+
+function hashValue(value: string | undefined | null): string | undefined {
+  if (!value) return undefined;
+  return crypto.createHash('sha256').update(value.toLowerCase().trim()).digest('hex');
+}
+
+interface UserData {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+  country?: string;
+  externalId?: string;
+  clientIpAddress?: string;
+  clientUserAgent?: string;
+  fbc?: string;
+  fbp?: string;
+  subscriptionId?: string;
+  gender?: string;
+}
+
+interface CustomData {
+  value?: number;
+  currency?: string;
+  contentName?: string;
+  contentCategory?: string;
+  contentIds?: string[];
+  contentType?: string;
+  numItems?: number;
+  orderId?: string;
+}
+
+type EventName = 'ViewContent' | 'InitiateCheckout' | 'AddPaymentInfo' | 'Subscribe' | 'Purchase' | 'Lead' | 'CompleteRegistration';
+
+interface FacebookEvent {
+  eventName: EventName;
+  eventTime: number;
+  eventId: string;
+  eventSourceUrl: string;
+  actionSource: 'website' | 'email' | 'app' | 'phone_call' | 'chat' | 'physical_store' | 'system_generated' | 'other';
+  userData: UserData;
+  customData?: CustomData;
+}
+
+function buildUserData(userData: UserData): Record<string, string | undefined> {
+  return {
+    em: hashValue(userData.email),
+    ph: hashValue(userData.phone?.replace(/\D/g, '')),
+    fn: hashValue(userData.firstName),
+    ln: hashValue(userData.lastName),
+    ct: hashValue(userData.city),
+    st: hashValue(userData.state),
+    zp: hashValue(userData.zipCode),
+    country: hashValue(userData.country || 'no'),
+    external_id: userData.externalId ? hashValue(userData.externalId) : undefined,
+    ge: userData.gender ? hashValue(userData.gender === 'female' ? 'f' : userData.gender === 'male' ? 'm' : undefined) : undefined,
+    client_ip_address: userData.clientIpAddress,
+    client_user_agent: userData.clientUserAgent,
+    fbc: userData.fbc,
+    fbp: userData.fbp,
+    subscription_id: userData.subscriptionId,
+  };
+}
+
+function buildCustomData(customData?: CustomData): Record<string, unknown> | undefined {
+  if (!customData) return undefined;
+  
+  return {
+    value: customData.value,
+    currency: customData.currency || 'NOK',
+    content_name: customData.contentName,
+    content_category: customData.contentCategory,
+    content_ids: customData.contentIds,
+    content_type: customData.contentType,
+    num_items: customData.numItems,
+    order_id: customData.orderId,
+  };
+}
+
+export async function sendFacebookEvent(event: FacebookEvent): Promise<{ success: boolean; error?: string }> {
+  if (!FB_PIXEL_ID || !FB_ACCESS_TOKEN) {
+    console.warn('[Facebook] Missing FB_PIXEL_ID or FB_CONVERSIONS_API_TOKEN');
+    return { success: false, error: 'Missing configuration' };
+  }
+
+  const payload = {
+    data: [
+      {
+        event_name: event.eventName,
+        event_time: event.eventTime,
+        event_id: event.eventId,
+        event_source_url: event.eventSourceUrl,
+        action_source: event.actionSource,
+        user_data: buildUserData(event.userData),
+        custom_data: buildCustomData(event.customData),
+      },
+    ],
+  };
+
+  try {
+    const response = await fetch(`${FB_API_URL}?access_token=${FB_ACCESS_TOKEN}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      console.error('[Facebook] API Error:', result);
+      return { success: false, error: result.error?.message || 'API error' };
+    }
+
+    console.log(`[Facebook] Event ${event.eventName} sent successfully:`, result);
+    return { success: true };
+  } catch (error) {
+    console.error('[Facebook] Network error:', error);
+    return { success: false, error: 'Network error' };
+  }
+}
+
+export function generateEventId(): string {
+  return `${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
+}
+
+export async function trackViewContent(
+  url: string,
+  userData: UserData,
+  contentName?: string,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'ViewContent',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
+    customData: contentName ? { contentName } : undefined,
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackInitiateCheckout(
+  url: string,
+  userData: UserData,
+  value?: number,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'InitiateCheckout',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
+    customData: value ? { value, currency: 'NOK' } : undefined,
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackAddPaymentInfo(
+  url: string,
+  userData: UserData,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'AddPaymentInfo',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackSubscribe(
+  url: string,
+  userData: UserData,
+  value: number,
+  subscriptionId?: string,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'Subscribe',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData: { ...userData, subscriptionId },
+    customData: { value, currency: 'NOK' },
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackPurchase(
+  url: string,
+  userData: UserData,
+  value: number,
+  orderId: string,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'Purchase',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
+    customData: { value, currency: 'NOK', orderId },
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackLead(
+  url: string,
+  userData: UserData,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'Lead',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
+  });
+  return { success: result.success, eventId: id };
+}
