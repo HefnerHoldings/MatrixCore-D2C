@@ -33,8 +33,7 @@ export function NewsletterSignupEnhanced({
   showIncentive = true
 }: NewsletterSignupEnhancedProps) {
   const [email, setEmail] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [fullName, setFullName] = useState("");
   const [gender, setGender] = useState("");
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [consentGiven, setConsentGiven] = useState(false);
@@ -73,10 +72,14 @@ export function NewsletterSignupEnhanced({
     setStatus("loading");
     
     try {
+      const nameParts = fullName.trim().split(' ');
+      const firstName = nameParts[0] || undefined;
+      const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
+      
       const response = await apiRequest("POST", "/api/newsletter/subscribe", {
         email,
-        firstName: firstName || undefined,
-        lastName: lastName || undefined,
+        firstName,
+        lastName,
         gender: gender || undefined,
         interests: selectedInterests.length > 0 ? selectedInterests : undefined,
         source,
@@ -97,8 +100,7 @@ export function NewsletterSignupEnhanced({
       
       setStatus("success");
       setEmail("");
-      setFirstName("");
-      setLastName("");
+      setFullName("");
       setGender("");
       setSelectedInterests([]);
     } catch (error) {
@@ -155,26 +157,15 @@ export function NewsletterSignupEnhanced({
           </p>
           
           <form onSubmit={handleSubmit} className="max-w-lg mx-auto space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Input
                 type="text"
-                placeholder="Fornavn"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="h-12 bg-white/10 border-white/20 text-white placeholder:text-white/40 rounded-lg focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
-                data-testid="newsletter-firstname-input"
+                placeholder="Fullt navn"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="h-12 bg-white/10 border-white/20 text-white placeholder:text-white/40 rounded-lg focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 md:col-span-1"
+                data-testid="newsletter-fullname-input"
               />
-              <Input
-                type="text"
-                placeholder="Etternavn"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="h-12 bg-white/10 border-white/20 text-white placeholder:text-white/40 rounded-lg focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
-                data-testid="newsletter-lastname-input"
-              />
-            </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <Input
                 type="email"
                 placeholder="E-postadresse *"
