@@ -10,6 +10,7 @@ import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
 import euQualityLabImg from "@/assets/images/eu-quality-lab.png";
 import bioEnhancersHeroImg from "@/assets/images/bio-enhancers-hero.png";
+import blackCarrotImg from "@/assets/images/black-carrot.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -102,48 +103,57 @@ export default function Teknologi() {
         </section>
 
         {/* Black Carrot */}
-        <section className="py-16 md:py-20 bg-stone-50">
-          <div className="container mx-auto px-4 max-w-4xl">
+        <section className="py-16 md:py-24 bg-stone-50">
+          <div className="container mx-auto px-4 max-w-5xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="grid md:grid-cols-2 gap-12 items-center"
+              className="bg-white rounded-3xl overflow-hidden border border-stone-200 shadow-lg"
             >
-              <div className="order-2 md:order-1 bg-gradient-to-br from-[#2A2A2A] to-[#1C1C1C] rounded-2xl p-8 text-white">
-                <h3 className="font-semibold text-white mb-4">Hvorfor Black Carrot?</h3>
-                <ul className="space-y-3">
-                  <li className="flex items-start gap-3">
-                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
-                      <span className="text-xs text-black font-bold">1</span>
-                    </div>
-                    <span className="text-stone-300">Mørkere pigmentering enn vanlig betakaroten</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
-                      <span className="text-xs text-black font-bold">2</span>
-                    </div>
-                    <span className="text-stone-300">Rik på antocyaniner (antioksidanter)</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <div className="w-5 h-5 rounded-full bg-[#D4AF37] flex items-center justify-center mt-0.5 shrink-0">
-                      <span className="text-xs text-black font-bold">3</span>
-                    </div>
-                    <span className="text-stone-300">Forhindrer det uønskede oransjeskjæret</span>
-                  </li>
-                </ul>
-              </div>
-              <div className="order-1 md:order-2">
-                <div className="w-14 h-14 rounded-xl bg-[#1C1C1C] flex items-center justify-center mb-6">
-                  <Leaf className="w-7 h-7 text-[#D4AF37]" />
+              <div className="grid md:grid-cols-2">
+                <div className="aspect-square md:aspect-auto overflow-hidden">
+                  <img src={blackCarrotImg} alt="Sort gulrot - Black Carrot" className="w-full h-full object-cover" />
                 </div>
-                <h2 className="font-serif text-3xl text-stone-900 mb-4">Black Carrot-ekstrakt</h2>
-                <p className="text-stone-600 leading-relaxed mb-4">
-                  Black Carrot (sort gulrot) er hemmeligheten bak Royal Tans dype, naturlige brunfarge. Dette unike ekstraktet har en mørkere og rikere pigmentering enn tradisjonelle betakaroten-kilder.
-                </p>
-                <p className="text-stone-600 leading-relaxed">
-                  Kombinasjonen av Gold Source-betakaroten og Black Carrot-ekstrakt gir en perfekt balanse som resulterer i en gyllen, soldrektig glød.
-                </p>
+                <div className="p-8 md:p-12 flex flex-col justify-center">
+                  <div className="w-14 h-14 rounded-xl bg-[#1C1C1C] flex items-center justify-center mb-6">
+                    <Leaf className="w-7 h-7 text-[#D4AF37]" />
+                  </div>
+                  <h2 className="font-serif text-3xl text-stone-900 mb-4">Black Carrot-ekstrakt</h2>
+                  <p className="text-stone-600 leading-relaxed mb-6">
+                    Black Carrot (sort gulrot) fra Tyrkia er hemmeligheten bak Royal Tans dype, naturlige brunfarge. Denne sjeldne grønnsaken har vært dyrket i tusenvis av år og inneholder naturlige pigmenter som gir en mørkere, rikere tone enn vanlig betakaroten.
+                  </p>
+                  
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-4 bg-stone-50 rounded-xl p-4">
+                      <div className="w-8 h-8 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <span className="text-sm text-black font-bold">1</span>
+                      </div>
+                      <div>
+                        <span className="font-medium text-stone-800">Mørkere pigmentering</span>
+                        <p className="text-sm text-stone-600 mt-1">Gir en dypere, mer naturlig brunfarge uten oransjeskjær</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-4 bg-stone-50 rounded-xl p-4">
+                      <div className="w-8 h-8 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <span className="text-sm text-black font-bold">2</span>
+                      </div>
+                      <div>
+                        <span className="font-medium text-stone-800">Rik på antocyaniner</span>
+                        <p className="text-sm text-stone-600 mt-1">Kraftige antioksidanter som beskytter cellene mot oksidativt stress</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-4 bg-stone-50 rounded-xl p-4">
+                      <div className="w-8 h-8 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <span className="text-sm text-black font-bold">3</span>
+                      </div>
+                      <div>
+                        <span className="font-medium text-stone-800">Balansert farge</span>
+                        <p className="text-sm text-stone-600 mt-1">Kombinert med Gold Source-betakaroten for en gyllen, soldrektig glød</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </motion.div>
           </div>
