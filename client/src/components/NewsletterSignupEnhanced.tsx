@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
+import { fbTrackLead } from "@/lib/fbTracking";
 import { CheckCircle, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import newsletterBg from "@/assets/images/newsletter-bg.png";
 
@@ -99,6 +100,13 @@ export function NewsletterSignupEnhanced({
       }
       
       setStatus("success");
+      
+      // Track Lead event via Conversions API
+      const nameParts = fullName.trim().split(" ");
+      const firstName = nameParts[0];
+      const lastName = nameParts.slice(1).join(" ");
+      fbTrackLead({ email, firstName, lastName, gender });
+      
       setEmail("");
       setFullName("");
       setGender("");

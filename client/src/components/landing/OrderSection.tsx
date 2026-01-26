@@ -8,6 +8,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle } from "lucide-reac
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useConversionTracking } from "@/hooks/useAnalytics";
+import { fbTrackInitiateCheckout, fbTrackSubscribe } from "@/lib/fbTracking";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
@@ -60,6 +61,13 @@ export function OrderSection() {
     setLoading(false);
     setStep("details");
     trackConversion("order_started");
+    
+    fbTrackInitiateCheckout(228, {
+      phone: phoneNumber,
+      firstName: formData.firstName || undefined,
+      lastName: formData.lastName || undefined,
+      email: formData.email || undefined,
+    });
   };
 
   const handleOrderSubmit = async (e: React.FormEvent) => {
@@ -100,6 +108,16 @@ export function OrderSection() {
       
       if (data.success) {
         trackConversion("subscription", { orderId: data.orderId }, data.orderId, 179);
+        
+        fbTrackSubscribe(179, data.orderId?.toString(), {
+          phone: phoneNumber,
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          email: formData.email,
+          city: formData.city,
+          zipCode: formData.zipCode,
+        });
+        
         setLocation(`/takk?orderId=${data.orderId}`);
       } else {
         toast({
