@@ -11,6 +11,7 @@ import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
 import euQualityLabImg from "@/assets/images/eu-quality-lab.png";
 import bioEnhancersHeroImg from "@/assets/images/bio-enhancers-hero.png";
 import blackCarrotImg from "@/assets/images/black-carrot.png";
+import goldSourceImg from "@/assets/images/gold-source.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -61,42 +62,57 @@ export default function Teknologi() {
         </section>
 
         {/* Gold Source */}
-        <section className="py-16 md:py-20 bg-white">
-          <div className="container mx-auto px-4 max-w-4xl">
+        <section className="py-16 md:py-24 bg-white">
+          <div className="container mx-auto px-4 max-w-5xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="grid md:grid-cols-2 gap-12 items-center"
+              className="bg-gradient-to-br from-[#1C1C1C] to-[#0C0C0C] rounded-3xl overflow-hidden shadow-2xl"
             >
-              <div>
-                <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/10 flex items-center justify-center mb-6">
-                  <Sun className="w-7 h-7 text-[#D4AF37]" />
+              <div className="grid md:grid-cols-2">
+                <div className="p-8 md:p-12 flex flex-col justify-center order-2 md:order-1">
+                  <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center mb-6">
+                    <Sun className="w-7 h-7 text-black" />
+                  </div>
+                  <h2 className="font-serif text-3xl text-white mb-4">Gold Source Betakaroten</h2>
+                  <p className="text-gray-300 leading-relaxed mb-6">
+                    Vi bruker kun betakaroten fra «Gold Source»-kvalitet – de reneste og mest bioaktive kildene tilgjengelig. I motsetning til billigere syntetiske alternativer, gir dette en varm, gyllen tone uten den karakteristiske oransje fargen.
+                  </p>
+                  
+                  <div className="space-y-4">
+                    <div className="flex items-start gap-4 bg-white/5 rounded-xl p-4 border border-white/10">
+                      <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <Sparkles className="w-5 h-5 text-black" />
+                      </div>
+                      <div>
+                        <span className="font-medium text-white">Høyere biotilgjengelighet</span>
+                        <p className="text-sm text-gray-400 mt-1">Opptil 3x bedre opptak enn syntetiske kilder</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-4 bg-white/5 rounded-xl p-4 border border-white/10">
+                      <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <Sparkles className="w-5 h-5 text-black" />
+                      </div>
+                      <div>
+                        <span className="font-medium text-white">Naturlig brunfarge</span>
+                        <p className="text-sm text-gray-400 mt-1">Varm, gyllen tone uten oransje skjær</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-4 bg-white/5 rounded-xl p-4 border border-white/10">
+                      <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                        <Sparkles className="w-5 h-5 text-black" />
+                      </div>
+                      <div>
+                        <span className="font-medium text-white">Varig resultat</span>
+                        <p className="text-sm text-gray-400 mt-1">Jevn og langvarig effekt over tid</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <h2 className="font-serif text-3xl text-stone-900 mb-4">Gold Source Betakaroten</h2>
-                <p className="text-stone-600 leading-relaxed mb-4">
-                  Vi bruker kun betakaroten fra «Gold Source»-kvalitet – de reneste og mest bioaktive kildene tilgjengelig. Dette sikrer optimal opptak i kroppen og gir en jevn, naturlig farge.
-                </p>
-                <p className="text-stone-600 leading-relaxed">
-                  I motsetning til billigere syntetiske alternativer, gir Gold Source-betakaroten en varm, gyllen tone uten den karakteristiske oransje fargen.
-                </p>
-              </div>
-              <div className="bg-gradient-to-br from-[#F9F6F0] to-[#F5F0E6] rounded-2xl p-8 border border-stone-200">
-                <h3 className="font-semibold text-stone-900 mb-4">Fordeler med Gold Source:</h3>
-                <ul className="space-y-3">
-                  <li className="flex items-start gap-3">
-                    <Sparkles className="w-5 h-5 text-[#D4AF37] mt-0.5 shrink-0" />
-                    <span className="text-stone-700">Høyere biotilgjengelighet enn syntetiske kilder</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <Sparkles className="w-5 h-5 text-[#D4AF37] mt-0.5 shrink-0" />
-                    <span className="text-stone-700">Naturlig brunfarge uten oransje skjær</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <Sparkles className="w-5 h-5 text-[#D4AF37] mt-0.5 shrink-0" />
-                    <span className="text-stone-700">Jevnere og mer varig resultat</span>
-                  </li>
-                </ul>
+                <div className="aspect-square md:aspect-auto overflow-hidden order-1 md:order-2">
+                  <img src={goldSourceImg} alt="Gold Source Betakaroten" className="w-full h-full object-cover" />
+                </div>
               </div>
             </motion.div>
           </div>
