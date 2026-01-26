@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
-import { fbTrackInitiateCheckout, fbTrackSubscribe } from "@/lib/fbTracking";
+import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 
 declare global {
   interface Window {
@@ -71,20 +71,7 @@ export default function Bestill() {
     setLoading(false);
     setStep("details");
     
-    // Meta Pixel: InitiateCheckout event (client-side)
-    if (window.fbq) {
-      window.fbq('track', 'InitiateCheckout', {
-        content_name: 'Royal Tan Betakaroten',
-        content_category: 'Kosttilskudd',
-        content_ids: ['royal-tan-betakaroten'],
-        content_type: 'product',
-        num_items: 1,
-        currency: 'NOK',
-        value: 228
-      });
-    }
-    
-    // Server-side Conversions API tracking
+    // Track InitiateCheckout (includes both client pixel and server-side Conversions API with deduplication)
     fbTrackInitiateCheckout(228, {
       phone: phoneNumber,
       firstName: formData.firstName || undefined,
@@ -132,22 +119,8 @@ export default function Bestill() {
       if (data.success) {
         setStep("success");
         
-        // Meta Pixel: Purchase event (client-side)
-        if (window.fbq) {
-          window.fbq('track', 'Purchase', {
-            content_name: 'Royal Tan Betakaroten',
-            content_category: 'Kosttilskudd',
-            currency: 'NOK',
-            value: 228,
-            content_type: 'product',
-            content_ids: ['royal-tan-betakaroten'],
-            num_items: 1,
-            order_id: data.orderId?.toString()
-          });
-        }
-        
-        // Server-side Conversions API tracking
-        fbTrackSubscribe(179, data.orderId?.toString(), {
+        // Track Purchase (includes both client pixel and server-side Conversions API with deduplication)
+        fbTrackPurchase(228, data.orderId?.toString() || '', {
           phone: phoneNumber,
           firstName: formData.firstName,
           lastName: formData.lastName,
