@@ -12,6 +12,7 @@ import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import rateLimit from "express-rate-limit";
 import { generateSitemap, generateRobotsTxt } from "./sitemap";
+import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, generateEventId } from "./facebook";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -948,6 +949,84 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Analytics conversion error:", error);
       res.status(500).json({ error: "Could not track conversion" });
+    }
+  });
+
+  // Facebook Conversions API tracking
+  app.post("/api/fb/track", async (req, res) => {
+    try {
+      const { 
+        eventName, 
+        eventId,
+        url,
+        email,
+        phone,
+        firstName,
+        lastName,
+        city,
+        zipCode,
+        gender,
+        value,
+        orderId,
+        subscriptionId,
+        fbc,
+        fbp
+      } = req.body;
+
+      if (!eventName) {
+        return res.status(400).json({ error: "eventName is required" });
+      }
+
+      const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || '';
+      const userAgent = req.headers['user-agent'] || '';
+      const eventUrl = url || req.headers.referer || 'https://betakaroten.pro';
+
+      const userData = {
+        email,
+        phone,
+        firstName,
+        lastName,
+        city,
+        zipCode,
+        gender,
+        country: 'no',
+        clientIpAddress: clientIp,
+        clientUserAgent: userAgent,
+        fbc,
+        fbp,
+        subscriptionId,
+      };
+
+      let result;
+      const id = eventId || generateEventId();
+
+      switch (eventName) {
+        case 'ViewContent':
+          result = await trackViewContent(eventUrl, userData, req.body.contentName, id);
+          break;
+        case 'InitiateCheckout':
+          result = await trackInitiateCheckout(eventUrl, userData, value, id);
+          break;
+        case 'AddPaymentInfo':
+          result = await trackAddPaymentInfo(eventUrl, userData, id);
+          break;
+        case 'Subscribe':
+          result = await trackSubscribe(eventUrl, userData, value || 0, subscriptionId, id);
+          break;
+        case 'Purchase':
+          result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', id);
+          break;
+        case 'Lead':
+          result = await trackLead(eventUrl, userData, id);
+          break;
+        default:
+          return res.status(400).json({ error: `Unknown event: ${eventName}` });
+      }
+
+      res.json({ success: result.success, eventId: result.eventId });
+    } catch (error) {
+      console.error("Facebook tracking error:", error);
+      res.status(500).json({ error: "Could not track event" });
     }
   });
 
