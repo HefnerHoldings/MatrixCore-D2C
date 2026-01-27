@@ -15,17 +15,51 @@ import {
 import { Link } from "wouter";
 
 import carrotsVideo from "@assets/generated_videos/ingredients/carrots_betacarotene.mp4";
+import copperVideo from "@assets/generated_videos/ingredients/copper_kobber.mp4";
 import pepperVideo from "@assets/generated_videos/ingredients/pepper_piperin.mp4";
 import sunflowerVideo from "@assets/generated_videos/ingredients/sunflower_lecithin.mp4";
+import eggsVideo from "@assets/generated_videos/ingredients/eggs_choline.mp4";
+import cattleVideo from "@assets/generated_videos/ingredients/cattle_collagen.mp4";
 import citrusVideo from "@assets/generated_videos/ingredients/citrus_vitaminc.mp4";
+import almondsVideo from "@assets/generated_videos/ingredients/almonds_vitamine.mp4";
+import oystersVideo from "@assets/generated_videos/ingredients/oysters_zinc.mp4";
+import peanutsVideo from "@assets/generated_videos/ingredients/peanuts_b3.mp4";
+import avocadoVideo from "@assets/generated_videos/ingredients/avocado_b5.mp4";
+import bananasVideo from "@assets/generated_videos/ingredients/bananas_b6.mp4";
+import milkVideo from "@assets/generated_videos/ingredients/milk_b2.mp4";
+import wheatVideo from "@assets/generated_videos/ingredients/wheat_b1.mp4";
+import spinachVideo from "@assets/generated_videos/ingredients/spinach_folate.mp4";
+import eggwhiteVideo from "@assets/generated_videos/ingredients/eggwhite_biotin.mp4";
+import salmonVideo from "@assets/generated_videos/ingredients/salmon_b12.mp4";
+import hazelnutsVideo from "@assets/generated_videos/ingredients/hazelnuts_manganese.mp4";
+import brazilnutsVideo from "@assets/generated_videos/ingredients/brazilnuts_selenium.mp4";
+import seaweedVideo from "@assets/generated_videos/ingredients/seaweed_iodine.mp4";
+import broccoliVideo from "@assets/generated_videos/ingredients/broccoli_chromium.mp4";
 import turmericVideo from "@assets/generated_videos/ingredients/turmeric_gurkemeie.mp4";
 import blackCarrotVideo from "@assets/generated_videos/ingredients/blackcarrot_anthocyanin.mp4";
 
 const ingredientVideos = [
   carrotsVideo,
+  copperVideo,
   pepperVideo, 
   sunflowerVideo,
+  eggsVideo,
+  cattleVideo,
   citrusVideo,
+  almondsVideo,
+  oystersVideo,
+  peanutsVideo,
+  avocadoVideo,
+  bananasVideo,
+  milkVideo,
+  wheatVideo,
+  spinachVideo,
+  eggwhiteVideo,
+  salmonVideo,
+  hazelnutsVideo,
+  brazilnutsVideo,
+  seaweedVideo,
+  broccoliVideo,
   turmericVideo,
   blackCarrotVideo
 ];
