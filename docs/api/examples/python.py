@@ -1,5 +1,5 @@
 """
-Betakaroten.pro API Client - Python
+Betakaroten.plus API Client - Python
 
 Eksempel på bruk av External API v1
 """
@@ -8,7 +8,7 @@ import requests
 from typing import Optional, Dict, Any
 from datetime import datetime
 
-API_BASE = 'https://betakaroten.pro/api/v1'
+API_BASE = 'https://betakaroten.plus/api/v1'
 API_KEY = 'btk_your_api_key_here'
 
 

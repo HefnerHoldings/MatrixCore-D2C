@@ -1,6 +1,6 @@
-# Betakaroten.pro External API v1
+# Betakaroten.plus External API v1
 
-Komplett API-dokumentasjon for ekstern administrasjon av Betakaroten.pro plattformen.
+Komplett API-dokumentasjon for ekstern administrasjon av Betakaroten.plus plattformen.
 
 ## Innhold
 
@@ -15,7 +15,7 @@ Komplett API-dokumentasjon for ekstern administrasjon av Betakaroten.pro plattfo
 Alle API-kall krever en gyldig API-nøkkel i `Authorization`-headeren:
 
 ```bash
-curl -X GET "https://betakaroten.pro/api/v1/articles" \
+curl -X GET "https://betakaroten.plus/api/v1/articles" \
   -H "Authorization: Bearer btk_abc123_your_secret_key_here"
 ```
 
@@ -48,7 +48,7 @@ API-nøkler opprettes i admin-panelet under "Innstillinger" → "Integrasjoner" 
 
 ## API-endepunkter
 
-Base URL: `https://betakaroten.pro/api/v1`
+Base URL: `https://betakaroten.plus/api/v1`
 
 ### Analytikk
 
@@ -63,7 +63,7 @@ Base URL: `https://betakaroten.pro/api/v1`
 #### Eksempel: Hent analysesammendrag
 
 ```bash
-curl -X GET "https://betakaroten.pro/api/v1/analytics/overview?days=30" \
+curl -X GET "https://betakaroten.plus/api/v1/analytics/overview?days=30" \
   -H "Authorization: Bearer btk_your_key"
 ```
 
@@ -100,7 +100,7 @@ curl -X GET "https://betakaroten.pro/api/v1/analytics/overview?days=30" \
 #### Eksempel: Oppdater ordrestatus
 
 ```bash
-curl -X PUT "https://betakaroten.pro/api/v1/orders/abc123/status" \
+curl -X PUT "https://betakaroten.plus/api/v1/orders/abc123/status" \
   -H "Authorization: Bearer btk_your_key" \
   -H "Content-Type: application/json" \
   -d '{"status": "completed"}'
@@ -128,7 +128,7 @@ curl -X PUT "https://betakaroten.pro/api/v1/orders/abc123/status" \
 #### Eksempel: Opprett artikkel
 
 ```bash
-curl -X POST "https://betakaroten.pro/api/v1/articles" \
+curl -X POST "https://betakaroten.plus/api/v1/articles" \
   -H "Authorization: Bearer btk_your_key" \
   -H "Content-Type: application/json" \
   -d '{

@@ -1,5 +1,5 @@
 /**
- * Betakaroten.pro Webhook Handler - Node.js/Express
+ * Betakaroten.plus Webhook Handler - Node.js/Express
  * 
  * Eksempel på mottak og verifisering av webhooks
  */

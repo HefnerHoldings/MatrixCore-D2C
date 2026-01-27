@@ -1,10 +1,10 @@
 /**
- * Betakaroten.pro API Client - JavaScript/Node.js
+ * Betakaroten.plus API Client - JavaScript/Node.js
  * 
  * Eksempel på bruk av External API v1
  */
 
-const API_BASE = 'https://betakaroten.pro/api/v1';
+const API_BASE = 'https://betakaroten.plus/api/v1';
 const API_KEY = 'btk_your_api_key_here';
 
 class BetakarotenAPI {

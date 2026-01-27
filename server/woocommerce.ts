@@ -257,7 +257,7 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
           },
           {
             key: "_order_source",
-            value: "betakaroten.pro",
+            value: "betakaroten.plus",
           },
         ],
       }),

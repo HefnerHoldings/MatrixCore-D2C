@@ -149,7 +149,7 @@ export default function Bestill() {
   return (
     <div className="min-h-screen bg-[#F5F2ED]">
       <SEOHead 
-        title="Bestill Royal Tan | Betakaroten.pro"
+        title="Bestill Royal Tan | Betakaroten.plus"
         description="Bestill Royal Tan i dag og få 40% rabatt på første pakke. Naturlig betakaroten-tilskudd for en gyllen glød. Rask levering, ingen binding."
         keywords="bestill royal tan, kjøp betakaroten, bestill betakaroten tilskudd"
         canonicalPath="/bestill"
