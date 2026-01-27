@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
-  title: Betakaroten.pro External API
+  title: Betakaroten.plus External API
   description: |
-    Komplett API for ekstern administrasjon av Betakaroten.pro plattformen.
+    Komplett API for ekstern administrasjon av Betakaroten.plus plattformen.
     
     ## Autentisering
     Alle endepunkter krever en gyldig API-nøkkel i Authorization-headeren:
@@ -11,10 +11,10 @@ info:
     ```
   version: 1.0.0
   contact:
-    email: support@betakaroten.pro
+    email: support@betakaroten.plus
 
 servers:
-  - url: https://betakaroten.pro/api/v1
+  - url: https://betakaroten.plus/api/v1
     description: Produksjon
 
 security:

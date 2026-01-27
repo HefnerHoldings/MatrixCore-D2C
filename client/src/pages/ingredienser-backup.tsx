@@ -135,7 +135,7 @@ export default function Ingredienser() {
   return (
     <div className="min-h-screen bg-background">
       <SEOHead 
-        title="Ingredienser i Royal Tan | Betakaroten.pro"
+        title="Ingredienser i Royal Tan | Betakaroten.plus"
         description="Oppdag de kraftige ingrediensene i Royal Tan: biotin, sink, kobber, betakaroten og Black Carrot-ekstrakt. Les om hvordan de styrker hud, hår og gir naturlig glød."
         keywords="royal tan ingredienser, biotin, sink, kobber, betakaroten, black carrot, hudpleie, hårpleie"
         canonicalPath="/ingredienser"

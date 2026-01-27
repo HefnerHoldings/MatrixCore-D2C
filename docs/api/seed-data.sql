@@ -1,4 +1,4 @@
--- Betakaroten.pro API Seed Data
+-- Betakaroten.plus API Seed Data
 -- Eksempeldata for testing av External API v1
 
 -- Opprett en test API-nøkkel (hash av "btk_test1234_abcdefghijklmnopqrstuvwxyz123456")

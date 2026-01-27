@@ -1325,7 +1325,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                   <Input
                     value={canonicalUrl}
                     onChange={(e) => setCanonicalUrl(e.target.value)}
-                    placeholder="https://betakaroten.pro/..."
+                    placeholder="https://betakaroten.plus/..."
                     className="h-8 text-sm mt-1"
                     data-testid="input-canonical-url"
                   />
@@ -1469,7 +1469,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                     <p className="text-xs text-stone-500 line-clamp-2">
                       {ogDescription || metaDescription || excerpt || "Beskrivelse..."}
                     </p>
-                    <p className="text-xs text-stone-400">betakaroten.pro</p>
+                    <p className="text-xs text-stone-400">betakaroten.plus</p>
                   </div>
                 </div>
               </CollapsibleContent>

@@ -1,6 +1,6 @@
 # Matrix Integration Guide
 
-Komplett dokumentasjon for å integrere Betakaroten.pro med Matrix - ditt sentraliserte system for multi-site og webstore-administrasjon.
+Komplett dokumentasjon for å integrere Betakaroten.plus med Matrix - ditt sentraliserte system for multi-site og webstore-administrasjon.
 
 ## Innholdsfortegnelse
 
@@ -17,7 +17,7 @@ Komplett dokumentasjon for å integrere Betakaroten.pro med Matrix - ditt sentra
 
 ## Oversikt
 
-Betakaroten.pro External API v1 lar Matrix:
+Betakaroten.plus External API v1 lar Matrix:
 
 - **Hente analytikk** - Sidevisninger, konverteringer, trafikkilder
 - **Administrere ordrer** - Les og oppdater ordrestatus
@@ -29,7 +29,7 @@ Betakaroten.pro External API v1 lar Matrix:
 
 ```
 ┌─────────────┐     API v1      ┌──────────────────┐
-│   Matrix    │ ◄─────────────► │ Betakaroten.pro  │
+│   Matrix    │ ◄─────────────► │ Betakaroten.plus  │
 │  (Sentral)  │                 │    (Beta)        │
 └─────────────┘                 └──────────────────┘
       │                                  │
@@ -43,7 +43,7 @@ Betakaroten.pro External API v1 lar Matrix:
 
 ### Steg 1: Opprett API-nøkkel
 
-1. Logg inn på Betakaroten.pro admin-panel: `https://betakaroten.pro/admin`
+1. Logg inn på Betakaroten.plus admin-panel: `https://betakaroten.plus/admin`
 2. Gå til **Innstillinger** → **Integrasjoner**
 3. Klikk **Ny API-nøkkel**
 4. Fyll inn:
@@ -76,8 +76,8 @@ Lagre følgende i Matrix sin konfigurasjon:
   "sites": [
     {
       "id": "betakaroten-pro",
-      "name": "Betakaroten.pro",
-      "api_base": "https://betakaroten.pro/api/v1",
+      "name": "Betakaroten.plus",
+      "api_base": "https://betakaroten.plus/api/v1",
       "api_key": "btk_xxxxxxxx_yyyyyyyyyyyyyyyyyyyyyyyyyyyy",
       "webhooks_enabled": true
     }
@@ -87,7 +87,7 @@ Lagre følgende i Matrix sin konfigurasjon:
 
 ### Steg 3: Sett opp Webhooks (valgfritt)
 
-1. I Betakaroten.pro admin → **Integrasjoner** → **Webhooks**
+1. I Betakaroten.plus admin → **Integrasjoner** → **Webhooks**
 2. Klikk **Ny webhook**
 3. Fyll inn:
    - **Navn**: `Matrix Sync`
@@ -102,7 +102,7 @@ Alle API-kall krever Bearer token i Authorization-header:
 
 ```http
 GET /api/v1/orders HTTP/1.1
-Host: betakaroten.pro
+Host: betakaroten.plus
 Authorization: Bearer btk_xxxxxxxx_yyyyyyyyyyyyyyyyyyyyyyyyyyyy
 Content-Type: application/json
 ```
@@ -252,7 +252,7 @@ app.post('/webhooks/beta', express.raw({ type: 'application/json' }), (req, res)
 
 ## API-endepunkter
 
-Base URL: `https://betakaroten.pro/api/v1`
+Base URL: `https://betakaroten.plus/api/v1`
 
 ### Analytikk
 
@@ -516,7 +516,7 @@ class BetakarotenConnector {
 // Bruk i Matrix
 const beta = new BetakarotenConnector({
   id: 'betakaroten-pro',
-  api_base: 'https://betakaroten.pro/api/v1',
+  api_base: 'https://betakaroten.plus/api/v1',
   api_key: 'btk_xxxxxxxx_yyyyyyyyyyyyyyyyyyyyyyyyyyyy',
 });
 
@@ -673,13 +673,13 @@ async function loggedRequest(method, endpoint, body) {
 
 ## Sjekkliste for Matrix-integrasjon
 
-- [ ] Opprett API-nøkkel i Betakaroten.pro admin
+- [ ] Opprett API-nøkkel i Betakaroten.plus admin
 - [ ] Lagre API-nøkkel sikkert i Matrix konfigurasjon
 - [ ] Implementer BetakarotenConnector klassen
 - [ ] Sett opp full sync jobb (daglig)
 - [ ] Sett opp inkrementell sync (hvert 15. min)
 - [ ] Konfigurer webhook endpoint i Matrix
-- [ ] Registrer webhook i Betakaroten.pro admin
+- [ ] Registrer webhook i Betakaroten.plus admin
 - [ ] Test webhook-verifisering
 - [ ] Implementer feilhåndtering og retry-logikk
 - [ ] Sett opp logging og overvåking

@@ -136,7 +136,7 @@ export default function Teknologi() {
   return (
     <div className="min-h-screen bg-background">
       <SEOHead 
-        title="Teknologien bak Royal Tan | Betakaroten.pro"
+        title="Teknologien bak Royal Tan | Betakaroten.plus"
         description="Oppdag den avanserte formuleringen bak Royal Tan. Lær om Black Carrot-ekstrakt, Gold Source betakaroten og de 21 aktive ingrediensene som gir deg en naturlig, gyllen glød."
         keywords="betakaroten teknologi, black carrot ekstrakt, gold source betakaroten, naturlig brunfarge, royal tan ingredienser"
         canonicalPath="/teknologi"

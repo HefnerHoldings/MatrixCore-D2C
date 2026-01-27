@@ -48,7 +48,7 @@ export default function Historier() {
   return (
     <div className="min-h-screen bg-background">
       <SEOHead
-        title="Blogg & Historier | Royal Tan - Betakaroten.pro"
+        title="Blogg & Historier | Royal Tan - Betakaroten.plus"
         description="Les våre artikler om betakaroten, hudpleie, naturlig brunfarge og brukerhistorier. Tips og råd for sunn hud og naturlig glød."
         keywords="betakaroten blogg, royal tan historier, hudpleie tips, naturlig brunfarge, brukerhistorier"
         canonicalPath="/historier"
