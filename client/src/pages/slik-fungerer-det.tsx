@@ -15,7 +15,7 @@ import {
   Sparkles,
   Zap
 } from "lucide-react";
-import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
+import goldenSunlightVideo from "@assets/generated_videos/golden_sunlight_rays.mp4";
 
 export default function SlikFungererDetPage() {
   
@@ -101,12 +101,12 @@ export default function SlikFungererDetPage() {
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0 opacity-20">
              <video 
-               src={sandBackgroundVideo} 
+               src={goldenSunlightVideo} 
                autoPlay
                loop
                muted
                playsInline
-               className="w-full h-full object-cover sepia"
+               className="w-full h-full object-cover"
              />
           </div>
           
