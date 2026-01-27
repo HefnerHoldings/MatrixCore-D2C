@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
+import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 
 declare global {
@@ -156,28 +157,43 @@ export default function Bestill() {
       />
       <Header />
       
-      <main className="pt-24 pb-16 bg-gradient-to-b from-[#F5F2ED] via-white to-[#F5F2ED]">
-        <div className="container mx-auto px-4 max-w-6xl">
+      <main className="pt-24 pb-16 relative overflow-hidden">
+        {/* Video Background Hero Section */}
+        <div className="absolute inset-0 h-[500px] md:h-[600px] overflow-hidden">
+          <video 
+            autoPlay 
+            loop 
+            muted 
+            playsInline
+            className="absolute inset-0 w-full h-full object-cover"
+          >
+            <source src={heroVideo} type="video/mp4" />
+          </video>
+          {/* Dark overlay for text readability */}
+          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/40 to-[#F5F2ED]" />
+        </div>
+        
+        <div className="container mx-auto px-4 max-w-6xl relative z-10">
           
           {/* Enhanced Hero with Social Proof */}
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="text-center mb-8"
+            className="text-center mb-8 pt-8"
           >
             {/* Live Activity Badge */}
             <motion.div 
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.3 }}
-              className="inline-flex items-center gap-2 bg-white border border-stone-200 rounded-full px-4 py-2 mb-4 shadow-sm"
+              className="inline-flex items-center gap-2 bg-black/40 backdrop-blur-sm border border-white/20 rounded-full px-4 py-2 mb-4 shadow-lg"
             >
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
               </span>
-              <span className="text-xs text-stone-600">
-                <span className="font-semibold text-stone-800">23 personer</span> ser på dette nå
+              <span className="text-xs text-white/80">
+                <span className="font-semibold text-white">23 personer</span> ser på dette nå
               </span>
             </motion.div>
             
@@ -190,10 +206,10 @@ export default function Bestill() {
               <Sparkles className="w-3.5 h-3.5" />
               Spar 40% i dag
             </motion.span>
-            <h1 className="font-serif text-3xl md:text-5xl text-stone-900 mb-3 leading-tight">
+            <h1 className="font-serif text-3xl md:text-5xl text-white mb-3 leading-tight drop-shadow-lg">
               Bestill <span className="text-[#D4AF37]">Royal Tan</span>
             </h1>
-            <p className="text-stone-500 max-w-lg mx-auto leading-relaxed text-base md:text-lg">
+            <p className="text-white/80 max-w-lg mx-auto leading-relaxed text-base md:text-lg drop-shadow">
               Norges mest populære betakaroten-tilskudd for en naturlig, gyllen glød
             </p>
             
@@ -204,8 +220,8 @@ export default function Bestill() {
                   <Star key={i} className="w-4 h-4 text-[#D4AF37] fill-[#D4AF37]" />
                 ))}
               </div>
-              <span className="text-sm text-stone-600">
-                <span className="font-semibold">4.8/5</span> fra 2,847 kunder
+              <span className="text-sm text-white/80">
+                <span className="font-semibold text-white">4.8/5</span> fra 2,847 kunder
               </span>
             </div>
           </motion.div>
