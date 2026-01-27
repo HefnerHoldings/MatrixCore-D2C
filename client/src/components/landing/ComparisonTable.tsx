@@ -111,6 +111,21 @@ export function ComparisonTable() {
             </div>
           </div>
         </motion.div>
+        
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ delay: 0.2 }}
+          className="text-center mt-10"
+        >
+          <a 
+            href="https://royaltan.no" 
+            className="inline-flex items-center gap-2 text-[#D4AF37] font-semibold hover:underline"
+          >
+            Bestill betakaroten direkte fra produsenten →
+          </a>
+        </motion.div>
       </div>
     </section>
   );
