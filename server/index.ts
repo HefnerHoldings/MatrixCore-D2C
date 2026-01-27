@@ -2,9 +2,24 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import compression from "compression";
+import { cacheHeaders, securityHeaders } from "./compression";
 
 const app = express();
 const httpServer = createServer(app);
+
+app.use(securityHeaders());
+app.use(cacheHeaders());
+app.use(compression({
+  level: 6,
+  threshold: 1024,
+  filter: (req, res) => {
+    if (req.headers['x-no-compression']) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
 
 declare module "http" {
   interface IncomingMessage {
