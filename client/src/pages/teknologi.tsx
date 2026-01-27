@@ -23,9 +23,7 @@ export default function Teknologi() {
         keywords="betakaroten teknologi, black carrot ekstrakt, gold source betakaroten, naturlig brunfarge, piperin opptak"
         canonicalPath="/teknologi"
       />
-      
       <Header />
-      
       <main>
         {/* Hero */}
         <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 text-white overflow-hidden">
@@ -338,7 +336,7 @@ export default function Teknologi() {
         {/* CTA to Virkestoffer */}
         <section className="py-16 bg-white">
           <div className="container mx-auto px-4 max-w-4xl text-center">
-            <h2 className="font-serif text-2xl text-stone-900 mb-4">Vil du se alle ingrediensene?</h2>
+            <h2 className="font-serif text-stone-900 mb-4 font-bold text-[27px]">Vil du se alle ingrediensene?</h2>
             <p className="text-stone-600 mb-6">
               Se full oversikt over alle 21 aktive ingredienser med nøyaktige doser og vitenskapelig dokumenterte effekter.
             </p>
@@ -353,7 +351,6 @@ export default function Teknologi() {
 
         <OrderSection />
       </main>
-
       <Footer />
     </div>
   );
