@@ -113,6 +113,79 @@ export default function Teknologi() {
           </div>
         </section>
 
+        {/* Quality & Safety */}
+        <section className="py-16 md:py-24 bg-stone-50">
+          <div className="container mx-auto px-4 max-w-5xl">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="bg-white rounded-lg overflow-hidden border border-stone-200 shadow-lg"
+            >
+              <div className="aspect-[21/9] w-full overflow-hidden relative">
+                <video
+                  ref={qualityVideoRef}
+                  key={`quality-${currentQualityIndex}`}
+                  src={qualityVideos[currentQualityIndex]}
+                  autoPlay
+                  muted
+                  playsInline
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
+                />
+                <video
+                  ref={nextQualityVideoRef}
+                  key={`quality-next-${nextQualityIndex}`}
+                  src={qualityVideos[nextQualityIndex]}
+                  muted
+                  playsInline
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-100' : 'opacity-0'}`}
+                />
+              </div>
+              <div className="p-8 md:p-12">
+                <div className="flex items-start gap-6 mb-8">
+                  <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
+                    <Shield className="w-7 h-7 text-black" />
+                  </div>
+                  <div>
+                    <h2 className="font-serif text-3xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
+                    <p className="text-stone-600 leading-relaxed text-lg">
+                      Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">GMP-sertifisert produksjon</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">EFSA-godkjente ingredienser</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <Factory className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">Produsert i henhold til EU-regelverk</span>
+                  </div>
+                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
+                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
+                      <BadgeCheck className="w-5 h-5 text-green-600" />
+                    </div>
+                    <span className="text-stone-800 font-medium">Gluten- og laktosefri</span>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </section>
+
         {/* Gold Source */}
         <section className="py-0 bg-gradient-to-br from-[#1C1C1C] to-[#0C0C0C]">
           <div className="grid md:grid-cols-2">
@@ -320,79 +393,6 @@ export default function Teknologi() {
               <p className="text-gray-300">
                 Du får mer effekt ut av hver milligram betakaroten sammenlignet med vanlige tilskudd uten bio-enhancers.
               </p>
-            </motion.div>
-          </div>
-        </section>
-
-        {/* Quality & Safety */}
-        <section className="py-16 md:py-24 bg-stone-50">
-          <div className="container mx-auto px-4 max-w-5xl">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              className="bg-white rounded-lg overflow-hidden border border-stone-200 shadow-lg"
-            >
-              <div className="aspect-[21/9] w-full overflow-hidden relative">
-                <video
-                  ref={qualityVideoRef}
-                  key={`quality-${currentQualityIndex}`}
-                  src={qualityVideos[currentQualityIndex]}
-                  autoPlay
-                  muted
-                  playsInline
-                  preload="auto"
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
-                />
-                <video
-                  ref={nextQualityVideoRef}
-                  key={`quality-next-${nextQualityIndex}`}
-                  src={qualityVideos[nextQualityIndex]}
-                  muted
-                  playsInline
-                  preload="auto"
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-100' : 'opacity-0'}`}
-                />
-              </div>
-              <div className="p-8 md:p-12">
-                <div className="flex items-start gap-6 mb-8">
-                  <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
-                    <Shield className="w-7 h-7 text-black" />
-                  </div>
-                  <div>
-                    <h2 className="font-serif text-3xl text-stone-900 mb-4">EU-godkjent kvalitet</h2>
-                    <p className="text-stone-600 leading-relaxed text-lg">
-                      Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
-                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
-                      <BadgeCheck className="w-5 h-5 text-green-600" />
-                    </div>
-                    <span className="text-stone-800 font-medium">GMP-sertifisert produksjon</span>
-                  </div>
-                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
-                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
-                      <BadgeCheck className="w-5 h-5 text-green-600" />
-                    </div>
-                    <span className="text-stone-800 font-medium">EFSA-godkjente ingredienser</span>
-                  </div>
-                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
-                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
-                      <Factory className="w-5 h-5 text-green-600" />
-                    </div>
-                    <span className="text-stone-800 font-medium">Produsert i henhold til EU-regelverk</span>
-                  </div>
-                  <div className="flex items-center gap-4 bg-stone-50 rounded-xl p-4">
-                    <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
-                      <BadgeCheck className="w-5 h-5 text-green-600" />
-                    </div>
-                    <span className="text-stone-800 font-medium">Gluten- og laktosefri</span>
-                  </div>
-                </div>
-              </div>
             </motion.div>
           </div>
         </section>
