@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -13,7 +13,22 @@ import {
   ArrowRight
 } from "lucide-react";
 import { Link } from "wouter";
-import sandBackgroundVideo from "@assets/generated_videos/super_slow_motion_gentle_wave_on_golden_sand_beach_seamless_loop_style.mp4";
+
+import carrotsVideo from "@assets/generated_videos/ingredients/carrots_betacarotene.mp4";
+import pepperVideo from "@assets/generated_videos/ingredients/pepper_piperin.mp4";
+import sunflowerVideo from "@assets/generated_videos/ingredients/sunflower_lecithin.mp4";
+import citrusVideo from "@assets/generated_videos/ingredients/citrus_vitaminc.mp4";
+import turmericVideo from "@assets/generated_videos/ingredients/turmeric_gurkemeie.mp4";
+import blackCarrotVideo from "@assets/generated_videos/ingredients/blackcarrot_anthocyanin.mp4";
+
+const ingredientVideos = [
+  carrotsVideo,
+  pepperVideo, 
+  sunflowerVideo,
+  citrusVideo,
+  turmericVideo,
+  blackCarrotVideo
+];
 
 function NutritionAccordion() {
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -140,6 +155,47 @@ function NutritionAccordion() {
 }
 
 export default function VirkestofferPage() {
+  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
+  const [nextVideoIndex, setNextVideoIndex] = useState(1);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const nextVideoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    
+    const handleTimeUpdate = () => {
+      if (video.duration - video.currentTime < 0.5 && !isTransitioning) {
+        setIsTransitioning(true);
+        if (nextVideoRef.current) {
+          nextVideoRef.current.currentTime = 0;
+          nextVideoRef.current.play().catch(() => {});
+        }
+      }
+    };
+    
+    const handleEnded = () => {
+      setCurrentVideoIndex(nextVideoIndex);
+      setNextVideoIndex((nextVideoIndex + 1) % ingredientVideos.length);
+      setIsTransitioning(false);
+    };
+    
+    video.addEventListener('timeupdate', handleTimeUpdate);
+    video.addEventListener('ended', handleEnded);
+    return () => {
+      video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('ended', handleEnded);
+    };
+  }, [nextVideoIndex, isTransitioning]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.play().catch(() => {});
+    }
+  }, [currentVideoIndex]);
+
   const scienceBreakdown = [
     {
       category: "Brunfarge & Pigmentering",
@@ -286,15 +342,30 @@ export default function VirkestofferPage() {
       <main>
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
-          <div className="absolute inset-0 opacity-20">
-             <video 
-               src={sandBackgroundVideo} 
-               autoPlay
-               loop
-               muted
-               playsInline
-               className="w-full h-full object-cover sepia"
-             />
+          <div className="absolute inset-0">
+            {/* Current video */}
+            <video 
+              ref={videoRef}
+              key={`current-${currentVideoIndex}`}
+              src={ingredientVideos[currentVideoIndex]} 
+              autoPlay
+              muted
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
+            />
+            {/* Next video (for crossfade) */}
+            <video 
+              ref={nextVideoRef}
+              key={`next-${nextVideoIndex}`}
+              src={ingredientVideos[nextVideoIndex]} 
+              muted
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-100' : 'opacity-0'}`}
+            />
+            {/* Gradient overlay for text contrast */}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
           </div>
           
           <div className="container mx-auto px-4 relative z-10">
