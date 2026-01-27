@@ -22,6 +22,7 @@ import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
 import blackCarrotImg from "@/assets/images/black-carrot.png";
 import goldSourceImg from "@/assets/images/gold-source.png";
+import euQualityImg from "@/assets/images/eu-quality-lab.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -282,6 +283,75 @@ export default function Teknologi() {
                     <div>
                       <span className="font-medium text-stone-800">Balansert farge</span>
                       <p className="text-sm text-stone-600 mt-1">Kombinert med Gold Source-betakaroten for en gyllen, soldrektig glød</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </section>
+
+        {/* EU Quality */}
+        <section className="py-0 bg-gradient-to-br from-[#1C1C1C] to-[#0C0C0C]">
+          <div className="grid md:grid-cols-2">
+            <motion.div
+              initial={{ opacity: 0 }}
+              whileInView={{ opacity: 1 }}
+              viewport={{ once: true }}
+              className="aspect-square md:aspect-auto min-h-[400px] md:min-h-0 overflow-hidden"
+            >
+              <img src={euQualityImg} alt="EU-godkjent laboratorie" className="w-full h-full object-cover" />
+            </motion.div>
+            <motion.div
+              initial={{ opacity: 0, x: 20 }}
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true }}
+              className="p-8 md:p-16 lg:p-20 flex flex-col justify-center"
+            >
+              <div className="max-w-xl">
+                <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center mb-6">
+                  <Shield className="w-7 h-7 text-black" />
+                </div>
+                <h2 className="font-serif text-3xl md:text-4xl text-white mb-4">EU-godkjent kvalitet</h2>
+                <p className="text-gray-300 leading-relaxed mb-8 text-lg">
+                  Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
+                </p>
+                
+                <div className="space-y-4">
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                      <BadgeCheck className="w-5 h-5 text-black" />
+                    </div>
+                    <div>
+                      <span className="font-medium text-white">GMP-sertifisert produksjon</span>
+                      <p className="text-sm text-gray-400 mt-1">Produsert etter Good Manufacturing Practice-standarder</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                      <BadgeCheck className="w-5 h-5 text-black" />
+                    </div>
+                    <div>
+                      <span className="font-medium text-white">EFSA-godkjente ingredienser</span>
+                      <p className="text-sm text-gray-400 mt-1">Alle ingredienser godkjent av European Food Safety Authority</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                      <Factory className="w-5 h-5 text-black" />
+                    </div>
+                    <div>
+                      <span className="font-medium text-white">Produsert i henhold til EU-regelverk</span>
+                      <p className="text-sm text-gray-400 mt-1">Full sporbarhet og kvalitetskontroll i hvert ledd</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-4">
+                    <div className="w-10 h-10 rounded-full bg-[#D4AF37] flex items-center justify-center shrink-0">
+                      <BadgeCheck className="w-5 h-5 text-black" />
+                    </div>
+                    <div>
+                      <span className="font-medium text-white">Gluten- og laktosefri</span>
+                      <p className="text-sm text-gray-400 mt-1">Egnet for de fleste allergikere og kostholdstyper</p>
                     </div>
                   </div>
                 </div>
