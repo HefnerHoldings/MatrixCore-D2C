@@ -130,9 +130,6 @@ export default function Teknologi() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
             >
-              <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center mx-auto mb-6">
-                <Shield className="w-7 h-7 text-black" />
-              </div>
               <h2 className="font-serif text-3xl md:text-4xl text-stone-900 mb-6">EU-godkjent kvalitet</h2>
               <p className="text-stone-600 leading-relaxed text-lg max-w-2xl mx-auto mb-10">
                 Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
