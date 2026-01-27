@@ -81,9 +81,7 @@ export function NewsletterFooterCompact({ source = "footer" }: NewsletterFooterC
               Bli med i fellesskapet
             </h3>
             
-            <p className="text-gray-300 text-base mb-6">
-              Over 12 000 nordmenn får allerede våre beste tips for naturlig glød og velvære.
-            </p>
+            <p className="text-gray-300 text-base mb-6">Over 40 000 nordmenn får allerede våre beste tips for naturlig glød og velvære.</p>
             
             <ul className="space-y-3 text-base">
               <li className="flex items-center gap-3 text-gray-300">
