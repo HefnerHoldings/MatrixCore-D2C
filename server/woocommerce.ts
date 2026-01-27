@@ -6,6 +6,10 @@ const SUBSCRIPTION_PRODUCT_ID = parseInt(process.env.WOOCOMMERCE_PRODUCT_ID || "
 const NROP_API_KEY = process.env.NROP_API_KEY;
 const NROP_PASSWORD = process.env.NROP_PASSWORD;
 
+// InTouch phone lookup API (Norwegian phone directory)
+const INTOUCH_USERNAME = process.env.INTOUCH_USERNAME || "VITA PURA AS";
+const INTOUCH_PASSWORD = process.env.INTOUCH_PASSWORD || "ngmgfs";
+
 interface WooCustomer {
   id: number;
   email: string;
@@ -75,6 +79,13 @@ export async function lookupCustomerByPhone(phone: string): Promise<{
       return { found: false, error: "Ugyldig telefonnummer" };
     }
 
+    // Try InTouch API first (Norwegian phone directory)
+    const intouchResult = await lookupWithInTouch(normalizedPhone);
+    if (intouchResult.found) {
+      return intouchResult;
+    }
+
+    // Fallback to NROP if configured
     if (NROP_API_KEY && NROP_PASSWORD) {
       const nropResult = await lookupWithNROP(normalizedPhone);
       if (nropResult.found) {
@@ -82,11 +93,73 @@ export async function lookupCustomerByPhone(phone: string): Promise<{
       }
     }
 
+    // Final fallback to WooCommerce customer database
     const wooResult = await lookupInWooCommerce(normalizedPhone);
     return wooResult;
   } catch (error) {
     console.error("Error looking up customer:", error);
     return { found: false, error: "Kunne ikke slå opp kunde" };
+  }
+}
+
+// InTouch Norwegian phone directory lookup
+async function lookupWithInTouch(phone: string): Promise<{
+  found: boolean;
+  customer?: {
+    firstName: string;
+    lastName: string;
+    address: string;
+    zipCode: string;
+    city: string;
+    email: string;
+  };
+  error?: string;
+}> {
+  try {
+    // Build URL with encoded credentials
+    const url = `http://live.intouch.no/tk/search.php?qry=${phone}&maxpass=1&format=json&username=${encodeURIComponent(INTOUCH_USERNAME)}&password=${encodeURIComponent(INTOUCH_PASSWORD)}`;
+    
+    const response = await fetch(url);
+    
+    if (!response.ok) {
+      console.error("InTouch API error:", response.status);
+      return { found: false };
+    }
+
+    // Handle legacy encoding (ISO-8859-1 to UTF-8 conversion like PHP's utf8_encode)
+    const buffer = await response.arrayBuffer();
+    const decoder = new TextDecoder('iso-8859-1');
+    const text = decoder.decode(buffer);
+    
+    // Parse JSON after encoding conversion
+    const data = JSON.parse(text);
+
+    // Check if we have valid result data (following WordPress pattern)
+    if (data && data.result && Array.isArray(data.result) && data.result[1]?.listing?.duplicates?.[0]) {
+      const person = data.result[1].listing.duplicates[0];
+      
+      // Build address from veinavn + husnr (matching WordPress implementation)
+      const address = person.husnr 
+        ? `${person.veinavn || ""} ${person.husnr}`.trim()
+        : person.veinavn || "";
+
+      return {
+        found: true,
+        customer: {
+          firstName: person.fornavn || "",
+          lastName: person.etternavn || "",
+          address: address,
+          zipCode: person.postnr || "",
+          city: person.poststed || "",
+          email: "", // InTouch doesn't provide email
+        },
+      };
+    }
+
+    return { found: false };
+  } catch (error) {
+    console.error("InTouch lookup error:", error);
+    return { found: false };
   }
 }
 
