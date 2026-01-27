@@ -190,7 +190,6 @@ export default function Teknologi() {
             className="relative aspect-[21/9] w-full overflow-hidden"
           >
             <img src={bioEnhancersHeroImg} alt="Bio-enhancers visualisering" className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#0C0C0C]" />
           </motion.div>
           <div className="container mx-auto px-4 max-w-4xl py-16 md:py-20">
             <motion.div
