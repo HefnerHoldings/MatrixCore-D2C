@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, BadgeCheck, Beaker } from "lucide-react";
 import { Link } from "wouter";
 import heroImage from "@assets/royal_tan_laboratory_jpg_1769075679353.jpg";
+import labVideo from "@assets/generated_videos/laboratory_science.mp4";
 import piperinImg from "@/assets/images/piperin.png";
 import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
@@ -27,14 +28,16 @@ export default function Teknologi() {
       <main>
         {/* Hero */}
         <section className="relative pt-40 pb-16 md:pt-48 md:pb-24 text-white overflow-hidden">
-          <div 
-            className="absolute inset-0 z-0"
-            style={{
-              backgroundImage: `url(${heroImage})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          />
+          <video 
+            autoPlay 
+            loop 
+            muted 
+            playsInline
+            className="absolute inset-0 w-full h-full object-cover z-0"
+            poster={heroImage}
+          >
+            <source src={labVideo} type="video/mp4" />
+          </video>
           <div className="absolute inset-0 bg-gradient-to-b from-[#0D0D0D]/70 via-[#1C1C1C]/60 to-[#1C1C1C]/90 z-10" />
           <div className="container mx-auto px-4 max-w-4xl relative z-20">
             <Link href="/" className="inline-flex items-center gap-2 text-stone-400 hover:text-white mb-8 transition-colors">
