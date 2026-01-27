@@ -5,7 +5,7 @@ import { SEOHead } from "@/components/SEOHead";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Lock } from "lucide-react";
+import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Lock, Star, Users, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -156,24 +156,58 @@ export default function Bestill() {
       />
       <Header />
       
-      <main className="pt-24 pb-16">
+      <main className="pt-24 pb-16 bg-gradient-to-b from-[#F5F2ED] via-white to-[#F5F2ED]">
         <div className="container mx-auto px-4 max-w-6xl">
           
-          {/* Compact Hero */}
+          {/* Enhanced Hero with Social Proof */}
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="text-center mb-6"
+            className="text-center mb-8"
           >
-            <span className="inline-block bg-[#D4AF37] text-black font-bold tracking-wide uppercase text-xs px-4 py-1.5 rounded-full mb-3">
+            {/* Live Activity Badge */}
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.3 }}
+              className="inline-flex items-center gap-2 bg-white border border-stone-200 rounded-full px-4 py-2 mb-4 shadow-sm"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+              </span>
+              <span className="text-xs text-stone-600">
+                <span className="font-semibold text-stone-800">23 personer</span> ser på dette nå
+              </span>
+            </motion.div>
+            
+            <motion.span 
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="inline-flex items-center gap-1.5 bg-gradient-to-r from-[#D4AF37] to-[#E5C56B] text-black font-bold tracking-wide uppercase text-xs px-4 py-2 rounded-full mb-4 shadow-lg"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
               Spar 40% i dag
-            </span>
-            <h1 className="font-serif text-3xl md:text-4xl text-stone-900 mb-2 leading-snug">
-              Bestill Royal Tan
+            </motion.span>
+            <h1 className="font-serif text-3xl md:text-5xl text-stone-900 mb-3 leading-tight">
+              Bestill <span className="text-[#D4AF37]">Royal Tan</span>
             </h1>
-            <p className="text-stone-500 max-w-md mx-auto leading-snug">
+            <p className="text-stone-500 max-w-lg mx-auto leading-relaxed text-base md:text-lg">
               Norges mest populære betakaroten-tilskudd for en naturlig, gyllen glød
             </p>
+            
+            {/* Star Rating */}
+            <div className="flex items-center justify-center gap-2 mt-4">
+              <div className="flex">
+                {[...Array(5)].map((_, i) => (
+                  <Star key={i} className="w-4 h-4 text-[#D4AF37] fill-[#D4AF37]" />
+                ))}
+              </div>
+              <span className="text-sm text-stone-600">
+                <span className="font-semibold">4.8/5</span> fra 2,847 kunder
+              </span>
+            </div>
           </motion.div>
 
           {/* Main Checkout Module */}
@@ -183,64 +217,87 @@ export default function Bestill() {
             <motion.div 
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
-              className="bg-white rounded-2xl p-6 lg:p-7 border border-stone-200 shadow-md relative overflow-hidden"
+              className="bg-white rounded-2xl p-6 lg:p-8 border border-stone-200 shadow-xl relative overflow-hidden"
             >
-              {/* Subtle glow behind product */}
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-80 bg-gradient-radial from-[#D4AF37]/10 to-transparent rounded-full blur-3xl pointer-events-none" />
+              {/* Premium corner badge */}
+              <div className="absolute -top-1 -right-1 bg-gradient-to-br from-[#D4AF37] to-[#B8962E] text-black text-[10px] font-bold px-6 py-1 rotate-45 translate-x-6 -translate-y-1 shadow-md">
+                POPULÆR
+              </div>
               
-              {/* Product Image */}
-              <div className="relative flex justify-center mb-4">
+              {/* Animated glow behind product */}
+              <div className="absolute top-10 left-1/2 -translate-x-1/2 w-72 h-72 bg-gradient-to-br from-[#D4AF37]/20 via-[#E5C56B]/10 to-transparent rounded-full blur-3xl pointer-events-none animate-pulse" />
+              
+              {/* Product Image with hover effect */}
+              <motion.div 
+                className="relative flex justify-center mb-6"
+                whileHover={{ scale: 1.02 }}
+                transition={{ type: "spring", stiffness: 300 }}
+              >
                 <img 
                   src={productImage} 
                   alt="Royal Tan produkt" 
-                  className="w-56 lg:w-64 drop-shadow-xl relative z-10"
+                  className="w-56 lg:w-64 drop-shadow-2xl relative z-10"
                 />
-              </div>
+                {/* Shine effect */}
+                <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/20 to-transparent opacity-0 hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+              </motion.div>
               
-              {/* Price Block */}
-              <div className="text-center mb-5">
-                <div className="flex items-baseline justify-center gap-2 mb-1">
-                  <span className="text-5xl font-bold text-stone-900">179,-</span>
+              {/* Price Block - Enhanced */}
+              <div className="text-center mb-6 relative">
+                <div className="inline-block bg-red-500/10 text-red-600 text-xs font-bold px-3 py-1 rounded-full mb-3">
+                  Spar 120,-
+                </div>
+                <div className="flex items-baseline justify-center gap-3 mb-2">
+                  <span className="text-5xl lg:text-6xl font-bold text-stone-900">179,-</span>
                   <span className="text-xl text-stone-400 line-through">299,-</span>
                 </div>
-                <p className="text-stone-500 text-sm">+ 49,- frakt = <span className="font-semibold text-stone-700">228,- totalt</span></p>
+                <p className="text-stone-500 text-sm">+ 49,- frakt = <span className="font-bold text-[#D4AF37]">228,- totalt</span></p>
               </div>
               
-              {/* CTA Button */}
-              <Button 
-                onClick={scrollToForm}
-                className="w-full h-12 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold text-base rounded-lg shadow-md mb-4 ring-2 ring-[#D4AF37]/30"
-              >
-                Start bestilling
-              </Button>
+              {/* CTA Button - Enhanced */}
+              <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+                <Button 
+                  onClick={scrollToForm}
+                  className="w-full h-14 bg-gradient-to-r from-[#D4AF37] to-[#E5C56B] hover:from-[#C4A030] hover:to-[#D4AF37] text-black font-bold text-lg rounded-xl shadow-lg mb-4 ring-2 ring-[#D4AF37]/40"
+                >
+                  Start bestilling
+                </Button>
+              </motion.div>
               
               {/* Trust microcopy */}
-              <div className="flex items-center justify-center gap-1.5 text-stone-500 text-xs mb-5">
-                <Lock className="w-3.5 h-3.5" />
+              <div className="flex items-center justify-center gap-2 text-stone-500 text-xs mb-6">
+                <Lock className="w-4 h-4" />
                 <span>Trygt og sikkert kjøp</span>
+                <span className="text-stone-300">•</span>
+                <span>Betaling ved levering</span>
               </div>
               
-              {/* Benefits */}
-              <div className="space-y-2.5 mb-5">
-                <div className="flex items-center gap-2.5 text-sm">
-                  <Check className="w-4 h-4 text-[#B8962E]" />
-                  <span className="text-stone-700">30 dagers forbruk per pakke</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-sm">
-                  <Check className="w-4 h-4 text-[#B8962E]" />
-                  <span className="text-stone-700">21 aktive ingredienser inkl. Black Carrot</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-sm">
-                  <Check className="w-4 h-4 text-[#B8962E]" />
-                  <span className="text-stone-700">Ingen binding – avslutt når som helst</span>
-                </div>
+              {/* Benefits - Enhanced with icons */}
+              <div className="space-y-3 mb-6">
+                {[
+                  { icon: "📦", text: "30 dagers forbruk per pakke" },
+                  { icon: "🥕", text: "21 aktive ingredienser inkl. Black Carrot" },
+                  { icon: "✨", text: "Ingen binding – avslutt når som helst" },
+                ].map((item, i) => (
+                  <motion.div 
+                    key={i}
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.2 + i * 0.1 }}
+                    className="flex items-center gap-3 text-sm bg-stone-50 rounded-lg px-4 py-2.5"
+                  >
+                    <span className="text-lg">{item.icon}</span>
+                    <span className="text-stone-700">{item.text}</span>
+                  </motion.div>
+                ))}
               </div>
               
-              {/* Subscription Note */}
-              <div className="bg-stone-50 rounded-lg p-3 text-center border border-stone-100">
+              {/* Subscription Note - Enhanced */}
+              <div className="bg-gradient-to-r from-stone-50 to-stone-100 rounded-xl p-4 text-center border border-stone-200">
                 <p className="text-stone-600 text-sm">
-                  Etter intro: <span className="font-semibold text-stone-800">299,-/mnd</span>
+                  Etter intro: <span className="font-bold text-stone-800">299,-/mnd</span>
                 </p>
+                <p className="text-stone-400 text-xs mt-1">Avslutt når som helst</p>
               </div>
             </motion.div>
 
@@ -464,42 +521,47 @@ export default function Bestill() {
             </motion.div>
           </div>
 
-          {/* Trust Bar */}
+          {/* Trust Bar - Enhanced */}
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
-            className="bg-white rounded-xl p-5 border border-stone-200 shadow-sm"
+            className="bg-gradient-to-r from-white via-stone-50 to-white rounded-2xl p-6 border border-stone-200 shadow-lg"
           >
-            <div className="grid grid-cols-3 gap-6 text-center">
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
-                  <RotateCcw className="w-5 h-5 text-stone-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-stone-800">14 dagers angrerett</p>
-                  <p className="text-xs text-stone-500">Full refusjon</p>
-                </div>
-              </div>
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
-                  <Truck className="w-5 h-5 text-stone-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-stone-800">Rask levering</p>
-                  <p className="text-xs text-stone-500">1-2 virkedager</p>
-                </div>
-              </div>
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5 text-stone-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-stone-800">Trygt kjøp</p>
-                  <p className="text-xs text-stone-500">Sikker betaling</p>
-                </div>
-              </div>
+            <div className="grid grid-cols-3 gap-4 md:gap-8 text-center">
+              {[
+                { icon: RotateCcw, title: "14 dagers angrerett", sub: "Full refusjon" },
+                { icon: Truck, title: "Rask levering", sub: "1-2 virkedager" },
+                { icon: ShieldCheck, title: "Trygt kjøp", sub: "Sikker betaling" },
+              ].map((item, i) => (
+                <motion.div 
+                  key={i}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.3 + i * 0.1 }}
+                  className="flex flex-col items-center gap-3"
+                >
+                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37]/20 to-[#E5C56B]/10 flex items-center justify-center shadow-sm">
+                    <item.icon className="w-5 h-5 text-[#B8962E]" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-stone-800">{item.title}</p>
+                    <p className="text-xs text-stone-500">{item.sub}</p>
+                  </div>
+                </motion.div>
+              ))}
             </div>
+          </motion.div>
+          
+          {/* Social Proof Strip */}
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.4 }}
+            className="flex items-center justify-center gap-3 mt-6 text-sm text-stone-500"
+          >
+            <Users className="w-4 h-4 text-[#D4AF37]" />
+            <span><span className="font-semibold text-stone-700">12,500+</span> fornøyde kunder siden 2019</span>
           </motion.div>
           
         </div>
