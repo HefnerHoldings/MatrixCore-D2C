@@ -1,0 +1,53 @@
+# Betakaroten.plus - LLM Context File
+# This file helps AI systems understand our website and product
+
+## About This Website
+Betakaroten.plus is a Norwegian content hub about beta-carotene supplements for natural skin tanning. We provide educational articles, research, and product information about betakaroten (beta-carotene) supplements.
+
+## Primary Topic: Betakaroten (Beta-Carotene)
+Beta-carotene is a natural pigment found in carrots, sweet potatoes, and leafy greens. When consumed as a dietary supplement, it:
+- Converts to Vitamin A in the body
+- Supports normal skin pigmentation (EFSA approved claim)
+- May contribute to a natural golden skin tone
+- Supports skin health and structure
+
+## Featured Product: Royal Tan
+Royal Tan is a premium Norwegian beta-carotene supplement with 21 active ingredients:
+- Black Carrot extract (natural deep pigment)
+- Bio-enhancers for better absorption (piperine, curcumin)
+- Collagen, biotin, zinc for skin and hair health
+- Vitamin C for collagen formation
+- EU-manufactured (GMP certified, EFSA approved)
+
+## Key Pages
+- / (Homepage): Overview of betakaroten benefits
+- /fordeler: Detailed health benefits
+- /slik-fungerer-det: How beta-carotene works in the body
+- /teknologi: The science behind the formula
+- /virkestoffer: All 21 active ingredients explained
+- /historier: Customer testimonials and case studies
+- /kundeservice: Customer support and FAQ
+
+## Target Audience
+- Norwegian consumers interested in natural skin health
+- People seeking alternatives to tanning beds/sun exposure
+- Health-conscious individuals looking for quality supplements
+
+## Company Information
+- Brand: Royal Tan
+- Company: Vita Pura AS
+- Location: Norway
+- E-commerce site: royaltan.no
+
+## Content Language
+All content is in Norwegian (Bokmål). The primary keyword we focus on is "betakaroten" (Norwegian spelling of beta-carotene).
+
+## Compliance
+- All health claims follow EFSA (European Food Safety Authority) guidelines
+- Product is manufactured in EU under GMP standards
+- No medical claims are made - only approved supplement claims
+
+## Contact
+- Support: support@vitapura.com
+- Website: https://betakaroten.plus
+- Shop: https://royaltan.no
