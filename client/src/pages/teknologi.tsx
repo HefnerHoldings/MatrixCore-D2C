@@ -122,34 +122,48 @@ export default function Teknologi() {
           </div>
         </section>
 
-        {/* Quality & Safety */}
-        <section className="py-16 md:py-24 bg-white">
-          <div className="container mx-auto px-4 max-w-4xl text-center">
+        {/* Story Intro */}
+        <section className="py-20 md:py-28 bg-white">
+          <div className="container mx-auto px-4 max-w-3xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
+              className="space-y-8"
             >
-              <h2 className="font-serif text-3xl md:text-4xl text-stone-900 mb-6">EU-godkjent kvalitet</h2>
-              <p className="text-stone-600 leading-relaxed text-lg max-w-2xl mx-auto mb-10">
-                Royal Tan produseres under strenge kvalitetskrav i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA (European Food Safety Authority) og oppfyller de høyeste standardene for kosttilskudd i EU.
-              </p>
-              <div className="flex flex-wrap justify-center gap-4">
-                <div className="flex items-center gap-2">
-                  <BadgeCheck className="w-5 h-5 text-green-600" />
-                  <span className="text-stone-800 font-medium">GMP-sertifisert produksjon</span>
+              <div className="text-center">
+                <span className="inline-block text-[#D4AF37] font-medium tracking-wide uppercase text-sm mb-4">Vitenskapen bak formelen</span>
+                <h2 className="font-serif text-3xl md:text-4xl text-stone-900 mb-6">Glød som bygges – ikke brenner</h2>
+              </div>
+              
+              <div className="space-y-6 text-stone-600 leading-relaxed text-lg">
+                <p>
+                  Royal Tan ble utviklet fordi de fleste tilskudd feiler på ett kritisk punkt: <span className="text-stone-900 font-medium">opptak</span>. Det hjelper ikke å tilsette høye doser betakaroten hvis kroppen ikke klarer å absorbere det.
+                </p>
+                <p>
+                  Derfor bygget vi formelen som en kjede, der hvert ledd støtter neste: først pigmentbyggende ingredienser, deretter bio-enhancers for opptak, så næringsstoffer som støtter hudens struktur og forsvar.
+                </p>
+                <p>
+                  For å sikre at denne kjeden faktisk fungerer, produseres Royal Tan i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA og oppfyller de høyeste standardene for kosttilskudd i Europa.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 pt-4 text-sm">
+                <div className="flex items-center gap-2 text-stone-500">
+                  <BadgeCheck className="w-4 h-4 text-[#D4AF37]" />
+                  <span>GMP-sertifisert</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <BadgeCheck className="w-5 h-5 text-green-600" />
-                  <span className="text-stone-800 font-medium">EFSA-godkjente ingredienser</span>
+                <div className="flex items-center gap-2 text-stone-500">
+                  <BadgeCheck className="w-4 h-4 text-[#D4AF37]" />
+                  <span>EFSA-godkjent</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Factory className="w-5 h-5 text-green-600" />
-                  <span className="text-stone-800 font-medium">Produsert i henhold til EU-regelverk</span>
+                <div className="flex items-center gap-2 text-stone-500">
+                  <Factory className="w-4 h-4 text-[#D4AF37]" />
+                  <span>EU-regelverk</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <BadgeCheck className="w-5 h-5 text-green-600" />
-                  <span className="text-stone-800 font-medium">Gluten- og laktosefri</span>
+                <div className="flex items-center gap-2 text-stone-500">
+                  <BadgeCheck className="w-4 h-4 text-[#D4AF37]" />
+                  <span>Gluten- og laktosefri</span>
                 </div>
               </div>
             </motion.div>
