@@ -116,8 +116,8 @@ async function lookupWithInTouch(phone: string): Promise<{
   error?: string;
 }> {
   try {
-    // Build URL with encoded credentials
-    const url = `http://live.intouch.no/tk/search.php?qry=${phone}&maxpass=1&format=json&username=${encodeURIComponent(INTOUCH_USERNAME)}&password=${encodeURIComponent(INTOUCH_PASSWORD)}`;
+    // Build URL with encoded credentials (HTTPS required)
+    const url = `https://live.intouch.no/tk/search.php?qry=${phone}&maxpass=1&format=json&username=${encodeURIComponent(INTOUCH_USERNAME)}&password=${encodeURIComponent(INTOUCH_PASSWORD)}`;
     
     const response = await fetch(url);
     
@@ -134,26 +134,31 @@ async function lookupWithInTouch(phone: string): Promise<{
     // Parse JSON after encoding conversion
     const data = JSON.parse(text);
 
-    // Check if we have valid result data (following WordPress pattern)
-    if (data && data.result && Array.isArray(data.result) && data.result[1]?.listing?.duplicates?.[0]) {
-      const person = data.result[1].listing.duplicates[0];
-      
-      // Build address from veinavn + husnr (matching WordPress implementation)
-      const address = person.husnr 
-        ? `${person.veinavn || ""} ${person.husnr}`.trim()
-        : person.veinavn || "";
+    // Check if we have valid result data
+    // API returns result as object with keys "1", "2", etc. for matches
+    if (data && data.result && typeof data.result === 'object') {
+      // Try to find the first listing result (key "1")
+      const firstResult = data.result["1"];
+      if (firstResult?.listing?.duplicates?.[0]) {
+        const person = firstResult.listing.duplicates[0];
+        
+        // Build address from veinavn + husnr (matching WordPress implementation)
+        const address = person.husnr 
+          ? `${person.veinavn || ""} ${person.husnr}`.trim()
+          : person.veinavn || "";
 
-      return {
-        found: true,
-        customer: {
-          firstName: person.fornavn || "",
-          lastName: person.etternavn || "",
-          address: address,
-          zipCode: person.postnr || "",
-          city: person.poststed || "",
-          email: "", // InTouch doesn't provide email
-        },
-      };
+        return {
+          found: true,
+          customer: {
+            firstName: person.fornavn || "",
+            lastName: person.etternavn || "",
+            address: address,
+            zipCode: person.postnr || "",
+            city: person.poststed || "",
+            email: "", // InTouch doesn't provide email
+          },
+        };
+      }
     }
 
     return { found: false };
