@@ -12,7 +12,7 @@ import { z } from "zod";
 import Anthropic from "@anthropic-ai/sdk";
 import rateLimit from "express-rate-limit";
 import { generateSitemap, generateRobotsTxt } from "./sitemap";
-import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, generateEventId } from "./facebook";
+import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, trackPageView, generateEventId } from "./facebook";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -806,9 +806,23 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
 
       // Extract UTM and session data from request body
-      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId } = req.body;
+      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid } = req.body;
 
-      const result = await createSubscriptionOrder(parsed.data);
+      // Pass UTM data to WooCommerce order
+      const orderWithUtm = {
+        ...parsed.data,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        utmTerm,
+        utmContent,
+        referrer,
+        landingPage,
+        gclid,
+        fbclid,
+      };
+      
+      const result = await createSubscriptionOrder(orderWithUtm);
 
       // Save order locally for tracking regardless of WooCommerce result
       const localOrder = await storage.createOrder({
@@ -831,6 +845,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
         landingPage: landingPage || null,
         sessionId: sessionId || null,
         visitorId: visitorId || null,
+        gclid: gclid || null,
+        fbclid: fbclid || null,
       });
 
       if (result.success) {
@@ -1001,6 +1017,9 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const id = eventId || generateEventId();
 
       switch (eventName) {
+        case 'PageView':
+          result = await trackPageView(eventUrl, userData, id);
+          break;
         case 'ViewContent':
           result = await trackViewContent(eventUrl, userData, req.body.contentName, id);
           break;

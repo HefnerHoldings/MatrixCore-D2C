@@ -224,6 +224,8 @@ export const orders = pgTable("orders", {
   landingPage: text("landing_page"),
   sessionId: varchar("session_id"),
   visitorId: text("visitor_id"),
+  gclid: text("gclid"),
+  fbclid: text("fbclid"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

@@ -1,4 +1,5 @@
 import { apiRequest } from "./queryClient";
+import { getUtmData } from "@/hooks/useUtmCapture";
 
 declare global {
   interface Window {
@@ -31,6 +32,11 @@ interface TrackOptions extends UserData {
   orderId?: string;
   subscriptionId?: string;
   contentName?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  utmContent?: string;
 }
 
 async function trackFacebookEvent(eventName: string, options: TrackOptions = {}) {
@@ -59,6 +65,16 @@ async function trackFacebookEvent(eventName: string, options: TrackOptions = {})
     console.error(`[FB] Failed to track ${eventName}:`, error);
     return { success: false, eventId: options.eventId };
   }
+}
+
+export async function fbTrackPageView(userData?: UserData) {
+  const eventId = generateEventId();
+  
+  if (window.fbq) {
+    window.fbq('track', 'PageView', {}, { eventID: eventId });
+  }
+  
+  return trackFacebookEvent('PageView', { eventId, ...userData });
 }
 
 export async function fbTrackViewContent(contentName?: string, userData?: UserData) {
@@ -103,19 +119,32 @@ export async function fbTrackSubscribe(value: number, subscriptionId?: string, u
 
 export async function fbTrackPurchase(value: number, orderId: string, userData?: UserData) {
   const eventId = generateEventId();
+  const utm = getUtmData();
   
-  // Also fire client-side pixel for deduplication
   if (window.fbq) {
     window.fbq('track', 'Purchase', {
       value,
       currency: 'NOK',
       content_type: 'product',
       content_ids: ['royal-tan-betakaroten'],
+      content_name: 'Royal Tan Betakaroten',
+      content_category: 'kosttilskudd',
       order_id: orderId,
+      predicted_ltv: value * 12,
     }, { eventID: eventId });
   }
   
-  return trackFacebookEvent('Purchase', { eventId, value, orderId, ...userData });
+  return trackFacebookEvent('Purchase', { 
+    eventId, 
+    value, 
+    orderId, 
+    ...userData,
+    utmSource: utm.utmSource || undefined,
+    utmMedium: utm.utmMedium || undefined,
+    utmCampaign: utm.utmCampaign || undefined,
+    utmTerm: utm.utmTerm || undefined,
+    utmContent: utm.utmContent || undefined,
+  });
 }
 
 export async function fbTrackLead(userData?: UserData) {

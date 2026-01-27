@@ -12,6 +12,7 @@ import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
+import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 
 declare global {
   interface Window {
@@ -106,12 +107,22 @@ export default function Bestill() {
     setSubmitting(true);
     
     try {
+      const utmData = getUtmData();
       const response = await fetch("/api/order/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone: phoneNumber,
           ...formData,
+          utmSource: utmData.utmSource,
+          utmMedium: utmData.utmMedium,
+          utmCampaign: utmData.utmCampaign,
+          utmTerm: utmData.utmTerm,
+          utmContent: utmData.utmContent,
+          referrer: utmData.referrer,
+          landingPage: utmData.landingPage,
+          gclid: utmData.gclid,
+          fbclid: utmData.fbclid,
         }),
       });
       

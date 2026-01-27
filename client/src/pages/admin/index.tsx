@@ -1256,6 +1256,8 @@ interface Order {
   landingPage: string | null;
   sessionId: string | null;
   visitorId: string | null;
+  gclid: string | null;
+  fbclid: string | null;
   createdAt: string;
 }
 
@@ -1648,6 +1650,25 @@ function OrdersTab() {
                   <div className="mt-3 text-sm">
                     <span className="text-stone-400">Landingsside:</span>{" "}
                     <span className="text-stone-600 break-all">{selectedOrder.landingPage}</span>
+                  </div>
+                )}
+                {(selectedOrder.gclid || selectedOrder.fbclid) && (
+                  <div className="mt-3 pt-3 border-t border-stone-100">
+                    <p className="text-xs text-stone-500 uppercase mb-2">Ads Tracking</p>
+                    <div className="grid grid-cols-1 gap-2 text-sm">
+                      {selectedOrder.gclid && (
+                        <div>
+                          <span className="text-stone-400">Google Click ID:</span>{" "}
+                          <span className="text-xs text-stone-600 break-all font-mono bg-stone-50 px-1 py-0.5 rounded">{selectedOrder.gclid}</span>
+                        </div>
+                      )}
+                      {selectedOrder.fbclid && (
+                        <div>
+                          <span className="text-stone-400">Facebook Click ID:</span>{" "}
+                          <span className="text-xs text-stone-600 break-all font-mono bg-stone-50 px-1 py-0.5 rounded">{selectedOrder.fbclid}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
