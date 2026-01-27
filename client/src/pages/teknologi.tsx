@@ -1,3 +1,4 @@
+import { useState, useEffect, useRef } from "react";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
@@ -6,15 +7,66 @@ import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, Badge
 import { Link } from "wouter";
 import heroImage from "@assets/royal_tan_laboratory_jpg_1769075679353.jpg";
 import labVideo from "@assets/generated_videos/laboratory_science.mp4";
+import euLabTestingVideo from "@assets/generated_videos/quality/eu_lab_testing.mp4";
+import efsaApprovalVideo from "@assets/generated_videos/quality/efsa_approval_docs.mp4";
+import gmpProductionVideo from "@assets/generated_videos/quality/gmp_production_line.mp4";
+import capsuleAnalysisVideo from "@assets/generated_videos/quality/capsule_analysis.mp4";
+
+const qualityVideos = [
+  euLabTestingVideo,
+  efsaApprovalVideo,
+  gmpProductionVideo,
+  capsuleAnalysisVideo
+];
 import piperinImg from "@/assets/images/piperin.png";
 import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
-import euQualityLabImg from "@/assets/images/eu-quality-lab.png";
 import blackCarrotImg from "@/assets/images/black-carrot.png";
 import goldSourceImg from "@/assets/images/gold-source.png";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
+  const [currentQualityIndex, setCurrentQualityIndex] = useState(0);
+  const [nextQualityIndex, setNextQualityIndex] = useState(1);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const qualityVideoRef = useRef<HTMLVideoElement>(null);
+  const nextQualityVideoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = qualityVideoRef.current;
+    if (!video) return;
+    
+    const handleTimeUpdate = () => {
+      if (video.duration - video.currentTime < 0.5 && !isTransitioning) {
+        setIsTransitioning(true);
+        if (nextQualityVideoRef.current) {
+          nextQualityVideoRef.current.currentTime = 0;
+          nextQualityVideoRef.current.play().catch(() => {});
+        }
+      }
+    };
+    
+    const handleEnded = () => {
+      setCurrentQualityIndex(nextQualityIndex);
+      setNextQualityIndex((nextQualityIndex + 1) % qualityVideos.length);
+      setIsTransitioning(false);
+    };
+    
+    video.addEventListener('timeupdate', handleTimeUpdate);
+    video.addEventListener('ended', handleEnded);
+    return () => {
+      video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('ended', handleEnded);
+    };
+  }, [nextQualityIndex, isTransitioning]);
+
+  useEffect(() => {
+    const video = qualityVideoRef.current;
+    if (video) {
+      video.play().catch(() => {});
+    }
+  }, [currentQualityIndex]);
+
   return (
     <div className="min-h-screen bg-background">
       <SEOHead 
@@ -281,8 +333,26 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="bg-white rounded-lg overflow-hidden border border-stone-200 shadow-lg"
             >
-              <div className="aspect-[21/9] w-full overflow-hidden">
-                <img src={euQualityLabImg} alt="EU-godkjent laboratorium" className="w-full h-full object-cover" />
+              <div className="aspect-[21/9] w-full overflow-hidden relative">
+                <video
+                  ref={qualityVideoRef}
+                  key={`quality-${currentQualityIndex}`}
+                  src={qualityVideos[currentQualityIndex]}
+                  autoPlay
+                  muted
+                  playsInline
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
+                />
+                <video
+                  ref={nextQualityVideoRef}
+                  key={`quality-next-${nextQualityIndex}`}
+                  src={qualityVideos[nextQualityIndex]}
+                  muted
+                  playsInline
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-100' : 'opacity-0'}`}
+                />
               </div>
               <div className="p-8 md:p-12">
                 <div className="flex items-start gap-6 mb-8">
