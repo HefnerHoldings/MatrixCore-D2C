@@ -7,16 +7,16 @@ import { ArrowLeft, Sun, Sparkles, Zap, Shield, Leaf, Factory, FlaskRound, Badge
 import { Link } from "wouter";
 import heroImage from "@assets/royal_tan_laboratory_jpg_1769075679353.jpg";
 import labVideo from "@assets/generated_videos/laboratory_science.mp4";
-import euLabTestingVideo from "@assets/generated_videos/quality/eu_lab_testing.mp4";
-import efsaApprovalVideo from "@assets/generated_videos/quality/efsa_approval_docs.mp4";
-import gmpProductionVideo from "@assets/generated_videos/quality/gmp_production_line.mp4";
-import capsuleAnalysisVideo from "@assets/generated_videos/quality/capsule_analysis.mp4";
+import euLabSequence1 from "@/assets/generated_videos/quality/eu_lab_sequence_1.mp4";
+import euLabSequence2 from "@/assets/generated_videos/quality/eu_lab_sequence_2.mp4";
+import euLabSequence3 from "@/assets/generated_videos/quality/eu_lab_sequence_3.mp4";
+import euLabSequence4 from "@/assets/generated_videos/quality/eu_lab_sequence_4.mp4";
 
 const qualityVideos = [
-  euLabTestingVideo,
-  efsaApprovalVideo,
-  gmpProductionVideo,
-  capsuleAnalysisVideo
+  euLabSequence1,
+  euLabSequence2,
+  euLabSequence3,
+  euLabSequence4
 ];
 import piperinImg from "@/assets/images/piperin.png";
 import lecithinImg from "@/assets/images/lecithin.png";
