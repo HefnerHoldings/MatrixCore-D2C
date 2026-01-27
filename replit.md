@@ -1,4 +1,4 @@
-# Betakaroten.pro - Royal Tan Landing Page
+# Betakaroten.plus - Royal Tan Landing Page
 
 ## Overview
 
