@@ -895,7 +895,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       let session = await storage.getSession(sessionId);
       if (!session) {
         // Parse UTM parameters from URL or referrer
-        const urlObj = new URL(url, "https://betakaroten.pro");
+        const urlObj = new URL(url, "https://betakaroten.plus");
         session = await storage.createSession({
           visitorId,
           referrer: referrer || null,
@@ -979,7 +979,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
       const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || '';
       const userAgent = req.headers['user-agent'] || '';
-      const eventUrl = url || req.headers.referer || 'https://betakaroten.pro';
+      const eventUrl = url || req.headers.referer || 'https://betakaroten.plus';
 
       const userData = {
         email,
@@ -2472,7 +2472,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   app.get("/sitemap.xml", async (req, res) => {
     try {
       const baseUrl = req.protocol + '://' + req.get('host');
-      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
+      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
       res.set('Content-Type', 'application/xml');
       res.set('Cache-Control', 'public, max-age=3600');
       res.send(sitemap);
@@ -2485,7 +2485,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   app.get("/robots.txt", async (req, res) => {
     try {
       const baseUrl = req.protocol + '://' + req.get('host');
-      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
+      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
       res.set('Content-Type', 'text/plain');
       res.set('Cache-Control', 'public, max-age=86400');
       res.send(robots);
