@@ -451,19 +451,44 @@ export default function Teknologi() {
           </div>
         </section>
 
-        {/* CTA to Virkestoffer */}
-        <section className="py-16 bg-white">
-          <div className="container mx-auto px-4 max-w-4xl text-center">
-            <h2 className="font-serif text-stone-900 mb-4 font-bold text-[27px]">Vil du se alle ingrediensene?</h2>
-            <p className="text-stone-600 mb-6">
-              Se full oversikt over alle 21 aktive ingredienser med nøyaktige doser og vitenskapelig dokumenterte effekter.
-            </p>
-            <Link href="/virkestoffer">
-              <span data-testid="link-virkestoffer" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black font-semibold px-6 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
-                Se alle virkestoffer
-                <Sparkles className="w-4 h-4" />
-              </span>
-            </Link>
+        {/* Summary & CTA */}
+        <section className="py-20 md:py-24 bg-white">
+          <div className="container mx-auto px-4 max-w-3xl">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="text-center"
+            >
+              <h2 className="font-serif text-3xl md:text-4xl text-stone-900 mb-6">
+                Er dette noe for deg?
+              </h2>
+              <div className="space-y-4 text-stone-600 text-lg leading-relaxed mb-10 text-left max-w-2xl mx-auto">
+                <p>
+                  Hvis du har prøvd betakaroten-tilskudd før uten å se resultater, er du ikke alene. De fleste formler mangler bio-enhancers som sikrer at kroppen faktisk tar opp virkestoffene.
+                </p>
+                <p>
+                  Royal Tan er bygget annerledes. En systemformel der hvert ledd – fra pigmentbyggende ingredienser til opptak og hudstøtte – er designet for å virke sammen.
+                </p>
+                <p className="text-stone-800 font-medium">
+                  Ønsker du en varmere, dypere glød? Finere hud, sterkere hår og negler? Da kan dette være verdt å teste.
+                </p>
+              </div>
+              
+              <div className="flex flex-col sm:flex-row gap-4 justify-center">
+                <Link href="/virkestoffer">
+                  <span data-testid="link-virkestoffer" className="inline-flex items-center justify-center gap-2 border-2 border-stone-300 text-stone-700 font-semibold px-6 py-3 rounded-full hover:border-stone-400 transition-colors cursor-pointer">
+                    Se alle 21 ingredienser
+                  </span>
+                </Link>
+                <Link href="/#bestill">
+                  <span data-testid="link-bestill-cta" className="inline-flex items-center justify-center gap-2 bg-[#D4AF37] text-black font-semibold px-8 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
+                    Prøv Royal Tan
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                </Link>
+              </div>
+            </motion.div>
           </div>
         </section>
 
