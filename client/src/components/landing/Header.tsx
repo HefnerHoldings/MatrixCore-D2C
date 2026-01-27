@@ -76,12 +76,9 @@ export function Header() {
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 flex flex-col font-sans">
-      {/* Top Announcement Bar - Slides up when scrolled */}
+      {/* Top Announcement Bar - Always visible, follows menu */}
       <div 
-        className={cn(
-          "bg-gradient-to-r from-[#0D0D0D] via-[#1A1A1A] to-[#0D0D0D] text-white text-[10px] md:text-xs font-medium tracking-widest uppercase text-center transition-all duration-300 overflow-hidden border-b border-[#D4AF37]/20",
-          isScrolled ? "h-0 py-0 border-0" : "h-10 py-2.5"
-        )}
+        className="bg-gradient-to-r from-[#0D0D0D] via-[#1A1A1A] to-[#0D0D0D] text-white text-[10px] md:text-xs font-medium tracking-widest uppercase text-center h-10 py-2.5 border-b border-[#D4AF37]/20"
       >
         <div className="container mx-auto px-4 max-w-7xl flex justify-between items-center h-full">
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskutviklet for kvalitet</span>
