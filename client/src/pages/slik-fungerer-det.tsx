@@ -15,7 +15,7 @@ import {
   Sparkles,
   Zap
 } from "lucide-react";
-import goldenSunlightVideo from "@assets/generated_videos/golden_sunlight_rays.mp4";
+import tannedSkinVideo from "@assets/generated_videos/tanned_skin_sunlight.mp4";
 
 export default function SlikFungererDetPage() {
   
@@ -101,7 +101,7 @@ export default function SlikFungererDetPage() {
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0 opacity-20">
              <video 
-               src={goldenSunlightVideo} 
+               src={tannedSkinVideo} 
                autoPlay
                loop
                muted
