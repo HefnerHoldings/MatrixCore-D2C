@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -75,7 +75,11 @@ export const articles = pgTable("articles", {
   twitterTitle: text("twitter_title"),
   twitterDescription: text("twitter_description"),
   twitterImage: text("twitter_image"),
-});
+}, (table) => [
+  index("articles_status_idx").on(table.status),
+  index("articles_category_idx").on(table.categoryId),
+  index("articles_published_at_idx").on(table.publishedAt),
+]);
 
 export const insertArticleSchema = createInsertSchema(articles).omit({
   id: true,
@@ -144,7 +148,11 @@ export const pageViews = pgTable("page_views", {
   referrer: text("referrer"),
   duration: integer("duration"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("page_views_session_idx").on(table.sessionId),
+  index("page_views_created_at_idx").on(table.createdAt),
+  index("page_views_url_idx").on(table.url),
+]);
 
 export const insertPageViewSchema = createInsertSchema(pageViews).omit({
   id: true,
@@ -227,7 +235,11 @@ export const orders = pgTable("orders", {
   gclid: text("gclid"),
   fbclid: text("fbclid"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("orders_created_at_idx").on(table.createdAt),
+  index("orders_status_idx").on(table.status),
+  index("orders_utm_source_idx").on(table.utmSource),
+]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
   id: true,
