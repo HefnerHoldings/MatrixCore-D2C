@@ -37,9 +37,15 @@ interface CustomData {
   contentType?: string;
   numItems?: number;
   orderId?: string;
+  predictedLtv?: number;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmTerm?: string;
+  utmContent?: string;
 }
 
-type EventName = 'ViewContent' | 'InitiateCheckout' | 'AddPaymentInfo' | 'Subscribe' | 'Purchase' | 'Lead' | 'CompleteRegistration';
+type EventName = 'PageView' | 'ViewContent' | 'InitiateCheckout' | 'AddPaymentInfo' | 'Subscribe' | 'Purchase' | 'Lead' | 'CompleteRegistration';
 
 interface FacebookEvent {
   eventName: EventName;
@@ -74,16 +80,25 @@ function buildUserData(userData: UserData): Record<string, string | undefined> {
 function buildCustomData(customData?: CustomData): Record<string, unknown> | undefined {
   if (!customData) return undefined;
   
-  return {
+  const data: Record<string, unknown> = {
     value: customData.value,
     currency: customData.currency || 'NOK',
     content_name: customData.contentName,
-    content_category: customData.contentCategory,
-    content_ids: customData.contentIds,
-    content_type: customData.contentType,
-    num_items: customData.numItems,
+    content_category: customData.contentCategory || 'betakaroten',
+    content_ids: customData.contentIds || ['royal-tan-betakaroten'],
+    content_type: customData.contentType || 'product',
+    num_items: customData.numItems || 1,
     order_id: customData.orderId,
+    predicted_ltv: customData.predictedLtv,
   };
+
+  if (customData.utmSource) data.utm_source = customData.utmSource;
+  if (customData.utmMedium) data.utm_medium = customData.utmMedium;
+  if (customData.utmCampaign) data.utm_campaign = customData.utmCampaign;
+  if (customData.utmTerm) data.utm_term = customData.utmTerm;
+  if (customData.utmContent) data.utm_content = customData.utmContent;
+
+  return data;
 }
 
 export async function sendFacebookEvent(event: FacebookEvent): Promise<{ success: boolean; error?: string }> {
@@ -214,9 +229,11 @@ export async function trackPurchase(
   userData: UserData,
   value: number,
   orderId: string,
-  eventId?: string
+  eventId?: string,
+  utmData?: { utmSource?: string; utmMedium?: string; utmCampaign?: string; utmTerm?: string; utmContent?: string }
 ): Promise<{ success: boolean; eventId: string }> {
   const id = eventId || generateEventId();
+  const predictedLtv = value * 12;
   const result = await sendFacebookEvent({
     eventName: 'Purchase',
     eventTime: Math.floor(Date.now() / 1000),
@@ -224,7 +241,32 @@ export async function trackPurchase(
     eventSourceUrl: url,
     actionSource: 'website',
     userData,
-    customData: { value, currency: 'NOK', orderId },
+    customData: { 
+      value, 
+      currency: 'NOK', 
+      orderId,
+      contentName: 'Royal Tan Betakaroten',
+      contentCategory: 'kosttilskudd',
+      predictedLtv,
+      ...utmData,
+    },
+  });
+  return { success: result.success, eventId: id };
+}
+
+export async function trackPageView(
+  url: string,
+  userData: UserData,
+  eventId?: string
+): Promise<{ success: boolean; eventId: string }> {
+  const id = eventId || generateEventId();
+  const result = await sendFacebookEvent({
+    eventName: 'PageView',
+    eventTime: Math.floor(Date.now() / 1000),
+    eventId: id,
+    eventSourceUrl: url,
+    actionSource: 'website',
+    userData,
   });
   return { success: result.success, eventId: id };
 }

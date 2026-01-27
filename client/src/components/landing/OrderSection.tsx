@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useConversionTracking } from "@/hooks/useAnalytics";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
+import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
 export function OrderSection() {
@@ -95,12 +96,22 @@ export function OrderSection() {
     setSubmitting(true);
     
     try {
+      const utmData = getUtmData();
       const response = await fetch("/api/order/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
           phone: phoneNumber,
+          utmSource: utmData.utmSource,
+          utmMedium: utmData.utmMedium,
+          utmCampaign: utmData.utmCampaign,
+          utmTerm: utmData.utmTerm,
+          utmContent: utmData.utmContent,
+          referrer: utmData.referrer,
+          landingPage: utmData.landingPage,
+          gclid: utmData.gclid,
+          fbclid: utmData.fbclid,
         }),
       });
       

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
+import { fbTrackPageView } from "@/lib/fbTracking";
 
 const VISITOR_ID_KEY = "rt_visitor_id";
 const SESSION_ID_KEY = "rt_session_id";
@@ -56,6 +57,10 @@ export function usePageTracking() {
       .catch((err) => {
         console.error("Analytics pageview error:", err);
       });
+
+    fbTrackPageView().catch((err) => {
+      console.error("FB PageView tracking error:", err);
+    });
   }, [location]);
 }
 

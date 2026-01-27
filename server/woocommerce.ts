@@ -34,6 +34,15 @@ export interface OrderData {
   city: string;
   email: string;
   phone: string;
+  utmSource?: string | null;
+  utmMedium?: string | null;
+  utmCampaign?: string | null;
+  utmTerm?: string | null;
+  utmContent?: string | null;
+  referrer?: string | null;
+  landingPage?: string | null;
+  gclid?: string | null;
+  fbclid?: string | null;
 }
 
 async function wooFetch(endpoint: string, options: RequestInit = {}) {
@@ -337,6 +346,15 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
             key: "_order_source",
             value: "betakaroten.plus",
           },
+          ...(orderData.utmSource ? [{ key: "_utm_source", value: orderData.utmSource }] : []),
+          ...(orderData.utmMedium ? [{ key: "_utm_medium", value: orderData.utmMedium }] : []),
+          ...(orderData.utmCampaign ? [{ key: "_utm_campaign", value: orderData.utmCampaign }] : []),
+          ...(orderData.utmTerm ? [{ key: "_utm_term", value: orderData.utmTerm }] : []),
+          ...(orderData.utmContent ? [{ key: "_utm_content", value: orderData.utmContent }] : []),
+          ...(orderData.referrer ? [{ key: "_referrer", value: orderData.referrer }] : []),
+          ...(orderData.landingPage ? [{ key: "_landing_page", value: orderData.landingPage }] : []),
+          ...(orderData.gclid ? [{ key: "_gclid", value: orderData.gclid }] : []),
+          ...(orderData.fbclid ? [{ key: "_fbclid", value: orderData.fbclid }] : []),
         ],
       }),
     });

@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useEffect, Suspense, lazy } from "react";
+import { useUtmCapture } from "@/hooks/useUtmCapture";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import SupportPage from "@/pages/support";
@@ -130,6 +131,7 @@ import { useAnalytics } from "@/hooks/useAnalytics";
 
 function AnalyticsWrapper({ children }: { children: React.ReactNode }) {
   useAnalytics();
+  useUtmCapture();
   return <>{children}</>;
 }
 
