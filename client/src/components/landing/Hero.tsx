@@ -221,14 +221,21 @@ export function Hero() {
           <Button 
             size="lg" 
             onClick={scrollToOrderForm}
-            className="group relative bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] hover:from-[#C9A432] hover:via-[#DAB85C] hover:to-[#C9A432] text-[#1C1C1C] font-bold h-16 px-12 text-lg rounded-full shadow-[0_4px_30px_rgba(212,175,55,0.5)] hover:shadow-[0_6px_40px_rgba(212,175,55,0.7)] hover:scale-[1.02] transition-all duration-300 mb-5 border border-[#D4AF37]/30"
+            className="group relative bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] hover:from-[#C9A432] hover:via-[#DAB85C] hover:to-[#C9A432] text-[#1C1C1C] font-bold h-auto py-4 px-10 text-lg rounded-full shadow-[0_4px_30px_rgba(212,175,55,0.5)] hover:shadow-[0_6px_40px_rgba(212,175,55,0.7)] hover:scale-[1.02] transition-all duration-300 mb-5 border border-[#D4AF37]/30 overflow-hidden"
           >
-            <span className="flex items-center gap-3">
+            <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+            <span className="flex items-center gap-4 relative z-10">
               <span className="flex flex-col items-start leading-tight">
-                <span className="text-base font-bold">Start din glow i dag</span>
-                <span className="text-xs font-medium opacity-80">Velkomsttilbud: 1. pakke kun 179 kr</span>
+                <span className="text-lg font-bold tracking-wide">Prøv Royal Tan nå</span>
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  <span className="line-through opacity-60">299,-</span>
+                  <span className="bg-black/20 px-2 py-0.5 rounded-full text-xs font-bold">-40%</span>
+                  <span className="font-bold">179,-</span>
+                </span>
               </span>
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <span className="w-10 h-10 rounded-full bg-black/20 flex items-center justify-center group-hover:bg-black/30 transition-colors">
+                <ArrowRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+              </span>
             </span>
           </Button>
           
