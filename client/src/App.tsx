@@ -7,25 +7,25 @@ import { useEffect, Suspense, lazy } from "react";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
+import SupportPage from "@/pages/support";
+import HistorierPage from "@/pages/historier";
+import ArtikkelPage from "@/pages/artikkel";
+import KategoriPage from "@/pages/kategori";
+import CaseStudyPage from "@/pages/case-study";
+import StoryLenePage from "@/pages/story-lene";
+import Logos from "@/pages/logos";
+import ArticlePage from "@/pages/article";
+import CategoryPage from "@/pages/category";
+import VilkarPage from "@/pages/vilkar";
+import IntegritetspolicyPage from "@/pages/integritetspolicy";
+import AngrerettReturPage from "@/pages/angrerett-retur";
+import TeknologiPage from "@/pages/teknologi";
+import VirkestofferPage from "@/pages/virkestoffer";
+import SlikFungererDetPage from "@/pages/slik-fungerer-det";
+import BestillPage from "@/pages/bestill";
+import MaksimalOpptakPage from "@/pages/maksimal-opptak";
+import TakkPage from "@/pages/takk";
 
-const SupportPage = lazy(() => import("@/pages/support"));
-const HistorierPage = lazy(() => import("@/pages/historier"));
-const ArtikkelPage = lazy(() => import("@/pages/artikkel"));
-const KategoriPage = lazy(() => import("@/pages/kategori"));
-const CaseStudyPage = lazy(() => import("@/pages/case-study"));
-const StoryLenePage = lazy(() => import("@/pages/story-lene"));
-const Logos = lazy(() => import("@/pages/logos"));
-const ArticlePage = lazy(() => import("@/pages/article"));
-const CategoryPage = lazy(() => import("@/pages/category"));
-const VilkarPage = lazy(() => import("@/pages/vilkar"));
-const IntegritetspolicyPage = lazy(() => import("@/pages/integritetspolicy"));
-const AngrerettReturPage = lazy(() => import("@/pages/angrerett-retur"));
-const TeknologiPage = lazy(() => import("@/pages/teknologi"));
-const VirkestofferPage = lazy(() => import("@/pages/virkestoffer"));
-const SlikFungererDetPage = lazy(() => import("@/pages/slik-fungerer-det"));
-const BestillPage = lazy(() => import("@/pages/bestill"));
-const MaksimalOpptakPage = lazy(() => import("@/pages/maksimal-opptak"));
-const TakkPage = lazy(() => import("@/pages/takk"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 
 function ScrollToTop() {
@@ -57,50 +57,41 @@ const STATIC_ROUTES = [
   "/angrerett-retur",
 ];
 
-function PageLoader() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6]">
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-        <span className="text-stone-500 text-sm">Laster...</span>
-      </div>
-    </div>
-  );
-}
-
 function Router() {
   return (
-    <Suspense fallback={<PageLoader />}>
-      <Switch>
-        <Route path="/" component={Home} />
-        <Route path="/slik-fungerer-det" component={SlikFungererDetPage} />
-        <Route path="/virkestoffer" component={VirkestofferPage} />
-        <Route path="/teknologi" component={TeknologiPage} />
-        <Route path="/support" component={SupportPage} />
-        <Route path="/historier" component={HistorierPage} />
-        <Route path="/historier/marianne" component={CaseStudyPage} />
-        <Route path="/historier/lene" component={StoryLenePage} />
-        <Route path="/artikkel/:slug" component={ArtikkelPage} />
-        <Route path="/kategori/:slug" component={KategoriPage} />
-        <Route path="/logos" component={Logos} />
-        <Route path="/admin" component={AdminDashboard} />
-        <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
-        <Route path="/bestill" component={BestillPage} />
-        <Route path="/takk" component={TakkPage} />
-        <Route path="/vilkar" component={VilkarPage} />
-        <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
-        <Route path="/angrerett-retur" component={AngrerettReturPage} />
-        <Route path="/:slug">
-          {(params) => {
-            if (STATIC_ROUTES.includes(`/${params.slug}`)) {
-              return <NotFound />;
-            }
-            return <DynamicRoute slug={params.slug} />;
-          }}
-        </Route>
-        <Route component={NotFound} />
-      </Switch>
-    </Suspense>
+    <Switch>
+      <Route path="/" component={Home} />
+      <Route path="/slik-fungerer-det" component={SlikFungererDetPage} />
+      <Route path="/virkestoffer" component={VirkestofferPage} />
+      <Route path="/teknologi" component={TeknologiPage} />
+      <Route path="/support" component={SupportPage} />
+      <Route path="/historier" component={HistorierPage} />
+      <Route path="/historier/marianne" component={CaseStudyPage} />
+      <Route path="/historier/lene" component={StoryLenePage} />
+      <Route path="/artikkel/:slug" component={ArtikkelPage} />
+      <Route path="/kategori/:slug" component={KategoriPage} />
+      <Route path="/logos" component={Logos} />
+      <Route path="/admin">
+        <Suspense fallback={<div className="min-h-screen bg-stone-100 flex items-center justify-center"><div className="animate-pulse text-stone-400">Laster admin...</div></div>}>
+          <AdminDashboard />
+        </Suspense>
+      </Route>
+      <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
+      <Route path="/bestill" component={BestillPage} />
+      <Route path="/takk" component={TakkPage} />
+      <Route path="/vilkar" component={VilkarPage} />
+      <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
+      <Route path="/angrerett-retur" component={AngrerettReturPage} />
+      <Route path="/:slug">
+        {(params) => {
+          if (STATIC_ROUTES.includes(`/${params.slug}`)) {
+            return <NotFound />;
+          }
+          return <DynamicRoute slug={params.slug} />;
+        }}
+      </Route>
+      <Route component={NotFound} />
+    </Switch>
   );
 }
 
