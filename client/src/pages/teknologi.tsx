@@ -10,7 +10,6 @@ import piperinImg from "@/assets/images/piperin.png";
 import lecithinImg from "@/assets/images/lecithin.png";
 import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
 import euQualityLabImg from "@/assets/images/eu-quality-lab.png";
-import bioEnhancersHeroImg from "@/assets/images/bio-enhancers-hero.png";
 import blackCarrotImg from "@/assets/images/black-carrot.png";
 import goldSourceImg from "@/assets/images/gold-source.png";
 import { OrderSection } from "@/components/landing/OrderSection";
@@ -183,16 +182,8 @@ export default function Teknologi() {
         </section>
 
         {/* Bio-enhancers */}
-        <section className="py-0 bg-[#0C0C0C]">
-          <motion.div
-            initial={{ opacity: 0 }}
-            whileInView={{ opacity: 1 }}
-            viewport={{ once: true }}
-            className="relative aspect-[21/9] w-full overflow-hidden"
-          >
-            <img src={bioEnhancersHeroImg} alt="Bio-enhancers visualisering" className="w-full h-full object-cover" />
-          </motion.div>
-          <div className="container mx-auto px-4 max-w-4xl py-16 md:py-20">
+        <section className="py-16 md:py-20 bg-[#0C0C0C]">
+          <div className="container mx-auto px-4 max-w-4xl">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
