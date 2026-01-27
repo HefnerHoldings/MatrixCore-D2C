@@ -559,6 +559,15 @@ export default function VirkestofferPage() {
                       <ArrowRight className="w-4 h-4" />
                     </span>
                   </Link>
+                  <div className="mt-6 pt-6 border-t border-stone-200">
+                    <a 
+                      href="https://royaltan.no" 
+                      className="inline-flex items-center gap-2 bg-[#1C1C1C] text-white font-semibold px-6 py-3 rounded-full hover:bg-[#2A2A2A] transition-colors"
+                    >
+                      Prøv Norges beste betakaroten
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  </div>
                 </div>
               </div>
             </motion.div>

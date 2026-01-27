@@ -147,6 +147,9 @@ export default function Teknologi() {
                 <p>
                   For å sikre at denne kjeden faktisk fungerer, produseres Royal Tan i EU-godkjent GMP-fabrikk. Alle ingredienser er godkjent av EFSA og oppfyller de høyeste standardene for kosttilskudd i Europa.
                 </p>
+                <p>
+                  Resultatet er Norges mest komplette <a href="https://royaltan.no" className="text-[#D4AF37] font-medium hover:underline">betakaroten-tilskudd</a> – en systemformel som faktisk leverer.
+                </p>
               </div>
 
               <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 pt-4 text-sm">
