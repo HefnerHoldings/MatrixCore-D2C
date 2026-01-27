@@ -131,13 +131,6 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="bg-white rounded-lg overflow-hidden border border-stone-200 shadow-lg"
             >
-              <div className="aspect-[21/9] w-full overflow-hidden relative">
-                <img 
-                  src={heroImage} 
-                  alt="EU-godkjent kvalitetslaboratorium" 
-                  className="absolute inset-0 w-full h-full object-cover"
-                />
-              </div>
               <div className="p-8 md:p-12">
                 <div className="flex items-start gap-6 mb-8">
                   <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
