@@ -87,7 +87,7 @@ export function Header() {
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">Norskutviklet for kvalitet</span>
            <span className="flex items-center gap-2">
              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-pulse" />
-             <span className="text-[#D4AF37]">Ikke bare et betakaroten, men et helhetlig skjønnhetsprodukt</span>
+             <span><span className="text-white/80">Ikke bare et</span> <span className="text-[#D4AF37]">betakaroten</span><span className="text-white/80">, men et helhetlig</span> <span className="text-[#D4AF37]">skjønnhetsprodukt</span></span>
            </span>
            <span className="hidden md:inline text-[#D4AF37]/50 tracking-[0.2em]">21 aktive ingredienser</span>
         </div>
