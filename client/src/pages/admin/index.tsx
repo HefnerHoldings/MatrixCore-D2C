@@ -41,7 +41,8 @@ import {
   Download,
   Key,
   Webhook,
-  Star
+  Star,
+  FlaskConical
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +71,10 @@ import { ContentCalendar } from "@/components/ContentCalendar";
 import { IntegrationsTab } from "@/components/IntegrationsTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
 import { ContentPipeline } from "@/components/ContentPipeline";
+import { DashboardTab } from "@/components/admin/DashboardTab";
+import { OrdersTab as EnhancedOrdersTab } from "@/components/admin/OrdersTab";
+import { PagesTab as EnhancedPagesTab } from "@/components/admin/PagesTab";
+import { ABTestingTab } from "@/components/admin/ABTestingTab";
 
 interface Article {
   id: string;
@@ -129,7 +134,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing";
 
 interface KeywordSuggestion {
   id: string;
@@ -2880,6 +2885,7 @@ export default function AdminDashboard() {
       items: [
         { id: "analytics" as const, label: "Analytikk", icon: BarChart3 },
         { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
+        { id: "ab-testing" as const, label: "A/B-testing", icon: FlaskConical },
         { id: "reviews" as const, label: "Anmeldelser", icon: Star },
         { id: "newsletter" as const, label: "Nyhetsbrev", icon: Mail },
       ]
@@ -3832,11 +3838,15 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "analytics" && (
-            <AnalyticsTab />
+            <DashboardTab />
           )}
 
           {activeTab === "orders" && (
-            <OrdersTab />
+            <EnhancedOrdersTab />
+          )}
+
+          {activeTab === "ab-testing" && (
+            <ABTestingTab />
           )}
 
           {activeTab === "media" && (
@@ -3868,7 +3878,7 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "pages" && (
-            <PagesTab />
+            <EnhancedPagesTab />
           )}
 
           {activeTab === "redirects" && (

@@ -12,6 +12,12 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-12**: Built enhanced Dashboard with KPI cards, trend charts (SVG), conversion funnel, pages/sources by conversion rate
+- **2026-02-12**: Added customer journey tracking per order: page visit timeline, funnel events, time-to-convert calculation
+- **2026-02-12**: Built A/B testing system: create content variants, automatic traffic split, conversion tracking per variant, winner selection
+- **2026-02-12**: Added daily trends API, pages-by-conversion API, sources-by-conversion API
+- **2026-02-12**: Created ab_tests and ab_test_impressions database tables
+- **2026-02-12**: Upgraded Sider-fane with Open Graph editing, Google preview, SEO checklist analysis
 - **2026-02-12**: Built unified Content Pipeline replacing fragmented AI Generator/Planning/Calendar/Keywords tabs
 - **2026-02-12**: Implemented 5-stage approval workflow: Suggested → Approved → Structured → Written → Published
 - **2026-02-12**: Added AI topic proposal generation with topic clustering strategy
