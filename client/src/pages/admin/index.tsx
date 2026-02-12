@@ -69,6 +69,7 @@ import { TemplatesTab } from "@/components/TemplatesTab";
 import { ContentCalendar } from "@/components/ContentCalendar";
 import { IntegrationsTab } from "@/components/IntegrationsTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
+import { ContentPipeline } from "@/components/ContentPipeline";
 
 interface Article {
   id: string;
@@ -128,7 +129,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline";
 
 interface KeywordSuggestion {
   id: string;
@@ -2869,9 +2870,8 @@ export default function AdminDashboard() {
     {
       label: "Produksjon",
       items: [
+        { id: "pipeline" as const, label: "Innholdspipeline", icon: Zap },
         { id: "generate" as const, label: "AI Generator", icon: Sparkles },
-        { id: "schedules" as const, label: "Planlegging", icon: Calendar },
-        { id: "calendar" as const, label: "Kalender", icon: Calendar },
         { id: "keywords" as const, label: "Søkeord", icon: Search },
       ]
     },
@@ -3692,6 +3692,15 @@ export default function AdminDashboard() {
                   </tbody>
                 </table>
               </div>
+            </motion.div>
+          )}
+
+          {activeTab === "pipeline" && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              <ContentPipeline />
             </motion.div>
           )}
 

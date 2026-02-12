@@ -12,6 +12,14 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-12**: Built unified Content Pipeline replacing fragmented AI Generator/Planning/Calendar/Keywords tabs
+- **2026-02-12**: Implemented 5-stage approval workflow: Suggested → Approved → Structured → Written → Published
+- **2026-02-12**: Added AI topic proposal generation with topic clustering strategy
+- **2026-02-12**: Added AI article outline generation with internal/external link suggestions and FAQ
+- **2026-02-12**: Added AI full article generation from approved outlines with structured data
+- **2026-02-12**: Built pipeline calendar view with color-coded statuses per day
+- **2026-02-12**: Added pipeline settings panel (focus keywords, tone, audience, article length)
+- **2026-02-12**: Created content_proposals and pipeline_settings database tables
 - **2026-01-19**: Implemented hierarchical categories with parent/child relationships and nested navigation
 - **2026-01-19**: Added category validation (cycle detection, uniqueness checks, self-parenting prevention)
 - **2026-01-19**: Added scheduled content production system with automatic article generation

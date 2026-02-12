@@ -184,6 +184,211 @@ Returner kun JSON (ingen markdown):
   return JSON.parse(jsonMatch[0]) as ArticleCTA;
 }
 
+export interface TopicProposal {
+  keyword: string;
+  title: string;
+  reasoning: string;
+  introPreview: string;
+  suggestedCategory: string;
+}
+
+export async function generateTopicProposals(
+  focusKeywords: string[],
+  focusTopics: string[],
+  existingTitles: string[],
+  count: number = 5
+): Promise<TopicProposal[]> {
+  const prompt = `Du er en strategisk SEO-innholdsplanlegger for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+
+Generer ${count} unike artikkelforslag som bygger tematisk autoritet og driver organisk trafikk.
+
+**Fokussøkeord å bygge rundt:** ${focusKeywords.length > 0 ? focusKeywords.join(", ") : "betakaroten, solbrun, hudpleie, kosttilskudd, vitamin A"}
+**Fokustemaer:** ${focusTopics.length > 0 ? focusTopics.join(", ") : "solbrunhet, hudpleie, kosttilskudd, ernæring, skjønnhet"}
+
+**Eksisterende artikler (unngå overlapping):**
+${existingTitles.length > 0 ? existingTitles.slice(0, 30).join("\n") : "(ingen eksisterende artikler)"}
+
+**Retningslinjer:**
+- Bruk topic clustering-strategi: lag pillar-artikler og supporting-artikler
+- Velg søkeord med commercial og informational intent
+- Inkluder long-tail søkeord med lavere konkurranse
+- Tenk sesongbasert (sol, sommer, vinter-hud)
+- Varier mellom listicles, guides, FAQ-artikler og dybdeartikler
+- Skriv på norsk (bokmål)
+- Unngå medisinske påstander
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "keyword": "hovedsøkeord for artikkelen",
+  "title": "Engasjerende, SEO-optimalisert tittel",
+  "reasoning": "Kort forklaring på hvorfor denne artikkelen er verdifull (søkevolum, topic cluster, etc.)",
+  "introPreview": "Første 2-3 setninger av artikkelen som hook",
+  "suggestedCategory": "hudpleie|solbrunhet|kosthold|vitenskap|livsstil"
+}]`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse temaforslag fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as TopicProposal[];
+}
+
+export interface ArticleOutline {
+  title: string;
+  metaTitle: string;
+  metaDescription: string;
+  outline: { heading: string; type: "h2" | "h3"; description: string }[];
+  internalLinkSuggestions: string[];
+  externalLinkSuggestions: { url: string; anchor: string }[];
+  faqItems: { question: string; answer: string }[];
+  estimatedWordCount: number;
+}
+
+export async function generateArticleOutline(
+  keyword: string,
+  title: string,
+  existingArticles: { title: string; slug: string }[],
+  targetAudience?: string,
+  tone?: string
+): Promise<ArticleOutline> {
+  const prompt = `Du er en SEO-innholdsarkitekt for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Lag en detaljert artikkelstruktur for:
+**Søkeord:** ${keyword}
+**Tittel:** ${title}
+**Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}
+
+**Eksisterende artikler å lenke til internt:**
+${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n")}
+
+**Retningslinjer:**
+- Strukturer med H2 og H3 overskrifter
+- Inkluder relevante interne lenker til eksisterende artikler
+- Foreslå relevante eksterne kilder (vitenskapelige studier, offentlige helseråd)
+- Lag 3-5 FAQ-spørsmål med svar for structured data
+- Følg EFSA-regler for helsepåstander
+- Optimaliser for featured snippets og People Also Ask
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Optimalisert tittel",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn",
+  "outline": [
+    {"heading": "Overskrift", "type": "h2", "description": "Kort beskrivelse av innholdet"},
+    {"heading": "Underoverskrift", "type": "h3", "description": "Detaljer"}
+  ],
+  "internalLinkSuggestions": ["/slug-1", "/slug-2"],
+  "externalLinkSuggestions": [{"url": "https://...", "anchor": "lenketekst"}],
+  "faqItems": [{"question": "Spørsmål?", "answer": "Svar her."}],
+  "estimatedWordCount": 1500
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse artikkelstruktur fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as ArticleOutline;
+}
+
+export interface FullArticleGeneration {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string;
+  faqSchema: { question: string; answer: string }[];
+  internalLinks: { slug: string; anchor: string }[];
+  externalLinks: { url: string; anchor: string }[];
+}
+
+export async function generateFullArticleFromOutline(
+  keyword: string,
+  title: string,
+  outline: ArticleOutline,
+  length: "short" | "medium" | "long",
+  targetAudience?: string,
+  tone?: string
+): Promise<FullArticleGeneration> {
+  const lengthGuide = { short: "800-1200 ord", medium: "1500-2000 ord", long: "2500-3500 ord" };
+
+  const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Skriv en komplett, høykvalitets artikkel basert på følgende plan:
+
+**Søkeord:** ${keyword}
+**Tittel:** ${title}
+**Lengde:** ${lengthGuide[length]}
+**Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}
+
+**Artikkelstruktur:**
+${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
+
+**Interne lenker å inkludere:**
+${outline.internalLinkSuggestions.map(l => `- ${l}`).join("\n")}
+
+**Eksterne kilder å referere til:**
+${outline.externalLinkSuggestions.map(l => `- ${l.anchor}: ${l.url}`).join("\n")}
+
+**FAQ å inkludere i slutten:**
+${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
+
+**Retningslinjer:**
+- Skriv naturlig, engasjerende norsk (bokmål)
+- Bruk HTML-formatering: h2, h3, p, ul, li, strong, em, a (for lenker)
+- Inkluder interne lenker naturlig i teksten som <a href="/slug">ankertekst</a>
+- Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
+- Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
+- Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
+- Følg EFSA-regler for helsepåstander
+- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Endelig tittel",
+  "slug": "seo-vennlig-url-slug",
+  "excerpt": "Sammendrag 150-200 tegn",
+  "content": "Full HTML-artikkel",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn",
+  "keywords": "kommaseparerte søkeord",
+  "faqSchema": [{"question": "...", "answer": "..."}],
+  "internalLinks": [{"slug": "/slug", "anchor": "tekst"}],
+  "externalLinks": [{"url": "https://...", "anchor": "tekst"}]
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse generert artikkel fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+}
+
 export interface CopilotRequest {
   message: string;
   context: {

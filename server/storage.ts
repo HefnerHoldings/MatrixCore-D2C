@@ -31,7 +31,9 @@ import {
   type WebhookDelivery, webhookDeliveries,
   type ProductReview, type InsertProductReview, productReviews,
   type VideoReview, type InsertVideoReview, videoReviews,
-  type ReviewHelpfulVote, reviewHelpfulVotes
+  type ReviewHelpfulVote, reviewHelpfulVotes,
+  type ContentProposal, type InsertContentProposal, contentProposals,
+  type PipelineSettings, pipelineSettings
 } from "@shared/schema";
 
 export interface IStorage {
@@ -244,6 +246,16 @@ export interface IStorage {
   deleteVideoReview(id: string): Promise<boolean>;
   markProductReviewRewardSent(id: string): Promise<ProductReview | undefined>;
   markVideoReviewGiftSent(id: string): Promise<VideoReview | undefined>;
+
+  // Content Pipeline
+  getContentProposals(options?: { status?: string; limit?: number }): Promise<ContentProposal[]>;
+  getContentProposalById(id: string): Promise<ContentProposal | undefined>;
+  createContentProposal(proposal: InsertContentProposal): Promise<ContentProposal>;
+  updateContentProposal(id: string, data: Partial<InsertContentProposal>): Promise<ContentProposal | undefined>;
+  deleteContentProposal(id: string): Promise<boolean>;
+  getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]>;
+  getPipelineSettings(): Promise<PipelineSettings | undefined>;
+  upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1726,6 +1738,70 @@ export class DatabaseStorage implements IStorage {
       .where(eq(videoReviews.id, id))
       .returning();
     return updated;
+  }
+
+  async getContentProposals(options?: { status?: string; limit?: number }): Promise<ContentProposal[]> {
+    const conditions = [];
+    if (options?.status) {
+      conditions.push(eq(contentProposals.status, options.status));
+    }
+    const query = db.select().from(contentProposals);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(contentProposals.createdAt)).limit(options?.limit || 100);
+    }
+    return query.orderBy(desc(contentProposals.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getContentProposalById(id: string): Promise<ContentProposal | undefined> {
+    const [proposal] = await db.select().from(contentProposals).where(eq(contentProposals.id, id));
+    return proposal;
+  }
+
+  async createContentProposal(proposal: InsertContentProposal): Promise<ContentProposal> {
+    const [created] = await db.insert(contentProposals).values(proposal).returning();
+    return created;
+  }
+
+  async updateContentProposal(id: string, data: Partial<InsertContentProposal>): Promise<ContentProposal | undefined> {
+    const [updated] = await db.update(contentProposals)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(contentProposals.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteContentProposal(id: string): Promise<boolean> {
+    await db.delete(contentProposals).where(eq(contentProposals.id, id));
+    return true;
+  }
+
+  async getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]> {
+    return db.select().from(contentProposals)
+      .where(and(
+        gte(contentProposals.scheduledDate, start),
+        lte(contentProposals.scheduledDate, end)
+      ))
+      .orderBy(contentProposals.scheduledDate);
+  }
+
+  async getPipelineSettings(): Promise<PipelineSettings | undefined> {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    return settings;
+  }
+
+  async upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings> {
+    const existing = await this.getPipelineSettings();
+    if (existing) {
+      const [updated] = await db.update(pipelineSettings)
+        .set({ ...settings, updatedAt: new Date() })
+        .where(eq(pipelineSettings.id, existing.id))
+        .returning();
+      return updated;
+    }
+    const [created] = await db.insert(pipelineSettings)
+      .values({ ...settings } as any)
+      .returning();
+    return created;
   }
 }
 
