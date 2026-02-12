@@ -6,7 +6,11 @@ import {
   ChevronDown, ChevronRight, Image, FileText, Tag, Link2,
   Sparkles, Search, BarChart3, Type, AlignLeft,
   Plus, Wand2, RefreshCw, Undo, Redo, History, Trash2, Calendar,
-  Check, X, AlertCircle, Clock, ExternalLink
+  Check, X, AlertCircle, Clock, ExternalLink, Settings,
+  Heading1, Heading2, Heading3, Pilcrow, Quote, List, ListOrdered,
+  Minus, ImageIcon, MessageSquare, ListCollapse, Megaphone,
+  PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
+  Globe, Share2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,11 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -81,14 +80,7 @@ interface ArticleStudioProps {
   onSave: () => void;
 }
 
-type ViewMode = "mobile" | "tablet" | "desktop";
-
-interface LinkSuggestion {
-  title: string;
-  slug: string;
-  url: string;
-  relevance: string;
-}
+type RightTab = "seo" | "metadata" | "settings";
 
 const convertMarkdownToHtml = (text: string): string => {
   if (!text) return "";
@@ -146,25 +138,16 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [twitterDescription, setTwitterDescription] = useState(article?.twitterDescription || "");
   const [twitterImage, setTwitterImage] = useState(article?.twitterImage || "");
   
-  const [viewMode, setViewMode] = useState<ViewMode>("desktop");
-  const [editingField, setEditingField] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   
-  const [structureOpen, setStructureOpen] = useState(true);
-  const [metadataOpen, setMetadataOpen] = useState(true);
-  const [mediaOpen, setMediaOpen] = useState(true);
-  const [aiImageOpen, setAiImageOpen] = useState(false);
-  
-  const [aiAssistantOpen, setAiAssistantOpen] = useState(true);
-  const [seoOpen, setSeoOpen] = useState(true);
-  const [keywordsOpen, setKeywordsOpen] = useState(true);
-  const [linksOpen, setLinksOpen] = useState(false);
-  const [advancedSeoOpen, setAdvancedSeoOpen] = useState(false);
-  const [socialOpen, setSocialOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showLeftPanel, setShowLeftPanel] = useState(false);
+  const [showRightPanel, setShowRightPanel] = useState(true);
+  const [rightTab, setRightTab] = useState<RightTab>("seo");
   const [showCopilot, setShowCopilot] = useState(false);
+  
+  const [editingField, setEditingField] = useState<string | null>(null);
   
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiImagePrompt, setAiImagePrompt] = useState("");
@@ -177,7 +160,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [mediaPage, setMediaPage] = useState(0);
   const MEDIA_PER_PAGE = 12;
   
-  const [linkSuggestions, setLinkSuggestions] = useState<LinkSuggestion[]>([]);
+  const [linkSuggestions, setLinkSuggestions] = useState<{title: string; slug: string; url: string; relevance: string}[]>([]);
   const [isLoadingLinks, setIsLoadingLinks] = useState(false);
   
   const [contentHistory, setContentHistory] = useState<string[]>([initialContent]);
@@ -236,7 +219,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
 
   const handleContentChange = (newContent: string) => {
     setContent(newContent);
-    
     if (historyIndex < contentHistory.length - 1) {
       setContentHistory(prev => [...prev.slice(0, historyIndex + 1), newContent]);
     } else {
@@ -578,35 +560,44 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
 
   const { score: seoScore, checks: seoChecks } = calculateSeoScore();
 
-  const getViewWidth = () => {
-    switch (viewMode) {
-      case "mobile": return "375px";
-      case "tablet": return "768px";
-      case "desktop": return "100%";
-    }
-  };
-
   const paginatedMedia = mediaAssets.slice(mediaPage * MEDIA_PER_PAGE, (mediaPage + 1) * MEDIA_PER_PAGE);
   const totalMediaPages = Math.ceil(mediaAssets.length / MEDIA_PER_PAGE);
+
+  const BLOCK_ITEMS = [
+    { icon: Pilcrow, label: "Avsnitt", action: () => {} },
+    { icon: Heading1, label: "Overskrift 1", action: () => {} },
+    { icon: Heading2, label: "Overskrift 2", action: () => {} },
+    { icon: Heading3, label: "Overskrift 3", action: () => {} },
+    { icon: Image, label: "Bilde", action: () => setShowImageModal(true) },
+    { icon: Quote, label: "Sitat", action: () => {} },
+    { icon: List, label: "Punktliste", action: () => {} },
+    { icon: ListOrdered, label: "Nummerert liste", action: () => {} },
+    { icon: Minus, label: "Skillelinje", action: () => {} },
+    { icon: MessageSquare, label: "Callout", action: () => {} },
+    { icon: ListCollapse, label: "Accordion", action: () => {} },
+    { icon: Megaphone, label: "CTA-blokk", action: () => {} },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col">
       {/* Top Bar */}
-      <div className="h-14 bg-[#1C1C1C] text-white flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-4">
+      <div className="h-12 bg-[#1C1C1C] text-white flex items-center justify-between px-3 shrink-0">
+        <div className="flex items-center gap-2">
           <Button 
             variant="ghost" 
             size="sm" 
             onClick={onClose}
-            className="text-white hover:bg-white/10"
+            className="text-white hover:bg-white/10 h-8 px-2"
             data-testid="button-back-to-articles"
           >
-            <ArrowLeft size={18} className="mr-2" />
-            Artikler
+            <ArrowLeft size={16} className="mr-1" />
+            <span className="text-sm">Tilbake</span>
           </Button>
           
+          <div className="w-px h-5 bg-white/20" />
+
           <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-36 bg-white/10 border-white/20 text-white" data-testid="select-status">
+            <SelectTrigger className="w-28 h-8 bg-white/10 border-white/20 text-white text-xs" data-testid="select-status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -618,62 +609,83 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             </SelectContent>
           </Select>
 
-          <div className="flex items-center gap-1 ml-4">
+          <div className="flex items-center gap-0.5 ml-2">
             <Button
               variant="ghost"
               size="sm"
               onClick={handleUndo}
               disabled={historyIndex <= 0}
-              className="text-white hover:bg-white/10 p-2"
+              className="text-white hover:bg-white/10 h-8 w-8 p-0"
               data-testid="button-undo"
               title="Angre"
             >
-              <Undo size={16} />
+              <Undo size={14} />
             </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={handleRedo}
               disabled={historyIndex >= contentHistory.length - 1}
-              className="text-white hover:bg-white/10 p-2"
+              className="text-white hover:bg-white/10 h-8 w-8 p-0"
               data-testid="button-redo"
               title="Gjør om"
             >
-              <Redo size={16} />
+              <Redo size={14} />
             </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-sm text-stone-400">
-          {hasUnsavedChanges && <span className="text-yellow-400">Ulagrede endringer</span>}
+        <div className="flex items-center gap-2 text-xs text-stone-400">
+          {hasUnsavedChanges && <span className="text-yellow-400 text-xs">Ulagret</span>}
           {lastSaved && (
-            <span>Sist lagret: {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+            <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
           )}
           {isSaving && (
-            <span className="flex items-center gap-1">
-              <RefreshCw size={14} className="animate-spin" />
-              Lagrer...
+            <span className="flex items-center gap-1 text-xs">
+              <RefreshCw size={12} className="animate-spin" />
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowLeftPanel(!showLeftPanel)}
+            className="text-white hover:bg-white/10 h-8 w-8 p-0"
+            title={showLeftPanel ? "Skjul blokker" : "Vis blokker"}
+          >
+            {showLeftPanel ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowRightPanel(!showRightPanel)}
+            className="text-white hover:bg-white/10 h-8 w-8 p-0"
+            title={showRightPanel ? "Skjul panel" : "Vis panel"}
+          >
+            {showRightPanel ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+          </Button>
+
+          <div className="w-px h-5 bg-white/20" />
+
           {article?.id && (
             <Button 
               variant="ghost" 
               size="sm"
-              className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+              className="text-red-400 hover:bg-red-500/10 hover:text-red-300 h-8 w-8 p-0"
               onClick={() => setShowDeleteDialog(true)}
               data-testid="button-delete-article"
             >
-              <Trash2 size={18} />
+              <Trash2 size={14} />
             </Button>
           )}
           
           <Button 
             variant="ghost" 
             size="sm"
-            className="text-white hover:bg-white/10"
+            className="text-white hover:bg-white/10 h-8 px-2 text-xs"
             onClick={() => {
               if (status === "published" || article?.id) {
                 window.open(`/${slug}`, "_blank");
@@ -683,8 +695,8 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             }}
             data-testid="button-preview"
           >
-            <Eye size={18} className="mr-2" />
-            Forhåndsvis
+            <Eye size={14} className="mr-1" />
+            Vis
           </Button>
           
           <Button 
@@ -692,10 +704,10 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             size="sm"
             onClick={() => handleSave()}
             disabled={isSaving}
-            className="border-white/20 text-white hover:bg-white/10"
+            className="border-white/20 text-white hover:bg-white/10 h-8 px-3 text-xs"
             data-testid="button-save-draft"
           >
-            <Save size={18} className="mr-2" />
+            <Save size={14} className="mr-1" />
             Lagre
           </Button>
 
@@ -703,32 +715,32 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             variant="outline" 
             size="sm"
             onClick={() => setShowScheduleDialog(true)}
-            className="border-white/20 text-white hover:bg-white/10"
+            className="border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0"
             data-testid="button-schedule"
+            title="Planlegg"
           >
-            <Calendar size={18} className="mr-2" />
-            Planlegg
+            <Calendar size={14} />
           </Button>
 
           <Button 
             variant="outline" 
             size="sm"
             onClick={() => setShowCopilot(!showCopilot)}
-            className={`border-white/20 text-white hover:bg-white/10 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
+            className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
             data-testid="button-toggle-copilot"
+            title="AI Copilot"
           >
-            <Sparkles size={18} className="mr-2" />
-            AI Copilot
+            <Sparkles size={14} />
           </Button>
           
           <Button 
             size="sm"
             onClick={() => handleSave("published")}
             disabled={isSaving}
-            className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+            className="bg-[#D4AF37] hover:bg-[#C4A030] text-black h-8 px-3 text-xs font-medium"
             data-testid="button-publish"
           >
-            <Send size={18} className="mr-2" />
+            <Send size={14} className="mr-1" />
             Publiser
           </Button>
         </div>
@@ -736,781 +748,600 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
 
       {/* Main Content */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel - Content & Resources */}
-        <aside className="w-72 bg-white border-r border-stone-200 flex flex-col overflow-y-auto">
-          <div className="p-4 space-y-2">
-            <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Innhold</h3>
-            
-            {/* Structure */}
-            <Collapsible open={structureOpen} onOpenChange={setStructureOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {structureOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <FileText size={16} />
-                Struktur
-              </CollapsibleTrigger>
-              <CollapsibleContent className="ml-6 space-y-1 py-2">
-                <button 
-                  className="flex items-center gap-2 text-sm text-stone-600 hover:text-[#D4AF37] py-1 w-full text-left"
-                  onClick={() => setEditingField("title")}
-                  data-testid="button-edit-title"
-                >
-                  <Type size={14} />
-                  Tittel
-                  {title && <Check size={12} className="ml-auto text-green-500" />}
-                </button>
-                <button 
-                  className="flex items-center gap-2 text-sm text-stone-600 hover:text-[#D4AF37] py-1 w-full text-left"
-                  onClick={() => setEditingField("excerpt")}
-                  data-testid="button-edit-excerpt"
-                >
-                  <AlignLeft size={14} />
-                  Ingress
-                  {excerpt && <Check size={12} className="ml-auto text-green-500" />}
-                </button>
-                <button 
-                  className="flex items-center gap-2 text-sm text-stone-600 hover:text-[#D4AF37] py-1 w-full text-left"
-                  onClick={() => setShowImageModal(true)}
-                  data-testid="button-edit-image"
-                >
-                  <Image size={14} />
-                  Hovedbilde
-                  {featuredImageUrl && <Check size={12} className="ml-auto text-green-500" />}
-                </button>
-                <button 
-                  className="flex items-center gap-2 text-sm text-stone-600 hover:text-[#D4AF37] py-1 w-full text-left"
-                  onClick={() => setEditingField("content")}
-                  data-testid="button-edit-content"
-                >
-                  <FileText size={14} />
-                  Brødtekst
-                  {content && <Check size={12} className="ml-auto text-green-500" />}
-                </button>
-              </CollapsibleContent>
-            </Collapsible>
+        {/* Left Panel - Block Inserter */}
+        <AnimatePresence>
+          {showLeftPanel && (
+            <motion.aside
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 220, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="bg-white border-r border-stone-200 flex flex-col overflow-hidden shrink-0"
+            >
+              <div className="p-3 border-b border-stone-100">
+                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Blokker</h3>
+              </div>
+              <div className="p-2 overflow-y-auto flex-1">
+                <div className="grid grid-cols-2 gap-1">
+                  {BLOCK_ITEMS.map((item, i) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={i}
+                        onClick={item.action}
+                        className="flex flex-col items-center gap-1.5 p-3 rounded-lg hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
+                        title={item.label}
+                        data-testid={`button-block-${item.label.toLowerCase().replace(/\s/g, '-')}`}
+                      >
+                        <Icon size={18} />
+                        <span className="text-[10px] leading-tight text-center">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {/* Metadata */}
-            <Collapsible open={metadataOpen} onOpenChange={setMetadataOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {metadataOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Tag size={16} />
-                Metadata
-              </CollapsibleTrigger>
-              <CollapsibleContent className="ml-6 space-y-3 py-2">
-                <div>
-                  <Label className="text-xs text-stone-500">URL</Label>
-                  <Input 
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                    className="h-8 text-sm"
-                    placeholder="artikkel-url"
-                    data-testid="input-slug"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Meta-tittel</Label>
-                  <Input 
-                    value={metaTitle}
-                    onChange={(e) => setMetaTitle(e.target.value)}
-                    className="h-8 text-sm"
-                    placeholder="SEO-tittel"
-                    data-testid="input-meta-title"
-                  />
-                  <p className="text-xs text-stone-400 mt-1">{metaTitle.length}/60</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
-                  <Textarea 
-                    value={metaDescription}
-                    onChange={(e) => setMetaDescription(e.target.value)}
-                    className="text-sm min-h-[60px]"
-                    placeholder="Beskrivelse for søkemotorer..."
-                    data-testid="input-meta-description"
-                  />
-                  <p className="text-xs text-stone-400 mt-1">{metaDescription.length}/160</p>
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Kategori</Label>
-                  <Select value={categoryId} onValueChange={setCategoryId}>
-                    <SelectTrigger className="h-8 text-sm" data-testid="select-category">
-                      <SelectValue placeholder="Velg kategori" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categories.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label className="text-xs text-stone-500">Nøkkelord</Label>
-                  <Input 
-                    value={keywords}
-                    onChange={(e) => setKeywords(e.target.value)}
-                    className="h-8 text-sm"
-                    placeholder="ord1, ord2, ord3"
-                    data-testid="input-keywords"
-                  />
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-
-            {/* Media Library with Pagination */}
-            <Collapsible open={mediaOpen} onOpenChange={setMediaOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {mediaOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Image size={16} />
-                Media ({mediaAssets.length})
-              </CollapsibleTrigger>
-              <CollapsibleContent className="ml-6 py-2">
-                <div className="grid grid-cols-3 gap-2">
-                  {paginatedMedia.map((asset: any) => (
-                    <button
-                      key={asset.id}
-                      className="aspect-square rounded border border-stone-200 overflow-hidden hover:border-[#D4AF37] transition-colors"
-                      onClick={() => {
-                        setFeaturedImageUrl(asset.url);
-                        setFeaturedImageAlt(asset.altText || "");
-                      }}
-                      data-testid={`button-select-media-${asset.id}`}
-                    >
-                      <img 
-                        src={asset.url} 
-                        alt={asset.altText || ""} 
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-                {totalMediaPages > 1 && (
-                  <div className="flex justify-between items-center mt-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setMediaPage(p => Math.max(0, p - 1))}
-                      disabled={mediaPage === 0}
-                      data-testid="button-media-prev"
-                    >
-                      Forrige
-                    </Button>
-                    <span className="text-xs text-stone-500">{mediaPage + 1}/{totalMediaPages}</span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setMediaPage(p => Math.min(totalMediaPages - 1, p + 1))}
-                      disabled={mediaPage >= totalMediaPages - 1}
-                      data-testid="button-media-next"
-                    >
-                      Neste
-                    </Button>
+                <div className="mt-4 pt-3 border-t border-stone-100">
+                  <h4 className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2 px-1">Media</h4>
+                  <div className="grid grid-cols-3 gap-1">
+                    {paginatedMedia.slice(0, 9).map((asset: any) => (
+                      <button
+                        key={asset.id}
+                        className="aspect-square rounded border border-stone-200 overflow-hidden hover:border-[#D4AF37] transition-colors"
+                        onClick={() => {
+                          setFeaturedImageUrl(asset.url);
+                          setFeaturedImageAlt(asset.altText || "");
+                        }}
+                        data-testid={`button-select-media-${asset.id}`}
+                      >
+                        <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
                   </div>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
-
-            {/* AI Image Generator */}
-            <Collapsible open={aiImageOpen} onOpenChange={setAiImageOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {aiImageOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Wand2 size={16} />
-                AI Bilder
-              </CollapsibleTrigger>
-              <CollapsibleContent className="ml-6 py-2 space-y-2">
-                <Textarea
-                  value={aiImagePrompt}
-                  onChange={(e) => setAiImagePrompt(e.target.value)}
-                  placeholder="Beskriv bildet du ønsker..."
-                  className="text-sm min-h-[60px]"
-                  data-testid="input-ai-image-prompt"
-                />
-                <Button 
-                  size="sm" 
-                  className="w-full bg-[#D4AF37] hover:bg-[#C4A030] text-black"
-                  disabled={isGeneratingImage || !aiImagePrompt}
-                  onClick={handleGenerateImage}
-                  data-testid="button-generate-image"
-                >
-                  {isGeneratingImage ? (
-                    <>
-                      <RefreshCw size={14} className="mr-2 animate-spin" />
-                      Genererer...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={14} className="mr-2" />
-                      Generer bilde
-                    </>
-                  )}
-                </Button>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
-        </aside>
-
-        {/* Center - Live Article Preview */}
-        <main className="flex-1 bg-stone-200 flex flex-col overflow-hidden">
-          {/* View Mode Toggle */}
-          <div className="h-10 bg-stone-100 border-b border-stone-200 flex items-center justify-center gap-2 shrink-0">
-            <button
-              onClick={() => setViewMode("mobile")}
-              className={`p-2 rounded ${viewMode === "mobile" ? "bg-[#D4AF37] text-black" : "text-stone-500 hover:text-stone-700"}`}
-              data-testid="button-view-mobile"
-            >
-              <Smartphone size={18} />
-            </button>
-            <button
-              onClick={() => setViewMode("tablet")}
-              className={`p-2 rounded ${viewMode === "tablet" ? "bg-[#D4AF37] text-black" : "text-stone-500 hover:text-stone-700"}`}
-              data-testid="button-view-tablet"
-            >
-              <Tablet size={18} />
-            </button>
-            <button
-              onClick={() => setViewMode("desktop")}
-              className={`p-2 rounded ${viewMode === "desktop" ? "bg-[#D4AF37] text-black" : "text-stone-500 hover:text-stone-700"}`}
-              data-testid="button-view-desktop"
-            >
-              <Monitor size={18} />
-            </button>
-          </div>
-
-          {/* Live Preview */}
-          <div className="flex-1 overflow-y-auto p-6 flex justify-center">
-            <div 
-              className="bg-white rounded-lg shadow-lg overflow-hidden transition-all duration-300"
-              style={{ 
-                width: getViewWidth(), 
-                maxWidth: "100%",
-                minHeight: "600px"
-              }}
-            >
-              <article className="p-8">
-                {/* Editable Title */}
-                <div 
-                  className={`group relative mb-4 ${editingField === "title" ? "ring-2 ring-[#D4AF37] rounded" : ""}`}
-                  onClick={() => setEditingField("title")}
-                >
-                  {editingField === "title" ? (
-                    <input
-                      type="text"
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      onBlur={() => setEditingField(null)}
-                      autoFocus
-                      className="w-full text-3xl font-serif font-bold text-[#1C1C1C] bg-transparent border-none outline-none"
-                      placeholder="Skriv tittel her..."
-                      data-testid="input-live-title"
-                    />
-                  ) : (
-                    <h1 className="text-3xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded px-2 -mx-2 py-1 transition-colors">
-                      {title || <span className="text-stone-300">Klikk for å legge til tittel...</span>}
-                    </h1>
+                  {mediaAssets.length > 9 && (
+                    <button
+                      onClick={() => setShowImageModal(true)}
+                      className="w-full mt-2 text-xs text-[#D4AF37] hover:underline text-center py-1"
+                    >
+                      Se alle ({mediaAssets.length})
+                    </button>
                   )}
                 </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
 
-                {/* Category Badge */}
-                {categoryId && (
-                  <Badge className="bg-[#D4AF37]/10 text-[#D4AF37] mb-4">
-                    {categories.find(c => c.id === categoryId)?.name}
-                  </Badge>
-                )}
+        {/* Center - Article Editor */}
+        <main className="flex-1 bg-stone-100 flex flex-col overflow-hidden">
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-3xl mx-auto py-8 px-6">
+              <article className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+                <div className="p-8 sm:p-12">
+                  {/* Category Badge */}
+                  <div className="mb-6">
+                    {categoryId ? (
+                      <Badge 
+                        className="bg-[#D4AF37]/10 text-[#D4AF37] cursor-pointer hover:bg-[#D4AF37]/20"
+                        onClick={() => { setShowRightPanel(true); setRightTab("metadata"); }}
+                      >
+                        {categories.find(c => c.id === categoryId)?.name}
+                      </Badge>
+                    ) : (
+                      <button
+                        onClick={() => { setShowRightPanel(true); setRightTab("metadata"); }}
+                        className="text-xs text-stone-400 hover:text-[#D4AF37] transition-colors"
+                        data-testid="button-add-category"
+                      >
+                        + Velg kategori
+                      </button>
+                    )}
+                  </div>
 
-                {/* Editable Excerpt */}
-                <div 
-                  className={`group relative mb-6 ${editingField === "excerpt" ? "ring-2 ring-[#D4AF37] rounded" : ""}`}
-                  onClick={() => setEditingField("excerpt")}
-                >
-                  {editingField === "excerpt" ? (
-                    <textarea
-                      value={excerpt}
-                      onChange={(e) => setExcerpt(e.target.value)}
-                      onBlur={() => setEditingField(null)}
-                      autoFocus
-                      className="w-full text-lg text-stone-600 bg-transparent border-none outline-none resize-none"
-                      placeholder="Skriv ingress her..."
-                      rows={3}
-                      data-testid="input-live-excerpt"
-                    />
-                  ) : (
-                    <p className="text-lg text-stone-600 cursor-text hover:bg-stone-50 rounded px-2 -mx-2 py-1 transition-colors">
-                      {excerpt || <span className="text-stone-300">Klikk for å legge til ingress...</span>}
-                    </p>
-                  )}
-                </div>
-
-                {/* Featured Image with inline alt-text editing */}
-                <div 
-                  className={`group relative mb-8 ${editingField === "image" ? "ring-2 ring-[#D4AF37] rounded" : ""}`}
-                  onClick={() => setShowImageModal(true)}
-                >
-                  {featuredImageUrl ? (
-                    <div className="relative">
-                      <img 
-                        src={featuredImageUrl} 
-                        alt={featuredImageAlt}
-                        className="w-full h-64 object-cover rounded-lg"
+                  {/* Editable Title */}
+                  <div className="mb-6">
+                    {editingField === "title" ? (
+                      <textarea
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        onBlur={() => setEditingField(null)}
+                        autoFocus
+                        className="w-full text-4xl font-serif font-bold text-[#1C1C1C] bg-transparent border-none outline-none resize-none leading-tight"
+                        placeholder="Skriv tittel her..."
+                        rows={2}
+                        data-testid="input-live-title"
                       />
-                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center">
-                        <Button variant="secondary" size="sm">
-                          <Image size={16} className="mr-2" />
-                          Endre bilde
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="w-full h-48 border-2 border-dashed border-stone-300 rounded-lg flex flex-col items-center justify-center cursor-pointer hover:border-[#D4AF37] transition-colors">
-                      <Image size={32} className="text-stone-400 mb-2" />
-                      <span className="text-stone-400">Klikk for å legge til hovedbilde</span>
-                    </div>
-                  )}
-                </div>
+                    ) : (
+                      <h1 
+                        className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-tight"
+                        onClick={() => setEditingField("title")}
+                      >
+                        {title || <span className="text-stone-300">Klikk for å skrive tittel...</span>}
+                      </h1>
+                    )}
+                  </div>
 
-                {/* Editable Content with RichTextEditor */}
-                <div 
-                  className={`group relative ${editingField === "content" ? "ring-2 ring-[#D4AF37] rounded" : ""}`}
-                  onClick={() => !editingField && setEditingField("content")}
-                >
-                  {editingField === "content" ? (
-                    <div data-testid="input-live-content">
-                      <RichTextEditor
-                        content={content}
-                        onChange={handleContentChange}
-                        placeholder="Skriv artikkelinnhold her..."
+                  {/* Metadata line */}
+                  <div className="flex items-center gap-4 text-sm text-stone-400 mb-6 pb-6 border-b border-stone-100">
+                    <span className="flex items-center gap-1">
+                      <Clock size={13} />
+                      {new Date().toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })}
+                    </span>
+                    <span>
+                      {Math.max(1, Math.ceil(content.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(w => w.length > 0).length / 200))} min lesing
+                    </span>
+                  </div>
+
+                  {/* Editable Excerpt */}
+                  <div className="mb-8">
+                    {editingField === "excerpt" ? (
+                      <textarea
+                        value={excerpt}
+                        onChange={(e) => setExcerpt(e.target.value)}
+                        onBlur={() => setEditingField(null)}
+                        autoFocus
+                        className="w-full text-xl text-stone-600 bg-transparent border-none outline-none resize-none leading-relaxed font-serif italic"
+                        placeholder="Skriv ingress her..."
+                        rows={3}
+                        data-testid="input-live-excerpt"
                       />
-                      <div className="flex justify-end mt-2">
-                        <Button 
-                          size="sm" 
-                          variant="outline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingField(null);
-                          }}
-                          data-testid="button-finish-editing"
-                        >
-                          <Check size={14} className="mr-1" />
-                          Ferdig
-                        </Button>
+                    ) : (
+                      <p 
+                        className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
+                        onClick={() => setEditingField("excerpt")}
+                      >
+                        {excerpt || <span className="text-stone-300 not-italic">Klikk for å skrive ingress...</span>}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Featured Image */}
+                  <div className="mb-10">
+                    {featuredImageUrl ? (
+                      <div 
+                        className="relative group cursor-pointer rounded-xl overflow-hidden"
+                        onClick={() => setShowImageModal(true)}
+                      >
+                        <img 
+                          src={featuredImageUrl} 
+                          alt={featuredImageAlt}
+                          className="w-full h-80 object-cover"
+                        />
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <Button variant="secondary" size="sm" className="text-xs">
+                            <Image size={14} className="mr-1" />
+                            Endre bilde
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div 
-                      className="prose prose-stone max-w-none cursor-text hover:bg-stone-50 rounded px-2 -mx-2 py-2 transition-colors min-h-[200px]"
-                      dangerouslySetInnerHTML={{ 
-                        __html: content 
-                          ? content
-                          : '<p class="text-stone-300">Klikk for å skrive artikkelinnhold...</p>'
-                      }}
+                    ) : (
+                      <div 
+                        className="w-full h-52 border-2 border-dashed border-stone-200 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#D4AF37] hover:bg-stone-50 transition-all"
+                        onClick={() => setShowImageModal(true)}
+                      >
+                        <Image size={28} className="text-stone-300 mb-2" />
+                        <span className="text-sm text-stone-400">Klikk for å legge til hovedbilde</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Content - Inline TipTap Editor */}
+                  <div data-testid="input-live-content">
+                    <RichTextEditor
+                      content={content}
+                      onChange={handleContentChange}
+                      placeholder="Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny"
+                      inline={true}
                     />
-                  )}
+                  </div>
                 </div>
               </article>
             </div>
           </div>
         </main>
 
-        {/* Right Panel - Tools */}
-        <aside className="w-80 bg-white border-l border-stone-200 flex flex-col overflow-y-auto">
-          <div className="p-4 space-y-2">
-            <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Verktøy</h3>
-            
-            {/* AI Assistant */}
-            <Collapsible open={aiAssistantOpen} onOpenChange={setAiAssistantOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {aiAssistantOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Sparkles size={16} className="text-[#D4AF37]" />
-                AI Assistent
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-3 py-2">
-                <div>
-                  <Input
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Hva vil du skrive om?"
-                    className="text-sm"
-                    data-testid="input-ai-prompt"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    onClick={() => handleAiAssist("write")}
-                    disabled={isGeneratingAi || !aiPrompt}
-                    className="text-xs"
-                    data-testid="button-ai-write"
-                  >
-                    <Sparkles size={12} className="mr-1" />
-                    Skriv
-                  </Button>
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    onClick={() => handleAiAssist("improve")}
-                    disabled={isGeneratingAi || !content}
-                    className="text-xs"
-                    data-testid="button-ai-improve"
-                  >
-                    <Wand2 size={12} className="mr-1" />
-                    Forbedre
-                  </Button>
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    onClick={() => handleAiAssist("shorter")}
-                    disabled={isGeneratingAi || !content}
-                    className="text-xs"
-                    data-testid="button-ai-shorter"
-                  >
-                    Kortere
-                  </Button>
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    onClick={() => handleAiAssist("longer")}
-                    disabled={isGeneratingAi || !content}
-                    className="text-xs"
-                    data-testid="button-ai-longer"
-                  >
-                    Lengre
-                  </Button>
-                </div>
-                {isGeneratingAi && (
-                  <div className="flex items-center gap-2 text-sm text-stone-500">
-                    <RefreshCw size={14} className="animate-spin" />
-                    Genererer tekst...
-                  </div>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
+        {/* Right Panel - Tabs */}
+        <AnimatePresence>
+          {showRightPanel && (
+            <motion.aside
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 280, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="bg-white border-l border-stone-200 flex flex-col overflow-hidden shrink-0"
+            >
+              {/* Tab Headers */}
+              <div className="flex border-b border-stone-200 shrink-0">
+                {([
+                  { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
+                  { id: "metadata" as RightTab, label: "Meta", icon: Tag },
+                  { id: "settings" as RightTab, label: "Mer", icon: Settings },
+                ]).map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setRightTab(tab.id)}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${
+                        rightTab === tab.id 
+                          ? "border-[#D4AF37] text-[#D4AF37]" 
+                          : "border-transparent text-stone-500 hover:text-stone-700"
+                      }`}
+                      data-testid={`tab-${tab.id}`}
+                    >
+                      <Icon size={13} />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* SEO Score */}
-            <Collapsible open={seoOpen} onOpenChange={setSeoOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {seoOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <BarChart3 size={16} />
-                SEO Score
-                <span className={`ml-auto text-sm font-bold ${seoScore >= 70 ? "text-green-600" : seoScore >= 40 ? "text-yellow-600" : "text-red-600"}`}>
-                  {seoScore}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="py-2 space-y-2">
-                <div className="h-2 bg-stone-200 rounded-full overflow-hidden">
-                  <div 
-                    className={`h-full transition-all ${seoScore >= 70 ? "bg-green-500" : seoScore >= 40 ? "bg-yellow-500" : "bg-red-500"}`}
-                    style={{ width: `${seoScore}%` }}
-                  />
-                </div>
-                <div className="space-y-1">
-                  {seoChecks.map((check, i) => (
-                    <div key={i} className="flex items-center gap-2 text-sm">
-                      {check.passed ? (
-                        <Check size={14} className="text-green-500" />
-                      ) : check.warning ? (
-                        <AlertCircle size={14} className="text-yellow-500" />
-                      ) : (
-                        <X size={14} className="text-red-500" />
-                      )}
-                      <span className={check.passed ? "text-stone-600" : "text-stone-500"}>
-                        {check.label}
-                      </span>
+              {/* Tab Content */}
+              <div className="flex-1 overflow-y-auto p-3">
+                {/* SEO Tab */}
+                {rightTab === "seo" && (
+                  <div className="space-y-4">
+                    {/* SEO Score */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-medium text-stone-600">SEO Score</span>
+                        <span className={`text-lg font-bold ${seoScore >= 70 ? "text-green-600" : seoScore >= 40 ? "text-yellow-600" : "text-red-600"}`}>
+                          {seoScore}
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-stone-100 rounded-full overflow-hidden">
+                        <div 
+                          className={`h-full transition-all rounded-full ${seoScore >= 70 ? "bg-green-500" : seoScore >= 40 ? "bg-yellow-500" : "bg-red-500"}`}
+                          style={{ width: `${seoScore}%` }}
+                        />
+                      </div>
                     </div>
-                  ))}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
 
-            {/* Keywords with Density */}
-            <Collapsible open={keywordsOpen} onOpenChange={setKeywordsOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {keywordsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Search size={16} />
-                Nøkkelord
-              </CollapsibleTrigger>
-              <CollapsibleContent className="py-2 space-y-2">
-                {keywordList.length > 0 ? (
-                  keywordList.map((kw, i) => {
-                    const { count, density } = countKeywordUsage(kw);
-                    const target = 3;
-                    const passed = count >= target;
-                    const idealDensity = density >= 0.5 && density <= 2.5;
-                    return (
-                      <div key={i} className="space-y-1">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-stone-700 font-medium">{kw}</span>
-                          <span className={`flex items-center gap-1 ${passed ? "text-green-600" : "text-stone-400"}`}>
-                            {count}x
-                            {passed && <Check size={12} />}
-                          </span>
+                    {/* SEO Checks */}
+                    <div className="space-y-1">
+                      {seoChecks.map((check, i) => (
+                        <div key={i} className="flex items-start gap-1.5 text-xs py-0.5">
+                          {check.passed ? (
+                            <Check size={12} className="text-green-500 mt-0.5 shrink-0" />
+                          ) : check.warning ? (
+                            <AlertCircle size={12} className="text-yellow-500 mt-0.5 shrink-0" />
+                          ) : (
+                            <X size={12} className="text-red-500 mt-0.5 shrink-0" />
+                          )}
+                          <span className="text-stone-600">{check.label}</span>
                         </div>
-                        <div className="flex items-center justify-between text-xs text-stone-500">
-                          <span>Tetthet: {density.toFixed(1)}%</span>
-                          <span className={idealDensity ? "text-green-600" : "text-yellow-600"}>
-                            {idealDensity ? "OK" : density < 0.5 ? "For lav" : "For høy"}
-                          </span>
-                        </div>
+                      ))}
+                    </div>
+
+                    {/* Keywords */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2">Nøkkelord</h4>
+                      {keywordList.length > 0 ? (
+                        keywordList.map((kw, i) => {
+                          const { count, density } = countKeywordUsage(kw);
+                          const passed = count >= 3;
+                          const idealDensity = density >= 0.5 && density <= 2.5;
+                          return (
+                            <div key={i} className="flex items-center justify-between text-xs py-1">
+                              <span className="text-stone-700">{kw}</span>
+                              <div className="flex items-center gap-2">
+                                <span className={passed ? "text-green-600" : "text-stone-400"}>{count}x</span>
+                                <span className={`${idealDensity ? "text-green-600" : "text-yellow-600"}`}>
+                                  {density.toFixed(1)}%
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-stone-400">Legg til nøkkelord i Meta-fanen</p>
+                      )}
+                    </div>
+
+                    {/* Links */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2">Lenker</h4>
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="text-stone-500">Interne</span>
+                        <span className="text-stone-700">{(content.match(/href=["']\/[^"']+["']/g) || []).length}</span>
                       </div>
-                    );
-                  })
-                ) : (
-                  <p className="text-sm text-stone-400">Legg til nøkkelord i metadata-feltet</p>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
+                      <div className="flex items-center justify-between text-xs mb-2">
+                        <span className="text-stone-500">Eksterne</span>
+                        <span className="text-stone-700">{(content.match(/href=["']https?:\/\/[^"']+["']/g) || []).length}</span>
+                      </div>
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="w-full text-xs h-7" 
+                        onClick={handleSuggestLinks}
+                        disabled={isLoadingLinks || !content}
+                        data-testid="button-suggest-links"
+                      >
+                        {isLoadingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Plus size={10} className="mr-1" />}
+                        Foreslå lenker
+                      </Button>
+                      {linkSuggestions.length > 0 && (
+                        <div className="space-y-1 mt-2">
+                          {linkSuggestions.map((link, i) => (
+                            <div key={i} className="flex items-center justify-between text-xs p-1.5 bg-stone-50 rounded">
+                              <span className="text-stone-700 truncate flex-1">{link.title}</span>
+                              <button onClick={() => window.open(link.url, "_blank")} className="ml-1 text-stone-400 hover:text-stone-600">
+                                <ExternalLink size={10} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
 
-            {/* Links */}
-            <Collapsible open={linksOpen} onOpenChange={setLinksOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {linksOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Link2 size={16} />
-                Lenker
-              </CollapsibleTrigger>
-              <CollapsibleContent className="py-2 space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-stone-600">Interne lenker</span>
-                  <span className="text-stone-400">
-                    {(content.match(/href=["']\/[^"']+["']/g) || []).length}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-stone-600">Eksterne lenker</span>
-                  <span className="text-stone-400">
-                    {(content.match(/href=["']https?:\/\/[^"']+["']/g) || []).length}
-                  </span>
-                </div>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
-                  className="w-full text-xs" 
-                  onClick={handleSuggestLinks}
-                  disabled={isLoadingLinks || !content}
-                  data-testid="button-suggest-links"
-                >
-                  {isLoadingLinks ? (
-                    <RefreshCw size={12} className="mr-1 animate-spin" />
-                  ) : (
-                    <Plus size={12} className="mr-1" />
-                  )}
-                  Foreslå lenker
-                </Button>
-                {linkSuggestions.length > 0 && (
-                  <div className="space-y-2 mt-2">
-                    <p className="text-xs text-stone-500 font-medium">Forslag:</p>
-                    {linkSuggestions.map((link, i) => (
-                      <div key={i} className="flex items-center justify-between text-sm p-2 bg-stone-50 rounded">
-                        <span className="text-stone-700 truncate flex-1">{link.title}</span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="p-1 h-auto"
-                          onClick={() => window.open(link.url, "_blank")}
-                        >
-                          <ExternalLink size={12} />
+                    {/* AI Assistant */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1">
+                        <Sparkles size={12} className="text-[#D4AF37]" />
+                        AI Assistent
+                      </h4>
+                      <Input
+                        value={aiPrompt}
+                        onChange={(e) => setAiPrompt(e.target.value)}
+                        placeholder="Hva vil du skrive om?"
+                        className="text-xs h-8 mb-2"
+                        data-testid="input-ai-prompt"
+                      />
+                      <div className="grid grid-cols-2 gap-1">
+                        <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => handleAiAssist("write")} disabled={isGeneratingAi || !aiPrompt} data-testid="button-ai-write">
+                          Skriv
+                        </Button>
+                        <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => handleAiAssist("improve")} disabled={isGeneratingAi || !content} data-testid="button-ai-improve">
+                          Forbedre
+                        </Button>
+                        <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => handleAiAssist("shorter")} disabled={isGeneratingAi || !content} data-testid="button-ai-shorter">
+                          Kortere
+                        </Button>
+                        <Button variant="outline" size="sm" className="text-[10px] h-7" onClick={() => handleAiAssist("longer")} disabled={isGeneratingAi || !content} data-testid="button-ai-longer">
+                          Lengre
                         </Button>
                       </div>
-                    ))}
+                      {isGeneratingAi && (
+                        <div className="flex items-center gap-1 text-xs text-stone-400 mt-2">
+                          <RefreshCw size={10} className="animate-spin" />
+                          Genererer...
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
-              </CollapsibleContent>
-            </Collapsible>
 
-            {/* Advanced SEO */}
-            <Collapsible open={advancedSeoOpen} onOpenChange={setAdvancedSeoOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {advancedSeoOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <FileText size={16} />
-                Avansert SEO
-              </CollapsibleTrigger>
-              <CollapsibleContent className="py-2 space-y-3">
-                <div>
-                  <Label className="text-xs">Canonical URL</Label>
-                  <Input
-                    value={canonicalUrl}
-                    onChange={(e) => setCanonicalUrl(e.target.value)}
-                    placeholder="https://betakaroten.plus/..."
-                    className="h-8 text-sm mt-1"
-                    data-testid="input-canonical-url"
-                  />
-                  <p className="text-xs text-stone-400 mt-1">La stå tom for å bruke standard URL</p>
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs">Indeksering</Label>
-                  <div className="flex flex-col gap-2">
-                    <label className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={noIndex}
-                        onChange={(e) => setNoIndex(e.target.checked)}
-                        className="rounded border-stone-300"
-                        data-testid="checkbox-noindex"
+                {/* Metadata Tab */}
+                {rightTab === "metadata" && (
+                  <div className="space-y-3">
+                    <div>
+                      <Label className="text-xs text-stone-500">URL</Label>
+                      <Input 
+                        value={slug}
+                        onChange={(e) => setSlug(e.target.value)}
+                        className="h-8 text-xs mt-1"
+                        placeholder="artikkel-url"
+                        data-testid="input-slug"
                       />
-                      <span className="text-stone-600">noindex</span>
-                      <span className="text-xs text-stone-400">- Ikke vis i søkemotorer</span>
-                    </label>
-                    <label className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={noFollow}
-                        onChange={(e) => setNoFollow(e.target.checked)}
-                        className="rounded border-stone-300"
-                        data-testid="checkbox-nofollow"
+                    </div>
+                    <div>
+                      <Label className="text-xs text-stone-500">Meta-tittel</Label>
+                      <Input 
+                        value={metaTitle}
+                        onChange={(e) => setMetaTitle(e.target.value)}
+                        className="h-8 text-xs mt-1"
+                        placeholder="SEO-tittel"
+                        data-testid="input-meta-title"
                       />
-                      <span className="text-stone-600">nofollow</span>
-                      <span className="text-xs text-stone-400">- Ikke følg lenker</span>
-                    </label>
-                  </div>
-                </div>
-
-                {(noIndex || noFollow) && (
-                  <div className="p-2 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800">
-                    <AlertCircle size={12} className="inline mr-1" />
-                    {noIndex && noFollow 
-                      ? "Denne siden vil ikke bli indeksert, og lenker vil ikke bli fulgt."
-                      : noIndex 
-                        ? "Denne siden vil ikke bli vist i søkeresultater."
-                        : "Lenker på denne siden vil ikke bli fulgt av søkemotorer."
-                    }
-                  </div>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
-
-            {/* Social Media / Open Graph */}
-            <Collapsible open={socialOpen} onOpenChange={setSocialOpen}>
-              <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                {socialOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <ExternalLink size={16} />
-                Sosiale medier
-              </CollapsibleTrigger>
-              <CollapsibleContent className="py-2 space-y-3">
-                <div className="p-3 bg-stone-50 rounded-lg space-y-2">
-                  <p className="text-xs font-medium text-stone-600">Facebook / Open Graph</p>
-                  <div>
-                    <Label className="text-xs">Tittel</Label>
-                    <Input
-                      value={ogTitle}
-                      onChange={(e) => setOgTitle(e.target.value)}
-                      placeholder={metaTitle || title || "Tittel..."}
-                      className="h-8 text-sm mt-1"
-                      data-testid="input-og-title"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Beskrivelse</Label>
-                    <Textarea
-                      value={ogDescription}
-                      onChange={(e) => setOgDescription(e.target.value)}
-                      placeholder={metaDescription || "Beskrivelse..."}
-                      rows={2}
-                      className="text-sm mt-1"
-                      data-testid="input-og-description"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Bilde URL</Label>
-                    <Input
-                      value={ogImage}
-                      onChange={(e) => setOgImage(e.target.value)}
-                      placeholder={featuredImageUrl || "https://..."}
-                      className="h-8 text-sm mt-1"
-                      data-testid="input-og-image"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3 bg-stone-50 rounded-lg space-y-2">
-                  <p className="text-xs font-medium text-stone-600">Twitter</p>
-                  <div>
-                    <Label className="text-xs">Tittel</Label>
-                    <Input
-                      value={twitterTitle}
-                      onChange={(e) => setTwitterTitle(e.target.value)}
-                      placeholder={ogTitle || metaTitle || title || "Tittel..."}
-                      className="h-8 text-sm mt-1"
-                      data-testid="input-twitter-title"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Beskrivelse</Label>
-                    <Textarea
-                      value={twitterDescription}
-                      onChange={(e) => setTwitterDescription(e.target.value)}
-                      placeholder={ogDescription || metaDescription || "Beskrivelse..."}
-                      rows={2}
-                      className="text-sm mt-1"
-                      data-testid="input-twitter-description"
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Bilde URL</Label>
-                    <Input
-                      value={twitterImage}
-                      onChange={(e) => setTwitterImage(e.target.value)}
-                      placeholder={ogImage || featuredImageUrl || "https://..."}
-                      className="h-8 text-sm mt-1"
-                      data-testid="input-twitter-image"
-                    />
-                  </div>
-                </div>
-
-                {/* Social Preview */}
-                <div className="border rounded-lg overflow-hidden">
-                  <p className="text-xs font-medium text-stone-500 px-3 py-2 bg-stone-100">Forhåndsvisning</p>
-                  <div className="p-3 space-y-2">
-                    {(ogImage || featuredImageUrl) && (
-                      <img 
-                        src={ogImage || featuredImageUrl || ""} 
-                        alt="Social preview"
-                        className="w-full h-32 object-cover rounded"
+                      <p className="text-[10px] text-stone-400 mt-0.5">{metaTitle.length}/60</p>
+                    </div>
+                    <div>
+                      <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
+                      <Textarea 
+                        value={metaDescription}
+                        onChange={(e) => setMetaDescription(e.target.value)}
+                        className="text-xs min-h-[50px] mt-1"
+                        placeholder="Beskrivelse for søkemotorer..."
+                        data-testid="input-meta-description"
                       />
+                      <p className="text-[10px] text-stone-400 mt-0.5">{metaDescription.length}/160</p>
+                    </div>
+                    <div>
+                      <Label className="text-xs text-stone-500">Kategori</Label>
+                      <Select value={categoryId} onValueChange={setCategoryId}>
+                        <SelectTrigger className="h-8 text-xs mt-1" data-testid="select-category">
+                          <SelectValue placeholder="Velg kategori" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {categories.map((cat) => (
+                            <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label className="text-xs text-stone-500">Nøkkelord</Label>
+                      <Input 
+                        value={keywords}
+                        onChange={(e) => setKeywords(e.target.value)}
+                        className="h-8 text-xs mt-1"
+                        placeholder="ord1, ord2, ord3"
+                        data-testid="input-keywords"
+                      />
+                    </div>
+
+                    {/* Featured Image Alt */}
+                    {featuredImageUrl && (
+                      <div>
+                        <Label className="text-xs text-stone-500">Bilde alt-tekst</Label>
+                        <Input 
+                          value={featuredImageAlt}
+                          onChange={(e) => setFeaturedImageAlt(e.target.value)}
+                          className="h-8 text-xs mt-1"
+                          placeholder="Beskriv bildet..."
+                          data-testid="input-image-alt-sidebar"
+                        />
+                      </div>
                     )}
-                    <p className="font-medium text-sm text-stone-800">
-                      {ogTitle || metaTitle || title || "Tittel"}
-                    </p>
-                    <p className="text-xs text-stone-500 line-clamp-2">
-                      {ogDescription || metaDescription || excerpt || "Beskrivelse..."}
-                    </p>
-                    <p className="text-xs text-stone-400">betakaroten.plus</p>
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
 
-            {/* Version History */}
-            {article?.id && (
-              <Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
-                <CollapsibleTrigger className="flex items-center gap-2 w-full text-left text-sm font-medium text-stone-700 hover:text-stone-900 py-2">
-                  {historyOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  <History size={16} />
-                  Historikk ({versions.length})
-                </CollapsibleTrigger>
-                <CollapsibleContent className="py-2 space-y-2">
-                  {versions.length > 0 ? (
-                    versions.slice(0, 5).map((version) => (
-                      <div key={version.id} className="flex items-center justify-between text-sm p-2 bg-stone-50 rounded">
+                    {/* AI Image Generator */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1">
+                        <Wand2 size={12} />
+                        AI Bilde
+                      </h4>
+                      <Textarea
+                        value={aiImagePrompt}
+                        onChange={(e) => setAiImagePrompt(e.target.value)}
+                        placeholder="Beskriv bildet du ønsker..."
+                        className="text-xs min-h-[40px]"
+                        data-testid="input-ai-image-prompt"
+                      />
+                      <Button 
+                        size="sm" 
+                        className="w-full mt-1.5 bg-[#D4AF37] hover:bg-[#C4A030] text-black text-xs h-7"
+                        disabled={isGeneratingImage || !aiImagePrompt}
+                        onClick={handleGenerateImage}
+                        data-testid="button-generate-image"
+                      >
+                        {isGeneratingImage ? (
+                          <><RefreshCw size={10} className="mr-1 animate-spin" /> Genererer...</>
+                        ) : (
+                          <><Sparkles size={10} className="mr-1" /> Generer bilde</>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Settings Tab */}
+                {rightTab === "settings" && (
+                  <div className="space-y-4">
+                    {/* Advanced SEO */}
+                    <div>
+                      <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1">
+                        <Globe size={12} />
+                        Avansert SEO
+                      </h4>
+                      <div className="space-y-2">
                         <div>
-                          <p className="text-stone-700">Versjon {version.versionNumber}</p>
-                          <p className="text-xs text-stone-400">
-                            {new Date(version.createdAt).toLocaleDateString("nb-NO")}
-                          </p>
+                          <Label className="text-[10px] text-stone-400">Canonical URL</Label>
+                          <Input
+                            value={canonicalUrl}
+                            onChange={(e) => setCanonicalUrl(e.target.value)}
+                            placeholder="https://betakaroten.plus/..."
+                            className="h-7 text-xs mt-0.5"
+                            data-testid="input-canonical-url"
+                          />
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleRestoreVersion(version.id)}
-                          data-testid={`button-restore-version-${version.id}`}
-                        >
-                          <Undo size={14} />
-                        </Button>
+                        <div className="space-y-1.5">
+                          <label className="flex items-center gap-2 text-xs cursor-pointer">
+                            <input type="checkbox" checked={noIndex} onChange={(e) => setNoIndex(e.target.checked)} className="rounded border-stone-300" data-testid="checkbox-noindex" />
+                            <span className="text-stone-600">noindex</span>
+                          </label>
+                          <label className="flex items-center gap-2 text-xs cursor-pointer">
+                            <input type="checkbox" checked={noFollow} onChange={(e) => setNoFollow(e.target.checked)} className="rounded border-stone-300" data-testid="checkbox-nofollow" />
+                            <span className="text-stone-600">nofollow</span>
+                          </label>
+                        </div>
+                        {(noIndex || noFollow) && (
+                          <div className="p-1.5 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-800">
+                            <AlertCircle size={10} className="inline mr-0.5" />
+                            {noIndex && noFollow 
+                              ? "Ikke indeksert, lenker ikke fulgt."
+                              : noIndex ? "Ikke vist i søkeresultater."
+                              : "Lenker ikke fulgt av søkemotorer."
+                            }
+                          </div>
+                        )}
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-sm text-stone-400">Ingen versjoner ennå</p>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
-            )}
-          </div>
-        </aside>
+                    </div>
+
+                    {/* Social Media */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1">
+                        <Share2 size={12} />
+                        Sosiale medier
+                      </h4>
+                      <div className="space-y-2">
+                        <div>
+                          <Label className="text-[10px] text-stone-400">OG Tittel</Label>
+                          <Input value={ogTitle} onChange={(e) => setOgTitle(e.target.value)} placeholder={metaTitle || title || "Tittel..."} className="h-7 text-xs mt-0.5" data-testid="input-og-title" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-stone-400">OG Beskrivelse</Label>
+                          <Textarea value={ogDescription} onChange={(e) => setOgDescription(e.target.value)} placeholder={metaDescription || "Beskrivelse..."} rows={2} className="text-xs mt-0.5" data-testid="input-og-description" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-stone-400">OG Bilde</Label>
+                          <Input value={ogImage} onChange={(e) => setOgImage(e.target.value)} placeholder={featuredImageUrl || "https://..."} className="h-7 text-xs mt-0.5" data-testid="input-og-image" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Twitter */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2">Twitter</h4>
+                      <div className="space-y-2">
+                        <div>
+                          <Label className="text-[10px] text-stone-400">Tittel</Label>
+                          <Input value={twitterTitle} onChange={(e) => setTwitterTitle(e.target.value)} placeholder={ogTitle || metaTitle || title || "Tittel..."} className="h-7 text-xs mt-0.5" data-testid="input-twitter-title" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-stone-400">Beskrivelse</Label>
+                          <Textarea value={twitterDescription} onChange={(e) => setTwitterDescription(e.target.value)} placeholder={ogDescription || metaDescription || "Beskrivelse..."} rows={2} className="text-xs mt-0.5" data-testid="input-twitter-description" />
+                        </div>
+                        <div>
+                          <Label className="text-[10px] text-stone-400">Bilde</Label>
+                          <Input value={twitterImage} onChange={(e) => setTwitterImage(e.target.value)} placeholder={ogImage || featuredImageUrl || "https://..."} className="h-7 text-xs mt-0.5" data-testid="input-twitter-image" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Social Preview */}
+                    <div className="pt-3 border-t border-stone-100">
+                      <h4 className="text-xs font-medium text-stone-600 mb-2">Forhåndsvisning</h4>
+                      <div className="border rounded-lg overflow-hidden">
+                        {(ogImage || featuredImageUrl) && (
+                          <img src={ogImage || featuredImageUrl || ""} alt="Preview" className="w-full h-28 object-cover" />
+                        )}
+                        <div className="p-2">
+                          <p className="font-medium text-xs text-stone-800">{ogTitle || metaTitle || title || "Tittel"}</p>
+                          <p className="text-[10px] text-stone-500 line-clamp-2 mt-0.5">{ogDescription || metaDescription || excerpt || "Beskrivelse..."}</p>
+                          <p className="text-[10px] text-stone-400 mt-0.5">betakaroten.plus</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Version History */}
+                    {article?.id && (
+                      <div className="pt-3 border-t border-stone-100">
+                        <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1">
+                          <History size={12} />
+                          Historikk ({versions.length})
+                        </h4>
+                        {versions.length > 0 ? (
+                          versions.slice(0, 5).map((version) => (
+                            <div key={version.id} className="flex items-center justify-between text-xs p-1.5 bg-stone-50 rounded mb-1">
+                              <div>
+                                <p className="text-stone-700">v{version.versionNumber}</p>
+                                <p className="text-[10px] text-stone-400">{new Date(version.createdAt).toLocaleDateString("nb-NO")}</p>
+                              </div>
+                              <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleRestoreVersion(version.id)} data-testid={`button-restore-version-${version.id}`}>
+                                <Undo size={12} />
+                              </Button>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-xs text-stone-400">Ingen versjoner ennå</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Image Selection Modal */}
@@ -1544,22 +1375,14 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                   }}
                   data-testid={`button-modal-media-${asset.id}`}
                 >
-                  <img 
-                    src={asset.url} 
-                    alt={asset.altText || ""} 
-                    className="w-full h-full object-cover"
-                  />
+                  <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
                 </button>
               ))}
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowImageModal(false)}>
-              Avbryt
-            </Button>
-            <Button onClick={() => setShowImageModal(false)} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black">
-              Velg
-            </Button>
+            <Button variant="outline" onClick={() => setShowImageModal(false)}>Avbryt</Button>
+            <Button onClick={() => setShowImageModal(false)} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black">Velg</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1573,32 +1396,16 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           <div className="space-y-4 py-4">
             <div>
               <Label>Dato og tid for publisering</Label>
-              <Input
-                type="datetime-local"
-                value={scheduledAt}
-                onChange={(e) => setScheduledAt(e.target.value)}
-                min={new Date().toISOString().slice(0, 16)}
-                data-testid="input-scheduled-at"
-              />
+              <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} min={new Date().toISOString().slice(0, 16)} data-testid="input-scheduled-at" />
             </div>
             <div>
               <Label>Automatisk avpublisering (valgfritt)</Label>
-              <Input
-                type="datetime-local"
-                value={unpublishAt}
-                onChange={(e) => setUnpublishAt(e.target.value)}
-                min={scheduledAt || new Date().toISOString().slice(0, 16)}
-                data-testid="input-unpublish-at"
-              />
-              <p className="text-xs text-stone-500 mt-1">
-                Artikkelen arkiveres automatisk på dette tidspunktet
-              </p>
+              <Input type="datetime-local" value={unpublishAt} onChange={(e) => setUnpublishAt(e.target.value)} min={scheduledAt || new Date().toISOString().slice(0, 16)} data-testid="input-unpublish-at" />
+              <p className="text-xs text-stone-500 mt-1">Artikkelen arkiveres automatisk på dette tidspunktet</p>
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowScheduleDialog(false)}>
-              Avbryt
-            </Button>
+            <Button variant="outline" onClick={() => setShowScheduleDialog(false)}>Avbryt</Button>
             <Button onClick={handleSchedule} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black">
               <Clock size={16} className="mr-2" />
               Planlegg
@@ -1615,7 +1422,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 400 }}
             transition={{ duration: 0.3 }}
-            className="fixed right-4 top-20 bottom-4 w-96 z-50"
+            className="fixed right-4 top-16 bottom-4 w-96 z-50"
           >
             <AICopilotChat
               articleId={article?.id}

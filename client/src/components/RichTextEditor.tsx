@@ -1,16 +1,18 @@
 import { useEditor, EditorContent } from "@tiptap/react";
+import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
+import Underline from "@tiptap/extension-underline";
+import Highlight from "@tiptap/extension-highlight";
+import TextAlign from "@tiptap/extension-text-align";
 import { 
   Bold, 
   Italic, 
+  Underline as UnderlineIcon,
   List, 
   ListOrdered, 
-  Heading1, 
-  Heading2, 
-  Heading3,
   Quote,
   Code,
   Link as LinkIcon,
@@ -18,12 +20,23 @@ import {
   Undo,
   Redo,
   Minus,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Highlighter,
+  ChevronDown,
+  Type,
+  Heading1,
+  Heading2,
+  Heading3,
+  Heading4,
+  Pilcrow,
+  TextQuote,
   MessageSquare,
   ListCollapse,
-  Megaphone
+  Megaphone,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { 
   CalloutExtension, 
   AccordionExtension, 
@@ -38,37 +51,61 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   placeholder?: string;
   onImageRequest?: () => void;
+  inline?: boolean;
 }
+
+const TEXT_STYLES = [
+  { label: "Brødtekst", value: "paragraph", icon: Pilcrow },
+  { label: "Overskrift 1", value: "h1", icon: Heading1 },
+  { label: "Overskrift 2", value: "h2", icon: Heading2 },
+  { label: "Overskrift 3", value: "h3", icon: Heading3 },
+  { label: "Overskrift 4", value: "h4", icon: Heading4 },
+  { label: "Sitat", value: "blockquote", icon: TextQuote },
+  { label: "Kode", value: "codeBlock", icon: Code },
+];
 
 export function RichTextEditor({ 
   content, 
   onChange, 
   placeholder = "Begynn å skrive...",
-  onImageRequest 
+  onImageRequest,
+  inline = false,
 }: RichTextEditorProps) {
   const [linkUrl, setLinkUrl] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
+  const [showStyleDropdown, setShowStyleDropdown] = useState(false);
+  const styleDropdownRef = useRef<HTMLDivElement>(null);
+  const linkInputRef = useRef<HTMLDivElement>(null);
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
         heading: {
-          levels: [1, 2, 3],
+          levels: [1, 2, 3, 4],
         },
       }),
       Image.configure({
         HTMLAttributes: {
-          class: "max-w-full h-auto rounded-lg",
+          class: "max-w-full h-auto rounded-xl shadow-lg my-6",
         },
       }),
       Link.configure({
         openOnClick: false,
         HTMLAttributes: {
-          class: "text-[#D4AF37] hover:underline",
+          class: "text-[#D4AF37] no-underline hover:underline",
         },
       }),
       Placeholder.configure({
         placeholder,
+      }),
+      Underline,
+      Highlight.configure({
+        HTMLAttributes: {
+          class: "bg-yellow-200/60 rounded px-0.5",
+        },
+      }),
+      TextAlign.configure({
+        types: ["heading", "paragraph"],
       }),
       CalloutExtension,
       AccordionExtension,
@@ -83,215 +120,399 @@ export function RichTextEditor({
     },
   });
 
-  if (!editor) {
-    return null;
-  }
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (styleDropdownRef.current && !styleDropdownRef.current.contains(e.target as Node)) {
+        setShowStyleDropdown(false);
+      }
+      if (linkInputRef.current && !linkInputRef.current.contains(e.target as Node)) {
+        setShowLinkInput(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
-  const addLink = () => {
-    if (linkUrl) {
+  const addLink = useCallback(() => {
+    if (linkUrl && editor) {
       editor.chain().focus().extendMarkRange("link").setLink({ href: linkUrl }).run();
       setLinkUrl("");
       setShowLinkInput(false);
     }
-  };
+  }, [linkUrl, editor]);
 
-  const insertImage = (url: string) => {
-    editor.chain().focus().setImage({ src: url }).run();
-  };
+  const getCurrentStyle = useCallback(() => {
+    if (!editor) return "paragraph";
+    if (editor.isActive("heading", { level: 1 })) return "h1";
+    if (editor.isActive("heading", { level: 2 })) return "h2";
+    if (editor.isActive("heading", { level: 3 })) return "h3";
+    if (editor.isActive("heading", { level: 4 })) return "h4";
+    if (editor.isActive("blockquote")) return "blockquote";
+    if (editor.isActive("codeBlock")) return "codeBlock";
+    return "paragraph";
+  }, [editor]);
 
-  const ToolbarButton = ({ 
-    onClick, 
-    isActive = false, 
-    children, 
-    title 
-  }: { 
-    onClick: () => void; 
-    isActive?: boolean; 
-    children: React.ReactNode;
-    title: string;
-  }) => (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`p-2 rounded hover:bg-stone-100 transition-colors ${
-        isActive ? "bg-stone-200 text-[#D4AF37]" : "text-stone-600"
-      }`}
-      title={title}
+  const applyStyle = useCallback((style: string) => {
+    if (!editor) return;
+    switch (style) {
+      case "paragraph":
+        editor.chain().focus().setParagraph().run();
+        break;
+      case "h1":
+        editor.chain().focus().toggleHeading({ level: 1 }).run();
+        break;
+      case "h2":
+        editor.chain().focus().toggleHeading({ level: 2 }).run();
+        break;
+      case "h3":
+        editor.chain().focus().toggleHeading({ level: 3 }).run();
+        break;
+      case "h4":
+        editor.chain().focus().toggleHeading({ level: 4 }).run();
+        break;
+      case "blockquote":
+        editor.chain().focus().toggleBlockquote().run();
+        break;
+      case "codeBlock":
+        editor.chain().focus().toggleCodeBlock().run();
+        break;
+    }
+    setShowStyleDropdown(false);
+  }, [editor]);
+
+  if (!editor) {
+    return null;
+  }
+
+  const currentStyleLabel = TEXT_STYLES.find(s => s.value === getCurrentStyle())?.label || "Brødtekst";
+
+  const BubbleToolbar = () => (
+    <BubbleMenu 
+      editor={editor} 
+      className="flex items-center gap-0.5 bg-[#1C1C1C] rounded-lg shadow-xl border border-stone-700 p-1"
     >
-      {children}
-    </button>
+      <div className="relative" ref={styleDropdownRef}>
+        <button
+          type="button"
+          onClick={() => setShowStyleDropdown(!showStyleDropdown)}
+          className="flex items-center gap-1 px-2 py-1.5 rounded text-sm text-white hover:bg-white/10 transition-colors min-w-[100px]"
+          data-testid="button-style-selector"
+        >
+          <Type size={14} />
+          <span className="text-xs font-medium">{currentStyleLabel}</span>
+          <ChevronDown size={12} />
+        </button>
+        {showStyleDropdown && (
+          <div className="absolute top-full left-0 mt-1 bg-[#1C1C1C] border border-stone-700 rounded-lg shadow-xl py-1 min-w-[160px] z-50">
+            {TEXT_STYLES.map((style) => {
+              const Icon = style.icon;
+              const isActive = getCurrentStyle() === style.value;
+              return (
+                <button
+                  key={style.value}
+                  type="button"
+                  onClick={() => applyStyle(style.value)}
+                  className={`flex items-center gap-2 w-full px-3 py-2 text-sm text-left transition-colors ${
+                    isActive ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "text-white hover:bg-white/10"
+                  }`}
+                  data-testid={`button-style-${style.value}`}
+                >
+                  <Icon size={14} />
+                  <span>{style.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleBold().run()}
+        isActive={editor.isActive("bold")}
+        title="Fet (Ctrl+B)"
+      >
+        <Bold size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleItalic().run()}
+        isActive={editor.isActive("italic")}
+        title="Kursiv (Ctrl+I)"
+      >
+        <Italic size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+        isActive={editor.isActive("underline")}
+        title="Understrek (Ctrl+U)"
+      >
+        <UnderlineIcon size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleHighlight().run()}
+        isActive={editor.isActive("highlight")}
+        title="Uthev"
+      >
+        <Highlighter size={14} />
+      </ToolBtn>
+
+      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+
+      <div className="relative" ref={linkInputRef}>
+        <ToolBtn
+          onClick={() => {
+            if (editor.isActive("link")) {
+              editor.chain().focus().unsetLink().run();
+            } else {
+              setShowLinkInput(!showLinkInput);
+            }
+          }}
+          isActive={editor.isActive("link")}
+          title="Lenke"
+        >
+          <LinkIcon size={14} />
+        </ToolBtn>
+        {showLinkInput && (
+          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 p-2 bg-[#1C1C1C] border border-stone-700 rounded-lg shadow-xl z-50 flex gap-2">
+            <input
+              type="url"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://..."
+              className="px-2 py-1 text-sm bg-stone-800 text-white border border-stone-600 rounded w-48 outline-none focus:border-[#D4AF37]"
+              onKeyDown={(e) => e.key === "Enter" && addLink()}
+              autoFocus
+            />
+            <button 
+              onClick={addLink}
+              className="px-2 py-1 text-xs bg-[#D4AF37] text-black rounded font-medium hover:bg-[#C4A030]"
+            >
+              OK
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+
+      <ToolBtn
+        onClick={() => editor.chain().focus().setTextAlign("left").run()}
+        isActive={editor.isActive({ textAlign: "left" })}
+        title="Venstrejuster"
+      >
+        <AlignLeft size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().setTextAlign("center").run()}
+        isActive={editor.isActive({ textAlign: "center" })}
+        title="Sentrer"
+      >
+        <AlignCenter size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().setTextAlign("right").run()}
+        isActive={editor.isActive({ textAlign: "right" })}
+        title="Høyrejuster"
+      >
+        <AlignRight size={14} />
+      </ToolBtn>
+    </BubbleMenu>
   );
+
+  if (inline) {
+    return (
+      <>
+        <BubbleToolbar />
+        <EditorContent 
+          editor={editor} 
+          className="prose prose-lg prose-stone max-w-none focus:outline-none
+            prose-headings:font-serif prose-headings:text-[#1C1C1C]
+            prose-h1:text-4xl prose-h1:font-bold prose-h1:mb-4
+            prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4
+            prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
+            prose-h4:text-lg prose-h4:mt-6 prose-h4:mb-2
+            prose-p:text-stone-700 prose-p:leading-relaxed
+            prose-a:text-[#D4AF37] prose-a:no-underline hover:prose-a:underline
+            prose-strong:text-[#1C1C1C]
+            prose-ul:my-6 prose-li:my-2
+            prose-blockquote:border-l-[#D4AF37] prose-blockquote:text-stone-600 prose-blockquote:italic
+            prose-img:rounded-xl prose-img:shadow-lg"
+        />
+        <style>{`
+          .ProseMirror {
+            outline: none;
+            min-height: 200px;
+          }
+          .ProseMirror p.is-editor-empty:first-child::before {
+            content: attr(data-placeholder);
+            float: left;
+            color: #adb5bd;
+            pointer-events: none;
+            height: 0;
+          }
+          .ProseMirror img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 12px;
+            margin: 1.5rem 0;
+          }
+          .ProseMirror:focus {
+            outline: none;
+          }
+        `}</style>
+      </>
+    );
+  }
 
   return (
     <div className="border border-stone-200 rounded-lg overflow-hidden">
       <div className="flex flex-wrap items-center gap-1 p-2 border-b border-stone-200 bg-stone-50">
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleBold().run()}
           isActive={editor.isActive("bold")}
           title="Fet"
+          light
         >
           <Bold size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleItalic().run()}
           isActive={editor.isActive("italic")}
           title="Kursiv"
+          light
         >
           <Italic size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
         <div className="w-px h-6 bg-stone-200 mx-1" />
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
           isActive={editor.isActive("heading", { level: 1 })}
           title="Overskrift 1"
+          light
         >
           <Heading1 size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
           isActive={editor.isActive("heading", { level: 2 })}
           title="Overskrift 2"
+          light
         >
           <Heading2 size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
           isActive={editor.isActive("heading", { level: 3 })}
           title="Overskrift 3"
+          light
         >
           <Heading3 size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
         <div className="w-px h-6 bg-stone-200 mx-1" />
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           isActive={editor.isActive("bulletList")}
           title="Punktliste"
+          light
         >
           <List size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
           isActive={editor.isActive("orderedList")}
           title="Nummerert liste"
+          light
         >
           <ListOrdered size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
           isActive={editor.isActive("blockquote")}
           title="Sitat"
+          light
         >
           <Quote size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().toggleCodeBlock().run()}
           isActive={editor.isActive("codeBlock")}
           title="Kodeblokk"
+          light
         >
           <Code size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().setHorizontalRule().run()}
           title="Horisontal linje"
+          light
         >
           <Minus size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
         <div className="w-px h-6 bg-stone-200 mx-1" />
-
-        <div className="relative">
-          <ToolbarButton
-            onClick={() => setShowLinkInput(!showLinkInput)}
-            isActive={editor.isActive("link")}
-            title="Lenke"
-          >
-            <LinkIcon size={16} />
-          </ToolbarButton>
-          {showLinkInput && (
-            <div className="absolute top-full left-0 mt-1 p-2 bg-white border border-stone-200 rounded-lg shadow-lg z-10 flex gap-2">
-              <input
-                type="url"
-                value={linkUrl}
-                onChange={(e) => setLinkUrl(e.target.value)}
-                placeholder="https://..."
-                className="px-2 py-1 text-sm border border-stone-200 rounded w-48"
-                onKeyDown={(e) => e.key === "Enter" && addLink()}
-              />
-              <Button size="sm" onClick={addLink}>
-                Legg til
-              </Button>
-            </div>
-          )}
-        </div>
 
         {onImageRequest && (
-          <ToolbarButton
-            onClick={onImageRequest}
-            title="Sett inn bilde"
-          >
+          <ToolBtn onClick={onImageRequest} title="Sett inn bilde" light>
             <ImageIcon size={16} />
-          </ToolbarButton>
+          </ToolBtn>
         )}
 
-        <div className="w-px h-6 bg-stone-200 mx-1" />
-
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().insertContent({
             type: "callout",
             attrs: { type: "info", title: "", content: "" },
           }).run()}
           title="Callout-boks"
+          light
         >
           <MessageSquare size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().insertContent({
             type: "accordionWidget",
             attrs: { items: [{ title: "", content: "" }] },
           }).run()}
           title="Accordion (FAQ)"
+          light
         >
           <ListCollapse size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
-        <ToolbarButton
+        <ToolBtn
           onClick={() => editor.chain().focus().insertContent({
             type: "ctaWidget",
             attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" },
           }).run()}
           title="CTA-blokk"
+          light
         >
           <Megaphone size={16} />
-        </ToolbarButton>
+        </ToolBtn>
 
         <div className="flex-1" />
 
-        <ToolbarButton
-          onClick={() => editor.chain().focus().undo().run()}
-          title="Angre"
-        >
+        <ToolBtn onClick={() => editor.chain().focus().undo().run()} title="Angre" light>
           <Undo size={16} />
-        </ToolbarButton>
-
-        <ToolbarButton
-          onClick={() => editor.chain().focus().redo().run()}
-          title="Gjør om"
-        >
+        </ToolBtn>
+        <ToolBtn onClick={() => editor.chain().focus().redo().run()} title="Gjør om" light>
           <Redo size={16} />
-        </ToolbarButton>
+        </ToolBtn>
       </div>
+
+      <BubbleToolbar />
 
       <EditorContent 
         editor={editor} 
@@ -318,6 +539,48 @@ export function RichTextEditor({
         }
       `}</style>
     </div>
+  );
+}
+
+function ToolBtn({ 
+  onClick, 
+  isActive = false, 
+  children, 
+  title,
+  light = false,
+}: { 
+  onClick: () => void; 
+  isActive?: boolean; 
+  children: React.ReactNode;
+  title: string;
+  light?: boolean;
+}) {
+  if (light) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`p-2 rounded hover:bg-stone-100 transition-colors ${
+          isActive ? "bg-stone-200 text-[#D4AF37]" : "text-stone-600"
+        }`}
+        title={title}
+      >
+        {children}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`p-1.5 rounded transition-colors ${
+        isActive ? "bg-white/20 text-[#D4AF37]" : "text-white/80 hover:text-white hover:bg-white/10"
+      }`}
+      title={title}
+    >
+      {children}
+    </button>
   );
 }
 
