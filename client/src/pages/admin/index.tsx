@@ -128,7 +128,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users";
 
 interface KeywordSuggestion {
   id: string;
@@ -2586,14 +2586,19 @@ export default function AdminDashboard() {
   const [newCategoryParentId, setNewCategoryParentId] = useState<string | null>(null);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(null);
   const [, setLocation] = useLocation();
   
   const queryClient = useQueryClient();
+  const isSuperAdmin = userRole === "superadmin";
 
   useEffect(() => {
     fetch("/api/admin/session")
       .then(res => res.json())
-      .then(data => setIsAuthenticated(data.isAdmin))
+      .then(data => {
+        setIsAuthenticated(data.isAdmin);
+        setUserRole(data.role || null);
+      })
       .catch(() => setIsAuthenticated(false));
   }, []);
 
@@ -2886,6 +2891,7 @@ export default function AdminDashboard() {
         { id: "redirects" as const, label: "Redirects", icon: ExternalLink },
         { id: "templates" as const, label: "Maler", icon: FileStack },
         { id: "integrations" as const, label: "Integrasjoner", icon: Key },
+        ...(isSuperAdmin ? [{ id: "users" as const, label: "Brukere", icon: Users }] : []),
       ]
     },
   ];
@@ -4157,8 +4163,373 @@ export default function AdminDashboard() {
           {activeTab === "reviews" && (
             <ReviewsTab />
           )}
+
+          {activeTab === "users" && isSuperAdmin && (
+            <UsersTab />
+          )}
         </main>
       </div>
     </div>
+  );
+}
+
+function UsersTab() {
+  const [showCreate, setShowCreate] = useState(false);
+  const [editingUser, setEditingUser] = useState<any>(null);
+  const [changingPassword, setChangingPassword] = useState<string | null>(null);
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newRole, setNewRole] = useState("admin");
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editRole, setEditRole] = useState("admin");
+  const [passwordValue, setPasswordValue] = useState("");
+  const queryClient = useQueryClient();
+
+  const { data: userList = [], isLoading } = useQuery<any[]>({
+    queryKey: ["admin-users"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/users");
+      if (!res.ok) throw new Error("Failed to fetch users");
+      return res.json();
+    },
+  });
+
+  const createUser = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: newEmail, password: newPassword, displayName: newDisplayName, role: newRole }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Feil ved opprettelse");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      setShowCreate(false);
+      setNewEmail("");
+      setNewPassword("");
+      setNewDisplayName("");
+      setNewRole("admin");
+    },
+  });
+
+  const updateUser = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: any }) => {
+      const res = await fetch(`/api/admin/users/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        throw new Error(d.error || "Feil ved oppdatering");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      setEditingUser(null);
+    },
+  });
+
+  const deleteUser = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/admin/users/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const d = await res.json();
+        throw new Error(d.error || "Feil ved sletting");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+  });
+
+  const changePassword = useMutation({
+    mutationFn: async ({ id, newPassword: pw }: { id: string; newPassword: string }) => {
+      const res = await fetch(`/api/admin/users/${id}/password`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newPassword: pw }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        throw new Error(d.error || "Feil ved passordendring");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      setChangingPassword(null);
+      setPasswordValue("");
+    },
+  });
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-2xl font-bold text-white" data-testid="text-users-title">Brukeradministrasjon</h2>
+          <p className="text-gray-400 mt-1">Administrer brukere og tilganger</p>
+        </div>
+        <Button
+          onClick={() => setShowCreate(true)}
+          className="bg-[#D4AF37] hover:bg-[#C9A030] text-black"
+          data-testid="button-create-user"
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          Ny bruker
+        </Button>
+      </div>
+
+      {showCreate && (
+        <div className="bg-[#2A2A2A] rounded-lg border border-gray-800 p-6 mb-6">
+          <h3 className="text-lg font-semibold text-white mb-4">Opprett ny bruker</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-sm text-gray-400 mb-1 block">E-post</label>
+              <Input
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="bruker@eksempel.no"
+                className="bg-[#1C1C1C] border-gray-700 text-white"
+                data-testid="input-new-user-email"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-gray-400 mb-1 block">Passord</label>
+              <Input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minst 6 tegn"
+                className="bg-[#1C1C1C] border-gray-700 text-white"
+                data-testid="input-new-user-password"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-gray-400 mb-1 block">Visningsnavn</label>
+              <Input
+                value={newDisplayName}
+                onChange={(e) => setNewDisplayName(e.target.value)}
+                placeholder="Navn"
+                className="bg-[#1C1C1C] border-gray-700 text-white"
+                data-testid="input-new-user-displayname"
+              />
+            </div>
+            <div>
+              <label className="text-sm text-gray-400 mb-1 block">Rolle</label>
+              <select
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value)}
+                className="w-full bg-[#1C1C1C] border border-gray-700 text-white rounded-md px-3 py-2"
+                data-testid="select-new-user-role"
+              >
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex gap-2 mt-4">
+            <Button
+              onClick={() => createUser.mutate()}
+              disabled={!newEmail || !newPassword || createUser.isPending}
+              className="bg-[#D4AF37] hover:bg-[#C9A030] text-black"
+              data-testid="button-save-new-user"
+            >
+              {createUser.isPending ? "Oppretter..." : "Opprett bruker"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setShowCreate(false)}
+              className="border-gray-700 text-gray-300"
+              data-testid="button-cancel-new-user"
+            >
+              Avbryt
+            </Button>
+          </div>
+          {createUser.isError && (
+            <p className="text-red-400 text-sm mt-2">{(createUser.error as Error).message}</p>
+          )}
+        </div>
+      )}
+
+      <div className="bg-[#2A2A2A] rounded-lg border border-gray-800 overflow-hidden">
+        {isLoading ? (
+          <div className="p-8 text-center text-gray-400">Laster brukere...</div>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-gray-700">
+                <th className="text-left text-sm text-gray-400 font-medium px-4 py-3">Bruker</th>
+                <th className="text-left text-sm text-gray-400 font-medium px-4 py-3">Rolle</th>
+                <th className="text-left text-sm text-gray-400 font-medium px-4 py-3">Status</th>
+                <th className="text-left text-sm text-gray-400 font-medium px-4 py-3">Siste innlogging</th>
+                <th className="text-right text-sm text-gray-400 font-medium px-4 py-3">Handlinger</th>
+              </tr>
+            </thead>
+            <tbody>
+              {userList.map((u: any) => (
+                <tr key={u.id} className="border-b border-gray-800 last:border-0" data-testid={`row-user-${u.id}`}>
+                  <td className="px-4 py-3">
+                    {editingUser?.id === u.id ? (
+                      <Input
+                        value={editDisplayName}
+                        onChange={(e) => setEditDisplayName(e.target.value)}
+                        className="bg-[#1C1C1C] border-gray-700 text-white w-48"
+                        data-testid={`input-edit-displayname-${u.id}`}
+                      />
+                    ) : (
+                      <div>
+                        <div className="text-white font-medium" data-testid={`text-user-name-${u.id}`}>{u.displayName || u.email}</div>
+                        <div className="text-gray-500 text-sm">{u.email}</div>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {editingUser?.id === u.id && u.role !== "superadmin" ? (
+                      <select
+                        value={editRole}
+                        onChange={(e) => setEditRole(e.target.value)}
+                        className="bg-[#1C1C1C] border border-gray-700 text-white rounded-md px-2 py-1 text-sm"
+                        data-testid={`select-edit-role-${u.id}`}
+                      >
+                        <option value="admin">Admin</option>
+                      </select>
+                    ) : (
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "bg-blue-500/20 text-blue-400"
+                      }`} data-testid={`text-user-role-${u.id}`}>
+                        {u.role === "superadmin" ? "Super Admin" : "Admin"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      u.active ? "bg-green-500/20 text-green-400" : "bg-red-500/20 text-red-400"
+                    }`} data-testid={`text-user-status-${u.id}`}>
+                      {u.active ? "Aktiv" : "Deaktivert"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-gray-400" data-testid={`text-user-lastlogin-${u.id}`}>
+                    {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Aldri"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center justify-end gap-1">
+                      {editingUser?.id === u.id ? (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => updateUser.mutate({ id: u.id, data: { displayName: editDisplayName, role: editRole } })}
+                            className="bg-green-600 hover:bg-green-700 text-white text-xs"
+                            data-testid={`button-save-user-${u.id}`}
+                          >
+                            <Save className="w-3 h-3" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setEditingUser(null)}
+                            className="border-gray-700 text-gray-300 text-xs"
+                            data-testid={`button-cancel-edit-${u.id}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          {changingPassword === u.id ? (
+                            <div className="flex items-center gap-1">
+                              <Input
+                                type="password"
+                                value={passwordValue}
+                                onChange={(e) => setPasswordValue(e.target.value)}
+                                placeholder="Nytt passord"
+                                className="bg-[#1C1C1C] border-gray-700 text-white w-32 h-8 text-xs"
+                                data-testid={`input-change-password-${u.id}`}
+                              />
+                              <Button
+                                size="sm"
+                                onClick={() => changePassword.mutate({ id: u.id, newPassword: passwordValue })}
+                                disabled={!passwordValue || passwordValue.length < 6}
+                                className="bg-green-600 hover:bg-green-700 text-white text-xs h-8"
+                                data-testid={`button-save-password-${u.id}`}
+                              >
+                                <Save className="w-3 h-3" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => { setChangingPassword(null); setPasswordValue(""); }}
+                                className="border-gray-700 text-gray-300 text-xs h-8"
+                              >
+                                <X className="w-3 h-3" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setEditingUser(u);
+                                  setEditDisplayName(u.displayName || "");
+                                  setEditRole(u.role);
+                                }}
+                                className="text-gray-400 hover:text-white"
+                                data-testid={`button-edit-user-${u.id}`}
+                              >
+                                <Edit className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setChangingPassword(u.id)}
+                                className="text-gray-400 hover:text-white"
+                                title="Endre passord"
+                                data-testid={`button-change-password-${u.id}`}
+                              >
+                                <Key className="w-4 h-4" />
+                              </Button>
+                              {u.role !== "superadmin" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => updateUser.mutate({ id: u.id, data: { active: !u.active } })}
+                                    className={u.active ? "text-yellow-400 hover:text-yellow-300" : "text-green-400 hover:text-green-300"}
+                                    title={u.active ? "Deaktiver" : "Aktiver"}
+                                    data-testid={`button-toggle-active-${u.id}`}
+                                  >
+                                    {u.active ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => { if (confirm(`Er du sikker på at du vil slette ${u.displayName || u.email}?`)) deleteUser.mutate(u.id); }}
+                                    className="text-red-400 hover:text-red-300"
+                                    data-testid={`button-delete-user-${u.id}`}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </motion.div>
   );
 }
