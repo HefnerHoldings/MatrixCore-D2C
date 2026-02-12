@@ -879,6 +879,57 @@ export const reviewHelpfulVotes = pgTable("review_helpful_votes", {
 
 export type ReviewHelpfulVote = typeof reviewHelpfulVotes.$inferSelect;
 
+// A/B Tests: Content variant testing for conversion optimization
+export const abTests = pgTable("ab_tests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  page: text("page").notNull(),
+  element: text("element").notNull(),
+  status: text("status").notNull().default("draft"),
+  variants: text("variants").notNull(),
+  trafficSplit: integer("traffic_split").default(50),
+  winnerVariant: text("winner_variant"),
+  startedAt: timestamp("started_at"),
+  endedAt: timestamp("ended_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ab_tests_status_idx").on(table.status),
+  index("ab_tests_page_idx").on(table.page),
+]);
+
+export const insertAbTestSchema = createInsertSchema(abTests).omit({
+  id: true,
+  createdAt: true,
+  startedAt: true,
+  endedAt: true,
+  winnerVariant: true,
+});
+
+export type InsertAbTest = z.infer<typeof insertAbTestSchema>;
+export type AbTest = typeof abTests.$inferSelect;
+
+// A/B Test Impressions: Track which variant each visitor sees
+export const abTestImpressions = pgTable("ab_test_impressions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  testId: varchar("test_id").references(() => abTests.id).notNull(),
+  visitorId: text("visitor_id").notNull(),
+  variant: text("variant").notNull(),
+  converted: boolean("converted").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ab_impressions_test_idx").on(table.testId),
+  index("ab_impressions_visitor_idx").on(table.visitorId),
+]);
+
+export const insertAbTestImpressionSchema = createInsertSchema(abTestImpressions).omit({
+  id: true,
+  createdAt: true,
+  converted: true,
+});
+
+export type InsertAbTestImpression = z.infer<typeof insertAbTestImpressionSchema>;
+export type AbTestImpression = typeof abTestImpressions.$inferSelect;
+
 // ============ DATABASE INDEXES ============
 // These SQL commands should be run to improve query performance:
 // CREATE INDEX idx_articles_status ON articles(status);

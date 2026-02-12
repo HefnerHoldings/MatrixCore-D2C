@@ -3,12 +3,12 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat, generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
-import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema } from "@shared/schema";
+import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema, abTests, abTestImpressions, insertAbTestSchema, pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin, requireSuperAdmin, seedSuperAdmin } from "./auth";
 import bcrypt from "bcryptjs";
 import { users } from "@shared/schema";
 import { db } from "./db";
-import { eq } from "drizzle-orm";
+import { eq, gte, and, sql, desc, count } from "drizzle-orm";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes, generateApiKey } from "./api-v1";
@@ -1293,6 +1293,434 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Order stats error:", error);
       res.status(500).json({ error: "Could not get order stats" });
+    }
+  });
+
+  // Daily Trends (admin only)
+  app.get("/api/analytics/daily-trends", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const pvByDate = await db
+        .select({
+          date: sql<string>`DATE(${pageViews.createdAt})`,
+          count: count(),
+        })
+        .from(pageViews)
+        .where(gte(pageViews.createdAt, startDate))
+        .groupBy(sql`DATE(${pageViews.createdAt})`)
+        .orderBy(sql`DATE(${pageViews.createdAt})`);
+
+      const sessByDate = await db
+        .select({
+          date: sql<string>`DATE(${sessions.firstSeen})`,
+          count: count(),
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`DATE(${sessions.firstSeen})`)
+        .orderBy(sql`DATE(${sessions.firstSeen})`);
+
+      const convByDate = await db
+        .select({
+          date: sql<string>`DATE(${conversions.createdAt})`,
+          count: count(),
+        })
+        .from(conversions)
+        .where(gte(conversions.createdAt, startDate))
+        .groupBy(sql`DATE(${conversions.createdAt})`)
+        .orderBy(sql`DATE(${conversions.createdAt})`);
+
+      const dateMap = new Map<string, { date: string; pageViews: number; sessions: number; conversions: number }>();
+
+      for (const row of pvByDate) {
+        const d = String(row.date);
+        if (!dateMap.has(d)) dateMap.set(d, { date: d, pageViews: 0, sessions: 0, conversions: 0 });
+        dateMap.get(d)!.pageViews = Number(row.count);
+      }
+      for (const row of sessByDate) {
+        const d = String(row.date);
+        if (!dateMap.has(d)) dateMap.set(d, { date: d, pageViews: 0, sessions: 0, conversions: 0 });
+        dateMap.get(d)!.sessions = Number(row.count);
+      }
+      for (const row of convByDate) {
+        const d = String(row.date);
+        if (!dateMap.has(d)) dateMap.set(d, { date: d, pageViews: 0, sessions: 0, conversions: 0 });
+        dateMap.get(d)!.conversions = Number(row.count);
+      }
+
+      const result = Array.from(dateMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+      res.json(result);
+    } catch (error) {
+      console.error("Daily trends error:", error);
+      res.status(500).json({ error: "Kunne ikke hente daglige trender" });
+    }
+  });
+
+  // Pages by Conversion Rate (admin only)
+  app.get("/api/analytics/pages-by-conversion", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const pagesData = await db
+        .select({
+          url: pageViews.url,
+          views: count(),
+        })
+        .from(pageViews)
+        .where(gte(pageViews.createdAt, startDate))
+        .groupBy(pageViews.url)
+        .orderBy(desc(count()));
+
+      const conversionsByVisitor = await db
+        .select({
+          visitorId: conversions.visitorId,
+        })
+        .from(conversions)
+        .where(gte(conversions.createdAt, startDate));
+
+      const convertedVisitors = new Set(conversionsByVisitor.map(c => c.visitorId));
+
+      const pageViewsWithVisitors = await db
+        .select({
+          url: pageViews.url,
+          visitorId: pageViews.visitorId,
+        })
+        .from(pageViews)
+        .where(gte(pageViews.createdAt, startDate));
+
+      const pageConversions = new Map<string, Set<string>>();
+      for (const pv of pageViewsWithVisitors) {
+        if (convertedVisitors.has(pv.visitorId)) {
+          if (!pageConversions.has(pv.url)) pageConversions.set(pv.url, new Set());
+          pageConversions.get(pv.url)!.add(pv.visitorId);
+        }
+      }
+
+      const result = pagesData.map(p => {
+        const convCount = pageConversions.get(p.url)?.size || 0;
+        const views = Number(p.views);
+        return {
+          url: p.url,
+          views,
+          conversions: convCount,
+          conversionRate: views > 0 ? Math.round((convCount / views) * 10000) / 100 : 0,
+        };
+      }).sort((a, b) => b.conversionRate - a.conversionRate);
+
+      res.json(result);
+    } catch (error) {
+      console.error("Pages by conversion error:", error);
+      res.status(500).json({ error: "Kunne ikke hente sider etter konvertering" });
+    }
+  });
+
+  // Sources by Conversion Rate (admin only)
+  app.get("/api/analytics/sources-by-conversion", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const sourcesData = await db
+        .select({
+          source: sql<string>`COALESCE(${sessions.utmSource}, 'direct')`,
+          sessionCount: count(),
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`COALESCE(${sessions.utmSource}, 'direct')`)
+        .orderBy(desc(count()));
+
+      const conversionData = await db
+        .select({
+          source: sql<string>`COALESCE(${conversions.utmSource}, 'direct')`,
+          conversionCount: count(),
+          revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
+        })
+        .from(conversions)
+        .where(gte(conversions.createdAt, startDate))
+        .groupBy(sql`COALESCE(${conversions.utmSource}, 'direct')`);
+
+      const convMap = new Map(conversionData.map(c => [c.source, { count: Number(c.conversionCount), revenue: Number(c.revenue) }]));
+
+      const result = sourcesData.map(s => {
+        const conv = convMap.get(s.source) || { count: 0, revenue: 0 };
+        const sessCount = Number(s.sessionCount);
+        return {
+          source: s.source,
+          sessions: sessCount,
+          conversions: conv.count,
+          conversionRate: sessCount > 0 ? Math.round((conv.count / sessCount) * 10000) / 100 : 0,
+          revenue: conv.revenue,
+        };
+      }).sort((a, b) => b.conversionRate - a.conversionRate);
+
+      res.json(result);
+    } catch (error) {
+      console.error("Sources by conversion error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kilder etter konvertering" });
+    }
+  });
+
+  // Customer Journey for an Order (admin only)
+  app.get("/api/orders/:id/journey", requireAdmin, async (req, res) => {
+    try {
+      const order = await storage.getOrderById(req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: "Ordre ikke funnet" });
+      }
+
+      let customerPageViews: any[] = [];
+      let customerFunnelEvents: any[] = [];
+      let session = null;
+      let timeToConvert: number | null = null;
+
+      if (order.visitorId) {
+        customerPageViews = await db
+          .select()
+          .from(pageViews)
+          .where(eq(pageViews.visitorId, order.visitorId))
+          .orderBy(pageViews.createdAt);
+
+        customerFunnelEvents = await db
+          .select()
+          .from(funnelEvents)
+          .where(eq(funnelEvents.visitorId, order.visitorId))
+          .orderBy(funnelEvents.createdAt);
+
+        if (order.sessionId) {
+          session = await storage.getSession(order.sessionId);
+        } else {
+          session = await storage.getSessionByVisitorId(order.visitorId);
+        }
+
+        if (customerPageViews.length > 0) {
+          const firstPageView = customerPageViews[0];
+          timeToConvert = order.createdAt.getTime() - firstPageView.createdAt.getTime();
+        }
+      }
+
+      res.json({
+        order,
+        pageViews: customerPageViews,
+        funnelEvents: customerFunnelEvents,
+        session: session || null,
+        timeToConvert,
+      });
+    } catch (error) {
+      console.error("Customer journey error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kundereise" });
+    }
+  });
+
+  // A/B Test CRUD (admin only)
+  app.get("/api/admin/ab-tests", requireAdmin, async (req, res) => {
+    try {
+      const tests = await db.select().from(abTests).orderBy(desc(abTests.createdAt));
+      res.json(tests);
+    } catch (error) {
+      console.error("List AB tests error:", error);
+      res.status(500).json({ error: "Kunne ikke hente A/B-tester" });
+    }
+  });
+
+  app.post("/api/admin/ab-tests", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAbTestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const [test] = await db.insert(abTests).values(parsed.data).returning();
+      res.status(201).json(test);
+    } catch (error) {
+      console.error("Create AB test error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette A/B-test" });
+    }
+  });
+
+  app.put("/api/admin/ab-tests/:id/status", requireAdmin, async (req, res) => {
+    try {
+      const { status } = req.body;
+      const validStatuses = ["draft", "running", "paused", "completed"];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: "Ugyldig status. Tillatte verdier: draft, running, paused, completed" });
+      }
+
+      const updates: Record<string, any> = { status };
+      if (status === "running") {
+        updates.startedAt = new Date();
+      }
+      if (status === "completed") {
+        updates.endedAt = new Date();
+      }
+
+      const [updated] = await db.update(abTests).set(updates).where(eq(abTests.id, req.params.id)).returning();
+      if (!updated) {
+        return res.status(404).json({ error: "A/B-test ikke funnet" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Update AB test status error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere A/B-test status" });
+    }
+  });
+
+  app.put("/api/admin/ab-tests/:id/winner", requireAdmin, async (req, res) => {
+    try {
+      const { winnerVariant } = req.body;
+      if (!winnerVariant) {
+        return res.status(400).json({ error: "winnerVariant er påkrevd" });
+      }
+      const [updated] = await db.update(abTests).set({ winnerVariant }).where(eq(abTests.id, req.params.id)).returning();
+      if (!updated) {
+        return res.status(404).json({ error: "A/B-test ikke funnet" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Set AB test winner error:", error);
+      res.status(500).json({ error: "Kunne ikke sette vinner for A/B-test" });
+    }
+  });
+
+  app.delete("/api/admin/ab-tests/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(abTestImpressions).where(eq(abTestImpressions.testId, req.params.id));
+      const [deleted] = await db.delete(abTests).where(eq(abTests.id, req.params.id)).returning();
+      if (!deleted) {
+        return res.status(404).json({ error: "A/B-test ikke funnet" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      console.error("Delete AB test error:", error);
+      res.status(500).json({ error: "Kunne ikke slette A/B-test" });
+    }
+  });
+
+  // A/B Test Stats (admin only)
+  app.get("/api/admin/ab-tests/:id/stats", requireAdmin, async (req, res) => {
+    try {
+      const testId = req.params.id;
+      const [test] = await db.select().from(abTests).where(eq(abTests.id, testId));
+      if (!test) {
+        return res.status(404).json({ error: "A/B-test ikke funnet" });
+      }
+
+      const stats = await db
+        .select({
+          variant: abTestImpressions.variant,
+          impressions: count(),
+          conversions: sql<number>`SUM(CASE WHEN ${abTestImpressions.converted} = true THEN 1 ELSE 0 END)`,
+        })
+        .from(abTestImpressions)
+        .where(eq(abTestImpressions.testId, testId))
+        .groupBy(abTestImpressions.variant);
+
+      const result = stats.map(s => ({
+        variant: s.variant,
+        impressions: Number(s.impressions),
+        conversions: Number(s.conversions),
+        conversionRate: Number(s.impressions) > 0 ? Math.round((Number(s.conversions) / Number(s.impressions)) * 10000) / 100 : 0,
+      }));
+
+      res.json({ test, variants: result });
+    } catch (error) {
+      console.error("AB test stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente A/B-test statistikk" });
+    }
+  });
+
+  // A/B Test Public Endpoints (no auth)
+  app.get("/api/ab-test/active", async (req, res) => {
+    try {
+      const page = req.query.page as string;
+      if (!page) {
+        return res.status(400).json({ error: "page parameter er påkrevd" });
+      }
+
+      const [test] = await db
+        .select()
+        .from(abTests)
+        .where(and(eq(abTests.page, page), eq(abTests.status, "running")))
+        .limit(1);
+
+      if (!test) {
+        return res.json(null);
+      }
+
+      let variants: string[];
+      try {
+        variants = JSON.parse(test.variants);
+      } catch {
+        variants = [test.variants];
+      }
+
+      const trafficSplit = test.trafficSplit || 50;
+      const assignedVariant = Math.random() * 100 < trafficSplit ? variants[0] : variants[variants.length - 1];
+
+      res.json({
+        testId: test.id,
+        name: test.name,
+        element: test.element,
+        variant: assignedVariant,
+        variants,
+      });
+    } catch (error) {
+      console.error("Active AB test error:", error);
+      res.status(500).json({ error: "Kunne ikke hente aktiv A/B-test" });
+    }
+  });
+
+  app.post("/api/ab-test/impression", async (req, res) => {
+    try {
+      const { testId, visitorId, variant } = req.body;
+      if (!testId || !visitorId || !variant) {
+        return res.status(400).json({ error: "testId, visitorId og variant er påkrevd" });
+      }
+
+      const [existing] = await db
+        .select()
+        .from(abTestImpressions)
+        .where(and(eq(abTestImpressions.testId, testId), eq(abTestImpressions.visitorId, visitorId)))
+        .limit(1);
+
+      if (existing) {
+        return res.json({ success: true, impressionId: existing.id, existing: true });
+      }
+
+      const [impression] = await db.insert(abTestImpressions).values({ testId, visitorId, variant }).returning();
+      res.json({ success: true, impressionId: impression.id });
+    } catch (error) {
+      console.error("AB test impression error:", error);
+      res.status(500).json({ error: "Kunne ikke registrere visning" });
+    }
+  });
+
+  app.post("/api/ab-test/convert", async (req, res) => {
+    try {
+      const { testId, visitorId } = req.body;
+      if (!testId || !visitorId) {
+        return res.status(400).json({ error: "testId og visitorId er påkrevd" });
+      }
+
+      const [updated] = await db
+        .update(abTestImpressions)
+        .set({ converted: true })
+        .where(and(eq(abTestImpressions.testId, testId), eq(abTestImpressions.visitorId, visitorId)))
+        .returning();
+
+      if (!updated) {
+        return res.status(404).json({ error: "Ingen visning funnet for denne besøkende" });
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("AB test convert error:", error);
+      res.status(500).json({ error: "Kunne ikke registrere konvertering" });
     }
   });
 
