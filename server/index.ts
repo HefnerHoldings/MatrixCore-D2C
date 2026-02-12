@@ -3,11 +3,12 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import compression from "compression";
-import { cacheHeaders, securityHeaders } from "./compression";
+import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
 
 const app = express();
 const httpServer = createServer(app);
 
+app.use(devNoCacheMiddleware());
 app.use(securityHeaders());
 app.use(cacheHeaders());
 app.use(compression({
