@@ -2,6 +2,10 @@ import { Request, Response, NextFunction } from "express";
 
 export function cacheHeaders() {
   return (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.NODE_ENV !== "production") {
+      return next();
+    }
+
     const url = req.url;
 
     if (url.match(/\.(js|css|woff2?|ttf|eot|otf)$/)) {
@@ -26,6 +30,17 @@ export function securityHeaders() {
     res.set("X-Frame-Options", "SAMEORIGIN");
     res.set("X-XSS-Protection", "1; mode=block");
     res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  };
+}
+
+export function devNoCacheMiddleware() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.NODE_ENV !== "production") {
+      delete req.headers["if-none-match"];
+      delete req.headers["if-modified-since"];
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    }
     next();
   };
 }
