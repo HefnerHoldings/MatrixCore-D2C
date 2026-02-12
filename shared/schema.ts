@@ -501,6 +501,62 @@ export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({
 export type InsertScheduleRun = z.infer<typeof insertScheduleRunSchema>;
 export type ScheduleRun = typeof scheduleRuns.$inferSelect;
 
+// Content Proposals: AI-generated topic suggestions with approval pipeline
+export const contentProposals = pgTable("content_proposals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  title: text("title").notNull(),
+  reasoning: text("reasoning").notNull(),
+  introPreview: text("intro_preview").notNull(),
+  status: text("status").notNull().default("suggested"),
+  outline: text("outline"),
+  generatedContent: text("generated_content"),
+  articleId: varchar("article_id").references(() => articles.id),
+  categoryId: varchar("category_id").references(() => categories.id),
+  targetAudience: text("target_audience"),
+  tone: text("tone"),
+  articleLength: text("article_length").default("medium"),
+  scheduledDate: timestamp("scheduled_date"),
+  internalLinks: text("internal_links"),
+  externalLinks: text("external_links"),
+  faqItems: text("faq_items"),
+  structuredDataJson: text("structured_data_json"),
+  featuredImageUrl: text("featured_image_url"),
+  reviewedBy: varchar("reviewed_by").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("proposals_status_idx").on(table.status),
+  index("proposals_scheduled_idx").on(table.scheduledDate),
+]);
+
+export const insertContentProposalSchema = createInsertSchema(contentProposals).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  reviewedAt: true,
+});
+
+export type InsertContentProposal = z.infer<typeof insertContentProposalSchema>;
+export type ContentProposal = typeof contentProposals.$inferSelect;
+
+// Pipeline Settings: Configuration for automatic content production
+export const pipelineSettings = pgTable("pipeline_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articlesPerWeek: integer("articles_per_week").default(3),
+  focusKeywords: text("focus_keywords"),
+  focusTopics: text("focus_topics"),
+  defaultTone: text("default_tone").default("informativ"),
+  defaultAudience: text("default_audience").default("Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet"),
+  defaultLength: text("default_length").default("medium"),
+  autoGenerateProposals: boolean("auto_generate_proposals").default(true),
+  lastProposalGeneratedAt: timestamp("last_proposal_generated_at"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type PipelineSettings = typeof pipelineSettings.$inferSelect;
+
 // Article Versions: Track article revision history
 export const articleVersions = pgTable("article_versions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
