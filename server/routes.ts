@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "./anthropic";
+import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat, generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin, requireSuperAdmin, seedSuperAdmin } from "./auth";
@@ -2645,6 +2645,268 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.send(robots);
     } catch (error) {
       res.status(500).send('Error generating robots.txt');
+    }
+  });
+
+  // ============ CONTENT PIPELINE ============
+
+  app.get("/api/admin/pipeline/proposals", requireAdmin, async (req, res) => {
+    try {
+      const status = req.query.status as string | undefined;
+      const proposals = await storage.getContentProposals({ status });
+      res.json(proposals);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      res.json(proposal);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/generate-proposals", requireAdmin, async (req, res) => {
+    try {
+      const { count } = req.body;
+      const settings = await storage.getPipelineSettings();
+      const focusKeywords = settings?.focusKeywords ? settings.focusKeywords.split(",").map(k => k.trim()) : [];
+      const focusTopics = settings?.focusTopics ? settings.focusTopics.split(",").map(t => t.trim()) : [];
+      const existingArticles = await storage.getArticles({ limit: 50 });
+      const existingTitles = existingArticles.map(a => a.title);
+
+      const proposals = await generateTopicProposals(focusKeywords, focusTopics, existingTitles, count || 5);
+
+      const categories = await storage.getCategories();
+      const saved = [];
+      for (const p of proposals) {
+        const matchedCategory = categories.find(c =>
+          c.name.toLowerCase().includes(p.suggestedCategory.toLowerCase()) ||
+          p.suggestedCategory.toLowerCase().includes(c.name.toLowerCase())
+        );
+        const created = await storage.createContentProposal({
+          keyword: p.keyword,
+          title: p.title,
+          reasoning: p.reasoning,
+          introPreview: p.introPreview,
+          status: "suggested",
+          categoryId: matchedCategory?.id || null,
+          targetAudience: settings?.defaultAudience || null,
+          tone: settings?.defaultTone || null,
+          articleLength: settings?.defaultLength || "medium",
+        });
+        saved.push(created);
+      }
+
+      if (settings) {
+        await storage.upsertPipelineSettings({ lastProposalGeneratedAt: new Date() });
+      }
+
+      res.json(saved);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "suggested") return res.status(400).json({ error: "Kan kun godkjenne forslag med status 'foreslått'" });
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "approved",
+        reviewedAt: new Date(),
+        ...(req.body.scheduledDate && { scheduledDate: new Date(req.body.scheduledDate) }),
+        ...(req.body.categoryId && { categoryId: req.body.categoryId }),
+      });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/generate-outline", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "approved") return res.status(400).json({ error: "Kan kun generere struktur for godkjente forslag" });
+
+      const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
+      const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+
+      const outline = await generateArticleOutline(
+        proposal.keyword,
+        proposal.title,
+        articleList,
+        proposal.targetAudience || undefined,
+        proposal.tone || undefined
+      );
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "structured",
+        outline: JSON.stringify(outline),
+        internalLinks: JSON.stringify(outline.internalLinkSuggestions),
+        externalLinks: JSON.stringify(outline.externalLinkSuggestions),
+        faqItems: JSON.stringify(outline.faqItems),
+      });
+      res.json({ proposal: updated, outline });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/generate-article", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "structured") return res.status(400).json({ error: "Kan kun skrive artikkel for strukturerte forslag" });
+      if (!proposal.outline) return res.status(400).json({ error: "Struktur mangler - generer struktur først" });
+
+      const outline = JSON.parse(proposal.outline);
+
+      const article = await generateFullArticleFromOutline(
+        proposal.keyword,
+        proposal.title,
+        outline,
+        (proposal.articleLength as "short" | "medium" | "long") || "medium",
+        proposal.targetAudience || undefined,
+        proposal.tone || undefined
+      );
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "written",
+        generatedContent: JSON.stringify(article),
+        title: article.title,
+        faqItems: JSON.stringify(article.faqSchema),
+        internalLinks: JSON.stringify(article.internalLinks),
+        externalLinks: JSON.stringify(article.externalLinks),
+      });
+      res.json({ proposal: updated, article });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/publish", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "written") return res.status(400).json({ error: "Kan kun publisere skrevne artikler" });
+      if (proposal.articleId) return res.status(400).json({ error: "Artikkelen er allerede publisert" });
+      if (!proposal.generatedContent) return res.status(400).json({ error: "Artikkel ikke generert ennå" });
+
+      const generated = JSON.parse(proposal.generatedContent);
+      const { asDraft } = req.body;
+
+      const newArticle = await storage.createArticle({
+        title: generated.title || proposal.title,
+        slug: generated.slug,
+        content: generated.content,
+        excerpt: generated.excerpt,
+        metaTitle: generated.metaTitle,
+        metaDescription: generated.metaDescription,
+        keywords: generated.keywords,
+        status: asDraft ? "draft" : "published",
+        categoryId: proposal.categoryId,
+        publishedAt: asDraft ? null : new Date(),
+        authorId: null,
+      });
+
+      if (generated.faqSchema && generated.faqSchema.length > 0) {
+        try {
+          await storage.createStructuredData({
+            pageType: "article",
+            pagePath: `/${generated.slug}`,
+            schemaType: "FAQPage",
+            jsonLd: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: generated.faqSchema.map((f: any) => ({
+                "@type": "Question",
+                name: f.question,
+                acceptedAnswer: { "@type": "Answer", text: f.answer }
+              }))
+            }),
+            isActive: true,
+          });
+        } catch {}
+      }
+
+      await storage.updateContentProposal(req.params.id, {
+        status: "published",
+        articleId: newArticle.id,
+      });
+
+      res.json({ article: newArticle });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      await storage.updateContentProposal(req.params.id, { status: "rejected" });
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteContentProposal(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.put("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      const updated = await storage.updateContentProposal(req.params.id, req.body);
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/pipeline/settings", requireAdmin, async (req, res) => {
+    try {
+      let settings = await storage.getPipelineSettings();
+      if (!settings) {
+        settings = await storage.upsertPipelineSettings({});
+      }
+      res.json(settings);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.put("/api/admin/pipeline/settings", requireAdmin, async (req, res) => {
+    try {
+      const settings = await storage.upsertPipelineSettings(req.body);
+      res.json(settings);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/pipeline/calendar", requireAdmin, async (req, res) => {
+    try {
+      const { start, end } = req.query;
+      if (!start || !end) return res.status(400).json({ error: "start og end påkrevd" });
+      const proposals = await storage.getContentProposalsByDateRange(
+        new Date(start as string),
+        new Date(end as string)
+      );
+      res.json(proposals);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 
