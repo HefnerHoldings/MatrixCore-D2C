@@ -338,11 +338,32 @@ export function RichTextEditor({
             prose-ul:my-6 prose-li:my-2
             prose-blockquote:border-l-[#D4AF37] prose-blockquote:text-stone-600 prose-blockquote:italic
             prose-img:rounded-xl prose-img:shadow-lg"
+          style={{ color: '#44403c' }}
         />
         <style>{`
           .ProseMirror {
             outline: none;
             min-height: 200px;
+            color: #44403c;
+          }
+          .ProseMirror p {
+            color: #44403c;
+          }
+          .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
+            color: #1C1C1C;
+            font-family: 'Playfair Display', serif;
+          }
+          .ProseMirror h2, .ProseMirror h3 {
+            color: #B8860B;
+          }
+          .ProseMirror blockquote {
+            color: #57534e;
+          }
+          .ProseMirror strong {
+            color: #1C1C1C;
+          }
+          .ProseMirror li {
+            color: #44403c;
           }
           .ProseMirror p.is-editor-empty:first-child::before {
             content: attr(data-placeholder);
@@ -517,12 +538,23 @@ export function RichTextEditor({
       <EditorContent 
         editor={editor} 
         className="prose prose-stone max-w-none p-4 min-h-[300px] focus:outline-none"
+        style={{ color: '#44403c' }}
       />
 
       <style>{`
         .ProseMirror {
           min-height: 300px;
           outline: none;
+          color: #44403c;
+        }
+        .ProseMirror p {
+          color: #44403c;
+        }
+        .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
+          color: #1C1C1C;
+        }
+        .ProseMirror strong {
+          color: #1C1C1C;
         }
         .ProseMirror p.is-editor-empty:first-child::before {
           content: attr(data-placeholder);

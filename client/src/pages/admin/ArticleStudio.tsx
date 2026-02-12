@@ -816,7 +816,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-3xl mx-auto py-8 px-6">
               <article className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
-                <div className="p-8 sm:p-12">
+                <div className="p-8 sm:p-12 text-[#1C1C1C]" style={{ color: '#1C1C1C' }}>
                   {/* Category Badge */}
                   <div className="mb-6">
                     {categoryId ? (
