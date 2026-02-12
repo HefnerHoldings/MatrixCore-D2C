@@ -11,6 +11,8 @@ export function setupAuth(app: any) {
     console.warn("WARNING: SESSION_SECRET not set. Using a random secret. Sessions will be invalidated on restart.");
   }
   
+  app.set("trust proxy", 1);
+  
   const MemoryStoreSession = MemoryStore(session);
   
   app.use(session({
@@ -23,6 +25,7 @@ export function setupAuth(app: any) {
     cookie: {
       secure: process.env.NODE_ENV === "production",
       httpOnly: true,
+      sameSite: "lax",
       maxAge: 24 * 60 * 60 * 1000
     }
   }));
