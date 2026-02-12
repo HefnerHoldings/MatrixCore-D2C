@@ -4,7 +4,11 @@ import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema } from "@shared/schema";
-import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin } from "./auth";
+import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin, requireSuperAdmin, seedSuperAdmin } from "./auth";
+import bcrypt from "bcryptjs";
+import { users } from "@shared/schema";
+import { db } from "./db";
+import { eq } from "drizzle-orm";
 import { lookupCustomerByPhone, createSubscriptionOrder, type OrderData } from "./woocommerce";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes, generateApiKey } from "./api-v1";
@@ -30,6 +34,8 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   setupAuth(app);
+  
+  await seedSuperAdmin();
   
   // Register object storage routes for file uploads
   registerObjectStorageRoutes(app);
@@ -65,6 +71,135 @@ export async function registerRoutes(
   app.post("/api/admin/login", loginLimiter, adminLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
+
+  // User management (superadmin only)
+  app.get("/api/admin/users", requireAdmin, async (req, res) => {
+    try {
+      const allUsers = await db.select({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+        lastLoginAt: users.lastLoginAt,
+        createdAt: users.createdAt,
+      }).from(users).orderBy(users.createdAt);
+      res.json(allUsers);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente brukere" });
+    }
+  });
+
+  app.post("/api/admin/users", requireSuperAdmin, async (req, res) => {
+    try {
+      const { email, password, displayName, role } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ error: "E-post og passord er påkrevd" });
+      }
+      if (role === "superadmin") {
+        return res.status(403).json({ error: "Kan ikke opprette superadmin" });
+      }
+      const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      if (existing.length > 0) {
+        return res.status(409).json({ error: "E-postadressen er allerede i bruk" });
+      }
+      const hashedPassword = await bcrypt.hash(password, 12);
+      const [newUser] = await db.insert(users).values({
+        username: email,
+        email,
+        password: hashedPassword,
+        role: role || "admin",
+        displayName: displayName || email.split("@")[0],
+        active: true,
+      }).returning({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+        createdAt: users.createdAt,
+      });
+      res.json(newUser);
+    } catch (error) {
+      console.error("Create user error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette bruker" });
+    }
+  });
+
+  app.put("/api/admin/users/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { displayName, role, active, password } = req.body;
+      const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Bruker ikke funnet" });
+      }
+      if (targetUser.role === "superadmin" && req.session.userId !== targetUser.id) {
+        return res.status(403).json({ error: "Kan ikke redigere annen superadmin" });
+      }
+      const updates: Record<string, any> = {};
+      if (displayName !== undefined) updates.displayName = displayName;
+      if (role !== undefined && role !== "superadmin") updates.role = role;
+      if (active !== undefined) updates.active = active;
+      if (password) updates.password = await bcrypt.hash(password, 12);
+
+      const [updated] = await db.update(users).set(updates).where(eq(users.id, id)).returning({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+      });
+      res.json(updated);
+    } catch (error) {
+      console.error("Update user error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere bruker" });
+    }
+  });
+
+  app.delete("/api/admin/users/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Bruker ikke funnet" });
+      }
+      if (targetUser.role === "superadmin") {
+        return res.status(403).json({ error: "Kan ikke slette superadmin" });
+      }
+      await db.delete(users).where(eq(users.id, id));
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette bruker" });
+    }
+  });
+
+  app.put("/api/admin/users/:id/password", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { currentPassword, newPassword } = req.body;
+      if (req.session.userId !== id && req.session.role !== "superadmin") {
+        return res.status(403).json({ error: "Du kan kun endre ditt eget passord" });
+      }
+      if (!newPassword || newPassword.length < 6) {
+        return res.status(400).json({ error: "Passord m\u00e5 v\u00e6re minst 6 tegn" });
+      }
+      if (req.session.userId === id) {
+        const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+        if (!user) return res.status(404).json({ error: "Bruker ikke funnet" });
+        if (currentPassword) {
+          const valid = await bcrypt.compare(currentPassword, user.password);
+          if (!valid) return res.status(401).json({ error: "N\u00e5v\u00e6rende passord er feil" });
+        }
+      }
+      const hashedPassword = await bcrypt.hash(newPassword, 12);
+      await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke endre passord" });
+    }
+  });
 
   app.get("/api/categories", async (req, res) => {
     try {

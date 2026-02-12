@@ -1,10 +1,20 @@
 import { Request, Response, NextFunction } from "express";
 import session from "express-session";
 import MemoryStore from "memorystore";
+import bcrypt from "bcryptjs";
+import { db } from "./db";
+import { users } from "@shared/schema";
+import { eq, and } from "drizzle-orm";
 
-const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const SESSION_SECRET = process.env.SESSION_SECRET;
+
+declare module "express-session" {
+  interface SessionData {
+    userId: string;
+    isAdmin: boolean;
+    role: string;
+  }
+}
 
 export function setupAuth(app: any) {
   if (!SESSION_SECRET) {
@@ -31,22 +41,75 @@ export function setupAuth(app: any) {
   }));
 }
 
-export function adminLogin(req: Request, res: Response) {
+export async function seedSuperAdmin() {
+  const adminEmail = process.env.ADMIN_USERNAME || "andre@hefnerholdings.com";
+  const adminPassword = process.env.ADMIN_PASSWORD || "royaltan2025";
+  
+  try {
+    const existing = await db.select().from(users).where(eq(users.email, adminEmail)).limit(1);
+    
+    if (existing.length === 0) {
+      const hashedPassword = await bcrypt.hash(adminPassword, 12);
+      await db.insert(users).values({
+        username: adminEmail,
+        email: adminEmail,
+        password: hashedPassword,
+        role: "superadmin",
+        displayName: "Super Admin",
+        active: true,
+      });
+      console.log(`[Auth] Superadmin created: ${adminEmail}`);
+    } else {
+      if (existing[0].role !== "superadmin") {
+        await db.update(users).set({ role: "superadmin" }).where(eq(users.id, existing[0].id));
+        console.log(`[Auth] Updated existing user to superadmin: ${adminEmail}`);
+      }
+    }
+  } catch (error) {
+    console.error("[Auth] Error seeding superadmin:", error);
+  }
+}
+
+export async function adminLogin(req: Request, res: Response) {
   const { username, password } = req.body;
   
-  const adminUser = process.env.ADMIN_USERNAME;
-  const adminPass = process.env.ADMIN_PASSWORD;
-  
-  if (!adminUser || !adminPass) {
-    return res.status(503).json({ error: "Admin-innlogging er ikke konfigurert" });
+  if (!username || !password) {
+    return res.status(400).json({ error: "Brukernavn og passord er påkrevd" });
   }
   
-  if (username === adminUser && password === adminPass) {
-    (req.session as any).isAdmin = true;
-    return res.json({ success: true });
+  try {
+    const [user] = await db.select().from(users).where(
+      and(
+        eq(users.email, username),
+        eq(users.active, true)
+      )
+    ).limit(1);
+    
+    if (!user) {
+      return res.status(401).json({ error: "Feil brukernavn eller passord" });
+    }
+    
+    const passwordValid = await bcrypt.compare(password, user.password);
+    
+    if (!passwordValid) {
+      return res.status(401).json({ error: "Feil brukernavn eller passord" });
+    }
+    
+    req.session.userId = user.id;
+    req.session.isAdmin = true;
+    req.session.role = user.role;
+    
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+    
+    return res.json({ 
+      success: true, 
+      role: user.role,
+      displayName: user.displayName || user.email
+    });
+  } catch (error) {
+    console.error("[Auth] Login error:", error);
+    return res.status(500).json({ error: "Innloggingsfeil" });
   }
-  
-  return res.status(401).json({ error: "Feil brukernavn eller passord" });
 }
 
 export function adminLogout(req: Request, res: Response) {
@@ -59,13 +122,24 @@ export function adminLogout(req: Request, res: Response) {
 }
 
 export function checkAdminSession(req: Request, res: Response) {
-  const isAdmin = (req.session as any).isAdmin === true;
-  res.json({ isAdmin });
+  const isAdmin = req.session.isAdmin === true;
+  res.json({ 
+    isAdmin, 
+    role: req.session.role || null,
+    userId: req.session.userId || null
+  });
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  if ((req.session as any).isAdmin === true) {
+  if (req.session.isAdmin === true) {
     return next();
   }
   return res.status(401).json({ error: "Ikke autorisert" });
+}
+
+export function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+  if (req.session.isAdmin === true && req.session.role === "superadmin") {
+    return next();
+  }
+  return res.status(403).json({ error: "Kun superadmin har tilgang" });
 }
