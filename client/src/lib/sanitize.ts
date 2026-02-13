@@ -14,7 +14,7 @@ const ALLOWED_TAGS = [
 const ALLOWED_ATTR = [
   'href', 'target', 'rel', 'title', 'alt',
   'src', 'width', 'height', 'loading', 'decoding',
-  'class', 'id',
+  'id',
   'controls', 'autoplay', 'muted', 'loop', 'poster',
   'type', 'frameborder', 'allowfullscreen', 'allow',
   'colspan', 'rowspan',
@@ -28,6 +28,6 @@ export function sanitizeHtml(dirty: string): string {
     ADD_TAGS: ['iframe'],
     ADD_ATTR: ['target', 'allowfullscreen', 'frameborder', 'allow'],
     FORBID_TAGS: ['script', 'style', 'form', 'input', 'button', 'textarea', 'select'],
-    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'class', 'style'],
   });
 }
