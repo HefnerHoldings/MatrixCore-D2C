@@ -1036,28 +1036,34 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Analytics - Track page views (public, no auth required)
   app.post("/api/analytics/pageview", async (req, res) => {
     try {
-      const { url, title, referrer, visitorId, sessionId } = req.body;
+      const { url, title, referrer, visitorId, sessionId,
+              utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
+              gclid, fbclid, device, browser } = req.body;
       
       if (!url || !visitorId) {
         return res.status(400).json({ error: "URL and visitorId are required" });
       }
 
-      // Get or create session
       let session = await storage.getSession(sessionId);
       if (!session) {
-        // Parse UTM parameters from URL or referrer
-        const urlObj = new URL(url, "https://betakaroten.plus");
         session = await storage.createSession({
           visitorId,
           referrer: referrer || null,
-          utmSource: urlObj.searchParams.get("utm_source") || null,
-          utmMedium: urlObj.searchParams.get("utm_medium") || null,
-          utmCampaign: urlObj.searchParams.get("utm_campaign") || null,
-          utmContent: urlObj.searchParams.get("utm_content") || null,
-          utmTerm: urlObj.searchParams.get("utm_term") || null,
+          utmSource: utmSource || null,
+          utmMedium: utmMedium || null,
+          utmCampaign: utmCampaign || null,
+          utmContent: utmContent || null,
+          utmTerm: utmTerm || null,
           landingPage: url,
+          device: device || null,
+          browser: browser || null,
         });
       } else {
+        if (!session.utmSource && utmSource) {
+          await storage.updateSessionAttribution(session.id, {
+            utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
+          });
+        }
         await storage.updateSessionLastSeen(session.id);
       }
 
@@ -1464,6 +1470,312 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Sources by conversion error:", error);
       res.status(500).json({ error: "Kunne ikke hente kilder etter konvertering" });
+    }
+  });
+
+  app.get("/api/analytics/purchase-journeys", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 90;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const purchaseConversions = await db
+        .select({
+          sessionId: conversions.sessionId,
+          visitorId: conversions.visitorId,
+          value: conversions.value,
+          conversionTime: conversions.createdAt,
+        })
+        .from(conversions)
+        .where(and(
+          gte(conversions.createdAt, startDate),
+          sql`${conversions.value} > 0`
+        ));
+
+      const journeys: Array<{
+        visitorId: string;
+        sessionId: string | null;
+        value: number;
+        pages: string[];
+        pageCount: number;
+        source: string;
+        landingPage: string;
+        timeToConvert: number | null;
+        lastPageBeforeCheckout: string | null;
+      }> = [];
+
+      for (const conv of purchaseConversions) {
+        const vid = conv.visitorId;
+        if (!vid) continue;
+
+        const pvs = await db
+          .select({ url: pageViews.url, createdAt: pageViews.createdAt })
+          .from(pageViews)
+          .where(and(
+            eq(pageViews.visitorId, vid),
+            sql`${pageViews.createdAt} <= ${conv.conversionTime}`
+          ))
+          .orderBy(pageViews.createdAt);
+
+        const sess = conv.sessionId ? await db
+          .select({ utmSource: sessions.utmSource, referrer: sessions.referrer, landingPage: sessions.landingPage, firstSeen: sessions.firstSeen })
+          .from(sessions)
+          .where(eq(sessions.id, conv.sessionId))
+          .limit(1) : [];
+
+        const session = sess[0];
+        const pages = pvs.map(p => p.url);
+        const dedupedPages = pages.filter((p, i) => i === 0 || p !== pages[i - 1]);
+
+        const checkoutIdx = dedupedPages.lastIndexOf("/bestill");
+        const lastBeforeCheckout = checkoutIdx > 0 ? dedupedPages[checkoutIdx - 1] : null;
+
+        let timeToConvert: number | null = null;
+        if (session?.firstSeen && conv.conversionTime) {
+          timeToConvert = Math.round((new Date(conv.conversionTime).getTime() - new Date(session.firstSeen).getTime()) / 1000);
+        }
+
+        journeys.push({
+          visitorId: vid,
+          sessionId: conv.sessionId,
+          value: Number(conv.value) || 0,
+          pages: dedupedPages,
+          pageCount: dedupedPages.length,
+          source: session?.utmSource || (session?.referrer ? "referral" : "direct"),
+          landingPage: session?.landingPage || dedupedPages[0] || "/",
+          timeToConvert,
+          lastPageBeforeCheckout: lastBeforeCheckout,
+        });
+      }
+
+      const allPagesBeforeCheckout = journeys
+        .map(j => j.lastPageBeforeCheckout)
+        .filter(Boolean) as string[];
+      const persuasionPages = allPagesBeforeCheckout.reduce((acc, p) => {
+        acc[p] = (acc[p] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+
+      const avgPagesBeforePurchase = journeys.length > 0
+        ? Math.round((journeys.reduce((s, j) => s + j.pageCount, 0) / journeys.length) * 10) / 10
+        : 0;
+
+      const avgTimeToConvert = journeys.filter(j => j.timeToConvert !== null).length > 0
+        ? Math.round(journeys.filter(j => j.timeToConvert !== null).reduce((s, j) => s + (j.timeToConvert || 0), 0) / journeys.filter(j => j.timeToConvert !== null).length)
+        : null;
+
+      res.json({
+        journeys,
+        summary: {
+          totalPurchases: journeys.length,
+          avgPagesBeforePurchase,
+          avgTimeToConvert,
+          persuasionPages: Object.entries(persuasionPages)
+            .sort((a, b) => b[1] - a[1])
+            .map(([page, count]) => ({ page, count })),
+        },
+      });
+    } catch (error) {
+      console.error("Purchase journeys error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kjøpsbaner" });
+    }
+  });
+
+  app.get("/api/analytics/page-performance", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const pagesData = await db
+        .select({
+          url: pageViews.url,
+          totalViews: count(),
+          uniqueSessions: sql<number>`COUNT(DISTINCT ${pageViews.sessionId})`,
+          uniqueVisitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
+          avgDuration: sql<number>`COALESCE(AVG(NULLIF(${pageViews.duration}, 0)), 0)`,
+        })
+        .from(pageViews)
+        .where(and(
+          gte(pageViews.createdAt, startDate),
+          sql`${pageViews.url} NOT LIKE '/admin%'`
+        ))
+        .groupBy(pageViews.url)
+        .orderBy(desc(count()));
+
+      const sessionPageCounts = await db
+        .select({
+          sessionId: pageViews.sessionId,
+          pageCount: count(),
+        })
+        .from(pageViews)
+        .where(gte(pageViews.createdAt, startDate))
+        .groupBy(pageViews.sessionId);
+
+      const bounceSessions = new Set(
+        sessionPageCounts.filter(s => Number(s.pageCount) === 1).map(s => s.sessionId)
+      );
+      const totalSessions = sessionPageCounts.length;
+      const bounceRate = totalSessions > 0
+        ? Math.round((bounceSessions.size / totalSessions) * 10000) / 100
+        : 0;
+
+      const avgPagesPerSession = totalSessions > 0
+        ? Math.round((sessionPageCounts.reduce((s, c) => s + Number(c.pageCount), 0) / totalSessions) * 10) / 10
+        : 0;
+
+      const exitToCheckout = await db
+        .select({
+          url: sql<string>`pv1.url`,
+          exitCount: count(),
+        })
+        .from(sql`page_views pv1`)
+        .where(sql`pv1.created_at >= ${startDate}
+          AND EXISTS (
+            SELECT 1 FROM page_views pv2
+            WHERE pv2.session_id = pv1.session_id
+            AND pv2.url = '/bestill'
+            AND pv2.created_at > pv1.created_at
+            AND NOT EXISTS (
+              SELECT 1 FROM page_views pv3
+              WHERE pv3.session_id = pv1.session_id
+              AND pv3.created_at > pv1.created_at
+              AND pv3.created_at < pv2.created_at
+              AND pv3.url != pv1.url
+            )
+          )
+          AND pv1.url != '/bestill'
+          AND pv1.url NOT LIKE '/admin%'`)
+        .groupBy(sql`pv1.url`)
+        .orderBy(desc(count()));
+
+      res.json({
+        pages: pagesData.map(p => ({
+          url: p.url,
+          totalViews: Number(p.totalViews),
+          uniqueSessions: Number(p.uniqueSessions),
+          uniqueVisitors: Number(p.uniqueVisitors),
+          avgDuration: Math.round(Number(p.avgDuration)),
+        })),
+        siteMetrics: {
+          bounceRate,
+          avgPagesPerSession,
+          totalSessions,
+        },
+        exitToCheckout: exitToCheckout.map(e => ({
+          page: String(e.url),
+          count: Number(e.exitCount),
+        })),
+      });
+    } catch (error) {
+      console.error("Page performance error:", error);
+      res.status(500).json({ error: "Kunne ikke hente sideytelse" });
+    }
+  });
+
+  app.get("/api/analytics/source-attribution", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const sourceSessionData = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(${sessions.utmSource}, ''), 
+            CASE WHEN ${sessions.referrer} IS NOT NULL AND ${sessions.referrer} != '' THEN 'referral' ELSE 'direct' END)`,
+          medium: sql<string>`COALESCE(NULLIF(${sessions.utmMedium}, ''), 'none')`,
+          sessionCount: count(),
+          uniqueVisitors: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(
+          sql`COALESCE(NULLIF(${sessions.utmSource}, ''), 
+            CASE WHEN ${sessions.referrer} IS NOT NULL AND ${sessions.referrer} != '' THEN 'referral' ELSE 'direct' END)`,
+          sql`COALESCE(NULLIF(${sessions.utmMedium}, ''), 'none')`
+        )
+        .orderBy(desc(count()));
+
+      const ordersBySource = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(o.utm_source, ''), 
+            CASE WHEN o.referrer IS NOT NULL AND o.referrer != '' THEN 'referral' ELSE 'direct' END)`,
+          orderCount: count(),
+          totalRevenue: sql<number>`COALESCE(SUM(o.order_value), 0)`,
+          avgOrderValue: sql<number>`COALESCE(AVG(o.order_value), 0)`,
+        })
+        .from(sql`orders o`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`COALESCE(NULLIF(o.utm_source, ''), 
+            CASE WHEN o.referrer IS NOT NULL AND o.referrer != '' THEN 'referral' ELSE 'direct' END)`);
+
+      const conversionsBySource = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(${conversions.utmSource}, ''), 'direct')`,
+          convCount: count(),
+          revenue: sql<number>`COALESCE(SUM(${conversions.value}), 0)`,
+        })
+        .from(conversions)
+        .where(gte(conversions.createdAt, startDate))
+        .groupBy(sql`COALESCE(NULLIF(${conversions.utmSource}, ''), 'direct')`);
+
+      const orderMap = new Map(ordersBySource.map(o => [String(o.source), {
+        orders: Number(o.orderCount),
+        revenue: Number(o.totalRevenue),
+        avgOrderValue: Math.round(Number(o.avgOrderValue)),
+      }]));
+
+      const convMap = new Map(conversionsBySource.map(c => [String(c.source), {
+        conversions: Number(c.convCount),
+        convRevenue: Number(c.revenue),
+      }]));
+
+      const deviceBreakdown = await db
+        .select({
+          device: sql<string>`COALESCE(NULLIF(${sessions.device}, ''), 'unknown')`,
+          sessionCount: count(),
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`COALESCE(NULLIF(${sessions.device}, ''), 'unknown')`)
+        .orderBy(desc(count()));
+
+      const browserBreakdown = await db
+        .select({
+          browser: sql<string>`COALESCE(NULLIF(${sessions.browser}, ''), 'unknown')`,
+          sessionCount: count(),
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`COALESCE(NULLIF(${sessions.browser}, ''), 'unknown')`)
+        .orderBy(desc(count()));
+
+      const result = sourceSessionData.map(s => {
+        const src = String(s.source);
+        const ord = orderMap.get(src) || { orders: 0, revenue: 0, avgOrderValue: 0 };
+        const conv = convMap.get(src) || { conversions: 0, convRevenue: 0 };
+        const sessCount = Number(s.sessionCount);
+        return {
+          source: src,
+          medium: String(s.medium),
+          sessions: sessCount,
+          uniqueVisitors: Number(s.uniqueVisitors),
+          conversions: conv.conversions,
+          conversionRate: sessCount > 0 ? Math.round((conv.conversions / sessCount) * 10000) / 100 : 0,
+          orders: ord.orders,
+          revenue: ord.revenue,
+          avgOrderValue: ord.avgOrderValue,
+        };
+      });
+
+      res.json({
+        sources: result,
+        deviceBreakdown: deviceBreakdown.map(d => ({ device: String(d.device), sessions: Number(d.sessionCount) })),
+        browserBreakdown: browserBreakdown.map(b => ({ browser: String(b.browser), sessions: Number(b.sessionCount) })),
+      });
+    } catch (error) {
+      console.error("Source attribution error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kildeattribusjon" });
     }
   });
 
