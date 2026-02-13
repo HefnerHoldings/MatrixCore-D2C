@@ -21,6 +21,7 @@ import {
   ChevronUp,
   Save,
   Edit,
+  Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -911,106 +912,122 @@ function ProposalDetailDialog({
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <div className="flex items-center gap-2 mb-2">
-            <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 ${config.bg} ${config.color}`}>
-              <config.icon size={11} />
+      <DialogContent className="max-w-4xl max-h-[90vh] p-0 gap-0 overflow-hidden rounded-none">
+        <div className="bg-stone-50 border-b border-stone-200 px-8 py-6">
+          <div className="flex items-center gap-3 mb-3">
+            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 ${config.bg} ${config.color}`}>
+              <config.icon size={12} />
               {config.label}
             </span>
+            <span className="text-xs text-stone-400">
+              {new Date(proposal.createdAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })}
+            </span>
           </div>
-          <DialogTitle className="text-xl">{proposal.title}</DialogTitle>
-        </DialogHeader>
+          <DialogHeader className="p-0">
+            <DialogTitle className="text-2xl font-bold text-stone-900 leading-snug">{proposal.title}</DialogTitle>
+          </DialogHeader>
+          <div className="mt-3">
+            <span className="inline-flex items-center text-sm text-stone-500 font-medium">
+              <Tag size={13} className="mr-1.5 text-stone-400" />
+              {proposal.keyword}
+            </span>
+          </div>
+        </div>
 
-        <div className="space-y-4 mt-4">
-          <div className="grid grid-cols-2 gap-4 pb-4 border-b border-stone-200">
+        <div className="overflow-y-auto px-8 py-6" style={{ maxHeight: "calc(90vh - 200px)" }}>
+          <div className="space-y-6">
             <div>
-              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Søkeord</p>
-              <p className="text-sm text-stone-800 mt-0.5">{proposal.keyword}</p>
+              <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Begrunnelse</h3>
+              <p className="text-base text-stone-700 leading-relaxed border-l-3 border-stone-300 pl-4">{proposal.reasoning}</p>
             </div>
-            <div>
-              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Opprettet</p>
-              <p className="text-sm text-stone-800 mt-0.5">{new Date(proposal.createdAt).toLocaleString("nb-NO")}</p>
+
+            <div className="border-t border-stone-200 pt-6">
+              <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Intro-forhåndsvisning</h3>
+              <p className="text-base text-stone-600 italic leading-relaxed border-l-3 border-stone-300 pl-4">{proposal.introPreview}</p>
             </div>
-          </div>
 
-          <div>
-            <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1.5">Begrunnelse</p>
-            <p className="text-sm text-stone-700 leading-relaxed border-l-2 border-stone-200 pl-3">{proposal.reasoning}</p>
-          </div>
-
-          <div>
-            <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1.5">Intro-forhåndsvisning</p>
-            <p className="text-sm text-stone-600 italic leading-relaxed border-l-2 border-stone-200 pl-3">{proposal.introPreview}</p>
-          </div>
-
-          {outline && (
-            <div>
-              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Artikkelstruktur</p>
-              <div className="border border-stone-200 p-4 space-y-2">
-                <p className="text-sm font-medium text-stone-800">SEO-tittel: {outline.metaTitle}</p>
-                <p className="text-xs text-stone-600">{outline.metaDescription}</p>
-                <div className="mt-3 space-y-1">
-                  {outline.outline?.map((item: any, i: number) => (
-                    <div key={i} className={`text-sm ${item.type === "h3" ? "pl-4 text-stone-500" : "font-medium text-stone-700"}`}>
-                      {item.heading}
-                      {item.description && <span className="text-stone-400 text-xs ml-2">{item.description}</span>}
-                    </div>
-                  ))}
-                </div>
-                {outline.faqItems && (
-                  <div className="mt-3 pt-2 border-t border-stone-200">
-                    <p className="text-xs font-medium text-stone-500 mb-1">FAQ</p>
-                    {outline.faqItems.map((faq: any, i: number) => (
-                      <div key={i} className="mb-2">
-                        <p className="text-sm font-medium text-stone-700">{faq.question}</p>
-                        <p className="text-xs text-stone-500">{faq.answer}</p>
+            {outline && (
+              <div className="border-t border-stone-200 pt-6">
+                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Artikkelstruktur</h3>
+                <div className="bg-stone-50 border border-stone-200 p-6 space-y-3">
+                  <div className="pb-3 border-b border-stone-200">
+                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">SEO-tittel</p>
+                    <p className="text-base font-medium text-stone-900">{outline.metaTitle}</p>
+                  </div>
+                  <div className="pb-3 border-b border-stone-200">
+                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Meta-beskrivelse</p>
+                    <p className="text-sm text-stone-600 leading-relaxed">{outline.metaDescription}</p>
+                  </div>
+                  <div className="pt-1 space-y-2">
+                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Overskrifter</p>
+                    {outline.outline?.map((item: any, i: number) => (
+                      <div key={i} className={`flex items-baseline gap-2 ${item.type === "h3" ? "pl-6" : ""}`}>
+                        <span className={`text-xs font-mono px-1.5 py-0.5 ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-200 text-stone-600"}`}>
+                          {item.type?.toUpperCase() || "H2"}
+                        </span>
+                        <span className={`text-sm ${item.type === "h3" ? "text-stone-500" : "font-medium text-stone-800"}`}>
+                          {item.heading}
+                        </span>
+                        {item.description && <span className="text-stone-400 text-xs">— {item.description}</span>}
                       </div>
                     ))}
                   </div>
-                )}
+                  {outline.faqItems && (
+                    <div className="mt-4 pt-4 border-t border-stone-200">
+                      <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">FAQ ({outline.faqItems.length} spørsmål)</p>
+                      <div className="space-y-3">
+                        {outline.faqItems.map((faq: any, i: number) => (
+                          <div key={i}>
+                            <p className="text-sm font-semibold text-stone-800">{faq.question}</p>
+                            <p className="text-sm text-stone-500 mt-0.5 leading-relaxed">{faq.answer}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {article && (
-            <div>
-              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Generert artikkel</p>
-              <div className="border border-stone-200 p-4">
-                <h4 className="font-bold text-stone-900 mb-2">{article.title}</h4>
-                <p className="text-xs text-stone-500 mb-3">{article.metaDescription}</p>
-                <div
-                  className="prose prose-sm max-w-none text-stone-700"
-                  dangerouslySetInnerHTML={{ __html: article.content }}
-                />
+            {article && (
+              <div className="border-t border-stone-200 pt-6">
+                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Generert artikkel</h3>
+                <div className="bg-white border border-stone-200 p-6">
+                  <h4 className="text-xl font-bold text-stone-900 mb-2">{article.title}</h4>
+                  <p className="text-sm text-stone-500 mb-4 pb-4 border-b border-stone-200">{article.metaDescription}</p>
+                  <div
+                    className="prose prose-stone max-w-none prose-headings:text-stone-900 prose-p:text-stone-700 prose-p:leading-relaxed prose-li:text-stone-700"
+                    dangerouslySetInnerHTML={{ __html: article.content }}
+                  />
+                </div>
               </div>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2 pt-4 border-t border-stone-200">
-            {nextAction && (
-              <Button
-                onClick={nextAction.action}
-                disabled={nextAction.loading}
-                className="bg-stone-900 hover:bg-stone-800 text-white rounded-none"
-              >
-                {nextAction.loading ? <RefreshCw size={14} className="animate-spin mr-1" /> : <nextAction.icon size={14} className="mr-1" />}
-                {nextAction.label}
-              </Button>
             )}
-            {proposal.status === "written" && (
-              <Button
-                variant="outline"
-                className="rounded-none"
-                onClick={() => publishMutation.mutate({ id: proposal.id, asDraft: true })}
-              >
-                <Edit size={14} className="mr-1" /> Lagre som utkast
-              </Button>
-            )}
-            <Button variant="ghost" onClick={onClose} className="ml-auto rounded-none">
-              Lukk
-            </Button>
           </div>
+        </div>
+
+        <div className="border-t border-stone-200 bg-stone-50 px-8 py-4 flex items-center gap-3">
+          {nextAction && (
+            <Button
+              onClick={nextAction.action}
+              disabled={nextAction.loading}
+              className="bg-stone-900 hover:bg-stone-800 text-white rounded-none h-9 px-4 text-sm"
+            >
+              {nextAction.loading ? <RefreshCw size={14} className="animate-spin mr-2" /> : <nextAction.icon size={14} className="mr-2" />}
+              {nextAction.label}
+            </Button>
+          )}
+          {proposal.status === "written" && (
+            <Button
+              variant="outline"
+              className="rounded-none h-9 px-4 text-sm"
+              onClick={() => publishMutation.mutate({ id: proposal.id, asDraft: true })}
+            >
+              <Edit size={14} className="mr-2" /> Lagre som utkast
+            </Button>
+          )}
+          <Button variant="ghost" onClick={onClose} className="ml-auto rounded-none h-9 px-4 text-sm">
+            Lukk
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
