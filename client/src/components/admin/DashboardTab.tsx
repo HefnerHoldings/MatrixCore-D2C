@@ -1,21 +1,18 @@
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  TrendingUp,
   Sparkles,
   X,
   RefreshCw,
   ArrowUpRight,
   ArrowRight,
-  ChevronDown,
   Activity,
   ShoppingBag,
   Eye,
   CreditCard,
   BarChart3,
   Layers,
-  CircleDot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -122,27 +119,47 @@ function Sparkline({ data, color = "#D4AF37", height = 28, width = 64 }: { data:
   );
 }
 
+const CHART_W = 720;
+const CHART_H = 240;
+const CHART_PAD = { top: 16, right: 16, bottom: 36, left: 44 };
+const CHART_CW = CHART_W - CHART_PAD.left - CHART_PAD.right;
+const CHART_CH = CHART_H - CHART_PAD.top - CHART_PAD.bottom;
+
 function TrendsChart({ data }: { data: DailyTrend[] }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    if (!svgRef.current || !data || data.length === 0) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const mouseX = ((e.clientX - rect.left) / rect.width) * CHART_W;
+    const relX = mouseX - CHART_PAD.left;
+    if (relX < 0 || relX > CHART_CW) { setHoverIdx(null); return; }
+    const idx = Math.round((relX / CHART_CW) * (data.length - 1));
+    setHoverIdx(Math.max(0, Math.min(data.length - 1, idx)));
+  }, [data]);
+
   if (!data || data.length === 0) {
     return (
-      <div className="flex items-center justify-center h-[180px] text-stone-400 text-sm">
-        Ingen data tilgjengelig ennå
+      <div className="flex flex-col items-center justify-center h-[240px] text-stone-400">
+        <BarChart3 size={32} className="mb-2 text-stone-300" />
+        <p className="text-sm">Ingen trafikkdata ennå</p>
+        <p className="text-xs text-stone-300 mt-1">Data vises her når besøkende kommer til nettstedet</p>
       </div>
     );
   }
 
-  const w = 720;
-  const h = 180;
-  const pad = { top: 12, right: 12, bottom: 28, left: 40 };
-  const cw = w - pad.left - pad.right;
-  const ch = h - pad.top - pad.bottom;
+  const w = CHART_W;
+  const h = CHART_H;
+  const pad = CHART_PAD;
+  const cw = CHART_CW;
+  const ch = CHART_CH;
 
   const maxPV = Math.max(...data.map((d) => d.pageViews), 1);
-  const maxConv = Math.max(...data.map((d) => d.conversions), 1);
-  const maxY = Math.max(maxPV, maxConv);
-  const yStep = Math.ceil(maxY / 4) || 1;
+  const yStep = Math.ceil(maxPV / 4) || 1;
   const yMax = yStep * 4;
 
+  const barWidth = Math.min(Math.max(cw / data.length * 0.6, 4), 24);
   const xScale = (i: number) => pad.left + (i / Math.max(data.length - 1, 1)) * cw;
   const yScale = (v: number) => pad.top + ch - (v / yMax) * ch;
 
@@ -165,109 +182,211 @@ function TrendsChart({ data }: { data: DailyTrend[] }) {
   };
 
   const gridLines = Array.from({ length: 5 }, (_, i) => i * yStep);
-  const labelEvery = data.length <= 7 ? 1 : data.length <= 14 ? 2 : data.length <= 21 ? 3 : 5;
+  const labelEvery = data.length <= 7 ? 1 : data.length <= 14 ? 2 : data.length <= 21 ? 3 : 7;
+
+  const hd = hoverIdx !== null ? data[hoverIdx] : null;
+  const hDate = hd ? (() => { const p = hd.date.split("-"); return `${p[2]}.${p[1]}.${p[0]}`; })() : "";
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto" data-testid="chart-daily-trends">
-      {gridLines.map((v) => (
-        <g key={v}>
-          <line x1={pad.left} y1={yScale(v)} x2={w - pad.right} y2={yScale(v)} stroke="#e7e5e4" strokeWidth="1" strokeDasharray="4 4" />
-          <text x={pad.left - 6} y={yScale(v) + 3} textAnchor="end" fill="#78716c" fontSize="10" fontFamily="system-ui">
-            {v}
-          </text>
-        </g>
-      ))}
+    <div className="relative">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${w} ${h}`}
+        className="w-full h-auto cursor-crosshair"
+        data-testid="chart-daily-trends"
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        <defs>
+          <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#a8a29e" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="#a8a29e" stopOpacity="0.15" />
+          </linearGradient>
+          <linearGradient id="barGradHover" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#78716c" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#78716c" stopOpacity="0.3" />
+          </linearGradient>
+          <linearGradient id="convLineGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#D4AF37" />
+            <stop offset="100%" stopColor="#c9a22e" />
+          </linearGradient>
+          <linearGradient id="convAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.15" />
+            <stop offset="100%" stopColor="#D4AF37" stopOpacity="0" />
+          </linearGradient>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+            <feMerge>
+              <feMergeNode in="coloredBlur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
 
-      <defs>
-        <linearGradient id="areaPV" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#57534e" stopOpacity="0.15" />
-          <stop offset="100%" stopColor="#57534e" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="areaCV" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.2" />
-          <stop offset="100%" stopColor="#D4AF37" stopOpacity="0" />
-        </linearGradient>
-      </defs>
+        {gridLines.map((v) => (
+          <g key={v}>
+            <line x1={pad.left} y1={yScale(v)} x2={w - pad.right} y2={yScale(v)} stroke="#d6d3d1" strokeWidth="0.5" />
+            <text x={pad.left - 8} y={yScale(v) + 4} textAnchor="end" fill="#78716c" fontSize="10" fontFamily="system-ui">
+              {v}
+            </text>
+          </g>
+        ))}
 
-      <path d={buildArea("pageViews")} fill="url(#areaPV)" />
-      <path d={buildSmooth("pageViews")} fill="none" stroke="#78716c" strokeWidth="2" strokeLinecap="round" />
+        {data.map((d, i) => {
+          const barH = Math.max(((d.pageViews / yMax) * ch), 1);
+          const isHovered = hoverIdx === i;
+          return (
+            <rect
+              key={`bar-${i}`}
+              x={xScale(i) - barWidth / 2}
+              y={yScale(d.pageViews)}
+              width={barWidth}
+              height={barH}
+              rx={Math.min(barWidth / 2, 3)}
+              fill={isHovered ? "url(#barGradHover)" : "url(#barGrad)"}
+              className="transition-all duration-150"
+            />
+          );
+        })}
 
-      <path d={buildArea("conversions")} fill="url(#areaCV)" />
-      <path d={buildSmooth("conversions")} fill="none" stroke="#D4AF37" strokeWidth="2" strokeLinecap="round" />
+        <path d={buildArea("conversions")} fill="url(#convAreaGrad)" />
+        <path d={buildSmooth("conversions")} fill="none" stroke="url(#convLineGrad)" strokeWidth="2.5" strokeLinecap="round" />
 
-      {data.map((d, i) => (
-        <circle key={`pv-${i}`} cx={xScale(i)} cy={yScale(d.pageViews)} r="2.5" fill="#78716c" />
-      ))}
-      {data.map((d, i) => (
-        <circle key={`cv-${i}`} cx={xScale(i)} cy={yScale(d.conversions)} r="2.5" fill="#D4AF37" />
-      ))}
+        {data.map((d, i) => {
+          const isHovered = hoverIdx === i;
+          return (
+            <circle
+              key={`cv-${i}`}
+              cx={xScale(i)}
+              cy={yScale(d.conversions)}
+              r={isHovered ? 5 : 3}
+              fill="#D4AF37"
+              stroke="white"
+              strokeWidth={isHovered ? 2 : 0}
+              filter={isHovered ? "url(#glow)" : undefined}
+              className="transition-all duration-150"
+            />
+          );
+        })}
 
-      {data.map((d, i) => {
-        if (i % labelEvery !== 0) return null;
-        const parts = d.date.split("-");
-        const label = `${parts[2]}/${parts[1]}`;
-        return (
-          <text key={i} x={xScale(i)} y={h - 4} textAnchor="middle" fill="#78716c" fontSize="9" fontFamily="system-ui">
-            {label}
-          </text>
-        );
-      })}
-    </svg>
+        {hoverIdx !== null && (
+          <line x1={xScale(hoverIdx)} y1={pad.top} x2={xScale(hoverIdx)} y2={pad.top + ch} stroke="#78716c" strokeWidth="1" strokeDasharray="3 3" opacity="0.5" />
+        )}
+
+        {data.map((d, i) => {
+          if (i % labelEvery !== 0) return null;
+          const parts = d.date.split("-");
+          const label = `${parts[2]}/${parts[1]}`;
+          return (
+            <text key={i} x={xScale(i)} y={h - 8} textAnchor="middle" fill="#78716c" fontSize="10" fontFamily="system-ui" fontWeight={hoverIdx === i ? "600" : "400"}>
+              {label}
+            </text>
+          );
+        })}
+      </svg>
+
+      {hd && hoverIdx !== null && (
+        <div
+          className="absolute pointer-events-none bg-stone-800 text-white rounded-lg px-3 py-2 text-xs shadow-lg z-10"
+          style={{
+            left: `${(xScale(hoverIdx) / w) * 100}%`,
+            top: "8px",
+            transform: hoverIdx > data.length * 0.7 ? "translateX(-100%)" : hoverIdx < data.length * 0.3 ? "translateX(0%)" : "translateX(-50%)",
+          }}
+        >
+          <p className="font-semibold text-stone-300 mb-1">{hDate}</p>
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm bg-stone-400 inline-block" />
+              {hd.pageViews} visn.
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-[#D4AF37] inline-block" />
+              {hd.conversions} konv.
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
 function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
   const steps = [
-    { label: "Besøk", value: funnel.landing, icon: Eye, color: "#44403c" },
-    { label: "Produktvisning", value: funnel.productView, icon: ShoppingBag, color: "#57534e" },
-    { label: "Kassen", value: funnel.checkoutStart, icon: CreditCard, color: "#78716c" },
-    { label: "Kjøp", value: funnel.checkoutComplete, icon: Activity, color: "#D4AF37" },
+    { label: "Besøk", value: funnel.landing, icon: Eye },
+    { label: "Produktvisning", value: funnel.productView, icon: ShoppingBag },
+    { label: "Kassen", value: funnel.checkoutStart, icon: CreditCard },
+    { label: "Kjøp", value: funnel.checkoutComplete, icon: Activity },
   ];
 
   const maxVal = Math.max(funnel.landing, 1);
+  const convRate = maxVal > 0 ? ((funnel.checkoutComplete / maxVal) * 100).toFixed(1) : "0";
+
+  const w = 280;
+  const h = 200;
+  const funnelTop = 20;
+  const funnelBottom = h - 20;
+  const funnelH = funnelBottom - funnelTop;
+  const stepH = funnelH / steps.length;
+  const maxW = w * 0.85;
+  const minW = w * 0.25;
 
   return (
-    <div className="space-y-1" data-testid="card-funnel">
-      {steps.map((step, idx) => {
-        const pct = (step.value / maxVal) * 100;
-        const dropRate = idx > 0 && funnel.dropOffRates[idx - 1] ? funnel.dropOffRates[idx - 1].rate : null;
-        const Icon = step.icon;
+    <div data-testid="card-funnel">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
+        <defs>
+          <linearGradient id="funnelGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#57534e" />
+            <stop offset="75%" stopColor="#78716c" />
+            <stop offset="100%" stopColor="#D4AF37" />
+          </linearGradient>
+        </defs>
+        {steps.map((step, idx) => {
+          const pct = step.value / maxVal;
+          const nextPct = idx < steps.length - 1 ? steps[idx + 1].value / maxVal : pct * 0.8;
+          const topW = minW + (maxW - minW) * pct;
+          const botW = idx < steps.length - 1 ? minW + (maxW - minW) * nextPct : topW * 0.7;
+          const y = funnelTop + idx * stepH;
+          const cx = w / 2;
+          const dropRate = idx > 0 && funnel.dropOffRates[idx - 1] ? funnel.dropOffRates[idx - 1].rate : null;
+          const isLast = idx === steps.length - 1;
+          const opacity = 0.15 + (idx / (steps.length - 1)) * 0.55;
+          const Icon = step.icon;
 
-        return (
-          <div key={idx}>
-            {idx > 0 && dropRate !== null && (
-              <div className="flex items-center gap-1.5 pl-10 py-0.5">
-                <ChevronDown size={10} className="text-stone-300" />
-                <span className={`text-[10px] font-medium ${dropRate > 70 ? "text-red-500" : dropRate > 40 ? "text-amber-600" : "text-emerald-600"}`}>
-                  {dropRate}% frafall
-                </span>
-              </div>
-            )}
-            <div className="flex items-center gap-3" data-testid={`row-funnel-${idx}`}>
-              <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0" style={{ backgroundColor: step.color + "15" }}>
-                <Icon size={13} style={{ color: step.color }} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-medium text-stone-600">{step.label}</span>
-                  <span className="text-sm font-bold text-stone-800 tabular-nums" data-testid={`text-funnel-value-${idx}`}>
-                    {fmt(step.value)}
-                  </span>
-                </div>
-                <div className="h-1.5 bg-stone-200/50 rounded-full overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.max(pct, 3)}%` }}
-                    transition={{ duration: 0.8, delay: idx * 0.15, ease: "easeOut" }}
-                    className="h-full rounded-full"
-                    style={{ backgroundColor: step.color }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+          return (
+            <g key={idx} data-testid={`row-funnel-${idx}`}>
+              <path
+                d={`M${cx - topW / 2},${y} L${cx + topW / 2},${y} L${cx + botW / 2},${y + stepH} L${cx - botW / 2},${y + stepH} Z`}
+                fill={isLast ? "#D4AF37" : "#57534e"}
+                opacity={isLast ? 0.85 : opacity}
+                rx="2"
+              />
+              <text x={cx} y={y + stepH / 2 - 4} textAnchor="middle" fill="white" fontSize="13" fontWeight="700" fontFamily="system-ui">
+                {fmt(step.value)}
+              </text>
+              <text x={cx} y={y + stepH / 2 + 10} textAnchor="middle" fill="rgba(255,255,255,0.7)" fontSize="9" fontFamily="system-ui">
+                {step.label}
+              </text>
+              {dropRate !== null && (
+                <text
+                  x={cx + topW / 2 + 6}
+                  y={y + 4}
+                  fill={dropRate > 70 ? "#ef4444" : dropRate > 40 ? "#d97706" : "#16a34a"}
+                  fontSize="9"
+                  fontWeight="600"
+                  fontFamily="system-ui"
+                >
+                  -{dropRate}%
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="text-center mt-1">
+        <span className="text-xs text-stone-500">Total konvertering: </span>
+        <span className="text-sm font-bold text-stone-800">{convRate}%</span>
+      </div>
     </div>
   );
 }
@@ -578,26 +697,36 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 const barWidth = (src.sessions / maxSessions) * 100;
 
                 return (
-                  <div key={idx} data-testid={`row-source-conv-${idx}`}>
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center gap-2">
-                        <CircleDot size={8} className="text-stone-400" />
-                        <span className="text-sm font-medium text-stone-700" data-testid={`text-source-conv-name-${idx}`}>
-                          {displaySource}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-stone-500 tabular-nums" data-testid={`text-source-conv-sessions-${idx}`}>
-                          {fmt(src.sessions)} bes.
-                        </span>
-                        <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right" data-testid={`text-source-conv-rate-${idx}`}>
-                          {src.conversionRate.toFixed(1)}%
-                        </span>
-                      </div>
+                  <div key={idx} className="flex items-center gap-3" data-testid={`row-source-conv-${idx}`}>
+                    <div className="w-28 flex-shrink-0">
+                      <span className="text-sm font-medium text-stone-700 truncate block" data-testid={`text-source-conv-name-${idx}`}>
+                        {displaySource}
+                      </span>
                     </div>
-                    <div className="h-1 bg-stone-200/60 rounded-full overflow-hidden ml-4">
-                      <div className="h-full bg-stone-400 rounded-full transition-all" style={{ width: `${barWidth}%` }} />
+                    <div className="flex-1 flex items-center gap-2">
+                      <div className="flex-1 h-6 bg-stone-200/40 rounded overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.max(barWidth, 4)}%` }}
+                          transition={{ duration: 0.6, delay: idx * 0.08 }}
+                          className="h-full bg-stone-500/70 rounded flex items-center justify-end pr-2"
+                        >
+                          {barWidth > 25 && (
+                            <span className="text-[10px] font-semibold text-white tabular-nums" data-testid={`text-source-conv-sessions-${idx}`}>
+                              {fmt(src.sessions)}
+                            </span>
+                          )}
+                        </motion.div>
+                      </div>
+                      {barWidth <= 25 && (
+                        <span className="text-[10px] text-stone-500 tabular-nums flex-shrink-0" data-testid={`text-source-conv-sessions-${idx}`}>
+                          {fmt(src.sessions)}
+                        </span>
+                      )}
                     </div>
+                    <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right flex-shrink-0" data-testid={`text-source-conv-rate-${idx}`}>
+                      {src.conversionRate.toFixed(1)}%
+                    </span>
                   </div>
                 );
               })}
@@ -627,23 +756,36 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 const maxViews = pageConversions[0]?.views || 1;
                 const barWidth = (page.views / maxViews) * 100;
                 return (
-                  <div key={idx} data-testid={`row-page-conv-${idx}`}>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium text-stone-700 truncate max-w-[220px]" title={page.url} data-testid={`text-page-conv-url-${idx}`}>
+                  <div key={idx} className="flex items-center gap-3" data-testid={`row-page-conv-${idx}`}>
+                    <div className="w-28 flex-shrink-0">
+                      <span className="text-sm font-medium text-stone-700 truncate block" title={page.url} data-testid={`text-page-conv-url-${idx}`}>
                         {page.url === "/" ? "Forside" : page.url}
                       </span>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-stone-500 tabular-nums" data-testid={`text-page-conv-views-${idx}`}>
-                          {fmt(page.views)} vis.
-                        </span>
-                        <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right" data-testid={`text-page-conv-rate-${idx}`}>
-                          {page.conversionRate.toFixed(1)}%
-                        </span>
+                    </div>
+                    <div className="flex-1 flex items-center gap-2">
+                      <div className="flex-1 h-6 bg-stone-200/40 rounded overflow-hidden">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.max(barWidth, 4)}%` }}
+                          transition={{ duration: 0.6, delay: idx * 0.08 }}
+                          className="h-full bg-[#D4AF37]/60 rounded flex items-center justify-end pr-2"
+                        >
+                          {barWidth > 25 && (
+                            <span className="text-[10px] font-semibold text-stone-800 tabular-nums" data-testid={`text-page-conv-views-${idx}`}>
+                              {fmt(page.views)}
+                            </span>
+                          )}
+                        </motion.div>
                       </div>
+                      {barWidth <= 25 && (
+                        <span className="text-[10px] text-stone-500 tabular-nums flex-shrink-0" data-testid={`text-page-conv-views-${idx}`}>
+                          {fmt(page.views)}
+                        </span>
+                      )}
                     </div>
-                    <div className="h-1 bg-stone-200/60 rounded-full overflow-hidden">
-                      <div className="h-full bg-stone-400 rounded-full transition-all" style={{ width: `${barWidth}%` }} />
-                    </div>
+                    <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right flex-shrink-0" data-testid={`text-page-conv-rate-${idx}`}>
+                      {page.conversionRate.toFixed(1)}%
+                    </span>
                   </div>
                 );
               })}
