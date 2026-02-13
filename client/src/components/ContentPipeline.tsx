@@ -934,69 +934,78 @@ function ProposalDetailDialog({
           </div>
         </div>
 
-        <div className="overflow-y-auto px-8 py-6" style={{ maxHeight: "calc(90vh - 200px)" }}>
-          <div className="space-y-6">
-            <div>
-              <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Begrunnelse</h3>
-              <p className="text-base text-stone-700 leading-relaxed border-l-3 border-stone-300 pl-4">{proposal.reasoning}</p>
+        <div className="overflow-y-auto bg-white" style={{ maxHeight: "calc(90vh - 200px)" }}>
+          <div className="max-w-2xl mx-auto px-10 py-8">
+
+            <div className="mb-8">
+              <h3 className="text-sm font-bold text-stone-900 mb-3">Begrunnelse</h3>
+              <p className="text-[15px] text-stone-600 leading-7">{proposal.reasoning}</p>
             </div>
 
-            <div className="border-t border-stone-200 pt-6">
-              <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Intro-forhåndsvisning</h3>
-              <p className="text-base text-stone-600 italic leading-relaxed border-l-3 border-stone-300 pl-4">{proposal.introPreview}</p>
+            <div className="border-t border-stone-200 pt-8 mb-8">
+              <h3 className="text-sm font-bold text-stone-900 mb-3">Intro-forhåndsvisning</h3>
+              <div className="bg-stone-50 border-l-4 border-stone-400 px-5 py-4">
+                <p className="text-[15px] text-stone-600 italic leading-7">{proposal.introPreview}</p>
+              </div>
             </div>
 
             {outline && (
-              <div className="border-t border-stone-200 pt-6">
-                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Artikkelstruktur</h3>
-                <div className="bg-stone-50 border border-stone-200 p-6 space-y-3">
-                  <div className="pb-3 border-b border-stone-200">
-                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">SEO-tittel</p>
-                    <p className="text-base font-medium text-stone-900">{outline.metaTitle}</p>
-                  </div>
-                  <div className="pb-3 border-b border-stone-200">
-                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Meta-beskrivelse</p>
-                    <p className="text-sm text-stone-600 leading-relaxed">{outline.metaDescription}</p>
-                  </div>
-                  <div className="pt-1 space-y-2">
-                    <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">Overskrifter</p>
+              <div className="border-t border-stone-200 pt-8 mb-8">
+                <h3 className="text-sm font-bold text-stone-900 mb-5">Artikkelstruktur</h3>
+
+                <div className="mb-5">
+                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">SEO-tittel</p>
+                  <p className="text-lg font-semibold text-stone-900">{outline.metaTitle}</p>
+                </div>
+
+                <div className="mb-6">
+                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">Meta-beskrivelse</p>
+                  <p className="text-[15px] text-stone-600 leading-7">{outline.metaDescription}</p>
+                </div>
+
+                <div className="border-t border-stone-200 pt-5">
+                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">Innholdsfortegnelse</p>
+                  <div className="space-y-2.5">
                     {outline.outline?.map((item: any, i: number) => (
-                      <div key={i} className={`flex items-baseline gap-2 ${item.type === "h3" ? "pl-6" : ""}`}>
-                        <span className={`text-xs font-mono px-1.5 py-0.5 ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-200 text-stone-600"}`}>
+                      <div key={i} className={`flex items-start gap-3 ${item.type === "h3" ? "ml-6" : ""}`}>
+                        <span className={`shrink-0 mt-0.5 text-[10px] font-bold font-mono w-7 h-5 flex items-center justify-center ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-900 text-white"}`}>
                           {item.type?.toUpperCase() || "H2"}
                         </span>
-                        <span className={`text-sm ${item.type === "h3" ? "text-stone-500" : "font-medium text-stone-800"}`}>
-                          {item.heading}
-                        </span>
-                        {item.description && <span className="text-stone-400 text-xs">— {item.description}</span>}
+                        <div>
+                          <span className={`text-[15px] ${item.type === "h3" ? "text-stone-500" : "font-semibold text-stone-800"}`}>
+                            {item.heading}
+                          </span>
+                          {item.description && <p className="text-sm text-stone-400 mt-0.5">{item.description}</p>}
+                        </div>
                       </div>
                     ))}
                   </div>
-                  {outline.faqItems && (
-                    <div className="mt-4 pt-4 border-t border-stone-200">
-                      <p className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">FAQ ({outline.faqItems.length} spørsmål)</p>
-                      <div className="space-y-3">
-                        {outline.faqItems.map((faq: any, i: number) => (
-                          <div key={i}>
-                            <p className="text-sm font-semibold text-stone-800">{faq.question}</p>
-                            <p className="text-sm text-stone-500 mt-0.5 leading-relaxed">{faq.answer}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
+
+                {outline.faqItems && (
+                  <div className="border-t border-stone-200 mt-6 pt-5">
+                    <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">FAQ ({outline.faqItems.length} spørsmål)</p>
+                    <div className="space-y-4">
+                      {outline.faqItems.map((faq: any, i: number) => (
+                        <div key={i}>
+                          <p className="text-[15px] font-semibold text-stone-800">{faq.question}</p>
+                          <p className="text-[15px] text-stone-500 mt-1 leading-7">{faq.answer}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {article && (
-              <div className="border-t border-stone-200 pt-6">
-                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-3">Generert artikkel</h3>
-                <div className="bg-white border border-stone-200 p-6">
+              <div className="border-t border-stone-200 pt-8 mb-8">
+                <h3 className="text-sm font-bold text-stone-900 mb-5">Generert artikkel</h3>
+                <div className="bg-stone-50 border border-stone-200 px-8 py-6">
                   <h4 className="text-xl font-bold text-stone-900 mb-2">{article.title}</h4>
-                  <p className="text-sm text-stone-500 mb-4 pb-4 border-b border-stone-200">{article.metaDescription}</p>
+                  <p className="text-sm text-stone-500 mb-5 pb-5 border-b border-stone-200">{article.metaDescription}</p>
                   <div
-                    className="prose prose-stone max-w-none prose-headings:text-stone-900 prose-p:text-stone-700 prose-p:leading-relaxed prose-li:text-stone-700"
+                    className="prose prose-stone max-w-none prose-lg prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-8 prose-li:text-stone-700 prose-li:leading-8"
                     dangerouslySetInnerHTML={{ __html: article.content }}
                   />
                 </div>
