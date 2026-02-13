@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat, generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "./anthropic";
 import { runScheduleNow, startScheduler } from "./scheduler";
+import { enrichKeywords, isDataForSEOConfigured } from "./dataforseo";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, insertMediaAssetSchema, insertNewsletterSubscriberSchema, abTests, abTestImpressions, insertAbTestSchema, pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, requireAdmin, requireSuperAdmin, seedSuperAdmin } from "./auth";
 import bcrypt from "bcryptjs";
@@ -3508,12 +3509,15 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
       const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
 
+      const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
       const outline = await generateArticleOutline(
         proposal.keyword,
         proposal.title,
         articleList,
         proposal.targetAudience || undefined,
-        proposal.tone || undefined
+        proposal.tone || undefined,
+        proposal.editorialNotes || undefined,
+        contentGoals
       );
 
       const updated = await storage.updateContentProposal(req.params.id, {
@@ -3538,13 +3542,16 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
       const outline = JSON.parse(proposal.outline);
 
+      const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
       const article = await generateFullArticleFromOutline(
         proposal.keyword,
         proposal.title,
         outline,
         (proposal.articleLength as "short" | "medium" | "long") || "medium",
         proposal.targetAudience || undefined,
-        proposal.tone || undefined
+        proposal.tone || undefined,
+        proposal.editorialNotes || undefined,
+        contentGoals
       );
 
       const updated = await storage.updateContentProposal(req.params.id, {
@@ -3642,6 +3649,38 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/enrich-keywords", requireAdmin, async (req, res) => {
+    try {
+      if (!isDataForSEOConfigured()) {
+        return res.status(400).json({ error: "DataForSEO er ikke konfigurert. Legg til DATAFORSEO_LOGIN og DATAFORSEO_PASSWORD." });
+      }
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+
+      const keywords = proposal.keyword.split(/[,\s]+/).map((k: string) => k.trim()).filter((k: string) => k.length > 0);
+      const enriched = await enrichKeywords(keywords);
+
+      const primary = enriched[0];
+      if (primary) {
+        await storage.updateContentProposal(req.params.id, {
+          keywordVolume: primary.searchVolume,
+          keywordDifficulty: primary.keywordDifficulty,
+          keywordCpc: primary.cpc?.toString() || null,
+          keywordCompetition: primary.competitionLevel || null,
+          keywordTrend: primary.monthlySearches.length > 0 ? JSON.stringify(primary.monthlySearches) : null,
+        });
+      }
+
+      res.json({ keywords: enriched });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/dataforseo/status", requireAdmin, async (_req, res) => {
+    res.json({ configured: isDataForSEOConfigured() });
   });
 
   app.get("/api/admin/pipeline/settings", requireAdmin, async (req, res) => {
