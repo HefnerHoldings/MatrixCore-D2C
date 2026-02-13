@@ -12,6 +12,8 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-13**: Fixed PageContentSection path mappings to match actual routes (/virkestoffer, /support instead of /fordeler, /kundeservice)
+- **2026-02-13**: Fixed PagesTab STATIC_PAGES to use correct route paths for all pages
 - **2026-02-12**: Built enhanced Dashboard with KPI cards, trend charts (SVG), conversion funnel, pages/sources by conversion rate
 - **2026-02-12**: Added customer journey tracking per order: page visit timeline, funnel events, time-to-convert calculation
 - **2026-02-12**: Built A/B testing system: create content variants, automatic traffic split, conversion tracking per variant, winner selection
