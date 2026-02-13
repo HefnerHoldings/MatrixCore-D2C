@@ -2378,6 +2378,7 @@ export default function AdminDashboard() {
       items: [
         { id: "dashboard" as const, label: "Dashboard", icon: LayoutDashboard },
         { id: "articles" as const, label: "Artikler", icon: FileText },
+        { id: "pages" as const, label: "Sider", icon: FileCode },
         { id: "categories" as const, label: "Kategorier", icon: Tag },
         { id: "media" as const, label: "Media", icon: Image },
       ]
@@ -2403,7 +2404,6 @@ export default function AdminDashboard() {
     {
       label: "Innstillinger",
       items: [
-        { id: "pages" as const, label: "Sider", icon: FileCode },
         { id: "redirects" as const, label: "Redirects", icon: ExternalLink },
         { id: "templates" as const, label: "Maler", icon: FileStack },
         { id: "integrations" as const, label: "Integrasjoner", icon: Key },

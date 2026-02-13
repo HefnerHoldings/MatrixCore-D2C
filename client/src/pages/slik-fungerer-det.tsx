@@ -16,6 +16,7 @@ import {
   Zap
 } from "lucide-react";
 import tannedSkinVideo from "@assets/generated_videos/tanned_skin_sunlight.mp4";
+import { PageContentSection } from "@/components/PageContentSection";
 
 export default function SlikFungererDetPage() {
   
@@ -402,6 +403,7 @@ export default function SlikFungererDetPage() {
         </section>
 
         <OrderSection />
+        <PageContentSection path="/slik-fungerer-det" />
       </main>
 
       <Footer />

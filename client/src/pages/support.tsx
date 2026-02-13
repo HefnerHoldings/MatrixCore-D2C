@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import supportVideo1 from "@/assets/videos/support-hero-1.mp4";
 import supportVideo2 from "@/assets/videos/support-hero-2.mp4";
+import { PageContentSection } from "@/components/PageContentSection";
 import supportVideo3 from "@/assets/videos/support-hero-3.mp4";
 import supportVideo4 from "@/assets/videos/support-hero-4.mp4";
 
@@ -367,6 +368,7 @@ export default function SupportPage() {
           </div>
 
         </div>
+        <PageContentSection path="/support" />
       </main>
       <Footer />
     </div>
