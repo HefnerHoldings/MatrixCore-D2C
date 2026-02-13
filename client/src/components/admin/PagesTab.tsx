@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FileCode,
+  FileText,
   Search,
   ExternalLink,
   Check,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { RichTextEditor } from "@/components/RichTextEditor";
 
 interface PageSeo {
   id: string;
@@ -28,6 +30,7 @@ interface PageSeo {
   seoScore: number | null;
   lastAnalyzed: string | null;
   issues: string | null;
+  content: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -40,10 +43,10 @@ interface StaticPage {
 
 const STATIC_PAGES: StaticPage[] = [
   { path: "/", name: "Forsiden", description: "Hovedsiden med hero, produktinfo og bestillingsskjema" },
-  { path: "/fordeler", name: "Fordeler", description: "Detaljert ingrediensoversikt med helsefordeler" },
+  { path: "/virkestoffer", name: "Virkestoffer", description: "Detaljert ingrediensoversikt med helsefordeler" },
   { path: "/slik-fungerer-det", name: "Slik fungerer det", description: "Trinn-for-trinn bruksguide" },
   { path: "/historier", name: "Historier", description: "Kundehistorier og erfaringer" },
-  { path: "/kundeservice", name: "Kundeservice", description: "FAQ og kundestøtte" },
+  { path: "/support", name: "Kundeservice", description: "FAQ og kundestøtte" },
 ];
 
 interface FormState {
@@ -54,6 +57,7 @@ interface FormState {
   ogTitle: string;
   ogDescription: string;
   ogImage: string;
+  content: string;
 }
 
 function calculateSeoScore(form: FormState): number {
@@ -115,6 +119,7 @@ export function PagesTab() {
     ogTitle: "",
     ogDescription: "",
     ogImage: "",
+    content: "",
   });
   const queryClient = useQueryClient();
 
@@ -161,6 +166,7 @@ export function PagesTab() {
       ogTitle: "",
       ogDescription: "",
       ogImage: "",
+      content: seo?.content || "",
     });
     setExpandedPath(page.path);
   };
@@ -172,6 +178,7 @@ export function PagesTab() {
       metaTitle: formState.metaTitle,
       metaDescription: formState.metaDescription,
       keywords: formState.keywords,
+      content: formState.content,
       seoScore: score,
     } as any);
   };
@@ -273,8 +280,12 @@ export function PagesTab() {
                       className="bg-white rounded-b-xl shadow-sm border-t border-stone-100 p-6 -mt-2"
                       data-testid={`panel-edit-${page.path}`}
                     >
-                      <Tabs defaultValue="seo" className="w-full">
+                      <Tabs defaultValue="innhold" className="w-full">
                         <TabsList className="mb-6" data-testid={`tabs-list-${page.path}`}>
+                          <TabsTrigger value="innhold" data-testid={`tab-innhold-${page.path}`}>
+                            <FileText size={14} className="mr-1.5" />
+                            Innhold
+                          </TabsTrigger>
                           <TabsTrigger value="seo" data-testid={`tab-seo-${page.path}`}>
                             <Search size={14} className="mr-1.5" />
                             SEO
@@ -284,6 +295,16 @@ export function PagesTab() {
                             Open Graph
                           </TabsTrigger>
                         </TabsList>
+
+                        <TabsContent value="innhold" data-testid={`panel-innhold-${page.path}`}>
+                          <div style={{ minHeight: "400px" }} data-testid={`editor-content-${page.path}`}>
+                            <RichTextEditor
+                              content={formState.content}
+                              onChange={(html) => setFormState({ ...formState, content: html })}
+                              placeholder="Skriv sideinnhold her..."
+                            />
+                          </div>
+                        </TabsContent>
 
                         <TabsContent value="seo">
                           <div className="space-y-4">

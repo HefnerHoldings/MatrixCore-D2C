@@ -17,6 +17,7 @@ import { SEOHead } from "@/components/SEOHead";
 import { ReviewSection } from "@/components/ReviewSection";
 
 import { Header } from "@/components/landing/Header";
+import { PageContentSection } from "@/components/PageContentSection";
 
 export default function Home() {
   const { scrollYProgress } = useScroll();
@@ -57,6 +58,7 @@ export default function Home() {
         <ReviewSection />
         <FAQ />
         <ImageCTA />
+        <PageContentSection path="/" />
       </main>
 
       <Footer />

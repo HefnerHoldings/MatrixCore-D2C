@@ -197,6 +197,7 @@ export const pageSeo = pgTable("page_seo", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   path: text("path").notNull().unique(),
   title: text("title"),
+  content: text("content"),
   metaTitle: text("meta_title"),
   metaDescription: text("meta_description"),
   keywords: text("keywords"),

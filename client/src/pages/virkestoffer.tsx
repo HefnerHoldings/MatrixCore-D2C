@@ -15,6 +15,7 @@ import {
 import { Link } from "wouter";
 
 import carrotsVideo from "@assets/generated_videos/ingredients/carrots_betacarotene.mp4";
+import { PageContentSection } from "@/components/PageContentSection";
 import copperVideo from "@assets/generated_videos/ingredients/copper_kobber.mp4";
 import pepperVideo from "@assets/generated_videos/ingredients/pepper_piperin.mp4";
 import sunflowerVideo from "@assets/generated_videos/ingredients/sunflower_lecithin.mp4";
@@ -575,6 +576,7 @@ export default function VirkestofferPage() {
         </section>
 
         <OrderSection />
+        <PageContentSection path="/virkestoffer" />
       </main>
 
       <Footer />

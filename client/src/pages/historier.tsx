@@ -10,6 +10,7 @@ import type { Article, Category } from "@shared/schema";
 import poolsideHeroImage from "@assets/generated_images/medium_shot_poolside_tanned_women.png";
 import marianneImage from "@assets/generated_images/nordic_woman_50s_radiant_tan.png";
 import leneImage from "@assets/generated_images/nordic_woman_30s_healthy_glow.png";
+import { PageContentSection } from "@/components/PageContentSection";
 
 export default function Historier() {
   const [, setLocation] = useLocation();
@@ -245,6 +246,7 @@ export default function Historier() {
             )}
           </div>
         </section>
+        <PageContentSection path="/historier" />
       </main>
 
       <Footer />

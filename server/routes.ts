@@ -1255,6 +1255,32 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.get("/api/page-content/:path", async (req, res) => {
+    try {
+      const pagePath = "/" + req.params.path;
+      const seo = await storage.getPageSeo(pagePath);
+      if (!seo) {
+        return res.json({ content: null, title: null });
+      }
+      res.json({ content: seo.content, title: seo.title });
+    } catch (error) {
+      res.status(500).json({ error: "Could not get page content" });
+    }
+  });
+
+  app.get("/api/page-content", async (req, res) => {
+    try {
+      const pagePath = "/";
+      const seo = await storage.getPageSeo(pagePath);
+      if (!seo) {
+        return res.json({ content: null, title: null });
+      }
+      res.json({ content: seo.content, title: seo.title });
+    } catch (error) {
+      res.status(500).json({ error: "Could not get page content" });
+    }
+  });
+
   // Funnel Events - Track funnel step (public)
   app.post("/api/analytics/funnel", async (req, res) => {
     try {
