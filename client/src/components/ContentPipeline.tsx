@@ -81,13 +81,13 @@ interface Category {
   slug: string;
 }
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: any }> = {
-  suggested: { label: "Foreslått", color: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/30", icon: Lightbulb },
-  approved: { label: "Godkjent", color: "text-amber-400", bg: "bg-amber-500/10 border-amber-500/30", icon: Check },
-  structured: { label: "Strukturert", color: "text-purple-400", bg: "bg-purple-500/10 border-purple-500/30", icon: BookOpen },
-  written: { label: "Skrevet", color: "text-green-400", bg: "bg-green-500/10 border-green-500/30", icon: FileText },
-  published: { label: "Publisert", color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/30", icon: Send },
-  rejected: { label: "Avvist", color: "text-red-400", bg: "bg-red-500/10 border-red-500/30", icon: X },
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string; icon: any }> = {
+  suggested: { label: "Foreslått", color: "text-blue-600", bg: "bg-blue-50", dot: "bg-blue-500", icon: Lightbulb },
+  approved: { label: "Godkjent", color: "text-amber-600", bg: "bg-amber-50", dot: "bg-amber-500", icon: Check },
+  structured: { label: "Strukturert", color: "text-purple-600", bg: "bg-purple-50", dot: "bg-purple-500", icon: BookOpen },
+  written: { label: "Skrevet", color: "text-green-600", bg: "bg-green-50", dot: "bg-green-500", icon: FileText },
+  published: { label: "Publisert", color: "text-emerald-700", bg: "bg-emerald-50", dot: "bg-emerald-500", icon: Send },
+  rejected: { label: "Avvist", color: "text-red-600", bg: "bg-red-50", dot: "bg-red-400", icon: X },
 };
 
 const PIPELINE_STEPS = ["suggested", "approved", "structured", "written", "published"];
@@ -277,63 +277,60 @@ export function ContentPipeline() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-0">
+      <div className="flex items-center justify-between pb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Innholdspipeline</h2>
           <p className="text-stone-500 mt-1">AI-drevet innholdsproduksjon med redaksjonell kontroll</p>
         </div>
-        <div className="flex gap-2">
-          <Button
-            variant={activeView === "inbox" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveView("inbox")}
-            data-testid="button-pipeline-inbox"
-          >
-            <Lightbulb size={16} className="mr-1" /> Innboks
-          </Button>
-          <Button
-            variant={activeView === "calendar" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveView("calendar")}
-            data-testid="button-pipeline-calendar"
-          >
-            <Calendar size={16} className="mr-1" /> Kalender
-          </Button>
-          <Button
-            variant={activeView === "settings" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveView("settings")}
-            data-testid="button-pipeline-settings"
-          >
-            <Settings size={16} className="mr-1" /> Innstillinger
-          </Button>
+        <div className="flex border border-stone-200 divide-x divide-stone-200">
+          {([
+            { key: "inbox" as const, label: "Innboks", icon: Lightbulb },
+            { key: "calendar" as const, label: "Kalender", icon: Calendar },
+            { key: "settings" as const, label: "Innstillinger", icon: Settings },
+          ]).map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveView(tab.key)}
+              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium transition-colors ${
+                activeView === tab.key
+                  ? "bg-stone-900 text-white"
+                  : "bg-white text-stone-600 hover:bg-stone-50"
+              }`}
+              data-testid={`button-pipeline-${tab.key}`}
+            >
+              <tab.icon size={15} />
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Pipeline progress bar */}
-      <div className="bg-white rounded-xl border border-stone-200 p-4">
-        <div className="flex items-center justify-between gap-2">
+      <div className="border-t border-stone-200 py-5">
+        <div className="flex items-center gap-0">
           {PIPELINE_STEPS.map((step, i) => {
             const config = STATUS_CONFIG[step];
             const count = statusCounts[step] || 0;
+            const isActive = statusFilter === step;
             return (
               <div key={step} className="flex items-center flex-1">
                 <button
-                  onClick={() => setStatusFilter(statusFilter === step ? "all" : step)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-all flex-1 ${
-                    statusFilter === step ? config.bg + " border-current" : "border-stone-200 hover:border-stone-300"
+                  onClick={() => setStatusFilter(isActive ? "all" : step)}
+                  className={`flex items-center gap-3 px-4 py-3 flex-1 border transition-all ${
+                    isActive
+                      ? `${config.bg} border-current ${config.color}`
+                      : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
                   }`}
                   data-testid={`button-filter-${step}`}
                 >
-                  <config.icon size={16} className={config.color} />
-                  <div className="text-left">
-                    <div className={`text-xs font-medium ${config.color}`}>{config.label}</div>
+                  <div className={`w-2 h-2 rounded-full shrink-0 ${config.dot}`} />
+                  <div className="text-left min-w-0">
+                    <div className="text-xs font-medium truncate">{config.label}</div>
                     <div className="text-lg font-bold text-stone-900">{count}</div>
                   </div>
                 </button>
                 {i < PIPELINE_STEPS.length - 1 && (
-                  <ArrowRight size={16} className="text-stone-300 mx-1 shrink-0" />
+                  <ChevronRight size={14} className="text-stone-300 mx-0.5 shrink-0" />
                 )}
               </div>
             );
@@ -414,11 +411,11 @@ function InboxView({
   publishMutation: any;
 }) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="space-y-0">
+      <div className="flex items-center justify-between py-4 border-t border-stone-200">
         <div className="flex gap-2">
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-44" data-testid="select-status-filter">
+            <SelectTrigger className="w-44 border-stone-200 rounded-none" data-testid="select-status-filter">
               <SelectValue placeholder="Filtrer status" />
             </SelectTrigger>
             <SelectContent>
@@ -435,7 +432,7 @@ function InboxView({
         <Button
           onClick={() => generateProposalsMutation.mutate(5)}
           disabled={generateProposalsMutation.isPending}
-          className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+          className="bg-stone-900 hover:bg-stone-800 text-white rounded-none"
           data-testid="button-generate-proposals"
         >
           {generateProposalsMutation.isPending ? (
@@ -448,15 +445,15 @@ function InboxView({
       </div>
 
       {isLoading ? (
-        <div className="text-center py-12 text-stone-400">Laster forslag...</div>
+        <div className="text-center py-16 text-stone-400 border-t border-stone-200">Laster forslag...</div>
       ) : proposals.length === 0 ? (
-        <div className="text-center py-12 bg-white rounded-xl border border-stone-200">
-          <Lightbulb size={48} className="mx-auto text-stone-300 mb-4" />
-          <h3 className="text-lg font-medium text-stone-900 mb-2">Ingen forslag ennå</h3>
-          <p className="text-stone-500 mb-4">Klikk "Generer nye forslag" for å la AI foreslå artikkelideer</p>
+        <div className="text-center py-16 border-t border-stone-200">
+          <Lightbulb size={40} className="mx-auto text-stone-300 mb-3" />
+          <h3 className="text-base font-medium text-stone-700 mb-1">Ingen forslag ennå</h3>
+          <p className="text-sm text-stone-400">Klikk «Generer nye forslag» for å la AI foreslå artikkelideer</p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="divide-y divide-stone-200 border-t border-stone-200">
           {proposals.map(proposal => {
             const config = STATUS_CONFIG[proposal.status] || STATUS_CONFIG.suggested;
             const nextAction = getNextAction(proposal);
@@ -465,20 +462,19 @@ function InboxView({
             return (
               <div
                 key={proposal.id}
-                className={`bg-white rounded-xl border transition-all ${
-                  isExpanded ? "border-[#D4AF37]/50 shadow-sm" : "border-stone-200 hover:border-stone-300"
-                }`}
+                className={`transition-colors ${isExpanded ? "bg-stone-50" : "bg-white hover:bg-stone-50/50"}`}
                 data-testid={`card-proposal-${proposal.id}`}
               >
-                <div className="p-4 flex items-center gap-4">
-                  <div className={`w-2 h-12 rounded-full shrink-0 ${config.color.replace("text-", "bg-")}`} />
-                  
+                <div className="py-3.5 px-1 flex items-center gap-4">
+                  <div className={`w-1.5 h-10 shrink-0 ${config.dot}`} />
+
                   <button
-                    className="flex-1 text-left"
+                    className="flex-1 text-left min-w-0"
                     onClick={() => setExpandedId(isExpanded ? null : proposal.id)}
                   >
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${config.bg} ${config.color}`}>
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 ${config.bg} ${config.color}`}>
+                        <config.icon size={11} />
                         {config.label}
                       </span>
                       <span className="text-xs text-stone-400">
@@ -491,59 +487,61 @@ function InboxView({
                         </span>
                       )}
                     </div>
-                    <h3 className="font-medium text-stone-900">{proposal.title}</h3>
-                    <p className="text-sm text-stone-500 mt-0.5">{proposal.keyword}</p>
+                    <h3 className="font-medium text-stone-900 truncate">{proposal.title}</h3>
+                    <p className="text-sm text-stone-500 mt-0.5 truncate">{proposal.keyword}</p>
                   </button>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {nextAction && (
                       <Button
                         size="sm"
                         onClick={nextAction.action}
                         disabled={nextAction.loading}
-                        className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                        className="bg-stone-900 hover:bg-stone-800 text-white text-xs h-8 rounded-none"
                         data-testid={`button-action-${proposal.id}`}
                       >
                         {nextAction.loading ? (
-                          <RefreshCw size={14} className="animate-spin mr-1" />
+                          <RefreshCw size={13} className="animate-spin mr-1" />
                         ) : (
-                          <nextAction.icon size={14} className="mr-1" />
+                          <nextAction.icon size={13} className="mr-1" />
                         )}
                         {nextAction.label}
                       </Button>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
+                    <button
                       onClick={() => setDetailProposal(proposal)}
+                      className="p-1.5 text-stone-400 hover:text-stone-700 transition-colors"
                       data-testid={`button-detail-${proposal.id}`}
                     >
-                      <Eye size={14} />
-                    </Button>
+                      <Eye size={15} />
+                    </button>
                     {proposal.status !== "published" && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
+                      <button
                         onClick={() => rejectMutation.mutate(proposal.id)}
-                        className="text-red-400 hover:text-red-600"
+                        className="p-1.5 text-stone-300 hover:text-red-500 transition-colors"
                         data-testid={`button-reject-${proposal.id}`}
                       >
-                        <X size={14} />
-                      </Button>
+                        <X size={15} />
+                      </button>
                     )}
-                    {isExpanded ? <ChevronUp size={16} className="text-stone-400" /> : <ChevronDown size={16} className="text-stone-400" />}
+                    <button
+                      onClick={() => setExpandedId(isExpanded ? null : proposal.id)}
+                      className="p-1.5 text-stone-400"
+                    >
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
                   </div>
                 </div>
 
                 {isExpanded && (
-                  <div className="px-4 pb-4 border-t border-stone-100 pt-3 space-y-3">
-                    <div>
-                      <p className="text-xs font-medium text-stone-500 mb-1">Begrunnelse</p>
-                      <p className="text-sm text-stone-700">{proposal.reasoning}</p>
+                  <div className="pl-7 pr-4 pb-4 space-y-3">
+                    <div className="border-t border-stone-200 pt-3">
+                      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1">Begrunnelse</p>
+                      <p className="text-sm text-stone-700 leading-relaxed">{proposal.reasoning}</p>
                     </div>
                     <div>
-                      <p className="text-xs font-medium text-stone-500 mb-1">Intro-forhåndsvisning</p>
-                      <p className="text-sm text-stone-600 italic">{proposal.introPreview}</p>
+                      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1">Intro-forhåndsvisning</p>
+                      <p className="text-sm text-stone-600 italic leading-relaxed">{proposal.introPreview}</p>
                     </div>
 
                     {proposal.outline && (
@@ -554,26 +552,25 @@ function InboxView({
                       <ArticlePreview content={proposal.generatedContent} />
                     )}
 
-                    <div className="flex items-center gap-2 pt-2">
+                    <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
                       {proposal.status === "written" && (
                         <Button
                           size="sm"
                           variant="outline"
+                          className="text-xs h-8 rounded-none"
                           onClick={() => publishMutation.mutate({ id: proposal.id, asDraft: true })}
                           data-testid={`button-draft-${proposal.id}`}
                         >
-                          <Edit size={14} className="mr-1" /> Lagre som utkast
+                          <Edit size={13} className="mr-1" /> Lagre som utkast
                         </Button>
                       )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
+                      <button
                         onClick={() => deleteMutation.mutate(proposal.id)}
-                        className="text-red-400 hover:text-red-600 ml-auto"
+                        className="text-xs text-stone-400 hover:text-red-500 transition-colors ml-auto flex items-center gap-1"
                         data-testid={`button-delete-${proposal.id}`}
                       >
-                        <Trash2 size={14} className="mr-1" /> Slett
-                      </Button>
+                        <Trash2 size={13} /> Slett
+                      </button>
                     </div>
                   </div>
                 )}
@@ -593,8 +590,8 @@ function OutlinePreview({ outline }: { outline: string }) {
 
   return (
     <div>
-      <p className="text-xs font-medium text-stone-500 mb-1">Artikkelstruktur</p>
-      <div className="bg-stone-50 rounded-lg p-3 space-y-1">
+      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Artikkelstruktur</p>
+      <div className="border border-stone-200 p-3 space-y-1">
         {parsed.outline.map((item: any, i: number) => (
           <div key={i} className={`text-sm ${item.type === "h3" ? "pl-4 text-stone-500" : "font-medium text-stone-700"}`}>
             {item.type === "h2" ? "## " : "### "}{item.heading}
@@ -620,19 +617,22 @@ function ArticlePreview({ content }: { content: string }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-1">
-        <p className="text-xs font-medium text-stone-500">Generert artikkel</p>
-        <Button variant="ghost" size="sm" onClick={() => setShowFull(!showFull)}>
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Generert artikkel</p>
+        <button
+          onClick={() => setShowFull(!showFull)}
+          className="text-xs text-stone-500 hover:text-stone-700 transition-colors"
+        >
           {showFull ? "Skjul" : "Vis innhold"}
-        </Button>
+        </button>
       </div>
-      <div className="bg-stone-50 rounded-lg p-3">
+      <div className="border border-stone-200 p-3">
         <p className="text-sm font-medium text-stone-800">{parsed.title}</p>
         <p className="text-xs text-stone-500 mt-1">{parsed.metaDescription}</p>
         {parsed.keywords && (
           <div className="flex flex-wrap gap-1 mt-2">
             {parsed.keywords.split(",").map((kw: string, i: number) => (
-              <span key={i} className="text-xs bg-stone-200 px-2 py-0.5 rounded">{kw.trim()}</span>
+              <span key={i} className="text-xs bg-stone-100 text-stone-600 px-2 py-0.5">{kw.trim()}</span>
             ))}
           </div>
         )}
@@ -682,28 +682,37 @@ function CalendarView({
   const dayNames = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
 
   return (
-    <div className="bg-white rounded-xl border border-stone-200 p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="border-t border-stone-200 pt-5">
+      <div className="flex items-center justify-between mb-5">
         <h3 className="text-lg font-bold text-stone-900">{monthNames[month]} {year}</h3>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}>
+        <div className="flex border border-stone-200 divide-x divide-stone-200">
+          <button
+            className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors"
+            onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
+          >
             &larr;
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setCalendarMonth(new Date())}>
+          </button>
+          <button
+            className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors"
+            onClick={() => setCalendarMonth(new Date())}
+          >
             I dag
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}>
+          </button>
+          <button
+            className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors"
+            onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
+          >
             &rarr;
-          </Button>
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid grid-cols-7 border border-stone-200">
         {dayNames.map(d => (
-          <div key={d} className="text-center text-xs font-medium text-stone-500 py-2">{d}</div>
+          <div key={d} className="text-center text-xs font-medium text-stone-400 uppercase tracking-wide py-2 border-b border-stone-200 bg-stone-50">{d}</div>
         ))}
         {Array.from({ length: startPad }).map((_, i) => (
-          <div key={`pad-${i}`} className="h-24 rounded-lg bg-stone-50" />
+          <div key={`pad-${i}`} className="h-24 bg-stone-50/50 border-b border-r border-stone-200" />
         ))}
         {Array.from({ length: totalDays }).map((_, i) => {
           const day = i + 1;
@@ -713,11 +722,11 @@ function CalendarView({
           return (
             <div
               key={day}
-              className={`h-24 rounded-lg border p-1.5 overflow-hidden ${
-                isToday ? "border-[#D4AF37] bg-[#D4AF37]/5" : "border-stone-100 bg-white"
+              className={`h-24 border-b border-r border-stone-200 p-1.5 overflow-hidden ${
+                isToday ? "bg-amber-50/50" : "bg-white"
               }`}
             >
-              <div className={`text-xs font-medium mb-1 ${isToday ? "text-[#D4AF37]" : "text-stone-600"}`}>
+              <div className={`text-xs font-medium mb-1 ${isToday ? "text-stone-900 font-bold" : "text-stone-500"}`}>
                 {day}
               </div>
               <div className="space-y-0.5">
@@ -726,7 +735,7 @@ function CalendarView({
                   return (
                     <div
                       key={p.id}
-                      className={`text-[10px] px-1 py-0.5 rounded truncate ${config.bg} ${config.color}`}
+                      className={`text-[10px] leading-tight px-1 py-0.5 truncate ${config.bg} ${config.color}`}
                       title={p.title}
                     >
                       {p.title}
@@ -787,44 +796,47 @@ function SettingsView({ settings }: { settings?: PipelineSettings }) {
   });
 
   return (
-    <div className="bg-white rounded-xl border border-stone-200 p-6 max-w-2xl">
+    <div className="border-t border-stone-200 pt-5 max-w-2xl">
       <h3 className="text-lg font-bold text-stone-900 mb-6">Pipeline-innstillinger</h3>
       <div className="space-y-5">
         <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Artikler per uke</label>
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Artikler per uke</label>
           <Input
             type="number"
             min={1}
             max={14}
             value={form.articlesPerWeek}
             onChange={e => setForm({ ...form, articlesPerWeek: parseInt(e.target.value) || 3 })}
+            className="border-stone-200 rounded-none"
             data-testid="input-articles-per-week"
           />
         </div>
-        <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Fokussøkeord (kommaseparert)</label>
+        <div className="border-t border-stone-100 pt-5">
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Fokussøkeord (kommaseparert)</label>
           <Textarea
             value={form.focusKeywords}
             onChange={e => setForm({ ...form, focusKeywords: e.target.value })}
             placeholder="betakaroten, solbrun, hudpleie, vitamin A"
             rows={2}
+            className="border-stone-200 rounded-none"
             data-testid="input-focus-keywords"
           />
         </div>
         <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Fokustemaer (kommaseparert)</label>
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Fokustemaer (kommaseparert)</label>
           <Textarea
             value={form.focusTopics}
             onChange={e => setForm({ ...form, focusTopics: e.target.value })}
             placeholder="solbrunhet, hudpleie, ernæring"
             rows={2}
+            className="border-stone-200 rounded-none"
             data-testid="input-focus-topics"
           />
         </div>
-        <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Standard tone</label>
+        <div className="border-t border-stone-100 pt-5">
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Standard tone</label>
           <Select value={form.defaultTone} onValueChange={v => setForm({ ...form, defaultTone: v })}>
-            <SelectTrigger data-testid="select-default-tone">
+            <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-default-tone">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -836,17 +848,18 @@ function SettingsView({ settings }: { settings?: PipelineSettings }) {
           </Select>
         </div>
         <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Målgruppe</label>
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Målgruppe</label>
           <Input
             value={form.defaultAudience}
             onChange={e => setForm({ ...form, defaultAudience: e.target.value })}
+            className="border-stone-200 rounded-none"
             data-testid="input-default-audience"
           />
         </div>
         <div>
-          <label className="text-sm font-medium text-stone-700 mb-1 block">Standard lengde</label>
+          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Standard lengde</label>
           <Select value={form.defaultLength} onValueChange={v => setForm({ ...form, defaultLength: v })}>
-            <SelectTrigger data-testid="select-default-length">
+            <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-default-length">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -856,18 +869,20 @@ function SettingsView({ settings }: { settings?: PipelineSettings }) {
             </SelectContent>
           </Select>
         </div>
-        <Button
-          onClick={() => saveMutation.mutate(form)}
-          disabled={saveMutation.isPending}
-          className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
-          data-testid="button-save-settings"
-        >
-          {saveMutation.isPending ? <RefreshCw size={16} className="mr-2 animate-spin" /> : <Save size={16} className="mr-2" />}
-          Lagre innstillinger
-        </Button>
-        {saveMutation.isSuccess && (
-          <p className="text-sm text-green-600">Innstillinger lagret!</p>
-        )}
+        <div className="border-t border-stone-100 pt-5">
+          <Button
+            onClick={() => saveMutation.mutate(form)}
+            disabled={saveMutation.isPending}
+            className="bg-stone-900 hover:bg-stone-800 text-white rounded-none"
+            data-testid="button-save-settings"
+          >
+            {saveMutation.isPending ? <RefreshCw size={16} className="mr-2 animate-spin" /> : <Save size={16} className="mr-2" />}
+            Lagre innstillinger
+          </Button>
+          {saveMutation.isSuccess && (
+            <p className="text-sm text-green-600 mt-2">Innstillinger lagret!</p>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -899,7 +914,8 @@ function ProposalDetailDialog({
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2 mb-2">
-            <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${config.bg} ${config.color}`}>
+            <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 ${config.bg} ${config.color}`}>
+              <config.icon size={11} />
               {config.label}
             </span>
           </div>
@@ -907,31 +923,31 @@ function ProposalDetailDialog({
         </DialogHeader>
 
         <div className="space-y-4 mt-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 pb-4 border-b border-stone-200">
             <div>
-              <p className="text-xs font-medium text-stone-500">Søkeord</p>
-              <p className="text-sm text-stone-800">{proposal.keyword}</p>
+              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Søkeord</p>
+              <p className="text-sm text-stone-800 mt-0.5">{proposal.keyword}</p>
             </div>
             <div>
-              <p className="text-xs font-medium text-stone-500">Opprettet</p>
-              <p className="text-sm text-stone-800">{new Date(proposal.createdAt).toLocaleString("nb-NO")}</p>
+              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Opprettet</p>
+              <p className="text-sm text-stone-800 mt-0.5">{new Date(proposal.createdAt).toLocaleString("nb-NO")}</p>
             </div>
           </div>
 
           <div>
-            <p className="text-xs font-medium text-stone-500 mb-1">Begrunnelse</p>
-            <p className="text-sm text-stone-700 bg-stone-50 rounded-lg p-3">{proposal.reasoning}</p>
+            <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1.5">Begrunnelse</p>
+            <p className="text-sm text-stone-700 leading-relaxed border-l-2 border-stone-200 pl-3">{proposal.reasoning}</p>
           </div>
 
           <div>
-            <p className="text-xs font-medium text-stone-500 mb-1">Intro-forhåndsvisning</p>
-            <p className="text-sm text-stone-600 italic bg-stone-50 rounded-lg p-3">{proposal.introPreview}</p>
+            <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1.5">Intro-forhåndsvisning</p>
+            <p className="text-sm text-stone-600 italic leading-relaxed border-l-2 border-stone-200 pl-3">{proposal.introPreview}</p>
           </div>
 
           {outline && (
             <div>
-              <p className="text-xs font-medium text-stone-500 mb-2">Artikkelstruktur</p>
-              <div className="bg-stone-50 rounded-lg p-4 space-y-2">
+              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Artikkelstruktur</p>
+              <div className="border border-stone-200 p-4 space-y-2">
                 <p className="text-sm font-medium text-stone-800">SEO-tittel: {outline.metaTitle}</p>
                 <p className="text-xs text-stone-600">{outline.metaDescription}</p>
                 <div className="mt-3 space-y-1">
@@ -959,8 +975,8 @@ function ProposalDetailDialog({
 
           {article && (
             <div>
-              <p className="text-xs font-medium text-stone-500 mb-2">Generert artikkel</p>
-              <div className="bg-stone-50 rounded-lg p-4">
+              <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Generert artikkel</p>
+              <div className="border border-stone-200 p-4">
                 <h4 className="font-bold text-stone-900 mb-2">{article.title}</h4>
                 <p className="text-xs text-stone-500 mb-3">{article.metaDescription}</p>
                 <div
@@ -976,7 +992,7 @@ function ProposalDetailDialog({
               <Button
                 onClick={nextAction.action}
                 disabled={nextAction.loading}
-                className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                className="bg-stone-900 hover:bg-stone-800 text-white rounded-none"
               >
                 {nextAction.loading ? <RefreshCw size={14} className="animate-spin mr-1" /> : <nextAction.icon size={14} className="mr-1" />}
                 {nextAction.label}
@@ -985,12 +1001,13 @@ function ProposalDetailDialog({
             {proposal.status === "written" && (
               <Button
                 variant="outline"
+                className="rounded-none"
                 onClick={() => publishMutation.mutate({ id: proposal.id, asDraft: true })}
               >
                 <Edit size={14} className="mr-1" /> Lagre som utkast
               </Button>
             )}
-            <Button variant="ghost" onClick={onClose} className="ml-auto">
+            <Button variant="ghost" onClick={onClose} className="ml-auto rounded-none">
               Lukk
             </Button>
           </div>
