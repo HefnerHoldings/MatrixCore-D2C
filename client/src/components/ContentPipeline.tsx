@@ -22,6 +22,14 @@ import {
   Save,
   Edit,
   Tag,
+  ImageIcon,
+  Target,
+  Users,
+  Palette,
+  Link2,
+  ExternalLink,
+  Hash,
+  FileBarChart,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +68,9 @@ interface ContentProposal {
   faqItems: string | null;
   structuredDataJson: string | null;
   featuredImageUrl: string | null;
+  plannedImageCount: number | null;
+  contentGoal: string | null;
+  searchIntent: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -904,113 +915,276 @@ function ProposalDetailDialog({
 }) {
   const config = STATUS_CONFIG[proposal.status] || STATUS_CONFIG.suggested;
   const nextAction = getNextAction(proposal);
+  const matchedCategory = categories.find(c => c.id === proposal.categoryId);
 
   let outline: any = null;
   let article: any = null;
+  let internalLinks: any[] = [];
+  let externalLinks: any[] = [];
   try { if (proposal.outline) outline = JSON.parse(proposal.outline); } catch {}
   try { if (proposal.generatedContent) article = JSON.parse(proposal.generatedContent); } catch {}
+  try { if (proposal.internalLinks) internalLinks = JSON.parse(proposal.internalLinks); } catch {}
+  try { if (proposal.externalLinks) externalLinks = JSON.parse(proposal.externalLinks); } catch {}
+
+  const lengthLabels: Record<string, string> = { short: "Kort", medium: "Medium", long: "Lang" };
+  const lengthWords: Record<string, string> = { short: "800–1 200", medium: "1 500–2 000", long: "2 500–3 500" };
+  const intentLabels: Record<string, { label: string; desc: string }> = {
+    informational: { label: "Informasjonell", desc: "Brukeren søker kunnskap" },
+    commercial: { label: "Kommersiell", desc: "Brukeren undersøker før kjøp" },
+    transactional: { label: "Transaksjonell", desc: "Brukeren er klar til å handle" },
+    navigational: { label: "Navigasjonell", desc: "Brukeren leter etter en spesifikk side" },
+  };
+
+  const currentStepIndex = PIPELINE_STEPS.indexOf(proposal.status);
+  const headingCount = outline?.outline?.length || 0;
+  const imageCount = proposal.plannedImageCount || outline?.plannedImageCount || null;
 
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-4xl max-h-[90vh] p-0 gap-0 overflow-hidden rounded-none">
-        <div className="bg-stone-50 border-b border-stone-200 px-8 py-6">
-          <div className="flex items-center gap-3 mb-3">
-            <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 ${config.bg} ${config.color}`}>
-              <config.icon size={12} />
-              {config.label}
-            </span>
-            <span className="text-xs text-stone-400">
-              {new Date(proposal.createdAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })}
-            </span>
-          </div>
+        <div className="bg-[#1C1C1C] text-white px-8 py-5">
           <DialogHeader className="p-0">
-            <DialogTitle className="text-2xl font-bold text-stone-900 leading-snug">{proposal.title}</DialogTitle>
+            <DialogTitle className="text-xl font-bold text-white leading-snug">{proposal.title}</DialogTitle>
           </DialogHeader>
-          <div className="mt-3">
-            <span className="inline-flex items-center text-sm text-stone-500 font-medium">
-              <Tag size={13} className="mr-1.5 text-stone-400" />
-              {proposal.keyword}
-            </span>
+
+          <div className="flex items-center gap-6 mt-4">
+            {PIPELINE_STEPS.map((step, i) => {
+              const stepConfig = STATUS_CONFIG[step];
+              const isActive = step === proposal.status;
+              const isDone = i < currentStepIndex;
+              return (
+                <div key={step} className="flex items-center gap-2">
+                  <div className={`w-5 h-5 flex items-center justify-center text-[10px] font-bold ${
+                    isActive ? "bg-white text-stone-900" : isDone ? "bg-white/30 text-white" : "bg-white/10 text-white/40"
+                  }`}>
+                    {isDone ? "✓" : i + 1}
+                  </div>
+                  <span className={`text-xs font-medium ${isActive ? "text-white" : isDone ? "text-white/60" : "text-white/30"}`}>
+                    {stepConfig.label}
+                  </span>
+                  {i < PIPELINE_STEPS.length - 1 && <ChevronRight size={12} className="text-white/20 ml-1" />}
+                </div>
+              );
+            })}
           </div>
         </div>
 
         <div className="overflow-y-auto bg-white" style={{ maxHeight: "calc(90vh - 200px)" }}>
-          <div className="max-w-2xl mx-auto px-10 py-8">
 
-            <div className="mb-8">
-              <h3 className="text-sm font-bold text-stone-900 mb-3">Begrunnelse</h3>
-              <p className="text-[15px] text-stone-600 leading-7">{proposal.reasoning}</p>
-            </div>
-
-            <div className="border-t border-stone-200 pt-8 mb-8">
-              <h3 className="text-sm font-bold text-stone-900 mb-3">Intro-forhåndsvisning</h3>
-              <div className="bg-stone-50 border-l-4 border-stone-400 px-5 py-4">
-                <p className="text-[15px] text-stone-600 italic leading-7">{proposal.introPreview}</p>
+          <div className="bg-stone-50 border-b border-stone-200 px-8 py-5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4">
+              <div className="flex items-start gap-2.5">
+                <Tag size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Søkeord</p>
+                  <p className="text-sm font-semibold text-stone-900 mt-0.5">{proposal.keyword}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <FileBarChart size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Lengde</p>
+                  <p className="text-sm font-semibold text-stone-900 mt-0.5">
+                    {lengthLabels[proposal.articleLength || "medium"] || "Medium"}
+                    <span className="text-stone-400 font-normal ml-1">({lengthWords[proposal.articleLength || "medium"] || "1 500–2 000"} ord)</span>
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <ImageIcon size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Bilder</p>
+                  <p className="text-sm font-semibold text-stone-900 mt-0.5">{imageCount ?? "Ikke satt"}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Target size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Søkeintensjon</p>
+                  <p className="text-sm font-semibold text-stone-900 mt-0.5">
+                    {proposal.searchIntent ? (intentLabels[proposal.searchIntent]?.label || proposal.searchIntent) : "Ikke satt"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Users size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Målgruppe</p>
+                  <p className="text-sm text-stone-700 mt-0.5">{proposal.targetAudience || "Standard"}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Palette size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Tone</p>
+                  <p className="text-sm text-stone-700 mt-0.5 capitalize">{proposal.tone || "Informativ"}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Hash size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kategori</p>
+                  <p className="text-sm text-stone-700 mt-0.5">{matchedCategory?.name || "Ikke tildelt"}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Calendar size={14} className="text-stone-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Planlagt dato</p>
+                  <p className="text-sm text-stone-700 mt-0.5">
+                    {proposal.scheduledDate ? new Date(proposal.scheduledDate).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" }) : "Ikke planlagt"}
+                  </p>
+                </div>
               </div>
             </div>
+          </div>
 
-            {outline && (
-              <div className="border-t border-stone-200 pt-8 mb-8">
-                <h3 className="text-sm font-bold text-stone-900 mb-5">Artikkelstruktur</h3>
+          <div className="px-8 py-6">
+            <div className="max-w-2xl mx-auto space-y-8">
 
-                <div className="mb-5">
-                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">SEO-tittel</p>
-                  <p className="text-lg font-semibold text-stone-900">{outline.metaTitle}</p>
+              {proposal.contentGoal && (
+                <div>
+                  <h3 className="text-sm font-bold text-stone-900 mb-2 flex items-center gap-2">
+                    <Target size={14} className="text-stone-500" />
+                    Konverteringsmål
+                  </h3>
+                  <p className="text-[15px] text-stone-600 leading-7">{proposal.contentGoal}</p>
+                  {proposal.searchIntent && intentLabels[proposal.searchIntent] && (
+                    <p className="text-sm text-stone-400 mt-1">{intentLabels[proposal.searchIntent].desc}</p>
+                  )}
                 </div>
+              )}
 
-                <div className="mb-6">
-                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">Meta-beskrivelse</p>
-                  <p className="text-[15px] text-stone-600 leading-7">{outline.metaDescription}</p>
+              <div className={proposal.contentGoal ? "border-t border-stone-200 pt-8" : ""}>
+                <h3 className="text-sm font-bold text-stone-900 mb-3">Begrunnelse</h3>
+                <p className="text-[15px] text-stone-600 leading-7">{proposal.reasoning}</p>
+              </div>
+
+              <div className="border-t border-stone-200 pt-8">
+                <h3 className="text-sm font-bold text-stone-900 mb-3">Intro-forhåndsvisning</h3>
+                <div className="bg-stone-50 border-l-4 border-stone-400 px-5 py-4">
+                  <p className="text-[15px] text-stone-600 italic leading-7">{proposal.introPreview}</p>
                 </div>
+              </div>
 
-                <div className="border-t border-stone-200 pt-5">
-                  <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">Innholdsfortegnelse</p>
-                  <div className="space-y-2.5">
-                    {outline.outline?.map((item: any, i: number) => (
-                      <div key={i} className={`flex items-start gap-3 ${item.type === "h3" ? "ml-6" : ""}`}>
-                        <span className={`shrink-0 mt-0.5 text-[10px] font-bold font-mono w-7 h-5 flex items-center justify-center ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-900 text-white"}`}>
-                          {item.type?.toUpperCase() || "H2"}
-                        </span>
-                        <div>
-                          <span className={`text-[15px] ${item.type === "h3" ? "text-stone-500" : "font-semibold text-stone-800"}`}>
-                            {item.heading}
-                          </span>
-                          {item.description && <p className="text-sm text-stone-400 mt-0.5">{item.description}</p>}
-                        </div>
-                      </div>
-                    ))}
+              {outline && (
+                <div className="border-t border-stone-200 pt-8">
+                  <h3 className="text-sm font-bold text-stone-900 mb-2">Artikkelstruktur</h3>
+                  <p className="text-xs text-stone-400 mb-5">{headingCount} seksjoner · {outline.estimatedWordCount || "—"} ord estimert{imageCount ? ` · ${imageCount} bilder planlagt` : ""}</p>
+
+                  <div className="mb-5">
+                    <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">SEO-tittel</p>
+                    <p className="text-lg font-semibold text-stone-900">{outline.metaTitle}</p>
+                    {outline.metaTitle && (
+                      <p className="text-xs text-stone-400 mt-0.5">{outline.metaTitle.length}/60 tegn</p>
+                    )}
                   </div>
-                </div>
 
-                {outline.faqItems && (
-                  <div className="border-t border-stone-200 mt-6 pt-5">
-                    <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">FAQ ({outline.faqItems.length} spørsmål)</p>
-                    <div className="space-y-4">
-                      {outline.faqItems.map((faq: any, i: number) => (
-                        <div key={i}>
-                          <p className="text-[15px] font-semibold text-stone-800">{faq.question}</p>
-                          <p className="text-[15px] text-stone-500 mt-1 leading-7">{faq.answer}</p>
+                  <div className="mb-6">
+                    <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-1">Meta-beskrivelse</p>
+                    <p className="text-[15px] text-stone-600 leading-7">{outline.metaDescription}</p>
+                    {outline.metaDescription && (
+                      <p className="text-xs text-stone-400 mt-0.5">{outline.metaDescription.length}/160 tegn</p>
+                    )}
+                  </div>
+
+                  <div className="border-t border-stone-200 pt-5">
+                    <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">Innholdsfortegnelse</p>
+                    <div className="space-y-2.5">
+                      {outline.outline?.map((item: any, i: number) => (
+                        <div key={i} className={`flex items-start gap-3 ${item.type === "h3" ? "ml-6" : ""}`}>
+                          <span className={`shrink-0 mt-0.5 text-[10px] font-bold font-mono w-7 h-5 flex items-center justify-center ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-900 text-white"}`}>
+                            {item.type?.toUpperCase() || "H2"}
+                          </span>
+                          <div>
+                            <span className={`text-[15px] ${item.type === "h3" ? "text-stone-500" : "font-semibold text-stone-800"}`}>
+                              {item.heading}
+                            </span>
+                            {item.description && <p className="text-sm text-stone-400 mt-0.5">{item.description}</p>}
+                          </div>
                         </div>
                       ))}
                     </div>
                   </div>
-                )}
-              </div>
-            )}
 
-            {article && (
-              <div className="border-t border-stone-200 pt-8 mb-8">
-                <h3 className="text-sm font-bold text-stone-900 mb-5">Generert artikkel</h3>
-                <div className="bg-stone-50 border border-stone-200 px-8 py-6">
-                  <h4 className="text-xl font-bold text-stone-900 mb-2">{article.title}</h4>
-                  <p className="text-sm text-stone-500 mb-5 pb-5 border-b border-stone-200">{article.metaDescription}</p>
-                  <div
-                    className="prose prose-stone max-w-none prose-lg prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-8 prose-li:text-stone-700 prose-li:leading-8"
-                    dangerouslySetInnerHTML={{ __html: article.content }}
-                  />
+                  {outline.faqItems && outline.faqItems.length > 0 && (
+                    <div className="border-t border-stone-200 mt-6 pt-5">
+                      <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-4">FAQ ({outline.faqItems.length} spørsmål)</p>
+                      <div className="space-y-4">
+                        {outline.faqItems.map((faq: any, i: number) => (
+                          <div key={i}>
+                            <p className="text-[15px] font-semibold text-stone-800">{faq.question}</p>
+                            <p className="text-[15px] text-stone-500 mt-1 leading-7">{faq.answer}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+              )}
+
+              {(internalLinks.length > 0 || externalLinks.length > 0) && (
+                <div className="border-t border-stone-200 pt-8">
+                  <h3 className="text-sm font-bold text-stone-900 mb-5">Lenkeplan</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    {internalLinks.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                          <Link2 size={12} />
+                          Interne lenker ({internalLinks.length})
+                        </p>
+                        <div className="space-y-2">
+                          {internalLinks.map((link: any, i: number) => {
+                            const slug = typeof link === "string" ? link : link.slug;
+                            const anchor = typeof link === "string" ? link : link.anchor;
+                            return (
+                              <div key={i} className="flex items-center gap-2 text-sm">
+                                <Link2 size={12} className="text-blue-400 shrink-0" />
+                                <span className="text-stone-700">{anchor || slug}</span>
+                                <span className="text-stone-300 text-xs font-mono truncate">{slug}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {externalLinks.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-stone-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                          <ExternalLink size={12} />
+                          Eksterne lenker ({externalLinks.length})
+                        </p>
+                        <div className="space-y-2">
+                          {externalLinks.map((link: any, i: number) => (
+                            <div key={i} className="flex items-start gap-2 text-sm">
+                              <ExternalLink size={12} className="text-green-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0">
+                                <span className="text-stone-700">{link.anchor}</span>
+                                <p className="text-stone-300 text-xs truncate">{link.url}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {article && (
+                <div className="border-t border-stone-200 pt-8">
+                  <h3 className="text-sm font-bold text-stone-900 mb-5">Generert artikkel</h3>
+                  <div className="bg-stone-50 border border-stone-200 px-8 py-6">
+                    <h4 className="text-xl font-bold text-stone-900 mb-2">{article.title}</h4>
+                    <p className="text-sm text-stone-500 mb-5 pb-5 border-b border-stone-200">{article.metaDescription}</p>
+                    <div
+                      className="prose prose-stone max-w-none prose-lg prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-8 prose-li:text-stone-700 prose-li:leading-8"
+                      dangerouslySetInnerHTML={{ __html: article.content }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

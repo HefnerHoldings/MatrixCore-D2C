@@ -190,6 +190,10 @@ export interface TopicProposal {
   reasoning: string;
   introPreview: string;
   suggestedCategory: string;
+  contentGoal?: string;
+  searchIntent?: string;
+  suggestedImageCount?: number;
+  suggestedLength?: string;
 }
 
 export async function generateTopicProposals(
@@ -223,7 +227,11 @@ Returner kun JSON-array (ingen markdown):
   "title": "Engasjerende, SEO-optimalisert tittel",
   "reasoning": "Kort forklaring på hvorfor denne artikkelen er verdifull (søkevolum, topic cluster, etc.)",
   "introPreview": "Første 2-3 setninger av artikkelen som hook",
-  "suggestedCategory": "hudpleie|solbrunhet|kosthold|vitenskap|livsstil"
+  "suggestedCategory": "hudpleie|solbrunhet|kosthold|vitenskap|livsstil",
+  "contentGoal": "Kort beskrivelse av konverteringsmålet, f.eks. 'Drive produktbevissthet gjennom informasjonsinnhold' eller 'Fange kjøpsklart søk og lede til bestilling'",
+  "searchIntent": "informational|commercial|transactional|navigational",
+  "suggestedImageCount": 3,
+  "suggestedLength": "short|medium|long"
 }]`;
 
   const message = await anthropic.messages.create({
@@ -289,7 +297,8 @@ Returner kun JSON (ingen markdown):
   "internalLinkSuggestions": ["/slug-1", "/slug-2"],
   "externalLinkSuggestions": [{"url": "https://...", "anchor": "lenketekst"}],
   "faqItems": [{"question": "Spørsmål?", "answer": "Svar her."}],
-  "estimatedWordCount": 1500
+  "estimatedWordCount": 1500,
+  "plannedImageCount": 3
 }`;
 
   const message = await anthropic.messages.create({
