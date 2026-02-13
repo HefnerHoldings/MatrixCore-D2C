@@ -36,7 +36,8 @@ import {
   ListCollapse,
   Megaphone,
 } from "lucide-react";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
+import type { Editor } from "@tiptap/react";
 import { 
   CalloutExtension, 
   AccordionExtension, 
@@ -45,6 +46,10 @@ import {
   RelatedContentExtension,
   SlashCommandExtension 
 } from "./editor-widgets";
+
+export interface RichTextEditorHandle {
+  getEditor: () => Editor | null;
+}
 
 interface RichTextEditorProps {
   content: string;
@@ -64,13 +69,13 @@ const TEXT_STYLES = [
   { label: "Kode", value: "codeBlock", icon: Code },
 ];
 
-export function RichTextEditor({ 
+export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(function RichTextEditor({ 
   content, 
   onChange, 
   placeholder = "Begynn å skrive...",
   onImageRequest,
   inline = false,
-}: RichTextEditorProps) {
+}: RichTextEditorProps, ref) {
   const [linkUrl, setLinkUrl] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [showStyleDropdown, setShowStyleDropdown] = useState(false);
@@ -119,6 +124,10 @@ export function RichTextEditor({
       onChange(editor.getHTML());
     },
   });
+
+  useImperativeHandle(ref, () => ({
+    getEditor: () => editor,
+  }), [editor]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -387,7 +396,7 @@ export function RichTextEditor({
   }
 
   return (
-    <div className="border border-stone-200 rounded-lg overflow-hidden">
+    <div className="border border-stone-200 rounded-lg overflow-hidden" data-testid="rich-text-editor-container">
       <div className="flex flex-wrap items-center gap-1 p-2 border-b border-stone-200 bg-stone-50">
         <ToolBtn
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -572,7 +581,7 @@ export function RichTextEditor({
       `}</style>
     </div>
   );
-}
+});
 
 function ToolBtn({ 
   onClick, 
