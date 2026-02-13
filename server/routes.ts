@@ -3463,7 +3463,10 @@ Svar KUN med valid JSON, ingen annen tekst.`
           categoryId: matchedCategory?.id || null,
           targetAudience: settings?.defaultAudience || null,
           tone: settings?.defaultTone || null,
-          articleLength: settings?.defaultLength || "medium",
+          articleLength: p.suggestedLength || settings?.defaultLength || "medium",
+          plannedImageCount: p.suggestedImageCount || 3,
+          contentGoal: p.contentGoal || null,
+          searchIntent: p.searchIntent || null,
         });
         saved.push(created);
       }
