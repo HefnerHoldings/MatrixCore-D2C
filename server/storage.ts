@@ -76,6 +76,7 @@ export interface IStorage {
   getSession(id: string): Promise<Session | undefined>;
   getSessionByVisitorId(visitorId: string): Promise<Session | undefined>;
   updateSessionLastSeen(id: string): Promise<void>;
+  updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null }): Promise<void>;
   
   createPageView(pageView: InsertPageView): Promise<PageView>;
   getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number }): Promise<PageView[]>;
@@ -541,6 +542,18 @@ export class DatabaseStorage implements IStorage {
     await db.update(sessions)
       .set({ lastSeen: new Date() })
       .where(eq(sessions.id, id));
+  }
+
+  async updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null }): Promise<void> {
+    const updates: Record<string, unknown> = {};
+    if (attrs.utmSource) updates.utmSource = attrs.utmSource;
+    if (attrs.utmMedium) updates.utmMedium = attrs.utmMedium;
+    if (attrs.utmCampaign) updates.utmCampaign = attrs.utmCampaign;
+    if (attrs.utmContent) updates.utmContent = attrs.utmContent;
+    if (attrs.utmTerm) updates.utmTerm = attrs.utmTerm;
+    if (Object.keys(updates).length > 0) {
+      await db.update(sessions).set(updates).where(eq(sessions.id, id));
+    }
   }
 
   // Analytics - Page Views

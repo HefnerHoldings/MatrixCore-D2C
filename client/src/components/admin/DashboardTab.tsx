@@ -13,6 +13,13 @@ import {
   CreditCard,
   BarChart3,
   Layers,
+  Monitor,
+  Smartphone,
+  Tablet,
+  Globe,
+  Clock,
+  MapPin,
+  MousePointerClick,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -63,6 +70,57 @@ interface OrderStats {
   averageOrderValue: number;
 }
 
+interface SourceAttribution {
+  sources: Array<{
+    source: string;
+    medium: string;
+    sessions: number;
+    uniqueVisitors: number;
+    conversions: number;
+    conversionRate: number;
+    orders: number;
+    revenue: number;
+    avgOrderValue: number;
+  }>;
+  deviceBreakdown: Array<{ device: string; sessions: number }>;
+  browserBreakdown: Array<{ browser: string; sessions: number }>;
+}
+
+interface PagePerformance {
+  pages: Array<{
+    url: string;
+    totalViews: number;
+    uniqueSessions: number;
+    uniqueVisitors: number;
+    avgDuration: number;
+  }>;
+  siteMetrics: {
+    bounceRate: number;
+    avgPagesPerSession: number;
+    totalSessions: number;
+  };
+  exitToCheckout: Array<{ page: string; count: number }>;
+}
+
+interface PurchaseJourneys {
+  journeys: Array<{
+    visitorId: string;
+    value: number;
+    pages: string[];
+    pageCount: number;
+    source: string;
+    landingPage: string;
+    timeToConvert: number | null;
+    lastPageBeforeCheckout: string | null;
+  }>;
+  summary: {
+    totalPurchases: number;
+    avgPagesBeforePurchase: number;
+    avgTimeToConvert: number | null;
+    persuasionPages: Array<{ page: string; count: number }>;
+  };
+}
+
 interface ArticleSummary {
   id: string;
   title: string;
@@ -70,8 +128,6 @@ interface ArticleSummary {
   views: number;
   publishedAt: string | null;
   scheduledAt: string | null;
-  metaTitle?: string | null;
-  metaDescription?: string | null;
 }
 
 interface AiRecommendation {
@@ -91,6 +147,32 @@ interface DashboardTabProps {
 
 function fmt(n: number) {
   return n.toLocaleString("nb-NO");
+}
+
+function fmtTime(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h}t ${m}m`;
+}
+
+function pageName(url: string): string {
+  const map: Record<string, string> = {
+    "/": "Forside",
+    "/teknologi": "Teknologi",
+    "/ingredienser": "Ingredienser",
+    "/virkestoffer": "Virkestoffer",
+    "/fordeler": "Fordeler",
+    "/slik-fungerer-det": "Slik fungerer det",
+    "/maksimal-opptak": "Maksimalt opptak",
+    "/bestill": "Bestilling",
+    "/takk": "Takk-side",
+    "/historier": "Historier",
+    "/support": "Support",
+    "/kundeservice": "Kundeservice",
+  };
+  return map[url] || url;
 }
 
 function Sparkline({ data, color = "#D4AF37", height = 28, width = 64 }: { data: number[]; color?: string; height?: number; width?: number }) {
@@ -351,7 +433,6 @@ function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
           const dropRate = idx > 0 && funnel.dropOffRates[idx - 1] ? funnel.dropOffRates[idx - 1].rate : null;
           const isLast = idx === steps.length - 1;
           const opacity = 0.15 + (idx / (steps.length - 1)) * 0.55;
-          const Icon = step.icon;
 
           return (
             <g key={idx} data-testid={`row-funnel-${idx}`}>
@@ -387,6 +468,311 @@ function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
         <span className="text-xs text-stone-500">Total konvertering: </span>
         <span className="text-sm font-bold text-stone-800">{convRate}%</span>
       </div>
+    </div>
+  );
+}
+
+function SourceAttributionTable({ data }: { data: SourceAttribution }) {
+  if (!data?.sources?.length) {
+    return <div className="text-stone-400 text-sm py-6">Ingen kildedata ennå</div>;
+  }
+
+  const sources = data.sources.filter(s => 
+    !s.source.includes("__replco") && !s.source.includes("replit.dev")
+  );
+
+  const totalSessions = sources.reduce((s, r) => s + r.sessions, 0);
+  const totalRevenue = sources.reduce((s, r) => s + r.revenue, 0);
+
+  return (
+    <div className="overflow-x-auto" data-testid="table-source-attribution">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-stone-200/60">
+            <th className="text-left py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Sesjoner</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Besøk</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Konv.rate</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Ordre</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider">Omsetning</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sources.slice(0, 10).map((src, idx) => {
+            let displaySource = src.source || "Direkte";
+            if (displaySource.startsWith("http")) {
+              try { displaySource = new URL(displaySource).hostname.replace("www.", ""); } catch { displaySource = displaySource.slice(0, 30); }
+            }
+            const sessionPct = totalSessions > 0 ? (src.sessions / totalSessions) * 100 : 0;
+
+            return (
+              <tr key={idx} className="border-b border-stone-100/80 hover:bg-stone-50/50 transition-colors" data-testid={`row-source-${idx}`}>
+                <td className="py-2.5">
+                  <div className="flex items-center gap-2">
+                    <Globe size={12} className="text-stone-400 flex-shrink-0" />
+                    <div>
+                      <span className="font-medium text-stone-800 block">{displaySource}</span>
+                      {src.medium !== "none" && (
+                        <span className="text-[10px] text-stone-400">{src.medium}</span>
+                      )}
+                    </div>
+                  </div>
+                </td>
+                <td className="text-right py-2.5 px-3 tabular-nums text-stone-700">
+                  <div>
+                    {fmt(src.sessions)}
+                    <div className="w-full bg-stone-100 rounded-full h-1 mt-1">
+                      <div className="bg-stone-400 h-1 rounded-full" style={{ width: `${Math.max(sessionPct, 2)}%` }} />
+                    </div>
+                  </div>
+                </td>
+                <td className="text-right py-2.5 px-3 tabular-nums text-stone-600">{fmt(src.uniqueVisitors)}</td>
+                <td className="text-right py-2.5 px-3 tabular-nums text-stone-700">{src.conversions}</td>
+                <td className="text-right py-2.5 px-3">
+                  <span className={`tabular-nums font-semibold ${src.conversionRate > 5 ? "text-emerald-600" : src.conversionRate > 1 ? "text-stone-700" : "text-stone-500"}`}>
+                    {src.conversionRate.toFixed(1)}%
+                  </span>
+                </td>
+                <td className="text-right py-2.5 px-3 tabular-nums text-stone-700">{src.orders}</td>
+                <td className="text-right py-2.5 tabular-nums">
+                  {src.revenue > 0 ? (
+                    <span className="font-semibold text-stone-900">{fmt(src.revenue)} kr</span>
+                  ) : (
+                    <span className="text-stone-400">-</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-stone-200">
+            <td className="py-2.5 text-xs font-bold text-stone-700 uppercase">Totalt</td>
+            <td className="text-right py-2.5 px-3 tabular-nums font-bold text-stone-800">{fmt(totalSessions)}</td>
+            <td className="text-right py-2.5 px-3 tabular-nums font-bold text-stone-800">{fmt(sources.reduce((s, r) => s + r.uniqueVisitors, 0))}</td>
+            <td className="text-right py-2.5 px-3 tabular-nums font-bold text-stone-800">{sources.reduce((s, r) => s + r.conversions, 0)}</td>
+            <td className="text-right py-2.5 px-3 tabular-nums font-bold text-stone-800">
+              {totalSessions > 0 ? ((sources.reduce((s, r) => s + r.conversions, 0) / totalSessions) * 100).toFixed(1) : "0"}%
+            </td>
+            <td className="text-right py-2.5 px-3 tabular-nums font-bold text-stone-800">{sources.reduce((s, r) => s + r.orders, 0)}</td>
+            <td className="text-right py-2.5 tabular-nums font-bold text-stone-900">{fmt(totalRevenue)} kr</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
+  if (!journeys?.journeys?.length) {
+    return (
+      <div className="flex flex-col items-center justify-center py-8 text-stone-400">
+        <MapPin size={24} className="mb-2 text-stone-300" />
+        <p className="text-sm">Ingen kjøpsbaner ennå</p>
+        <p className="text-xs text-stone-300 mt-1">Data vises her når kunder gjennomfører kjøp</p>
+      </div>
+    );
+  }
+
+  const { summary } = journeys;
+
+  return (
+    <div data-testid="section-purchase-journeys">
+      <div className="grid grid-cols-3 gap-6 mb-6">
+        <div>
+          <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider block mb-1">Snitt sider før kjøp</span>
+          <p className="text-2xl font-bold text-stone-900 tabular-nums">{summary.avgPagesBeforePurchase}</p>
+        </div>
+        <div>
+          <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider block mb-1">Snitt tid til kjøp</span>
+          <p className="text-2xl font-bold text-stone-900 tabular-nums">
+            {summary.avgTimeToConvert ? fmtTime(summary.avgTimeToConvert) : "-"}
+          </p>
+        </div>
+        <div>
+          <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider block mb-1">Totale kjøp</span>
+          <p className="text-2xl font-bold text-stone-900 tabular-nums">{summary.totalPurchases}</p>
+        </div>
+      </div>
+
+      {summary.persuasionPages.length > 0 && (
+        <div className="mb-6">
+          <h4 className="text-xs font-bold text-stone-700 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+            <MousePointerClick size={12} className="text-[#D4AF37]" />
+            Overtalelsessider
+            <span className="font-normal text-stone-400 normal-case tracking-normal ml-1">Siste side før bestilling</span>
+          </h4>
+          <div className="space-y-2">
+            {summary.persuasionPages.slice(0, 5).map((p, idx) => {
+              const maxCount = summary.persuasionPages[0]?.count || 1;
+              const barW = (p.count / maxCount) * 100;
+              return (
+                <div key={idx} className="flex items-center gap-3" data-testid={`row-persuasion-${idx}`}>
+                  <span className="w-36 text-sm font-medium text-stone-700 truncate flex-shrink-0">{pageName(p.page)}</span>
+                  <div className="flex-1 h-5 bg-stone-100 rounded overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.max(barW, 3)}%` }}
+                      transition={{ duration: 0.5, delay: idx * 0.08 }}
+                      className="h-full bg-[#D4AF37]/50 rounded flex items-center justify-end pr-2"
+                    >
+                      {barW > 20 && (
+                        <span className="text-[10px] font-semibold text-stone-800 tabular-nums">{p.count}x</span>
+                      )}
+                    </motion.div>
+                  </div>
+                  {barW <= 20 && (
+                    <span className="text-[10px] text-stone-500 tabular-nums flex-shrink-0">{p.count}x</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <h4 className="text-xs font-bold text-stone-700 uppercase tracking-wider mb-3">Kjøpsbaner</h4>
+        <div className="space-y-3">
+          {journeys.journeys.slice(0, 4).map((j, idx) => (
+            <div key={idx} className="py-2 border-b border-stone-100/80 last:border-0" data-testid={`row-journey-${idx}`}>
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center gap-2 text-xs text-stone-500">
+                  <Globe size={10} />
+                  <span className="font-medium text-stone-700">{j.source}</span>
+                  <span>&middot;</span>
+                  <span>{j.pageCount} sider</span>
+                  {j.timeToConvert && (
+                    <>
+                      <span>&middot;</span>
+                      <Clock size={10} />
+                      <span>{fmtTime(j.timeToConvert)}</span>
+                    </>
+                  )}
+                </div>
+                <span className="text-sm font-bold text-stone-900 tabular-nums">{fmt(j.value)} kr</span>
+              </div>
+              <div className="flex items-center gap-1 flex-wrap">
+                {j.pages.slice(0, 8).map((p, pi) => (
+                  <span key={pi} className="flex items-center gap-1">
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                      p === "/bestill" ? "bg-[#D4AF37]/20 text-[#a68a25] font-semibold" :
+                      p === "/takk" ? "bg-emerald-100 text-emerald-700 font-semibold" :
+                      p === "/" ? "bg-stone-200/60 text-stone-600" :
+                      "bg-stone-100 text-stone-500"
+                    }`}>
+                      {pageName(p)}
+                    </span>
+                    {pi < Math.min(j.pages.length, 8) - 1 && (
+                      <ArrowRight size={8} className="text-stone-300" />
+                    )}
+                  </span>
+                ))}
+                {j.pages.length > 8 && (
+                  <span className="text-[10px] text-stone-400">+{j.pages.length - 8} til</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeviceBreakdown({ data }: { data: SourceAttribution }) {
+  if (!data?.deviceBreakdown?.length) return null;
+  const total = data.deviceBreakdown.reduce((s, d) => s + d.sessions, 0);
+  if (total === 0) return null;
+
+  const deviceIcons: Record<string, typeof Monitor> = {
+    desktop: Monitor,
+    mobile: Smartphone,
+    tablet: Tablet,
+  };
+
+  return (
+    <div className="flex items-center gap-4">
+      {data.deviceBreakdown.filter(d => d.device !== "unknown").map((d) => {
+        const Icon = deviceIcons[d.device] || Monitor;
+        const pct = Math.round((d.sessions / total) * 100);
+        return (
+          <div key={d.device} className="flex items-center gap-1.5">
+            <Icon size={13} className="text-stone-400" />
+            <span className="text-xs font-medium text-stone-700 capitalize">{d.device}</span>
+            <span className="text-xs font-bold text-stone-800 tabular-nums">{pct}%</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PagePerformanceTable({ data }: { data: PagePerformance }) {
+  if (!data?.pages?.length) {
+    return <div className="text-stone-400 text-sm py-6">Ingen sidedata ennå</div>;
+  }
+
+  const pages = data.pages
+    .filter(p => !p.url.startsWith("/admin"))
+    .slice(0, 8);
+
+  return (
+    <div data-testid="table-page-performance">
+      <div className="flex items-center gap-6 mb-4">
+        <div>
+          <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Bounce rate</span>
+          <span className={`text-lg font-bold tabular-nums ${data.siteMetrics.bounceRate > 60 ? "text-amber-600" : "text-stone-900"}`}>
+            {data.siteMetrics.bounceRate}%
+          </span>
+        </div>
+        <div>
+          <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Sider/sesjon</span>
+          <span className="text-lg font-bold text-stone-900 tabular-nums">{data.siteMetrics.avgPagesPerSession}</span>
+        </div>
+        <div>
+          <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Sesjoner</span>
+          <span className="text-lg font-bold text-stone-900 tabular-nums">{fmt(data.siteMetrics.totalSessions)}</span>
+        </div>
+      </div>
+
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-stone-200/60">
+            <th className="text-left py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider">Side</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Visninger</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider px-3">Unike</th>
+            <th className="text-right py-2 text-xs font-semibold text-stone-500 uppercase tracking-wider">Snitt tid</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pages.map((p, idx) => (
+            <tr key={idx} className="border-b border-stone-100/80 hover:bg-stone-50/50 transition-colors" data-testid={`row-page-perf-${idx}`}>
+              <td className="py-2 font-medium text-stone-800">{pageName(p.url)}</td>
+              <td className="text-right py-2 px-3 tabular-nums text-stone-700">{fmt(p.totalViews)}</td>
+              <td className="text-right py-2 px-3 tabular-nums text-stone-600">{fmt(p.uniqueVisitors)}</td>
+              <td className="text-right py-2 tabular-nums text-stone-600">{p.avgDuration > 0 ? fmtTime(p.avgDuration) : "-"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {data.exitToCheckout?.length > 0 && (
+        <div className="mt-4 pt-3 border-t border-stone-100">
+          <h4 className="text-xs font-bold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+            <ArrowRight size={10} className="text-[#D4AF37]" />
+            Sider som sender til bestilling
+          </h4>
+          <div className="flex flex-wrap gap-2">
+            {data.exitToCheckout.slice(0, 5).map((e, idx) => (
+              <span key={idx} className="text-xs bg-stone-100 text-stone-700 px-2 py-1 rounded font-medium" data-testid={`badge-exit-checkout-${idx}`}>
+                {pageName(e.page)} <span className="text-stone-400">({e.count}x)</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -427,18 +813,26 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     },
   });
 
-  const { data: pageConversions } = useQuery<PageConversion[]>({
-    queryKey: ["pages-by-conversion", days],
+  const { data: sourceAttribution } = useQuery<SourceAttribution>({
+    queryKey: ["source-attribution", days],
     queryFn: async () => {
-      const res = await fetch(`/api/analytics/pages-by-conversion?days=${days}`);
+      const res = await fetch(`/api/analytics/source-attribution?days=${days}`);
       return res.json();
     },
   });
 
-  const { data: sourceConversions } = useQuery<SourceConversion[]>({
-    queryKey: ["sources-by-conversion", days],
+  const { data: pagePerformance } = useQuery<PagePerformance>({
+    queryKey: ["page-performance", days],
     queryFn: async () => {
-      const res = await fetch(`/api/analytics/sources-by-conversion?days=${days}`);
+      const res = await fetch(`/api/analytics/page-performance?days=${days}`);
+      return res.json();
+    },
+  });
+
+  const { data: purchaseJourneys } = useQuery<PurchaseJourneys>({
+    queryKey: ["purchase-journeys", days],
+    queryFn: async () => {
+      const res = await fetch(`/api/analytics/purchase-journeys?days=${days}`);
       return res.json();
     },
   });
@@ -508,7 +902,6 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
-      {/* Header */}
       <div className="flex items-center justify-between" data-testid="panel-period-selector">
         <h2 className="text-2xl font-bold text-stone-900 tracking-tight">Oversikt</h2>
         <div className="flex items-center gap-1 bg-stone-200/60 rounded-lg p-0.5">
@@ -533,14 +926,9 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </div>
       </div>
 
-      {/* KPI Row - no cards, just metrics */}
+      {/* 1. KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-6" data-testid="panel-kpi-cards">
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          data-testid="card-kpi-revenue"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} data-testid="card-kpi-revenue">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Omsetning</span>
             <Sparkline data={convTrend} color="#D4AF37" />
@@ -553,12 +941,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </p>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          data-testid="card-kpi-visitors"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} data-testid="card-kpi-visitors">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Besøkende</span>
             <Sparkline data={sessionTrend} color="#57534e" />
@@ -568,15 +951,13 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </p>
           <p className="text-xs text-stone-500 mt-1.5">
             {fmt(overview?.totalPageViews || 0)} sidevisninger
+            {pagePerformance?.siteMetrics && (
+              <> &middot; {pagePerformance.siteMetrics.avgPagesPerSession} s/sesjon</>
+            )}
           </p>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          data-testid="card-kpi-conversions"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} data-testid="card-kpi-conversions">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Konvertering</span>
             <Sparkline data={convTrend} color="#16a34a" />
@@ -586,15 +967,13 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </p>
           <p className="text-xs text-stone-500 mt-1.5">
             {fmt(overview?.totalConversions || 0)} totalt
+            {pagePerformance?.siteMetrics && (
+              <> &middot; {pagePerformance.siteMetrics.bounceRate}% bounce</>
+            )}
           </p>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          data-testid="card-kpi-content"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} data-testid="card-kpi-content">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Innhold</span>
             <span className="flex items-center gap-1">
@@ -613,15 +992,21 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
       <hr className="border-stone-200/80" />
 
-      {/* Chart + Funnel */}
+      {/* 2. Trafikkilder - Hovedseksjon */}
+      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-sm font-bold text-stone-800">Trafikkilder & attribusjon</h3>
+          {sourceAttribution && <DeviceBreakdown data={sourceAttribution} />}
+        </div>
+        <p className="text-xs text-stone-400 mb-4">Kilde → sesjoner → konverteringer → omsetning</p>
+        {sourceAttribution && <SourceAttributionTable data={sourceAttribution} />}
+      </motion.div>
+
+      <hr className="border-stone-200/80" />
+
+      {/* 3. Trender + Funnel */}
       <div className="grid lg:grid-cols-5 gap-8">
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="lg:col-span-3"
-          data-testid="card-chart-trends"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-3" data-testid="card-chart-trends">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-stone-800">Trafikk & konverteringer</h3>
             <div className="flex items-center gap-4 text-[11px] text-stone-500">
@@ -638,19 +1023,9 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           <TrendsChart data={dailyTrends || []} />
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="lg:col-span-2"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="lg:col-span-2">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-stone-800">Konverteringstrakt</h3>
-            {onNavigate && (
-              <button onClick={() => nav("analytics")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors" data-testid="button-funnel-details">
-                Detaljer <ArrowRight size={10} />
-              </button>
-            )}
           </div>
           {funnelStats ? (
             <FunnelVisual funnel={funnelStats} />
@@ -664,149 +1039,32 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
       <hr className="border-stone-200/80" />
 
-      {/* Sources + Pages */}
-      <div className="grid lg:grid-cols-2 gap-8">
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
-          data-testid="card-sources-by-conversion"
-        >
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-bold text-stone-800">Trafikkkilder</h3>
-            {onNavigate && (
-              <button onClick={() => nav("analytics")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors">
-                Se alle <ArrowRight size={10} />
-              </button>
-            )}
-          </div>
-          {sourceConversions && sourceConversions.length > 0 ? (
-            <div className="space-y-3">
-              {sourceConversions.slice(0, 5).map((src, idx) => {
-                let displaySource = src.source || "Direkte";
-                if (displaySource.includes("__replco") || displaySource.includes("replit.dev")) {
-                  displaySource = "Direkte";
-                } else if (displaySource.startsWith("http")) {
-                  try {
-                    displaySource = new URL(displaySource).hostname.replace("www.", "");
-                  } catch {
-                    displaySource = displaySource.slice(0, 30);
-                  }
-                }
-                const maxSessions = sourceConversions[0]?.sessions || 1;
-                const barWidth = (src.sessions / maxSessions) * 100;
-
-                return (
-                  <div key={idx} className="flex items-center gap-3" data-testid={`row-source-conv-${idx}`}>
-                    <div className="w-28 flex-shrink-0">
-                      <span className="text-sm font-medium text-stone-700 truncate block" data-testid={`text-source-conv-name-${idx}`}>
-                        {displaySource}
-                      </span>
-                    </div>
-                    <div className="flex-1 flex items-center gap-2">
-                      <div className="flex-1 h-6 bg-stone-200/40 rounded overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${Math.max(barWidth, 4)}%` }}
-                          transition={{ duration: 0.6, delay: idx * 0.08 }}
-                          className="h-full bg-stone-500/70 rounded flex items-center justify-end pr-2"
-                        >
-                          {barWidth > 25 && (
-                            <span className="text-[10px] font-semibold text-white tabular-nums" data-testid={`text-source-conv-sessions-${idx}`}>
-                              {fmt(src.sessions)}
-                            </span>
-                          )}
-                        </motion.div>
-                      </div>
-                      {barWidth <= 25 && (
-                        <span className="text-[10px] text-stone-500 tabular-nums flex-shrink-0" data-testid={`text-source-conv-sessions-${idx}`}>
-                          {fmt(src.sessions)}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right flex-shrink-0" data-testid={`text-source-conv-rate-${idx}`}>
-                      {src.conversionRate.toFixed(1)}%
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-stone-400 text-sm py-6">Ingen data ennå</div>
-          )}
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          data-testid="card-pages-by-conversion"
-        >
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-bold text-stone-800">Topp-sider</h3>
-            {onNavigate && (
-              <button onClick={() => nav("pages")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors">
-                Administrer <ArrowRight size={10} />
-              </button>
-            )}
-          </div>
-          {pageConversions && pageConversions.length > 0 ? (
-            <div className="space-y-3">
-              {pageConversions.slice(0, 5).map((page, idx) => {
-                const maxViews = pageConversions[0]?.views || 1;
-                const barWidth = (page.views / maxViews) * 100;
-                return (
-                  <div key={idx} className="flex items-center gap-3" data-testid={`row-page-conv-${idx}`}>
-                    <div className="w-28 flex-shrink-0">
-                      <span className="text-sm font-medium text-stone-700 truncate block" title={page.url} data-testid={`text-page-conv-url-${idx}`}>
-                        {page.url === "/" ? "Forside" : page.url}
-                      </span>
-                    </div>
-                    <div className="flex-1 flex items-center gap-2">
-                      <div className="flex-1 h-6 bg-stone-200/40 rounded overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${Math.max(barWidth, 4)}%` }}
-                          transition={{ duration: 0.6, delay: idx * 0.08 }}
-                          className="h-full bg-[#D4AF37]/60 rounded flex items-center justify-end pr-2"
-                        >
-                          {barWidth > 25 && (
-                            <span className="text-[10px] font-semibold text-stone-800 tabular-nums" data-testid={`text-page-conv-views-${idx}`}>
-                              {fmt(page.views)}
-                            </span>
-                          )}
-                        </motion.div>
-                      </div>
-                      {barWidth <= 25 && (
-                        <span className="text-[10px] text-stone-500 tabular-nums flex-shrink-0" data-testid={`text-page-conv-views-${idx}`}>
-                          {fmt(page.views)}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-xs font-bold text-stone-800 tabular-nums w-12 text-right flex-shrink-0" data-testid={`text-page-conv-rate-${idx}`}>
-                      {page.conversionRate.toFixed(1)}%
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-stone-400 text-sm py-6">Ingen data ennå</div>
-          )}
-        </motion.div>
-      </div>
+      {/* 4. Kjøpsbaner */}
+      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}>
+        <h3 className="text-sm font-bold text-stone-800 mb-4">Kjøpsbaner & kundejourney</h3>
+        {purchaseJourneys && <JourneyFlow journeys={purchaseJourneys} />}
+      </motion.div>
 
       <hr className="border-stone-200/80" />
 
-      {/* Recent content + Quick actions */}
+      {/* 5. Sideytelse */}
+      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-bold text-stone-800">Sideytelse</h3>
+          {onNavigate && (
+            <button onClick={() => nav("pages")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors">
+              Administrer <ArrowRight size={10} />
+            </button>
+          )}
+        </div>
+        {pagePerformance && <PagePerformanceTable data={pagePerformance} />}
+      </motion.div>
+
+      <hr className="border-stone-200/80" />
+
+      {/* 6. Siste innhold + Hurtighandlinger */}
       <div className="grid lg:grid-cols-5 gap-8">
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.45 }}
-          className="lg:col-span-3"
-          data-testid="card-recent-content"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="lg:col-span-3" data-testid="card-recent-content">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-bold text-stone-800">Siste innhold</h3>
             {onNavigate && (
@@ -851,13 +1109,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           )}
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="lg:col-span-2"
-          data-testid="section-quick-actions"
-        >
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="lg:col-span-2" data-testid="section-quick-actions">
           <h3 className="text-sm font-bold text-stone-800 mb-3">Hurtighandlinger</h3>
           <div className="space-y-1">
             {[
@@ -893,12 +1145,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       {recommendations.length > 0 && (
         <>
           <hr className="border-stone-200/80" />
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.55 }}
-            data-testid="card-ai-recommendations"
-          >
+          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} data-testid="card-ai-recommendations">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Sparkles size={14} className="text-[#D4AF37]" />
@@ -918,26 +1165,17 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             </div>
             <div className="space-y-2">
               {recommendations.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="flex items-start gap-3 py-2 group"
-                  data-testid={`card-recommendation-${rec.id}`}
-                >
+                <div key={rec.id} className="flex items-start gap-3 py-2 group" data-testid={`card-recommendation-${rec.id}`}>
                   <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
                     rec.priority === "high" ? "bg-red-500" : rec.priority === "medium" ? "bg-amber-500" : "bg-emerald-500"
                   }`} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-stone-700 font-medium" data-testid={`text-recommendation-title-${rec.id}`}>
-                      {rec.title}
-                    </p>
-                    <p className="text-xs text-stone-400 mt-0.5 line-clamp-2" data-testid={`text-recommendation-desc-${rec.id}`}>
-                      {rec.description}
-                    </p>
+                    <p className="text-sm text-stone-700 font-medium">{rec.title}</p>
+                    <p className="text-xs text-stone-400 mt-0.5 line-clamp-2">{rec.description}</p>
                   </div>
                   <button
                     onClick={() => dismissRecMutation.mutate(rec.id)}
                     className="text-stone-300 hover:text-stone-600 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                    data-testid={`button-dismiss-recommendation-${rec.id}`}
                   >
                     <X size={14} />
                   </button>
@@ -951,13 +1189,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       {recommendations.length === 0 && (
         <>
           <hr className="border-stone-200/80" />
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.55 }}
-            className="flex items-center justify-between"
-            data-testid="card-ai-recommendations"
-          >
+          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="flex items-center justify-between" data-testid="card-ai-recommendations">
             <div className="flex items-center gap-3">
               <Sparkles size={16} className="text-[#D4AF37]" />
               <div>
