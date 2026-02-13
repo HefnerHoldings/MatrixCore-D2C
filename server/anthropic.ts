@@ -264,15 +264,24 @@ export async function generateArticleOutline(
   title: string,
   existingArticles: { title: string; slug: string }[],
   targetAudience?: string,
-  tone?: string
+  tone?: string,
+  editorialNotes?: string,
+  contentGoals?: string[]
 ): Promise<ArticleOutline> {
+  const goalsText = contentGoals && contentGoals.length > 0
+    ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
+    : "";
+  const notesText = editorialNotes
+    ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
+    : "";
+
   const prompt = `Du er en SEO-innholdsarkitekt for Royal Tan (norsk betakaroten-kosttilskudd).
 
 Lag en detaljert artikkelstruktur for:
 **Søkeord:** ${keyword}
 **Tittel:** ${title}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
-**Tone:** ${tone || "Informativ, profesjonell men vennlig"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}
 
 **Eksisterende artikler å lenke til internt:**
 ${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n")}
@@ -334,9 +343,26 @@ export async function generateFullArticleFromOutline(
   outline: ArticleOutline,
   length: "short" | "medium" | "long",
   targetAudience?: string,
-  tone?: string
+  tone?: string,
+  editorialNotes?: string,
+  contentGoals?: string[]
 ): Promise<FullArticleGeneration> {
   const lengthGuide = { short: "800-1200 ord", medium: "1500-2000 ord", long: "2500-3500 ord" };
+
+  const goalsText = contentGoals && contentGoals.length > 0
+    ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
+    : "";
+  const notesText = editorialNotes
+    ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
+    : "";
+  const ctaInstructions = contentGoals && contentGoals.includes("konvertering")
+    ? `\n- Inkluder 2-3 CTA-blokker (call-to-action) strategisk plassert i artikkelen som HTML:
+  <div class="cta-block" style="background:#1C1C1C;padding:24px 32px;margin:32px 0;text-align:center;">
+    <p style="color:#D4AF37;font-weight:bold;font-size:18px;margin-bottom:8px;">Relevant CTA-overskrift</p>
+    <p style="color:#e5e5e5;margin-bottom:16px;">Kort overbevisende tekst</p>
+    <a href="/bestill" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:12px 24px;font-weight:bold;text-decoration:none;">Bestill Royal Tan →</a>
+  </div>`
+    : "";
 
   const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
 
@@ -346,7 +372,7 @@ Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 **Tittel:** ${title}
 **Lengde:** ${lengthGuide[length]}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
-**Tone:** ${tone || "Informativ, profesjonell men vennlig"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}
 
 **Artikkelstruktur:**
 ${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
@@ -368,7 +394,7 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
 - Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
 - Følg EFSA-regler for helsepåstander
-- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner
+- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
 
 Returner kun JSON (ingen markdown):
 {
