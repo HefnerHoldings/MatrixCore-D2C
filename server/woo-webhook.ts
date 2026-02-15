@@ -19,8 +19,8 @@ const WOO_STATUS_MAP: Record<string, string> = {
 
 export function verifyWooWebhookSignature(rawBody: Buffer, signature: string): boolean {
   if (!WOO_WEBHOOK_SECRET) {
-    console.warn('[WooWebhook] No webhook secret configured, skipping HMAC verification');
-    return true;
+    console.error('[WooWebhook] CRITICAL: No webhook secret configured, rejecting request');
+    return false;
   }
 
   const expectedSig = crypto.createHmac('sha256', WOO_WEBHOOK_SECRET)
@@ -48,18 +48,16 @@ export async function handleWooWebhook(req: Request, res: Response): Promise<voi
     return;
   }
 
-  if (WOO_WEBHOOK_SECRET) {
-    if (!signature) {
-      console.error(`[WooWebhook] Missing signature header for delivery ${deliveryId}, rejecting (secret is configured)`);
-      res.status(401).json({ error: 'Missing signature' });
-      return;
-    }
-    const rawBody = req.rawBody as Buffer | undefined;
-    if (!rawBody || !verifyWooWebhookSignature(rawBody, signature)) {
-      console.error(`[WooWebhook] Invalid HMAC signature for delivery ${deliveryId}`);
-      res.status(401).json({ error: 'Invalid signature' });
-      return;
-    }
+  if (!signature) {
+    console.error(`[WooWebhook] Missing signature header for delivery ${deliveryId}`);
+    res.status(401).json({ error: 'Missing signature' });
+    return;
+  }
+  const rawBody = req.rawBody as Buffer | undefined;
+  if (!rawBody || !verifyWooWebhookSignature(rawBody, signature)) {
+    console.error(`[WooWebhook] Invalid HMAC signature for delivery ${deliveryId}`);
+    res.status(401).json({ error: 'Invalid signature' });
+    return;
   }
 
   const body = req.body;
