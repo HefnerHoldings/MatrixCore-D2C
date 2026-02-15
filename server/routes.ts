@@ -2152,6 +2152,148 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.post("/api/admin/rfm/recompute", requireAdmin, async (req, res) => {
+    try {
+      const { recomputeAllRFM } = await import("./rfm-engine");
+      const result = await recomputeAllRFM();
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke beregne RFM" });
+    }
+  });
+
+  app.post("/api/admin/ai/customer-insights", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getCustomerStats();
+      const customers = await storage.getCustomers({ limit: 100 });
+      const segments: Record<string, number> = {};
+      customers.forEach(c => {
+        const seg = c.rfmSegment || 'unknown';
+        segments[seg] = (segments[seg] || 0) + 1;
+      });
+      const topCustomers = customers
+        .filter(c => (c.totalRevenue || 0) > 0)
+        .sort((a, b) => (b.totalRevenue || 0) - (a.totalRevenue || 0))
+        .slice(0, 5)
+        .map(c => ({ name: `${c.firstName || ''} ${c.lastName || ''}`.trim(), orders: c.totalOrders, revenue: (c.totalRevenue || 0) / 100, segment: c.rfmSegment }));
+
+      const anthropic = new Anthropic();
+      const message = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 800,
+        messages: [{
+          role: "user",
+          content: `Du er en e-handelsanalytiker for Royal Tan (norsk kosttilskudd). Gi en kort kundeanalyse på norsk (maks 200 ord).
+
+Data:
+- Totalt: ${stats.total} kunder
+- Champions: ${stats.champions}, Lojale: ${stats.loyal}, I fare: ${stats.atRisk}, Blokkert: ${stats.blocked}
+- RFM-segmenter: ${JSON.stringify(segments)}
+- Topp 5 kunder: ${JSON.stringify(topCustomers)}
+
+Inkluder: 1) Oppsummering av kundebasen, 2) Anbefalinger for å beholde "at risk" kunder, 3) Vekstmuligheter. Bruk norsk.`
+        }]
+      });
+      const text = message.content[0].type === 'text' ? message.content[0].text : '';
+      res.json({ analysis: text, stats, segments });
+    } catch (error) {
+      console.error("AI customer insights error:", error);
+      res.status(500).json({ error: "Kunne ikke generere kundeinnsikt" });
+    }
+  });
+
+  app.post("/api/admin/ai/fraud-insights", requireAdmin, async (req, res) => {
+    try {
+      const profiles = await storage.getFraudProfiles({ limit: 50 });
+      const highRiskOrders = await storage.getHighRiskOrders(20);
+      const totalProfiles = profiles.length;
+      const avgScore = profiles.length > 0 ? Math.round(profiles.reduce((s, p) => s + (p.fraudScore || 0), 0) / profiles.length) : 0;
+      const blockedCount = profiles.filter(p => p.isBlocked).length;
+
+      const flagsSummary: Record<string, number> = {};
+      profiles.forEach(p => {
+        if (p.fraudFlags) {
+          const flags = typeof p.fraudFlags === 'string' ? p.fraudFlags.split(',') : [];
+          flags.forEach(f => { flagsSummary[f.trim()] = (flagsSummary[f.trim()] || 0) + 1; });
+        }
+      });
+
+      const anthropic = new Anthropic();
+      const message = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 800,
+        messages: [{
+          role: "user",
+          content: `Du er en svindelanalytiker for Royal Tan (norsk kosttilskudd, faktura-betaling). Gi en svindelanalyse på norsk (maks 200 ord).
+
+Data:
+- ${totalProfiles} svindelprofiler, gjennomsnittlig score: ${avgScore}/100
+- ${blockedCount} blokkerte kunder
+- ${highRiskOrders.length} høyrisiko-ordrer
+- Flagg-fordeling: ${JSON.stringify(flagsSummary)}
+
+Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak. Bruk norsk.`
+        }]
+      });
+      const text = message.content[0].type === 'text' ? message.content[0].text : '';
+      res.json({ analysis: text, stats: { totalProfiles, avgScore, blockedCount, flagsSummary } });
+    } catch (error) {
+      console.error("AI fraud insights error:", error);
+      res.status(500).json({ error: "Kunne ikke generere svindelinnsikt" });
+    }
+  });
+
+  app.post("/api/admin/ai/attribution-insights", requireAdmin, async (req, res) => {
+    try {
+      const fbLogs = await storage.getFbEventLogs({ limit: 100 });
+      const touchpoints = await storage.getRecentTouchpoints(200);
+
+      const eventCounts: Record<string, number> = {};
+      fbLogs.forEach(l => { eventCounts[l.eventName] = (eventCounts[l.eventName] || 0) + 1; });
+      const avgParamCount = fbLogs.length > 0 ? Math.round(fbLogs.reduce((s, l) => s + (l.paramCount || 0), 0) / fbLogs.length) : 0;
+      const successRate = fbLogs.length > 0 ? Math.round(fbLogs.filter(l => l.success).length / fbLogs.length * 100) : 0;
+      const delayedCount = fbLogs.filter(l => l.isDelayed).length;
+
+      const topPages: Record<string, { views: number; avgScroll: number; avgTime: number; bounceRate: number }> = {};
+      touchpoints.forEach(t => {
+        if (!topPages[t.page]) topPages[t.page] = { views: 0, avgScroll: 0, avgTime: 0, bounceRate: 0 };
+        const p = topPages[t.page];
+        p.views++;
+        p.avgScroll += (t.scrollDepthMax || 0);
+        p.avgTime += (t.timeOnPageMs || 0);
+        if (t.bounced) p.bounceRate++;
+      });
+      Object.values(topPages).forEach(p => {
+        if (p.views > 0) {
+          p.avgScroll = Math.round(p.avgScroll / p.views);
+          p.avgTime = Math.round(p.avgTime / p.views / 1000);
+          p.bounceRate = Math.round(p.bounceRate / p.views * 100);
+        }
+      });
+
+      const anthropic = new Anthropic();
+      const message = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 800,
+        messages: [{
+          role: "user",
+          content: `Du er en digital markedsføringsanalytiker for Royal Tan (norsk kosttilskudd). Gi en attribusjons- og sporingsanalyse på norsk (maks 250 ord).
+
+Data:
+- FB-hendelser: ${JSON.stringify(eventCounts)}, suksessrate: ${successRate}%, gj.snitt parametere: ${avgParamCount}, forsinkede konverteringer: ${delayedCount}
+- Sideengasjement: ${JSON.stringify(topPages)}
+
+Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) Anbefalinger for bedre sporing. Bruk norsk.`
+        }]
+      });
+      const text = message.content[0].type === 'text' ? message.content[0].text : '';
+      res.json({ analysis: text, stats: { eventCounts, avgParamCount, successRate, delayedCount, topPages } });
+    } catch (error) {
+      console.error("AI attribution insights error:", error);
+      res.status(500).json({ error: "Kunne ikke generere attribusjonsinnsikt" });
+    }
+  });
+
   // Touchpoints
   app.post("/api/touchpoint", async (req, res) => {
     try {

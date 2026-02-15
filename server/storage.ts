@@ -281,6 +281,7 @@ export interface IStorage {
   // Touchpoints
   createTouchpoint(data: InsertTouchpoint): Promise<Touchpoint>;
   getTouchpointsByVisitor(visitorId: string, limit?: number): Promise<Touchpoint[]>;
+  getRecentTouchpoints(limit?: number): Promise<Touchpoint[]>;
 
   // Facebook Event Log
   createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog>;
@@ -1991,6 +1992,12 @@ export class DatabaseStorage implements IStorage {
       .where(eq(touchpoints.visitorId, visitorId))
       .orderBy(desc(touchpoints.createdAt))
       .limit(limit || 50);
+  }
+
+  async getRecentTouchpoints(limit?: number): Promise<Touchpoint[]> {
+    return db.select().from(touchpoints)
+      .orderBy(desc(touchpoints.createdAt))
+      .limit(limit || 200);
   }
 
   async createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog> {

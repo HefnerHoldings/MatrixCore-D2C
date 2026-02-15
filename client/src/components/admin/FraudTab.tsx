@@ -10,6 +10,7 @@ import {
   Activity,
   Eye,
   Phone,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -79,6 +80,19 @@ function formatDate(dateStr: string) {
 
 export function FraudTab() {
   const queryClient = useQueryClient();
+  const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+
+  const aiMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/admin/ai/fraud-insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      }).then((r) => r.json()),
+    onSuccess: (data) => {
+      setAiAnalysis(data.analysis);
+    },
+  });
 
   const { data: highRiskOrders = [] } = useQuery<HighRiskOrder[]>({
     queryKey: ["admin-fraud-high-risk"],
@@ -149,6 +163,33 @@ export function FraudTab() {
           );
         })}
       </div>
+
+      <div className="flex flex-wrap gap-3 mb-6">
+        <Button
+          onClick={() => aiMutation.mutateAsync()}
+          disabled={aiMutation.isPending}
+          className="bg-[#D4AF37] hover:bg-[#B8962E] text-black font-medium"
+          data-testid="button-generate-fraud-insights"
+        >
+          <Sparkles size={16} className="mr-2" />
+          {aiMutation.isPending ? "Genererer..." : "Generer svindelanalyse"}
+        </Button>
+      </div>
+
+      {aiAnalysis && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 rounded-lg p-4 mb-6"
+          data-testid="panel-ai-fraud-insights"
+        >
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles size={18} className="text-[#D4AF37]" />
+            <h3 className="font-medium text-[#D4AF37] text-sm">AI Svindelanalyse</h3>
+          </div>
+          <div className="text-stone-300 text-sm whitespace-pre-wrap">{aiAnalysis}</div>
+        </motion.div>
+      )}
 
       <div className="bg-white rounded-xl p-6 shadow-sm mb-8" data-testid="panel-high-risk-orders">
         <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">

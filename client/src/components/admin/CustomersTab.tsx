@@ -16,6 +16,8 @@ import {
   TrendingUp,
   Globe,
   X,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -376,6 +378,28 @@ export function CustomersTab() {
   const [search, setSearch] = useState("");
   const [rfmFilter, setRfmFilter] = useState("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+
+  const rfmMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/admin/rfm/recompute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      }).then((r) => r.json()),
+  });
+
+  const aiMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/admin/ai/customer-insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      }).then((r) => r.json()),
+    onSuccess: (data) => {
+      setAiAnalysis(data.analysis);
+    },
+  });
 
   const { data: stats } = useQuery<CustomerStats>({
     queryKey: ["admin-customers-stats"],
@@ -423,6 +447,43 @@ export function CustomersTab() {
           );
         })}
       </div>
+
+      <div className="flex flex-wrap gap-3 mb-6">
+        <Button
+          onClick={() => aiMutation.mutateAsync()}
+          disabled={aiMutation.isPending}
+          className="bg-[#D4AF37] hover:bg-[#B8962E] text-black font-medium"
+          data-testid="button-generate-customer-insights"
+        >
+          <Sparkles size={16} className="mr-2" />
+          {aiMutation.isPending ? "Genererer..." : "Generer kundeinnsikt"}
+        </Button>
+        <Button
+          onClick={() => rfmMutation.mutateAsync()}
+          disabled={rfmMutation.isPending}
+          variant="outline"
+          className="border-[#D4AF37]/50 text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          data-testid="button-recompute-rfm"
+        >
+          <RefreshCw size={16} className={`mr-2 ${rfmMutation.isPending ? "animate-spin" : ""}`} />
+          {rfmMutation.isPending ? "Beregner..." : "Beregn RFM"}
+        </Button>
+      </div>
+
+      {aiAnalysis && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 rounded-lg p-4 mb-6"
+          data-testid="panel-ai-customer-insights"
+        >
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles size={18} className="text-[#D4AF37]" />
+            <h3 className="font-medium text-[#D4AF37] text-sm">AI Kundeinnsikt</h3>
+          </div>
+          <div className="text-stone-300 text-sm whitespace-pre-wrap">{aiAnalysis}</div>
+        </motion.div>
+      )}
 
       <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-customers-table">
         <div className="flex flex-col md:flex-row items-start md:items-center gap-4 mb-6">
