@@ -1,0 +1,141 @@
+import crypto from 'crypto';
+import { storage } from './storage';
+import { processWooStatusChange } from './delayed-conversion';
+import { recordFraudSignal, computeAddressHash } from './fraud-engine';
+import type { Request, Response } from 'express';
+
+const WOO_WEBHOOK_SECRET = process.env.WOOCOMMERCE_WEBHOOK_SECRET || process.env.WOOCOMMERCE_CONSUMER_SECRET || '';
+
+const WOO_STATUS_MAP: Record<string, string> = {
+  'pending': 'pending',
+  'processing': 'processing',
+  'on-hold': 'on-hold',
+  'completed': 'completed',
+  'cancelled': 'cancelled',
+  'refunded': 'refunded',
+  'failed': 'failed',
+  'trash': 'cancelled',
+};
+
+export function verifyWooWebhookSignature(rawBody: Buffer, signature: string): boolean {
+  if (!WOO_WEBHOOK_SECRET) {
+    console.warn('[WooWebhook] No webhook secret configured, skipping HMAC verification');
+    return true;
+  }
+
+  const expectedSig = crypto.createHmac('sha256', WOO_WEBHOOK_SECRET)
+    .update(rawBody)
+    .digest('base64');
+
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(signature),
+      Buffer.from(expectedSig)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function handleWooWebhook(req: Request, res: Response): Promise<void> {
+  const topic = req.headers['x-wc-webhook-topic'] as string;
+  const signature = req.headers['x-wc-webhook-signature'] as string;
+  const webhookId = req.headers['x-wc-webhook-id'] as string;
+  const deliveryId = req.headers['x-wc-webhook-delivery-id'] as string;
+
+  if (!topic) {
+    res.status(400).json({ error: 'Missing webhook topic' });
+    return;
+  }
+
+  if (WOO_WEBHOOK_SECRET) {
+    if (!signature) {
+      console.error(`[WooWebhook] Missing signature header for delivery ${deliveryId}, rejecting (secret is configured)`);
+      res.status(401).json({ error: 'Missing signature' });
+      return;
+    }
+    const rawBody = (req as any).rawBody;
+    if (!rawBody || !verifyWooWebhookSignature(rawBody, signature)) {
+      console.error(`[WooWebhook] Invalid HMAC signature for delivery ${deliveryId}`);
+      res.status(401).json({ error: 'Invalid signature' });
+      return;
+    }
+  }
+
+  const body = req.body;
+
+  console.log(`[WooWebhook] Received topic=${topic}, orderId=${body?.id}, delivery=${deliveryId}`);
+
+  try {
+    if (topic === 'order.updated' || topic === 'order.created') {
+      await handleOrderWebhook(body);
+    } else if (topic === 'order.deleted') {
+      await handleOrderDeleted(body);
+    }
+
+    res.status(200).json({ received: true });
+  } catch (error) {
+    console.error(`[WooWebhook] Error processing webhook:`, error);
+    res.status(500).json({ error: 'Internal processing error' });
+  }
+}
+
+async function handleOrderWebhook(wooOrder: any): Promise<void> {
+  if (!wooOrder?.id) return;
+
+  const wooOrderId = wooOrder.id.toString();
+  const newStatus = WOO_STATUS_MAP[wooOrder.status] || wooOrder.status;
+
+  const orders = await storage.getOrders({ limit: 1000 });
+  const localOrder = orders.find(o => o.wooOrderId === wooOrderId);
+
+  if (localOrder) {
+    await storage.updateOrderWooStatus(localOrder.id, newStatus);
+    console.log(`[WooWebhook] Updated order ${localOrder.id} wooStatus → ${newStatus}`);
+  }
+
+  const convResult = await processWooStatusChange(wooOrderId, newStatus);
+  console.log(`[WooWebhook] Conversion processing: fired=${convResult.fired}, blocked=${convResult.blocked}, reason=${convResult.reason}`);
+
+  if (newStatus === 'cancelled' || newStatus === 'refunded') {
+    const billing = wooOrder.billing;
+    if (billing?.phone) {
+      const cancelledOrders = await storage.getRecentOrdersByPhone(billing.phone.replace(/\D/g, ''), 720);
+      const cancelCount = cancelledOrders.filter(o => o.status === 'cancelled' || o.wooStatus === 'cancelled').length;
+      if (cancelCount >= 3) {
+        const addressHash = billing.address_1 && billing.postcode && billing.city
+          ? computeAddressHash(billing.address_1, billing.postcode, billing.city)
+          : '';
+        await recordFraudSignal(
+          billing.phone.replace(/\D/g, ''),
+          billing.email || '',
+          undefined,
+          addressHash,
+          'repeated_cancellations',
+          'high',
+          'woo_webhook',
+          wooOrderId,
+          `${cancelCount} cancelled orders in 30 days`,
+        );
+      }
+    }
+  }
+
+  await storage.createWooSyncLog({
+    syncType: 'webhook',
+    status: 'completed',
+    recordsProcessed: 1,
+    recordsUpdated: localOrder ? 1 : 0,
+  });
+}
+
+async function handleOrderDeleted(wooOrder: any): Promise<void> {
+  if (!wooOrder?.id) return;
+  const wooOrderId = wooOrder.id.toString();
+
+  const pending = await storage.getPendingConversionByWooOrderId(wooOrderId);
+  if (pending && pending.status === 'pending') {
+    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'WooCommerce order deleted' } as any);
+    console.log(`[WooWebhook] Cancelled pending conversion for deleted order ${wooOrderId}`);
+  }
+}

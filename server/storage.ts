@@ -33,7 +33,14 @@ import {
   type VideoReview, type InsertVideoReview, videoReviews,
   type ReviewHelpfulVote, reviewHelpfulVotes,
   type ContentProposal, type InsertContentProposal, contentProposals,
-  type PipelineSettings, pipelineSettings
+  type PipelineSettings, pipelineSettings,
+  type Customer, type InsertCustomer, customers,
+  type CustomerAddress, type InsertCustomerAddress, customerAddresses,
+  type Touchpoint, type InsertTouchpoint, touchpoints,
+  type FbEventLog, type InsertFbEventLog, fbEventLog,
+  type PendingConversion, type InsertPendingConversion, pendingConversions,
+  type FraudProfile, type InsertFraudProfile, fraudProfiles,
+  type WooSyncLog, type InsertWooSyncLog, wooSyncLog,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -257,6 +264,57 @@ export interface IStorage {
   getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]>;
   getPipelineSettings(): Promise<PipelineSettings | undefined>;
   upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings>;
+
+  // Customers
+  getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]>;
+  getCustomerById(id: string): Promise<Customer | undefined>;
+  getCustomerByPhone(phone: string): Promise<Customer | undefined>;
+  upsertCustomerByPhone(data: InsertCustomer): Promise<Customer>;
+  updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
+  getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }>;
+
+  // Customer Addresses
+  getCustomerAddresses(customerId: string): Promise<CustomerAddress[]>;
+  upsertCustomerAddress(data: InsertCustomerAddress): Promise<CustomerAddress>;
+  getAddressesByHash(addressHash: string): Promise<CustomerAddress[]>;
+
+  // Touchpoints
+  createTouchpoint(data: InsertTouchpoint): Promise<Touchpoint>;
+  getTouchpointsByVisitor(visitorId: string, limit?: number): Promise<Touchpoint[]>;
+
+  // Facebook Event Log
+  createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog>;
+  getFbEventLogs(options?: { eventName?: string; success?: boolean; limit?: number; startDate?: Date }): Promise<FbEventLog[]>;
+  getFbEmqStats(days?: number): Promise<{ eventName: string; count: number; avgParams: number; successRate: number }[]>;
+
+  // Pending Conversions
+  createPendingConversion(data: InsertPendingConversion): Promise<PendingConversion>;
+  getPendingConversionByWooOrderId(wooOrderId: string): Promise<PendingConversion | undefined>;
+  getPendingConversionByOrderId(orderId: string): Promise<PendingConversion | undefined>;
+  updatePendingConversionStatus(id: string, status: string, extra?: Partial<PendingConversion>): Promise<PendingConversion | undefined>;
+  getPendingConversions(status?: string): Promise<PendingConversion[]>;
+
+  // Fraud Profiles
+  createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile>;
+  getFraudProfiles(options?: { isActive?: boolean; limit?: number }): Promise<FraudProfile[]>;
+  getFraudProfilesByPhone(phone: string): Promise<FraudProfile[]>;
+  getFraudProfilesByEmail(email: string): Promise<FraudProfile[]>;
+  getFraudProfilesByIp(ip: string): Promise<FraudProfile[]>;
+  getFraudProfilesByAddressHash(hash: string): Promise<FraudProfile[]>;
+  deactivateFraudProfile(id: string): Promise<void>;
+
+  // WooCommerce Sync Log
+  createWooSyncLog(data: InsertWooSyncLog): Promise<WooSyncLog>;
+  updateWooSyncLog(id: string, data: Partial<WooSyncLog>): Promise<WooSyncLog | undefined>;
+  getWooSyncLogs(limit?: number): Promise<WooSyncLog[]>;
+
+  // Order extensions
+  updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined>;
+  updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined>;
+  updateOrderFbPurchase(id: string, firedAt: Date): Promise<Order | undefined>;
+  getHighRiskOrders(minScore?: number): Promise<Order[]>;
+  getOrdersByCustomerId(customerId: string): Promise<Order[]>;
+  getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1815,6 +1873,282 @@ export class DatabaseStorage implements IStorage {
       .values({ ...settings } as any)
       .returning();
     return created;
+  }
+
+  async getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]> {
+    const conditions = [];
+    if (options?.search) {
+      conditions.push(or(
+        ilike(customers.phone, `%${options.search}%`),
+        ilike(customers.email, `%${options.search}%`),
+        ilike(customers.firstName, `%${options.search}%`),
+        ilike(customers.lastName, `%${options.search}%`)
+      ));
+    }
+    if (options?.rfmSegment) conditions.push(eq(customers.rfmSegment, options.rfmSegment));
+    if (options?.minFraudScore) conditions.push(gte(customers.fraudScore, options.minFraudScore));
+
+    const query = db.select().from(customers);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+    }
+    return query.orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+  }
+
+  async getCustomerById(id: string): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+    return customer;
+  }
+
+  async getCustomerByPhone(phone: string): Promise<Customer | undefined> {
+    const [customer] = await db.select().from(customers).where(eq(customers.phone, phone));
+    return customer;
+  }
+
+  async upsertCustomerByPhone(data: InsertCustomer): Promise<Customer> {
+    const existing = await this.getCustomerByPhone(data.phone);
+    if (existing) {
+      const updateData: Partial<InsertCustomer> = { updatedAt: new Date() };
+      if (data.email && !existing.email) updateData.email = data.email;
+      if (data.firstName && !existing.firstName) updateData.firstName = data.firstName;
+      if (data.lastName && !existing.lastName) updateData.lastName = data.lastName;
+      updateData.totalOrders = (existing.totalOrders || 0) + 1;
+      updateData.totalRevenue = (existing.totalRevenue || 0) + (data.totalRevenue || 0);
+      updateData.lastOrderAt = new Date();
+      updateData.lastUtmSource = data.lastUtmSource;
+      updateData.lastUtmMedium = data.lastUtmMedium;
+      updateData.lastUtmCampaign = data.lastUtmCampaign;
+      if (!existing.firstUtmSource && data.firstUtmSource) {
+        updateData.firstUtmSource = data.firstUtmSource;
+        updateData.firstUtmMedium = data.firstUtmMedium;
+        updateData.firstUtmCampaign = data.firstUtmCampaign;
+        updateData.firstLandingPage = data.firstLandingPage;
+        updateData.firstReferrer = data.firstReferrer;
+      }
+      const [updated] = await db.update(customers).set(updateData).where(eq(customers.id, existing.id)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(customers).values({
+      ...data,
+      totalOrders: 1,
+      firstOrderAt: new Date(),
+      lastOrderAt: new Date(),
+    }).returning();
+    return created;
+  }
+
+  async updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
+    const [updated] = await db.update(customers).set({ ...data, updatedAt: new Date() }).where(eq(customers.id, id)).returning();
+    return updated;
+  }
+
+  async getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }> {
+    const allCustomers = await db.select().from(customers);
+    return {
+      total: allCustomers.length,
+      champions: allCustomers.filter(c => c.rfmSegment === 'champion').length,
+      loyal: allCustomers.filter(c => c.rfmSegment === 'loyal').length,
+      atRisk: allCustomers.filter(c => c.rfmSegment === 'at_risk').length,
+      blocked: allCustomers.filter(c => c.isBlocked).length,
+    };
+  }
+
+  async getCustomerAddresses(customerId: string): Promise<CustomerAddress[]> {
+    return db.select().from(customerAddresses).where(eq(customerAddresses.customerId, customerId));
+  }
+
+  async upsertCustomerAddress(data: InsertCustomerAddress): Promise<CustomerAddress> {
+    if (data.addressHash) {
+      const [existing] = await db.select().from(customerAddresses)
+        .where(and(eq(customerAddresses.addressHash, data.addressHash), eq(customerAddresses.phone, data.phone)));
+      if (existing) {
+        const existingNames: string[] = existing.names ? JSON.parse(existing.names) : [];
+        const fullName = `${data.names || ''}`.trim();
+        if (fullName && !existingNames.includes(fullName)) existingNames.push(fullName);
+        const [updated] = await db.update(customerAddresses).set({
+          timesUsed: (existing.timesUsed || 0) + 1,
+          lastUsedAt: new Date(),
+          names: JSON.stringify(existingNames),
+        }).where(eq(customerAddresses.id, existing.id)).returning();
+        return updated;
+      }
+    }
+    const [created] = await db.insert(customerAddresses).values(data).returning();
+    return created;
+  }
+
+  async getAddressesByHash(addressHash: string): Promise<CustomerAddress[]> {
+    return db.select().from(customerAddresses).where(eq(customerAddresses.addressHash, addressHash));
+  }
+
+  async createTouchpoint(data: InsertTouchpoint): Promise<Touchpoint> {
+    const [touchpoint] = await db.insert(touchpoints).values(data).returning();
+    return touchpoint;
+  }
+
+  async getTouchpointsByVisitor(visitorId: string, limit?: number): Promise<Touchpoint[]> {
+    return db.select().from(touchpoints)
+      .where(eq(touchpoints.visitorId, visitorId))
+      .orderBy(desc(touchpoints.createdAt))
+      .limit(limit || 50);
+  }
+
+  async createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog> {
+    const [log] = await db.insert(fbEventLog).values(data).returning();
+    return log;
+  }
+
+  async getFbEventLogs(options?: { eventName?: string; success?: boolean; limit?: number; startDate?: Date }): Promise<FbEventLog[]> {
+    const conditions = [];
+    if (options?.eventName) conditions.push(eq(fbEventLog.eventName, options.eventName));
+    if (options?.success !== undefined) conditions.push(eq(fbEventLog.success, options.success));
+    if (options?.startDate) conditions.push(gte(fbEventLog.createdAt, options.startDate));
+
+    const query = db.select().from(fbEventLog);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(fbEventLog.createdAt)).limit(options?.limit || 100);
+    }
+    return query.orderBy(desc(fbEventLog.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getFbEmqStats(days?: number): Promise<{ eventName: string; count: number; avgParams: number; successRate: number }[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - (days || 7));
+
+    const results = await db.select({
+      eventName: fbEventLog.eventName,
+      count: count(),
+      avgParams: sql<number>`AVG(${fbEventLog.paramCount})`,
+      successCount: sql<number>`SUM(CASE WHEN ${fbEventLog.success} THEN 1 ELSE 0 END)`,
+    }).from(fbEventLog)
+      .where(gte(fbEventLog.createdAt, startDate))
+      .groupBy(fbEventLog.eventName);
+
+    return results.map(r => ({
+      eventName: r.eventName,
+      count: Number(r.count),
+      avgParams: Number(r.avgParams) || 0,
+      successRate: r.count > 0 ? (Number(r.successCount) / Number(r.count)) * 100 : 0,
+    }));
+  }
+
+  async createPendingConversion(data: InsertPendingConversion): Promise<PendingConversion> {
+    const [conv] = await db.insert(pendingConversions).values(data).returning();
+    return conv;
+  }
+
+  async getPendingConversionByWooOrderId(wooOrderId: string): Promise<PendingConversion | undefined> {
+    const [conv] = await db.select().from(pendingConversions).where(eq(pendingConversions.wooOrderId, wooOrderId));
+    return conv;
+  }
+
+  async getPendingConversionByOrderId(orderId: string): Promise<PendingConversion | undefined> {
+    const [conv] = await db.select().from(pendingConversions).where(eq(pendingConversions.orderId, orderId));
+    return conv;
+  }
+
+  async updatePendingConversionStatus(id: string, status: string, extra?: Partial<PendingConversion>): Promise<PendingConversion | undefined> {
+    const updateData: Record<string, unknown> = { status };
+    if (status === 'fired') updateData.firedAt = new Date();
+    if (status === 'cancelled') updateData.cancelledAt = new Date();
+    if (extra) Object.assign(updateData, extra);
+    const [updated] = await db.update(pendingConversions).set(updateData).where(eq(pendingConversions.id, id)).returning();
+    return updated;
+  }
+
+  async getPendingConversions(status?: string): Promise<PendingConversion[]> {
+    if (status) {
+      return db.select().from(pendingConversions).where(eq(pendingConversions.status, status)).orderBy(desc(pendingConversions.createdAt));
+    }
+    return db.select().from(pendingConversions).orderBy(desc(pendingConversions.createdAt));
+  }
+
+  async createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile> {
+    const [profile] = await db.insert(fraudProfiles).values(data).returning();
+    return profile;
+  }
+
+  async getFraudProfiles(options?: { isActive?: boolean; limit?: number }): Promise<FraudProfile[]> {
+    const conditions = [];
+    if (options?.isActive !== undefined) conditions.push(eq(fraudProfiles.isActive, options.isActive));
+    const query = db.select().from(fraudProfiles);
+    if (conditions.length > 0) {
+      return query.where(and(...conditions)).orderBy(desc(fraudProfiles.createdAt)).limit(options?.limit || 100);
+    }
+    return query.orderBy(desc(fraudProfiles.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getFraudProfilesByPhone(phone: string): Promise<FraudProfile[]> {
+    return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.phone, phone), eq(fraudProfiles.isActive, true)));
+  }
+
+  async getFraudProfilesByEmail(email: string): Promise<FraudProfile[]> {
+    return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.email, email), eq(fraudProfiles.isActive, true)));
+  }
+
+  async getFraudProfilesByIp(ip: string): Promise<FraudProfile[]> {
+    return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.ipAddress, ip), eq(fraudProfiles.isActive, true)));
+  }
+
+  async getFraudProfilesByAddressHash(hash: string): Promise<FraudProfile[]> {
+    return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.addressHash, hash), eq(fraudProfiles.isActive, true)));
+  }
+
+  async deactivateFraudProfile(id: string): Promise<void> {
+    await db.update(fraudProfiles).set({ isActive: false }).where(eq(fraudProfiles.id, id));
+  }
+
+  async createWooSyncLog(data: InsertWooSyncLog): Promise<WooSyncLog> {
+    const [log] = await db.insert(wooSyncLog).values(data).returning();
+    return log;
+  }
+
+  async updateWooSyncLog(id: string, data: Partial<WooSyncLog>): Promise<WooSyncLog | undefined> {
+    const [updated] = await db.update(wooSyncLog).set(data).where(eq(wooSyncLog.id, id)).returning();
+    return updated;
+  }
+
+  async getWooSyncLogs(limit?: number): Promise<WooSyncLog[]> {
+    return db.select().from(wooSyncLog).orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
+  }
+
+  async updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined> {
+    const updateData: Record<string, unknown> = {
+      fraudScore: data.fraudScore,
+      fraudFlags: data.fraudFlags,
+    };
+    if (data.status) updateData.status = data.status;
+    if (data.customerId) updateData.customerId = data.customerId;
+    const [updated] = await db.update(orders).set(updateData).where(eq(orders.id, id)).returning();
+    return updated;
+  }
+
+  async updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ wooStatus, wooSyncedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated;
+  }
+
+  async updateOrderFbPurchase(id: string, firedAt: Date): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ fbPurchaseFired: true, fbPurchaseFiredAt: firedAt }).where(eq(orders.id, id)).returning();
+    return updated;
+  }
+
+  async getHighRiskOrders(minScore?: number): Promise<Order[]> {
+    return db.select().from(orders)
+      .where(gte(orders.fraudScore, minScore || 31))
+      .orderBy(desc(orders.createdAt));
+  }
+
+  async getOrdersByCustomerId(customerId: string): Promise<Order[]> {
+    return db.select().from(orders).where(eq(orders.customerId, customerId)).orderBy(desc(orders.createdAt));
+  }
+
+  async getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]> {
+    const since = new Date();
+    since.setHours(since.getHours() - (hours || 24));
+    return db.select().from(orders)
+      .where(and(eq(orders.phone, phone), gte(orders.createdAt, since)))
+      .orderBy(desc(orders.createdAt));
   }
 }
 

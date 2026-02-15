@@ -75,6 +75,10 @@ import { DashboardTab } from "@/components/admin/DashboardTab";
 import { OrdersTab as EnhancedOrdersTab } from "@/components/admin/OrdersTab";
 import { PagesTab as EnhancedPagesTab } from "@/components/admin/PagesTab";
 import { ABTestingTab } from "@/components/admin/ABTestingTab";
+import { CustomersTab } from "@/components/admin/CustomersTab";
+import { FraudTab } from "@/components/admin/FraudTab";
+import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
+import { TrackingTab } from "@/components/admin/TrackingTab";
 
 interface Article {
   id: string;
@@ -134,7 +138,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking";
 
 interface KeywordSuggestion {
   id: string;
@@ -2392,10 +2396,19 @@ export default function AdminDashboard() {
       ]
     },
     {
+      label: "E-handel",
+      items: [
+        { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
+        { id: "customers" as const, label: "Kunder", icon: Users },
+        { id: "fraud" as const, label: "Svindel", icon: AlertTriangle },
+        { id: "woocommerce" as const, label: "WooCommerce", icon: Webhook },
+        { id: "tracking" as const, label: "UTM & Sporing", icon: Target },
+      ]
+    },
+    {
       label: "Analyse",
       items: [
         { id: "analytics" as const, label: "Analytikk", icon: BarChart3 },
-        { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
         { id: "ab-testing" as const, label: "A/B-testing", icon: FlaskConical },
         { id: "reviews" as const, label: "Anmeldelser", icon: Star },
         { id: "newsletter" as const, label: "Nyhetsbrev", icon: Mail },
@@ -2863,6 +2876,22 @@ export default function AdminDashboard() {
 
           {activeTab === "ab-testing" && (
             <ABTestingTab />
+          )}
+
+          {activeTab === "customers" && (
+            <CustomersTab />
+          )}
+
+          {activeTab === "fraud" && (
+            <FraudTab />
+          )}
+
+          {activeTab === "woocommerce" && (
+            <WooCommerceTab />
+          )}
+
+          {activeTab === "tracking" && (
+            <TrackingTab />
           )}
 
           {activeTab === "media" && (
