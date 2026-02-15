@@ -54,7 +54,7 @@ export async function handleWooWebhook(req: Request, res: Response): Promise<voi
       res.status(401).json({ error: 'Missing signature' });
       return;
     }
-    const rawBody = (req as any).rawBody;
+    const rawBody = req.rawBody as Buffer | undefined;
     if (!rawBody || !verifyWooWebhookSignature(rawBody, signature)) {
       console.error(`[WooWebhook] Invalid HMAC signature for delivery ${deliveryId}`);
       res.status(401).json({ error: 'Invalid signature' });
@@ -134,7 +134,7 @@ async function handleOrderDeleted(wooOrder: any): Promise<void> {
 
   const pending = await storage.getPendingConversionByWooOrderId(wooOrderId);
   if (pending && pending.status === 'pending') {
-    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'WooCommerce order deleted' } as any);
+    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'WooCommerce order deleted' });
     console.log(`[WooWebhook] Cancelled pending conversion for deleted order ${wooOrderId}`);
   }
 }

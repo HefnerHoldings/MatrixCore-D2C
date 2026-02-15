@@ -31,35 +31,40 @@ export async function createPendingConversion(params: {
 }): Promise<void> {
   const eventId = generateEventId();
 
-  await storage.createPendingConversion({
-    orderId: params.orderId,
-    wooOrderId: params.wooOrderId,
-    eventId,
-    eventSourceUrl: params.eventSourceUrl,
-    email: params.email || null,
-    phone: params.phone || null,
-    firstName: params.firstName || null,
-    lastName: params.lastName || null,
-    city: params.city || null,
-    zipCode: params.zipCode || null,
-    externalId: params.externalId || null,
-    clientIpAddress: params.clientIpAddress || null,
-    clientUserAgent: params.clientUserAgent || null,
-    fbc: params.fbc || null,
-    fbp: params.fbp || null,
-    orderValue: params.orderValue,
-    currency: params.currency || 'NOK',
-    utmSource: params.utmSource || null,
-    utmMedium: params.utmMedium || null,
-    utmCampaign: params.utmCampaign || null,
-    utmTerm: params.utmTerm || null,
-    utmContent: params.utmContent || null,
-    status: params.fraudBlocked ? 'fraud_blocked' : 'pending',
-    fraudScore: params.fraudScore || 0,
-    fraudBlocked: params.fraudBlocked || false,
-  });
+  try {
+    await storage.createPendingConversion({
+      orderId: params.orderId,
+      wooOrderId: params.wooOrderId,
+      eventId,
+      eventSourceUrl: params.eventSourceUrl,
+      email: params.email || null,
+      phone: params.phone || null,
+      firstName: params.firstName || null,
+      lastName: params.lastName || null,
+      city: params.city || null,
+      zipCode: params.zipCode || null,
+      externalId: params.externalId || null,
+      clientIpAddress: params.clientIpAddress || null,
+      clientUserAgent: params.clientUserAgent || null,
+      fbc: params.fbc || null,
+      fbp: params.fbp || null,
+      orderValue: params.orderValue,
+      currency: params.currency || 'NOK',
+      utmSource: params.utmSource || null,
+      utmMedium: params.utmMedium || null,
+      utmCampaign: params.utmCampaign || null,
+      utmTerm: params.utmTerm || null,
+      utmContent: params.utmContent || null,
+      status: params.fraudBlocked ? 'fraud_blocked' : 'pending',
+      fraudScore: params.fraudScore || 0,
+      fraudBlocked: params.fraudBlocked || false,
+    });
 
-  console.log(`[DelayedConversion] Pending conversion saved for order ${params.orderId} (woo: ${params.wooOrderId}), eventId=${eventId}, fraud=${params.fraudBlocked ? 'BLOCKED' : 'ok'}`);
+    console.log(`[DelayedConversion] Pending conversion saved for order ${params.orderId} (woo: ${params.wooOrderId}), eventId=${eventId}, fraud=${params.fraudBlocked ? 'BLOCKED' : 'ok'}`);
+  } catch (error) {
+    console.error(`[DelayedConversion] Failed to save pending conversion for order ${params.orderId}:`, error);
+    throw error;
+  }
 }
 
 export async function processWooStatusChange(wooOrderId: string, newStatus: string): Promise<{ fired: boolean; blocked: boolean; reason?: string }> {
@@ -76,12 +81,20 @@ export async function processWooStatusChange(wooOrderId: string, newStatus: stri
 
   if (pending.fraudBlocked) {
     console.log(`[DelayedConversion] Fraud-blocked conversion for woo order ${wooOrderId}, score=${pending.fraudScore}`);
-    await storage.updatePendingConversionStatus(pending.id, 'fraud_blocked', { cancelReason: 'Fraud score too high' });
+    try {
+      await storage.updatePendingConversionStatus(pending.id, 'fraud_blocked', { cancelReason: 'Fraud score too high' });
+    } catch (error) {
+      console.error(`[DelayedConversion] Failed to update status for ${wooOrderId}:`, error);
+    }
     return { fired: false, blocked: true, reason: 'fraud_blocked' };
   }
 
   if (BLOCKED_STATUSES.includes(newStatus)) {
-    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: `WooCommerce status: ${newStatus}` });
+    try {
+      await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: `WooCommerce status: ${newStatus}` });
+    } catch (error) {
+      console.error(`[DelayedConversion] Failed to update status for ${wooOrderId}:`, error);
+    }
     console.log(`[DelayedConversion] Cancelled for woo order ${wooOrderId}, status=${newStatus}`);
     return { fired: false, blocked: true, reason: `status_${newStatus}` };
   }
