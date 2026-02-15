@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -38,6 +38,10 @@ import {
   Image,
   Calendar,
   ChevronRight,
+  ChevronDown,
+  Menu,
+  Fingerprint,
+  Monitor,
   FileStack,
   Download,
   Key,
@@ -80,6 +84,7 @@ import { CustomersTab } from "@/components/admin/CustomersTab";
 import { FraudTab } from "@/components/admin/FraudTab";
 import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
 import { TrackingTab } from "@/components/admin/TrackingTab";
+import { VisitorsTab } from "@/components/admin/VisitorsTab";
 
 interface Article {
   id: string;
@@ -139,7 +144,7 @@ interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking";
+type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors";
 
 interface KeywordSuggestion {
   id: string;
@@ -2386,7 +2391,24 @@ export default function AdminDashboard() {
     });
   };
 
-  const menuGroups = [
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const toggleGroup = useCallback((label: string) => {
+    setCollapsedGroups(prev => ({ ...prev, [label]: !prev[label] }));
+  }, []);
+
+  const { data: badgeCounts } = useQuery({
+    queryKey: ["admin-badge-counts"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/badge-counts", { credentials: "include" });
+      if (!res.ok) return {};
+      return res.json();
+    },
+    refetchInterval: 60000,
+  });
+
+  const menuGroups: { label: string; icon?: any; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [
     {
       label: "Innhold",
       items: [
@@ -2400,9 +2422,9 @@ export default function AdminDashboard() {
     {
       label: "E-handel",
       items: [
-        { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
-        { id: "customers" as const, label: "Kunder", icon: Users },
-        { id: "fraud" as const, label: "Svindel", icon: AlertTriangle },
+        { id: "orders" as const, label: "Ordre", icon: ShoppingCart, badge: "orders" },
+        { id: "customers" as const, label: "Kunder", icon: Users, badge: "customers" },
+        { id: "fraud" as const, label: "Svindel", icon: AlertTriangle, badge: "fraud" },
         { id: "woocommerce" as const, label: "WooCommerce", icon: Webhook },
         { id: "tracking" as const, label: "UTM & Sporing", icon: Target },
       ]
@@ -2422,6 +2444,7 @@ export default function AdminDashboard() {
         { id: "ab-testing" as const, label: "A/B-testing", icon: FlaskConical },
         { id: "reviews" as const, label: "Anmeldelser", icon: Star },
         { id: "newsletter" as const, label: "Nyhetsbrev", icon: Mail },
+        { id: "visitors" as const, label: "Besøkerprofiler", icon: Fingerprint },
       ]
     },
     {
@@ -2467,51 +2490,95 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen bg-stone-100 font-sans">
       <div className="flex">
-        <aside className="w-64 bg-[#1C1C1C] h-screen p-6 fixed flex flex-col overflow-hidden">
-          <Link href="/">
-            <h1 className="text-xl font-serif text-white mb-8">
-              <span className="text-[#D4AF37]">Royal Tan</span> Admin
-            </h1>
-          </Link>
+        <button
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          className="fixed top-4 left-4 z-50 lg:hidden bg-[#1C1C1C] text-white p-2 rounded-lg shadow-lg"
+          data-testid="button-mobile-menu"
+        >
+          <Menu size={20} />
+        </button>
+
+        {mobileMenuOpen && (
+          <div 
+            className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
+
+        <aside className={`w-64 bg-[#1C1C1C] h-screen fixed flex flex-col overflow-hidden z-40 transition-transform duration-200 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+          <div className="p-5 pb-3 border-b border-white/5">
+            <Link href="/">
+              <h1 className="text-lg font-serif text-white flex items-center gap-2">
+                <span className="text-[#D4AF37]">Royal Tan</span> 
+                <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">Admin</span>
+              </h1>
+            </Link>
+          </div>
           
-          <nav className="space-y-4 flex-1 overflow-y-auto">
-            {menuGroups.map((group) => (
-              <div key={group.label}>
-                <p className="text-xs font-medium text-stone-500 uppercase tracking-wider px-4 mb-2">
-                  {group.label}
-                </p>
-                <div className="space-y-1">
-                  {group.items.map(tab => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-left transition-all ${
-                        activeTab === tab.id 
-                          ? "bg-[#D4AF37] text-black font-medium" 
-                          : "text-stone-400 hover:text-white hover:bg-white/10"
-                      }`}
-                      data-testid={`button-tab-${tab.id}`}
-                    >
-                      <tab.icon size={18} />
-                      {tab.label}
-                    </button>
-                  ))}
+          <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#444 transparent' }}>
+            {menuGroups.map((group) => {
+              const isCollapsed = collapsedGroups[group.label] ?? false;
+              const hasActiveItem = group.items.some(item => item.id === activeTab);
+              return (
+                <div key={group.label}>
+                  <button
+                    onClick={() => toggleGroup(group.label)}
+                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-300 transition-colors"
+                    data-testid={`button-group-${group.label}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      {group.label}
+                      {hasActiveItem && isCollapsed && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+                      )}
+                    </span>
+                    <ChevronDown size={12} className={`transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`} />
+                  </button>
+                  {!isCollapsed && (
+                    <div className="space-y-0.5 mb-2">
+                      {group.items.map(tab => {
+                        const badgeCount = tab.badge && badgeCounts ? (badgeCounts as Record<string, number>)[tab.badge] : undefined;
+                        return (
+                          <button
+                            key={tab.id}
+                            onClick={() => { setActiveTab(tab.id); setMobileMenuOpen(false); }}
+                            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
+                              activeTab === tab.id 
+                                ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
+                                : "text-stone-400 hover:text-white hover:bg-white/5"
+                            }`}
+                            data-testid={`button-tab-${tab.id}`}
+                          >
+                            <tab.icon size={16} className={activeTab === tab.id ? 'text-[#D4AF37]' : ''} />
+                            <span className="flex-1">{tab.label}</span>
+                            {badgeCount !== undefined && badgeCount > 0 && (
+                              <span className="min-w-[20px] h-5 flex items-center justify-center text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5">
+                                {badgeCount > 99 ? '99+' : badgeCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </nav>
           
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left text-stone-400 hover:text-white hover:bg-white/10 transition-all mt-auto"
-            data-testid="button-logout"
-          >
-            <LogOut size={18} />
-            Logg ut
-          </button>
+          <div className="p-3 border-t border-white/5">
+            <button
+              onClick={handleLogout}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm text-left text-stone-500 hover:text-red-400 hover:bg-red-500/5 transition-all"
+              data-testid="button-logout"
+            >
+              <LogOut size={16} />
+              Logg ut
+            </button>
+          </div>
         </aside>
 
-        <main className="ml-64 flex-1 p-8">
+        <main className="lg:ml-64 flex-1 p-4 lg:p-8 pt-16 lg:pt-8">
           {activeTab === "dashboard" && (
             <DashboardTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />
           )}
@@ -2965,6 +3032,10 @@ export default function AdminDashboard() {
 
           {activeTab === "tracking" && (
             <TrackingTab />
+          )}
+
+          {activeTab === "visitors" && (
+            <VisitorsTab />
           )}
 
           {activeTab === "media" && (

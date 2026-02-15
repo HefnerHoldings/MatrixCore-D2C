@@ -41,6 +41,7 @@ import {
   type PendingConversion, type InsertPendingConversion, pendingConversions,
   type FraudProfile, type InsertFraudProfile, fraudProfiles,
   type WooSyncLog, type InsertWooSyncLog, wooSyncLog,
+  type VisitorProfile, type InsertVisitorProfile, visitorProfiles,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -318,6 +319,12 @@ export interface IStorage {
   getHighRiskOrders(minScore?: number): Promise<Order[]>;
   getOrdersByCustomerId(customerId: string): Promise<Order[]>;
   getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]>;
+
+  // Visitor Profiles
+  upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void>;
+  getVisitorProfiles(limit: number, offset: number): Promise<VisitorProfile[]>;
+  getVisitorProfileCount(): Promise<number>;
+  getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined>;
 
   // Data Retention / Cleanup
   cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
@@ -2194,6 +2201,30 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(orders.phone, phone), gte(orders.createdAt, since)))
       .orderBy(desc(orders.createdAt));
   }
+  async upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void> {
+    const existing = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);
+    const profileData = { ...data, visitorId, updatedAt: new Date() };
+    if (existing.length > 0) {
+      await db.update(visitorProfiles).set(profileData).where(eq(visitorProfiles.visitorId, visitorId));
+    } else {
+      await db.insert(visitorProfiles).values(profileData as any);
+    }
+  }
+
+  async getVisitorProfiles(limit: number, offset: number): Promise<VisitorProfile[]> {
+    return db.select().from(visitorProfiles).orderBy(desc(visitorProfiles.updatedAt)).limit(limit).offset(offset);
+  }
+
+  async getVisitorProfileCount(): Promise<number> {
+    const [result] = await db.select({ count: count() }).from(visitorProfiles);
+    return Number(result?.count || 0);
+  }
+
+  async getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined> {
+    const [profile] = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);
+    return profile;
+  }
+
   async cleanupOldTrackingData(retentionDays: number = 90): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }> {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
