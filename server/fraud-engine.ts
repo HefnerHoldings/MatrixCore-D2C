@@ -118,13 +118,6 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
     flags.push(`${cancelledOrders.length} kansellerte ordrer nylig`);
   }
 
-  if (input.paymentMethod === 'invoice' || input.paymentMethod === 'faktura') {
-    const pts = 15;
-    score += pts;
-    details['invoice_payment'] = pts;
-    flags.push('Fakturabasert betaling (høyere risiko)');
-  }
-
   const failedOrders = recentOrders.filter(o => o.status === 'failed');
   if (failedOrders.length >= 2) {
     const pts = 20;

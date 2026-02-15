@@ -265,6 +265,7 @@ export const insertCustomerSchema = createInsertSchema(customers).omit({
 
 export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
+export type UpdateCustomer = Partial<InsertCustomer> & { updatedAt?: Date };
 
 // Customer Addresses: Address history for fraud detection
 export const customerAddresses = pgTable("customer_addresses", {
