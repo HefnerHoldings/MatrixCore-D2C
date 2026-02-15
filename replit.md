@@ -12,6 +12,13 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-15**: Built E-Commerce Intelligence Module: fraud engine (weighted scoring 0-100), delayed FB conversions (Purchase fires only on WooCommerce approval), WooCommerce webhook (HMAC-SHA256 verified), customer intelligence (CLV, RFM), enhanced behavioral tracking (scroll depth, CTA clicks, exit intent)
+- **2026-02-15**: Upgraded Facebook CAPI to v22.0 with EMQ event logging, sendAndLogFacebookEvent wrapper, parameter counting
+- **2026-02-15**: Created 7 new database tables: customers, customer_addresses, touchpoints, fb_event_log, pending_conversions, fraud_profiles, woo_sync_log
+- **2026-02-15**: Built 4 new admin tabs: Kunder (customer profiles), Svindel (fraud dashboard), WooCommerce (sync status), UTM & Sporing (behavioral analytics)
+- **2026-02-15**: Fixed external_id double-hashing (raw visitorId stored, buildUserData hashes once)
+- **2026-02-15**: Enforced HMAC signature presence when webhook secret is configured
+- **2026-02-15**: Added 50+ storage methods for customers, fraud profiles, touchpoints, FB event log, pending conversions
 - **2026-02-13**: Fixed PageContentSection path mappings to match actual routes (/virkestoffer, /support instead of /fordeler, /kundeservice)
 - **2026-02-13**: Fixed PagesTab STATIC_PAGES to use correct route paths for all pages
 - **2026-02-12**: Built enhanced Dashboard with KPI cards, trend charts (SVG), conversion funnel, pages/sources by conversion rate
