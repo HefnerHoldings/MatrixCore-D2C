@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
   Select,
   SelectContent,
@@ -379,6 +380,8 @@ export function CustomersTab() {
   const [rfmFilter, setRfmFilter] = useState("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const rfmMutation = useMutation({
     mutationFn: () =>
@@ -492,12 +495,12 @@ export function CustomersTab() {
             <Input
               placeholder="Søk på telefon, e-post eller navn..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
               className="pl-9"
               data-testid="input-search-customers"
             />
           </div>
-          <Select value={rfmFilter} onValueChange={setRfmFilter}>
+          <Select value={rfmFilter} onValueChange={(v) => { setRfmFilter(v); setCurrentPage(1); }}>
             <SelectTrigger className="w-[180px]" data-testid="select-rfm-filter">
               <SelectValue placeholder="RFM-segment" />
             </SelectTrigger>
@@ -525,10 +528,11 @@ export function CustomersTab() {
                 <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Svindelscore</th>
                 <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">RFM</th>
                 <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Status</th>
+                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Konvertering</th>
               </tr>
             </thead>
             <tbody>
-              {customers.map((c, idx) => (
+              {customers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((c, idx) => (
                 <tr
                   key={c.id}
                   className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
@@ -557,11 +561,21 @@ export function CustomersTab() {
                       <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">Aktiv</span>
                     )}
                   </td>
+                  <td className="py-3 text-center" data-testid={`cell-conversion-${c.id}`}>
+                    {c.totalOrders > 0 ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">Konvertert</span>
+                        <span className="text-xs text-stone-500 tabular-nums">{formatRevenue(c.totalRevenue)}</span>
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-500">Ikke konvertert</span>
+                    )}
+                  </td>
                 </tr>
               ))}
-              {customers.length === 0 && (
+              {customers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-stone-400">
+                  <td colSpan={9} className="py-12 text-center text-stone-400">
                     Ingen kunder funnet
                   </td>
                 </tr>
@@ -569,6 +583,12 @@ export function CustomersTab() {
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={currentPage}
+          totalItems={customers.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setCurrentPage}
+        />
       </div>
 
       {selectedCustomerId && (

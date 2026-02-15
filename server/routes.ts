@@ -1109,7 +1109,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
         return res.status(400).json({ error: firstError?.message || "Ugyldig data" });
       }
 
-      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      const { utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      let utmSource: string | null = req.body.utmSource || null;
+      let utmMedium: string | null = req.body.utmMedium || null;
+      if (fbclid && !utmSource) { utmSource = 'facebook'; utmMedium = utmMedium || 'paid'; }
+      if (gclid && !utmSource) { utmSource = 'google'; utmMedium = utmMedium || 'cpc'; }
       const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '';
       const clientUa = req.headers['user-agent'] || '';
 
@@ -1205,6 +1209,31 @@ Svar KUN med valid JSON, ingen annen tekst.`
         sessionDuration: sessionDuration || null,
       });
 
+      try {
+        if (parsed.data.email) {
+          const existingSub = await storage.getNewsletterSubscriberByEmail(parsed.data.email);
+          if (!existingSub) {
+            await storage.createNewsletterSubscriber({
+              email: parsed.data.email,
+              firstName: parsed.data.firstName || null,
+              lastName: parsed.data.lastName || null,
+              phone: parsed.data.phone || null,
+              source: 'ordre',
+              status: 'active',
+            });
+          } else if (existingSub.status === 'unsubscribed') {
+            await storage.updateNewsletterSubscriber(existingSub.id, {
+              status: 'active',
+              firstName: parsed.data.firstName || existingSub.firstName,
+              lastName: parsed.data.lastName || existingSub.lastName,
+              phone: parsed.data.phone || existingSub.phone,
+            });
+          }
+        }
+      } catch (nlErr) {
+        console.error("Auto newsletter signup error:", nlErr);
+      }
+
       if (wooResult.success && wooResult.orderId) {
         const externalId = visitorId || undefined;
         const baseUrl = req.headers.origin || `https://${req.headers.host}`;
@@ -1225,7 +1254,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
           fbp: fbp || undefined,
           orderValue: 17900,
           currency: 'NOK',
-          utmSource, utmMedium, utmCampaign, utmTerm, utmContent,
+          utmSource: utmSource || undefined, utmMedium: utmMedium || undefined, utmCampaign: utmCampaign || undefined, utmTerm: utmTerm || undefined, utmContent: utmContent || undefined,
           fraudScore: fraudResult.score,
           fraudBlocked: fraudResult.shouldHold,
         });
@@ -1530,6 +1559,19 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Funnel tracking error:", error);
       res.status(500).json({ error: "Could not track funnel event" });
+    }
+  });
+
+  app.post("/api/analytics/duration", trackingLimiter, async (req, res) => {
+    try {
+      const { url, duration, visitorId, sessionId } = req.body;
+      if (!url || typeof duration !== 'number' || duration < 1 || duration > 1800) {
+        return res.status(400).json({ error: "Invalid data" });
+      }
+      await storage.updatePageViewDuration(url, visitorId || null, sessionId || null, duration);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Could not update duration" });
     }
   });
 

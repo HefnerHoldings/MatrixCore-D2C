@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 interface WooSyncLog {
   id: string;
@@ -80,6 +81,9 @@ function formatDuration(seconds: number | null) {
 
 export function WooCommerceTab() {
   const [statusFilter, setStatusFilter] = useState("all");
+  const [conversionsPage, setConversionsPage] = useState(1);
+  const [syncPage, setSyncPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const { data: syncLogs = [] } = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log"],
@@ -139,7 +143,7 @@ export function WooCommerceTab() {
             <Zap size={18} className="text-[#D4AF37]" />
             Ventende konverteringer
           </h3>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setConversionsPage(1); }}>
             <SelectTrigger className="w-[180px]" data-testid="select-conversion-status">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -166,7 +170,7 @@ export function WooCommerceTab() {
               </tr>
             </thead>
             <tbody>
-              {filteredConversions.map((conv) => {
+              {filteredConversions.slice((conversionsPage - 1) * PAGE_SIZE, conversionsPage * PAGE_SIZE).map((conv) => {
                 const statusCfg = conversionStatusConfig[conv.status || "pending"] || conversionStatusConfig.pending;
                 return (
                   <tr key={conv.id} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-conversion-${conv.id}`}>
@@ -193,7 +197,7 @@ export function WooCommerceTab() {
                   </tr>
                 );
               })}
-              {filteredConversions.length === 0 && (
+              {filteredConversions.slice((conversionsPage - 1) * PAGE_SIZE, conversionsPage * PAGE_SIZE).length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-stone-400">
                     Ingen konverteringer funnet
@@ -203,6 +207,12 @@ export function WooCommerceTab() {
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={conversionsPage}
+          totalItems={filteredConversions.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setConversionsPage}
+        />
       </div>
 
       <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-sync-log">
@@ -225,7 +235,7 @@ export function WooCommerceTab() {
               </tr>
             </thead>
             <tbody>
-              {syncLogs.map((log) => {
+              {syncLogs.slice((syncPage - 1) * PAGE_SIZE, syncPage * PAGE_SIZE).map((log) => {
                 const statusCfg = syncStatusConfig[log.status || "pending"] || syncStatusConfig.pending;
                 let errorCount = 0;
                 if (log.errors) {
@@ -258,7 +268,7 @@ export function WooCommerceTab() {
                   </tr>
                 );
               })}
-              {syncLogs.length === 0 && (
+              {syncLogs.slice((syncPage - 1) * PAGE_SIZE, syncPage * PAGE_SIZE).length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-stone-400">
                     Ingen synkroniseringslogg
@@ -268,6 +278,12 @@ export function WooCommerceTab() {
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={syncPage}
+          totalItems={syncLogs.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setSyncPage}
+        />
       </div>
     </motion.div>
   );

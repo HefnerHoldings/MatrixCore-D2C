@@ -2181,6 +2181,15 @@ export default function AdminDashboard() {
     },
   });
 
+  const { data: savedKeywordsForGenerator } = useQuery<KeywordSuggestion[]>({
+    queryKey: ["keywords"],
+    queryFn: async () => {
+      const res = await fetch("/api/keywords");
+      return res.json();
+    },
+    enabled: isAuthenticated === true,
+  });
+
   const createArticleMutation = useMutation({
     mutationFn: async (article: Partial<Article>) => {
       const res = await fetch("/api/articles", {
@@ -2752,6 +2761,69 @@ export default function AdminDashboard() {
                   <h3 className="font-medium text-[#1C1C1C] mb-4">Innstillinger</h3>
                   
                   <div className="space-y-4">
+                    {(() => {
+                      const unusedKw = savedKeywordsForGenerator?.filter(k => !k.used) || [];
+                      const usedKw = savedKeywordsForGenerator?.filter(k => k.used) || [];
+                      const hasKeywords = unusedKw.length > 0 || usedKw.length > 0;
+
+                      return (
+                        <div>
+                          <label className="block text-sm font-medium text-stone-700 mb-1">
+                            Lagrede søkeord
+                          </label>
+                          <p className="text-xs text-stone-500 mb-3">
+                            {hasKeywords ? "Klikk for å bruke" : "Ingen lagrede søkeord – legg til i Søkeord-fanen"}
+                          </p>
+                          {hasKeywords && (
+                            <div className="space-y-3">
+                              {unusedKw.length > 0 && (
+                                <div>
+                                  <span className="text-xs text-stone-400 uppercase tracking-wide mb-1.5 block">Lagret</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {unusedKw.map(kw => (
+                                      <button
+                                        key={kw.id}
+                                        onClick={() => setKeyword(kw.keyword)}
+                                        className={`px-2.5 py-1 text-xs rounded-full border transition-all cursor-pointer ${
+                                          keyword === kw.keyword
+                                            ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#1C1C1C] font-medium"
+                                            : "bg-stone-200 border-stone-200 text-stone-700 hover:bg-stone-300 hover:border-stone-300"
+                                        }`}
+                                        data-testid={`chip-keyword-saved-${kw.id}`}
+                                      >
+                                        {kw.keyword}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {usedKw.length > 0 && (
+                                <div>
+                                  <span className="text-xs text-stone-400 uppercase tracking-wide mb-1.5 block">Brukt</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {usedKw.map(kw => (
+                                      <button
+                                        key={kw.id}
+                                        onClick={() => setKeyword(kw.keyword)}
+                                        className={`px-2.5 py-1 text-xs rounded-full border transition-all cursor-pointer ${
+                                          keyword === kw.keyword
+                                            ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#1C1C1C] font-medium"
+                                            : "bg-stone-100 border-stone-200 text-stone-400 hover:bg-stone-200 hover:text-stone-600"
+                                        }`}
+                                        data-testid={`chip-keyword-used-${kw.id}`}
+                                      >
+                                        {kw.keyword}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     <div>
                       <label className="block text-sm font-medium text-stone-700 mb-2">
                         Hovedsøkeord *
