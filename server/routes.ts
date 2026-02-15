@@ -1264,7 +1264,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, gclid, fbclid, device, browser } = parsed.data;
 
-      let session = await storage.getSession(sessionId);
+      let session = sessionId ? await storage.getSession(sessionId) : undefined;
       if (!session) {
         session = await storage.createSession({
           visitorId,
@@ -3786,7 +3786,13 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     try {
       const parsed = reviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const review = await storage.createProductReview(parsed.data);
+      const { name, email, ...rest } = parsed.data;
+      const review = await storage.createProductReview({
+        ...rest,
+        customerName: name,
+        customerEmail: email || "",
+        title: rest.title || "",
+      });
       res.status(201).json(review);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
@@ -3892,7 +3898,15 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     try {
       const parsed = videoReviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata" });
-      const review = await storage.createVideoReview(parsed.data);
+      const { name, email, ...rest } = parsed.data;
+      const nameParts = name.trim().split(/\s+/);
+      const review = await storage.createVideoReview({
+        ...rest,
+        firstName: nameParts[0] || name,
+        lastName: nameParts.slice(1).join(" ") || "",
+        email: email || "",
+        phone: "",
+      });
       res.status(201).json(review);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke opprette videoanmeldelse" });

@@ -23,7 +23,7 @@ function generateFingerprint(): string {
   components.push(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
   components.push(navigator.language || "");
   components.push(String(navigator.hardwareConcurrency || 0));
-  components.push(String((navigator as Record<string, unknown>).deviceMemory || 0));
+  components.push(String("deviceMemory" in navigator ? (navigator as unknown as Record<string, unknown>).deviceMemory : 0));
 
   try {
     const canvas = document.createElement("canvas");
