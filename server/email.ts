@@ -1,0 +1,134 @@
+import { Resend } from 'resend';
+
+// Resend integration - connection:conn_resend
+let connectionSettings: any;
+
+async function getCredentials() {
+  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
+  const xReplitToken = process.env.REPL_IDENTITY 
+    ? 'repl ' + process.env.REPL_IDENTITY 
+    : process.env.WEB_REPL_RENEWAL 
+    ? 'depl ' + process.env.WEB_REPL_RENEWAL 
+    : null;
+
+  if (!xReplitToken) {
+    throw new Error('X_REPLIT_TOKEN not found');
+  }
+
+  connectionSettings = await fetch(
+    'https://' + hostname + '/api/v2/connection?include_secrets=true&connector_names=resend',
+    {
+      headers: {
+        'Accept': 'application/json',
+        'X_REPLIT_TOKEN': xReplitToken
+      }
+    }
+  ).then(res => res.json()).then(data => data.items?.[0]);
+
+  if (!connectionSettings || !connectionSettings.settings.api_key) {
+    throw new Error('Resend not connected');
+  }
+  return { apiKey: connectionSettings.settings.api_key, fromEmail: connectionSettings.settings.from_email };
+}
+
+async function getResendClient() {
+  const { apiKey, fromEmail } = await getCredentials();
+  return { client: new Resend(apiKey), fromEmail };
+}
+
+export async function sendFraudAlert(order: {
+  id: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  fraudScore: number;
+  fraudFlags: string | null;
+  orderValue: number;
+  createdAt: Date | string;
+}, adminEmail: string): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const flags = order.fraudFlags ? JSON.parse(order.fraudFlags) : [];
+    const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${f}</li>`).join('');
+    
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: adminEmail,
+      subject: `⚠️ Svindelvarsel: Ordre holdt (Score: ${order.fraudScore}/100)`,
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">⚠️ Svindelvarsel</h1>
+            <p style="color:#999;margin:8px 0">Royal Tan Fraud Engine</p>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;border-left:4px solid #dc2626;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Ordre holdt automatisk</h2>
+            <table style="width:100%;color:#ccc">
+              <tr><td style="padding:4px 0;color:#999">Ordre-ID:</td><td style="padding:4px 0">${order.id}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Kunde:</td><td style="padding:4px 0">${order.firstName} ${order.lastName}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Telefon:</td><td style="padding:4px 0">${order.phone}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">E-post:</td><td style="padding:4px 0">${order.email}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Beløp:</td><td style="padding:4px 0;color:#D4AF37;font-weight:bold">${(order.orderValue / 100).toFixed(0)} kr</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Svindelscore:</td><td style="padding:4px 0;color:#dc2626;font-weight:bold;font-size:18px">${order.fraudScore}/100</td></tr>
+            </table>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;margin-bottom:16px">
+            <h3 style="color:#dc2626;margin:0 0 8px">Utløsende flagg:</h3>
+            <ul style="padding-left:20px;margin:0">${flagsList}</ul>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#999;font-size:14px">Logg inn på admin-panelet for å godkjenne eller avvise ordren.</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Fraud alert sent for order ${order.id}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send fraud alert:', error);
+    return false;
+  }
+}
+
+export async function sendAbandonedCartEmail(cart: {
+  email: string;
+  firstName: string;
+  phone: string;
+  recoveryToken: string;
+}, baseUrl: string): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
+    
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: cart.email,
+      subject: 'Fullfør din Royal Tan-bestilling',
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
+            <p style="color:#999;margin:8px 0">Gylden hud fra innsiden</p>
+          </div>
+          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Hei ${cart.firstName}!</h2>
+            <p style="color:#ccc;line-height:1.6">Vi la merke til at du ikke fullførte bestillingen din. Din Royal Tan venter fortsatt på deg!</p>
+            <p style="color:#ccc;line-height:1.6">Klikk knappen under for å fortsette der du slapp:</p>
+          </div>
+          <div style="text-align:center;margin:24px 0">
+            <a href="${recoveryLink}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Fullfør bestillingen →</a>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#666;font-size:12px">Hvis du ikke startet en bestilling hos oss, kan du se bort fra denne e-posten.</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Abandoned cart email sent to ${cart.email}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send abandoned cart email:', error);
+    return false;
+  }
+}

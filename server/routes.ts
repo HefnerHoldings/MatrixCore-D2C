@@ -22,7 +22,9 @@ import { runFraudCheck, computeAddressHash, recordFraudSignal } from "./fraud-en
 import { createPendingConversion as createPendingConversionFn } from "./delayed-conversion";
 import { handleWooWebhook } from "./woo-webhook";
 import geoip from "geoip-lite";
+import { sendFraudAlert } from './email';
 import { UAParser } from "ua-parser-js";
+import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML } from './export';
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -1239,6 +1241,40 @@ Svar KUN med valid JSON, ingen annen tekst.`
         sessionDuration: sessionDuration || null,
       });
 
+      if (orderStatus === 'fraud_held') {
+        try {
+          const adminUser = await storage.getUserByUsername('admin');
+          if (adminUser?.email) {
+            await sendFraudAlert({
+              id: localOrder.id,
+              firstName: localOrder.firstName,
+              lastName: localOrder.lastName,
+              phone: localOrder.phone,
+              email: localOrder.email,
+              fraudScore: localOrder.fraudScore || 0,
+              fraudFlags: localOrder.fraudFlags || null,
+              orderValue: localOrder.orderValue || 17900,
+              createdAt: localOrder.createdAt,
+            }, adminUser.email);
+          }
+        } catch (emailErr) {
+          console.error('[Email] Failed to send fraud alert:', emailErr);
+        }
+      }
+
+      try {
+        if (parsed.data.email) {
+          const abandonedCarts = await storage.getAbandonedCartsByEmail(parsed.data.email);
+          for (const cart of abandonedCarts) {
+            if (!cart.recovered) {
+              await storage.markCartRecovered(cart.id, localOrder.id);
+            }
+          }
+        }
+      } catch (cartErr) {
+        console.error("Abandoned cart recovery error:", cartErr);
+      }
+
       try {
         if (parsed.data.email) {
           const existingSub = await storage.getNewsletterSubscriberByEmail(parsed.data.email);
@@ -1343,6 +1379,79 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Order fetch error:", error);
       res.status(500).json({ error: "Could not fetch order" });
+    }
+  });
+
+  // Abandoned Cart: save partial form data
+  app.post("/api/abandoned-cart", async (req, res) => {
+    try {
+      const { firstName, lastName, email, phone, address, zipCode, city, visitorId, sessionId } = req.body;
+      
+      if (!email && !phone) {
+        return res.status(400).json({ error: "E-post eller telefon kreves" });
+      }
+
+      if (email) {
+        const existing = await storage.getAbandonedCartsByEmail(email);
+        const active = existing.find(c => !c.recovered && c.expiresAt > new Date());
+        if (active) {
+          return res.json({ success: true, id: active.id, existing: true });
+        }
+      }
+
+      const crypto = await import('crypto');
+      const recoveryToken = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+
+      const cart = await storage.createAbandonedCart({
+        visitorId: visitorId || null,
+        sessionId: sessionId || null,
+        firstName: firstName || null,
+        lastName: lastName || null,
+        email: email || null,
+        phone: phone || null,
+        address: address || null,
+        zipCode: zipCode || null,
+        city: city || null,
+        recoveryToken,
+        expiresAt,
+      });
+
+      res.json({ success: true, id: cart.id });
+    } catch (error) {
+      console.error('[AbandonedCart] Error:', error);
+      res.status(500).json({ error: "Kunne ikke lagre handlekurv" });
+    }
+  });
+
+  // Abandoned Cart: recover by token
+  app.get("/api/abandoned-cart/recover/:token", async (req, res) => {
+    try {
+      const cart = await storage.getAbandonedCartByToken(req.params.token);
+      if (!cart || cart.recovered || cart.expiresAt < new Date()) {
+        return res.status(404).json({ error: "Ugyldig eller utløpt lenke" });
+      }
+      res.json({
+        firstName: cart.firstName,
+        lastName: cart.lastName,
+        email: cart.email,
+        phone: cart.phone,
+        address: cart.address,
+        zipCode: cart.zipCode,
+        city: cart.city,
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente handlekurv" });
+    }
+  });
+
+  // Admin: abandoned cart stats
+  app.get("/api/admin/abandoned-carts/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getAbandonedCartStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
 
@@ -1708,6 +1817,43 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Funnel stats error:", error);
       res.status(500).json({ error: "Could not get funnel stats" });
+    }
+  });
+
+  // Export endpoints (admin only)
+  app.get("/api/admin/export/orders-csv", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const csv = await generateOrdersCSV(days);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="royal-tan-ordrer-${new Date().toISOString().split('T')[0]}.csv"`);
+      res.send('\ufeff' + csv);
+    } catch (error) {
+      res.status(500).json({ error: "Eksport feilet" });
+    }
+  });
+
+  app.get("/api/admin/export/analytics-csv", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const csv = await generateAnalyticsCSV(days);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="royal-tan-analyse-${new Date().toISOString().split('T')[0]}.csv"`);
+      res.send('\ufeff' + csv);
+    } catch (error) {
+      res.status(500).json({ error: "Eksport feilet" });
+    }
+  });
+
+  app.get("/api/admin/export/dashboard-pdf", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const html = await generateDashboardHTML(days);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="royal-tan-rapport-${new Date().toISOString().split('T')[0]}.html"`);
+      res.send(html);
+    } catch (error) {
+      res.status(500).json({ error: "Rapport feilet" });
     }
   });
 

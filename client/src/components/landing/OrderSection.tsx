@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useConversionTracking, useFunnelTracking } from "@/hooks/useAnalytics";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
+import { convertABTest } from "@/hooks/useABTest";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
@@ -31,6 +32,73 @@ export function OrderSection() {
   const { trackConversion } = useConversionTracking();
   const { trackFunnel } = useFunnelTracking();
   const [, setLocation] = useLocation();
+
+  const abandonedCartSent = useRef(false);
+  const formSubmitted = useRef(false);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const recoverToken = params.get('recover');
+    if (!recoverToken) return;
+
+    fetch(`/api/abandoned-cart/recover/${recoverToken}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data) return;
+        if (data.phone) setPhoneNumber(data.phone);
+        setFormData(prev => ({
+          ...prev,
+          ...(data.firstName && { firstName: data.firstName }),
+          ...(data.lastName && { lastName: data.lastName }),
+          ...(data.email && { email: data.email }),
+          ...(data.address && { address: data.address }),
+          ...(data.zipCode && { zipCode: data.zipCode }),
+          ...(data.city && { city: data.city }),
+        }));
+        if (data.phone) setStep("details");
+        abandonedCartSent.current = true;
+        toast({
+          title: "Skjemaet er forhåndsutfylt",
+          description: "Vi har hentet din informasjon. Fullfør bestillingen din!",
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (formSubmitted.current || abandonedCartSent.current) return;
+
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+    const email = formData.email;
+    const phone = phoneNumber;
+
+    if (!email && !phone) return;
+
+    debounceTimer.current = setTimeout(async () => {
+      if (formSubmitted.current || abandonedCartSent.current) return;
+      try {
+        const visitorId = localStorage.getItem('visitor_id') || '';
+        const sessionId = localStorage.getItem('session_id') || '';
+        await fetch('/api/abandoned-cart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...formData,
+            phone: phoneNumber,
+            visitorId,
+            sessionId,
+          }),
+        });
+        abandonedCartSent.current = true;
+      } catch {}
+    }, 5000);
+
+    return () => {
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [formData.email, phoneNumber]);
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,8 +165,15 @@ export function OrderSection() {
       return;
     }
     
+    formSubmitted.current = true;
     setSubmitting(true);
     trackFunnel("form_submitted", "/bestill");
+
+    const abKeys = Object.keys(localStorage).filter(k => k.startsWith('ab_'));
+    abKeys.forEach(key => {
+      const abTestId = key.replace('ab_', '');
+      convertABTest(abTestId);
+    });
     
     try {
       const utmData = getUtmData();

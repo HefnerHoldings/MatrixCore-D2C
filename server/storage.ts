@@ -42,6 +42,7 @@ import {
   type FraudProfile, type InsertFraudProfile, fraudProfiles,
   type WooSyncLog, type InsertWooSyncLog, wooSyncLog,
   type VisitorProfile, type InsertVisitorProfile, visitorProfiles,
+  type AbandonedCart, type InsertAbandonedCart, abandonedCarts,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -327,6 +328,17 @@ export interface IStorage {
   getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined>;
   getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }>;
   getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }>;
+
+  // Abandoned Carts
+  createAbandonedCart(data: InsertAbandonedCart): Promise<AbandonedCart>;
+  getAbandonedCartByToken(token: string): Promise<AbandonedCart | undefined>;
+  getAbandonedCartsByEmail(email: string): Promise<AbandonedCart[]>;
+  getCartsNeedingEmail(minutesOld: number): Promise<AbandonedCart[]>;
+  getCartsNeedingSms(minutesOld: number): Promise<AbandonedCart[]>;
+  markCartEmailSent(id: string): Promise<void>;
+  markCartSmsSent(id: string): Promise<void>;
+  markCartRecovered(id: string, orderId: string): Promise<void>;
+  getAbandonedCartStats(): Promise<{ total: number; emailSent: number; smsSent: number; recovered: number; recoveryRate: number }>;
 
   // Data Retention / Cleanup
   cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
@@ -2270,6 +2282,82 @@ export class DatabaseStorage implements IStorage {
       fbEvents: fbResult.length,
       touchpoints: tpResult.length,
       sessions: sessResult.length,
+    };
+  }
+
+  async createAbandonedCart(data: InsertAbandonedCart): Promise<AbandonedCart> {
+    const [cart] = await db.insert(abandonedCarts).values(data).returning();
+    return cart;
+  }
+
+  async getAbandonedCartByToken(token: string): Promise<AbandonedCart | undefined> {
+    const [cart] = await db.select().from(abandonedCarts)
+      .where(eq(abandonedCarts.recoveryToken, token));
+    return cart;
+  }
+
+  async getAbandonedCartsByEmail(email: string): Promise<AbandonedCart[]> {
+    return db.select().from(abandonedCarts)
+      .where(eq(abandonedCarts.email, email))
+      .orderBy(desc(abandonedCarts.createdAt));
+  }
+
+  async getCartsNeedingEmail(minutesOld: number): Promise<AbandonedCart[]> {
+    const cutoff = new Date(Date.now() - minutesOld * 60 * 1000);
+    return db.select().from(abandonedCarts)
+      .where(and(
+        eq(abandonedCarts.emailSent, false),
+        eq(abandonedCarts.recovered, false),
+        lte(abandonedCarts.createdAt, cutoff),
+        gte(abandonedCarts.expiresAt, new Date()),
+      ))
+      .orderBy(abandonedCarts.createdAt);
+  }
+
+  async getCartsNeedingSms(minutesOld: number): Promise<AbandonedCart[]> {
+    const cutoff = new Date(Date.now() - minutesOld * 60 * 1000);
+    return db.select().from(abandonedCarts)
+      .where(and(
+        eq(abandonedCarts.emailSent, true),
+        eq(abandonedCarts.smsSent, false),
+        eq(abandonedCarts.recovered, false),
+        lte(abandonedCarts.createdAt, cutoff),
+        gte(abandonedCarts.expiresAt, new Date()),
+      ))
+      .orderBy(abandonedCarts.createdAt);
+  }
+
+  async markCartEmailSent(id: string): Promise<void> {
+    await db.update(abandonedCarts)
+      .set({ emailSent: true, emailSentAt: new Date() })
+      .where(eq(abandonedCarts.id, id));
+  }
+
+  async markCartSmsSent(id: string): Promise<void> {
+    await db.update(abandonedCarts)
+      .set({ smsSent: true, smsSentAt: new Date() })
+      .where(eq(abandonedCarts.id, id));
+  }
+
+  async markCartRecovered(id: string, orderId: string): Promise<void> {
+    await db.update(abandonedCarts)
+      .set({ recovered: true, recoveredAt: new Date(), convertedOrderId: orderId })
+      .where(eq(abandonedCarts.id, id));
+  }
+
+  async getAbandonedCartStats(): Promise<{ total: number; emailSent: number; smsSent: number; recovered: number; recoveryRate: number }> {
+    const [totalResult] = await db.select({ count: count() }).from(abandonedCarts);
+    const [emailResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.emailSent, true));
+    const [smsResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.smsSent, true));
+    const [recoveredResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.recovered, true));
+    const total = totalResult?.count || 0;
+    const recovered = recoveredResult?.count || 0;
+    return {
+      total,
+      emailSent: emailResult?.count || 0,
+      smsSent: smsResult?.count || 0,
+      recovered,
+      recoveryRate: total > 0 ? Math.round((recovered / total) * 100) : 0,
     };
   }
 }
