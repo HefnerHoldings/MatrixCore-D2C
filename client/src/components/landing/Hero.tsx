@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
+import { useABTest } from "@/hooks/useABTest";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo1 from "@assets/generated_videos/long_nordic_poolside_relaxation.mp4";
@@ -40,6 +41,8 @@ export function Hero() {
   const [isTransitioning, setIsTransitioning] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const nextVideoRef = useRef<HTMLVideoElement>(null);
+  const heroHeadline = useABTest('/', 'Overskrift');
+  const heroCta = useABTest('/', 'CTA-knapp');
 
   const scrollToOrderForm = () => {
     const orderForm = document.getElementById('order-form');
@@ -110,8 +113,8 @@ export function Hero() {
             transition={{ delay: 0.1 }}
             className="text-4xl md:text-6xl font-serif leading-[1.1] text-primary mb-4 max-w-3xl mx-auto drop-shadow-sm"
           >
-            <span className="block text-white text-2xl md:text-3xl font-normal mb-2">Slik får du den</span>
-            Solbrune Sommergløden
+            <span className="block text-white text-2xl md:text-3xl font-normal mb-2">{heroHeadline.content ? '' : 'Slik får du den'}</span>
+            {heroHeadline.content || 'Solbrune Sommergløden'}
           </motion.h1>
           <motion.p 
             initial={{ opacity: 0, y: 20 }}
@@ -227,7 +230,7 @@ export function Hero() {
             <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
             <span className="flex items-center gap-4 relative z-10">
               <span className="flex flex-col items-start leading-tight">
-                <span className="text-lg font-bold tracking-wide">Prøv Royal Tan nå</span>
+                <span className="text-lg font-bold tracking-wide">{heroCta.content || 'Prøv Royal Tan nå'}</span>
                 <span className="flex items-center gap-2 text-sm font-medium">
                   <span className="line-through opacity-60">299,-</span>
                   <span className="bg-black/20 px-2 py-0.5 rounded-full text-xs font-bold">-40%</span>

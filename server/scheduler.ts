@@ -1,5 +1,6 @@
 import { storage } from "./storage";
 import { generateArticle, generateArticleCTA } from "./anthropic";
+import { processAbandonedCarts } from "./abandoned-cart-scheduler";
 import type { ContentSchedule } from "@shared/schema";
 
 function calculateNextRunTime(schedule: ContentSchedule): Date {
@@ -129,6 +130,8 @@ export async function runScheduler(): Promise<void> {
     if (unpublishedCount > 0) {
       console.log(`[Scheduler] Unpublished ${unpublishedCount} article(s)`);
     }
+
+    await processAbandonedCarts();
 
     const dueSchedules = await storage.getDueSchedules();
     

@@ -42,7 +42,10 @@ Preferred communication style: Simple, everyday language.
 - **WooCommerce Integration**: Webhook-based synchronization for orders and delayed Facebook conversions.
 - **Admin Panel**: Secure, feature-rich panel with dashboards, content management (articles, media, pages), analytics, order management, and dedicated tabs for customers, fraud, and WooCommerce sync.
 - **Scheduled Content Production**: System for automating article generation daily, weekly, or monthly based on target keywords and settings.
-- **A/B Testing System**: Supports content variants, traffic splitting, and conversion tracking per variant.
+- **A/B Testing System**: Active useABTest hook wired to Hero component for headline/CTA variants, localStorage-sticky variant assignment, impression tracking, and conversion tracking on order submit. Full admin UI for creating/managing tests.
+- **Fraud Email Alerts**: Resend integration sends admin email when fraud score >60. Order held (no FB/WooCommerce) until admin approves/rejects.
+- **Abandoned Cart Recovery**: Tracks partial form submissions, sends email after 30 min and SMS after 2 hrs via scheduler. Unique recovery token URL pre-fills form. Cart marked recovered on order completion.
+- **Dashboard Export**: CSV export for orders and analytics, HTML report with KPIs. Export dropdown in dashboard header.
 - **Security**: Session-based authentication, environment variable usage for sensitive data, input validation, HMAC signature enforcement for webhooks, rate limiting, and security headers.
 - **Compliance**: Adherence to Norwegian dietary supplement regulations, avoiding medical claims, and using EFSA-approved health claims.
 - **VPN Detection**: Timezone mismatch comparison (browser vs IP) and IP country check. Integrated with fraud engine (+15 points). Displayed in VisitorsTab.
@@ -56,6 +59,8 @@ Preferred communication style: Simple, everyday language.
 ### Third-Party Services
 - **Database**: PostgreSQL
 - **AI Service**: Anthropic Claude
+- **Email**: Resend (via Replit connector)
+- **SMS**: Twilio (via Replit connector)
 
 ### Key NPM Packages
 - **UI**: `@radix-ui/*` components, `lucide-react`, `embla-carousel-react`

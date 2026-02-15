@@ -31,8 +31,10 @@ import {
   Shield,
   ShieldAlert,
   Wifi,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface DailyTrend {
   date: string;
@@ -1017,25 +1019,52 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Oversikt</h2>
           <p className="text-xs text-stone-400 mt-0.5">Siste {days} dager</p>
         </div>
-        <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
-          {[
-            { value: 7, label: "7d" },
-            { value: 30, label: "30d" },
-            { value: 90, label: "90d" },
-          ].map((opt) => (
-            <button
-              key={opt.value}
-              onClick={() => setDays(opt.value)}
-              className={`px-3.5 py-1.5 text-xs font-medium transition-all ${
-                days === opt.value
-                  ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
-                  : "text-stone-500 hover:text-stone-700"
-              }`}
-              data-testid={`button-period-${opt.value}`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" data-testid="button-export">
+                <Download className="w-4 h-4 mr-1" />
+                Eksporter
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem data-testid="button-export-orders" onClick={() => {
+                window.open(`/api/admin/export/orders-csv?days=${days}`, '_blank');
+              }}>
+                Ordrer (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="button-export-analytics" onClick={() => {
+                window.open(`/api/admin/export/analytics-csv?days=${days}`, '_blank');
+              }}>
+                Analyse (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="button-export-report" onClick={() => {
+                window.open(`/api/admin/export/dashboard-pdf?days=${days}`, '_blank');
+              }}>
+                Rapport (HTML/PDF)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
+            {[
+              { value: 7, label: "7d" },
+              { value: 30, label: "30d" },
+              { value: 90, label: "90d" },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setDays(opt.value)}
+                className={`px-3.5 py-1.5 text-xs font-medium transition-all ${
+                  days === opt.value
+                    ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
+                    : "text-stone-500 hover:text-stone-700"
+                }`}
+                data-testid={`button-period-${opt.value}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

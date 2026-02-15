@@ -1297,3 +1297,46 @@ export const insertVisitorProfileSchema = createInsertSchema(visitorProfiles).om
 
 export type InsertVisitorProfile = z.infer<typeof insertVisitorProfileSchema>;
 export type VisitorProfile = typeof visitorProfiles.$inferSelect;
+
+export const abandonedCarts = pgTable("abandoned_carts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id"),
+  sessionId: text("session_id"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  email: text("email"),
+  phone: text("phone"),
+  address: text("address"),
+  zipCode: text("zip_code"),
+  city: text("city"),
+  recoveryToken: text("recovery_token").notNull().unique(),
+  emailSent: boolean("email_sent").default(false),
+  emailSentAt: timestamp("email_sent_at"),
+  smsSent: boolean("sms_sent").default(false),
+  smsSentAt: timestamp("sms_sent_at"),
+  recovered: boolean("recovered").default(false),
+  recoveredAt: timestamp("recovered_at"),
+  convertedOrderId: text("converted_order_id"),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("abandoned_carts_email_idx").on(table.email),
+  index("abandoned_carts_phone_idx").on(table.phone),
+  index("abandoned_carts_token_idx").on(table.recoveryToken),
+  index("abandoned_carts_visitor_idx").on(table.visitorId),
+]);
+
+export const insertAbandonedCartSchema = createInsertSchema(abandonedCarts).omit({
+  id: true,
+  emailSent: true,
+  emailSentAt: true,
+  smsSent: true,
+  smsSentAt: true,
+  recovered: true,
+  recoveredAt: true,
+  convertedOrderId: true,
+  createdAt: true,
+});
+
+export type InsertAbandonedCart = z.infer<typeof insertAbandonedCartSchema>;
+export type AbandonedCart = typeof abandonedCarts.$inferSelect;
