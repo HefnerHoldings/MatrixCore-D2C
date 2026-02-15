@@ -1,60 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
-import { fbTrackPageView } from "@/lib/fbTracking";
-
-const VISITOR_ID_KEY = "rt_visitor_id";
-const SESSION_ID_KEY = "rt_session_id";
-
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-}
-
-function getVisitorId(): string {
-  let visitorId = localStorage.getItem(VISITOR_ID_KEY);
-  if (!visitorId) {
-    visitorId = generateId();
-    localStorage.setItem(VISITOR_ID_KEY, visitorId);
-  }
-  return visitorId;
-}
-
-function getSessionId(): string | null {
-  return sessionStorage.getItem(SESSION_ID_KEY);
-}
-
-function setSessionId(id: string): void {
-  sessionStorage.setItem(SESSION_ID_KEY, id);
-}
-
-function getUtmParams(): Record<string, string | null> {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    utmSource: params.get("utm_source"),
-    utmMedium: params.get("utm_medium"),
-    utmCampaign: params.get("utm_campaign"),
-    utmTerm: params.get("utm_term"),
-    utmContent: params.get("utm_content"),
-    gclid: params.get("gclid"),
-    fbclid: params.get("fbclid"),
-  };
-}
-
-function getDeviceType(): string {
-  const ua = navigator.userAgent;
-  if (/Mobi|Android/i.test(ua)) return "mobile";
-  if (/Tablet|iPad/i.test(ua)) return "tablet";
-  return "desktop";
-}
-
-function getBrowserName(): string {
-  const ua = navigator.userAgent;
-  if (ua.includes("Firefox")) return "Firefox";
-  if (ua.includes("Edg")) return "Edge";
-  if (ua.includes("OPR") || ua.includes("Opera")) return "Opera";
-  if (ua.includes("Chrome")) return "Chrome";
-  if (ua.includes("Safari")) return "Safari";
-  return "Other";
-}
+import { fbTrackPageView, generateEventId } from "@/lib/fbTracking";
+import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName } from "@/lib/visitor";
 
 export function usePageTracking() {
   const [location] = useLocation();
@@ -67,6 +14,7 @@ export function usePageTracking() {
     const visitorId = getVisitorId();
     const sessionId = getSessionId();
     const utm = getUtmParams();
+    const sharedEventId = generateEventId();
 
     fetch("/api/analytics/pageview", {
       method: "POST",
@@ -77,6 +25,7 @@ export function usePageTracking() {
         referrer: document.referrer || null,
         visitorId,
         sessionId,
+        eventId: sharedEventId,
         ...utm,
         device: getDeviceType(),
         browser: getBrowserName(),
@@ -107,7 +56,7 @@ export function usePageTracking() {
         console.error("Analytics pageview error:", err);
       });
 
-    fbTrackPageView().catch((err) => {
+    fbTrackPageView(undefined, sharedEventId).catch((err) => {
       console.error("FB PageView tracking error:", err);
     });
   }, [location]);

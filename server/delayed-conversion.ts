@@ -76,12 +76,12 @@ export async function processWooStatusChange(wooOrderId: string, newStatus: stri
 
   if (pending.fraudBlocked) {
     console.log(`[DelayedConversion] Fraud-blocked conversion for woo order ${wooOrderId}, score=${pending.fraudScore}`);
-    await storage.updatePendingConversionStatus(pending.id, 'fraud_blocked', { cancelReason: 'Fraud score too high' } as any);
+    await storage.updatePendingConversionStatus(pending.id, 'fraud_blocked', { cancelReason: 'Fraud score too high' });
     return { fired: false, blocked: true, reason: 'fraud_blocked' };
   }
 
   if (BLOCKED_STATUSES.includes(newStatus)) {
-    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: `WooCommerce status: ${newStatus}` } as any);
+    await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: `WooCommerce status: ${newStatus}` });
     console.log(`[DelayedConversion] Cancelled for woo order ${wooOrderId}, status=${newStatus}`);
     return { fired: false, blocked: true, reason: `status_${newStatus}` };
   }

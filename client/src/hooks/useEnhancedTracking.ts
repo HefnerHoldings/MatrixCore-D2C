@@ -1,20 +1,6 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
-
-const VISITOR_ID_KEY = "rt_visitor_id";
-
-function getVisitorId(): string {
-  let id = localStorage.getItem(VISITOR_ID_KEY);
-  if (!id) {
-    id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    localStorage.setItem(VISITOR_ID_KEY, id);
-  }
-  return id;
-}
-
-function getSessionId(): string | null {
-  return sessionStorage.getItem("rt_session_id");
-}
+import { getVisitorId, getSessionId, getDeviceType } from "@/lib/visitor";
 
 interface TouchpointData {
   scrollDepthMax: number;
@@ -28,11 +14,20 @@ interface TouchpointData {
   bounced: boolean;
 }
 
+function sendViaBeacon(url: string, data: Record<string, unknown>): boolean {
+  if (navigator.sendBeacon) {
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    return navigator.sendBeacon(url, blob);
+  }
+  return false;
+}
+
 export function useEnhancedTracking() {
   const [location] = useLocation();
   const pageEntryTime = useRef<number>(Date.now());
-  const scrollDepths = useRef<number[]>([]);
   const maxScrollDepth = useRef<number>(0);
+  const scrollSum = useRef<number>(0);
+  const scrollCount = useRef<number>(0);
   const ctaClicks = useRef<string[]>([]);
   const formInteractions = useRef<number>(0);
   const exitIntentCount = useRef<number>(0);
@@ -40,63 +35,69 @@ export function useEnhancedTracking() {
   const lastPage = useRef<string>(location);
   const hasSentTouchpoint = useRef<boolean>(false);
 
-  const sendTouchpoint = useCallback((page: string, data: TouchpointData) => {
-    const visitorId = getVisitorId();
-    const sessionId = getSessionId();
+  const sendTouchpoint = useCallback((page: string, data: TouchpointData, useBeacon = false) => {
+    const payload = {
+      visitorId: getVisitorId(),
+      sessionId: getSessionId(),
+      page,
+      scrollDepthMax: data.scrollDepthMax,
+      scrollDepthAvg: data.scrollDepthAvg,
+      timeOnPageMs: data.timeOnPageMs,
+      ctaClicks: data.ctaClicks,
+      ctaClickCount: data.ctaClickCount,
+      formInteractions: data.formInteractions,
+      exitIntent: data.exitIntent,
+      exitIntentCount: data.exitIntentCount,
+      bounced: data.bounced,
+      screenWidth: window.innerWidth,
+      screenHeight: window.innerHeight,
+      deviceType: getDeviceType(),
+    };
+
+    if (useBeacon) {
+      const sent = sendViaBeacon("/api/touchpoint", payload);
+      if (sent) return;
+    }
 
     fetch("/api/touchpoint", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        visitorId,
-        sessionId,
-        page,
-        scrollDepthMax: data.scrollDepthMax,
-        scrollDepthAvg: data.scrollDepthAvg,
-        timeOnPageMs: data.timeOnPageMs,
-        ctaClicks: data.ctaClicks,
-        ctaClickCount: data.ctaClickCount,
-        formInteractions: data.formInteractions,
-        exitIntent: data.exitIntent,
-        exitIntentCount: data.exitIntentCount,
-        bounced: data.bounced,
-        screenWidth: window.innerWidth,
-        screenHeight: window.innerHeight,
-        deviceType: /Mobi|Android/i.test(navigator.userAgent) ? "mobile" : /Tablet|iPad/i.test(navigator.userAgent) ? "tablet" : "desktop",
-      }),
+      body: JSON.stringify(payload),
+      keepalive: true,
     }).catch(() => {});
   }, []);
 
-  const flushTouchpoint = useCallback(() => {
+  const flushTouchpoint = useCallback((useBeacon = false) => {
     if (hasSentTouchpoint.current) return;
     hasSentTouchpoint.current = true;
 
     const timeOnPage = Date.now() - pageEntryTime.current;
-    const avgScroll = scrollDepths.current.length > 0
-      ? Math.round(scrollDepths.current.reduce((a, b) => a + b, 0) / scrollDepths.current.length)
+    const avgScroll = scrollCount.current > 0
+      ? Math.round(scrollSum.current / scrollCount.current)
       : 0;
 
     sendTouchpoint(lastPage.current, {
       scrollDepthMax: maxScrollDepth.current,
       scrollDepthAvg: avgScroll,
       timeOnPageMs: timeOnPage,
-      ctaClicks: ctaClicks.current,
+      ctaClicks: ctaClicks.current.slice(0, 50),
       ctaClickCount: ctaClicks.current.length,
       formInteractions: formInteractions.current,
       exitIntent: hasExitIntent.current,
       exitIntentCount: exitIntentCount.current,
       bounced: timeOnPage < 10000 && maxScrollDepth.current < 25,
-    });
+    }, useBeacon);
   }, [sendTouchpoint]);
 
   useEffect(() => {
     if (location !== lastPage.current) {
-      flushTouchpoint();
+      flushTouchpoint(false);
 
       lastPage.current = location;
       pageEntryTime.current = Date.now();
-      scrollDepths.current = [];
       maxScrollDepth.current = 0;
+      scrollSum.current = 0;
+      scrollCount.current = 0;
       ctaClicks.current = [];
       formInteractions.current = 0;
       exitIntentCount.current = 0;
@@ -111,7 +112,8 @@ export function useEnhancedTracking() {
       const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
       if (scrollHeight <= 0) return;
       const depth = Math.round((scrollTop / scrollHeight) * 100);
-      scrollDepths.current.push(depth);
+      scrollSum.current += depth;
+      scrollCount.current++;
       if (depth > maxScrollDepth.current) {
         maxScrollDepth.current = depth;
       }
@@ -125,12 +127,12 @@ export function useEnhancedTracking() {
     };
 
     const handleBeforeUnload = () => {
-      flushTouchpoint();
+      flushTouchpoint(true);
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flushTouchpoint();
+        flushTouchpoint(true);
       }
     };
 

@@ -349,6 +349,9 @@ export const orders = pgTable("orders", {
   index("orders_customer_idx").on(table.customerId),
   index("orders_woo_status_idx").on(table.wooStatus),
   index("orders_fraud_score_idx").on(table.fraudScore),
+  index("orders_phone_idx").on(table.phone),
+  index("orders_woo_order_id_idx").on(table.wooOrderId),
+  index("orders_visitor_id_idx").on(table.visitorId),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
