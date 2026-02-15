@@ -325,6 +325,7 @@ export interface IStorage {
   getVisitorProfiles(limit: number, offset: number): Promise<VisitorProfile[]>;
   getVisitorProfileCount(): Promise<number>;
   getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined>;
+  getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }>;
 
   // Data Retention / Cleanup
   cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
@@ -2223,6 +2224,15 @@ export class DatabaseStorage implements IStorage {
   async getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined> {
     const [profile] = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);
     return profile;
+  }
+
+  async getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }> {
+    const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+    const total = Number(totalResult?.count || 0);
+    const [blockedResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.adBlocker, true));
+    const blocked = Number(blockedResult?.count || 0);
+    const percentage = total > 0 ? Math.round((blocked / total) * 100) : 0;
+    return { total, blocked, percentage };
   }
 
   async cleanupOldTrackingData(retentionDays: number = 90): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }> {

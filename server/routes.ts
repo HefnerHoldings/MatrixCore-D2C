@@ -1144,6 +1144,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '';
       const clientUa = req.headers['user-agent'] || '';
 
+      const visitorProfile = visitorId ? await storage.getVisitorProfileByVisitorId(visitorId) : null;
+
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,
         email: parsed.data.email,
@@ -1156,6 +1158,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
         paymentMethod: paymentMethod || 'card',
         orderValue: 17900,
         visitorId: visitorId || undefined,
+        vpnSuspected: visitorProfile?.vpnSuspected || false,
       });
 
       const customer = await storage.upsertCustomerByPhone({
@@ -1411,6 +1414,27 @@ Svar KUN med valid JSON, ingen annen tekst.`
         } catch {}
       }
 
+      // VPN detection: compare browser timezone with IP timezone
+      const browserTz = parsed.data.timezone;
+      const ipTz = (enrichedFields as Record<string, unknown>).ipTimezone as string | null;
+      const ipCountry = (enrichedFields as Record<string, unknown>).ipCountry as string | null;
+      let vpnSuspected = false;
+      let vpnReason: string | null = null;
+
+      if (browserTz && ipTz && browserTz !== ipTz) {
+        vpnSuspected = true;
+        vpnReason = `Tidssone-mismatch: nettleser=${browserTz}, IP=${ipTz}`;
+      }
+
+      if (ipCountry && ipCountry !== 'NO' && browserTz && browserTz.includes('Europe/Oslo')) {
+        vpnSuspected = true;
+        const countryMsg = `IP-land=${ipCountry} men nettleser-tidssone=${browserTz}`;
+        vpnReason = vpnReason ? `${vpnReason}; ${countryMsg}` : countryMsg;
+      }
+
+      (enrichedFields as Record<string, unknown>).vpnSuspected = vpnSuspected;
+      (enrichedFields as Record<string, unknown>).vpnReason = vpnReason;
+
       // Server-side UA parsing
       const rawUA = req.headers['user-agent'] || '';
       if (rawUA) {
@@ -1484,6 +1508,14 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const parsed = fbTrackSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid event data" });
       const { eventName, eventId, url, email, phone, firstName, lastName, city, zipCode, gender, value, orderId, subscriptionId, fbc, fbp } = parsed.data;
+
+      const fbVisitorId = req.body.visitorId as string | undefined;
+      if (fbVisitorId) {
+        const fbVisitorProfile = await storage.getVisitorProfileByVisitorId(fbVisitorId);
+        if (fbVisitorProfile?.adBlocker) {
+          console.log(`[Facebook] Server-side only event for ad-blocked visitor: ${eventName}`);
+        }
+      }
 
       const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || '';
       const userAgent = req.headers['user-agent'] || '';
@@ -2446,6 +2478,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
         visitCount: p.visitCount,
         deviceBrand: p.deviceBrand,
         deviceModel: p.deviceModel,
+        vpnSuspected: p.vpnSuspected,
+        vpnReason: p.vpnReason,
         lastSeenAt: p.updatedAt,
         createdAt: p.createdAt,
       }));
@@ -2492,6 +2526,17 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(stats);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke hente EMQ-statistikk" });
+    }
+  });
+
+  // Ad blocker stats
+  app.get("/api/admin/adblocker-stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getAdBlockerStats();
+      res.json(stats);
+    } catch (error) {
+      console.error("Ad blocker stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente annonseblokkering-statistikk" });
     }
   });
 
