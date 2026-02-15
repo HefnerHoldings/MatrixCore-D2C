@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { fbTrackPageView, generateEventId } from "@/lib/fbTracking";
-import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName } from "@/lib/visitor";
+import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName, getEnrichedVisitorData, incrementVisitCount, detectAdBlocker } from "@/lib/visitor";
 
 function sendDuration(url: string, durationMs: number) {
   if (durationMs < 1000 || durationMs > 1800000) return;
@@ -34,50 +34,65 @@ export function usePageTracking() {
     lastTrackedPath.current = location;
     pageEnteredAt.current = Date.now();
 
+    incrementVisitCount();
+
     const visitorId = getVisitorId();
     const sessionId = getSessionId();
     const utm = getUtmParams();
     const sharedEventId = generateEventId();
 
-    fetch("/api/analytics/pageview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url: location,
-        title: document.title,
-        referrer: document.referrer || null,
-        visitorId,
-        sessionId,
-        eventId: sharedEventId,
-        ...utm,
-        device: getDeviceType(),
-        browser: getBrowserName(),
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.sessionId) {
-          setSessionId(data.sessionId);
-        }
-        const resolvedSessionId = data.sessionId || sessionId;
-        const funnelStep = mapPageToFunnelStep(location);
-        if (funnelStep && resolvedSessionId) {
-          fetch("/api/analytics/funnel", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              step: funnelStep,
-              visitorId,
-              sessionId: resolvedSessionId,
-              page: location,
-              ...utm,
-            }),
-          }).catch(() => {});
-        }
+    const enrichedData = sessionId ? {} : getEnrichedVisitorData();
+    const sendPageview = (adBlockerResult?: boolean) => {
+      if (adBlockerResult !== undefined && !sessionId) {
+        (enrichedData as Record<string, unknown>).adBlocker = adBlockerResult;
+      }
+      fetch("/api/analytics/pageview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: location,
+          title: document.title,
+          referrer: document.referrer || null,
+          visitorId,
+          sessionId,
+          eventId: sharedEventId,
+          ...utm,
+          device: getDeviceType(),
+          browser: getBrowserName(),
+          ...enrichedData,
+        }),
       })
-      .catch((err) => {
-        console.error("Analytics pageview error:", err);
-      });
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.sessionId) {
+            setSessionId(data.sessionId);
+          }
+          const resolvedSessionId = data.sessionId || sessionId;
+          const funnelStep = mapPageToFunnelStep(location);
+          if (funnelStep && resolvedSessionId) {
+            fetch("/api/analytics/funnel", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                step: funnelStep,
+                visitorId,
+                sessionId: resolvedSessionId,
+                page: location,
+                ...utm,
+              }),
+            }).catch(() => {});
+          }
+        })
+        .catch((err) => {
+          console.error("Analytics pageview error:", err);
+        });
+    };
+
+    if (!sessionId) {
+      detectAdBlocker().then(sendPageview).catch(() => sendPageview(false));
+    } else {
+      sendPageview();
+    }
 
     fbTrackPageView(undefined, sharedEventId).catch((err) => {
       console.error("FB PageView tracking error:", err);

@@ -21,6 +21,8 @@ import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubs
 import { runFraudCheck, computeAddressHash, recordFraudSignal } from "./fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "./delayed-conversion";
 import { handleWooWebhook } from "./woo-webhook";
+import geoip from "geoip-lite";
+import { UAParser } from "ua-parser-js";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -119,6 +121,31 @@ export async function registerRoutes(
     fbclid: z.string().max(200).optional().nullable(),
     device: z.string().max(50).optional().nullable(),
     browser: z.string().max(50).optional().nullable(),
+    language: z.string().max(50).optional().nullable(),
+    languages: z.string().max(500).optional().nullable(),
+    timezone: z.string().max(100).optional().nullable(),
+    os: z.string().max(50).optional().nullable(),
+    platform: z.string().max(100).optional().nullable(),
+    screenWidth: z.number().int().optional().nullable(),
+    screenHeight: z.number().int().optional().nullable(),
+    screenColorDepth: z.number().int().optional().nullable(),
+    viewportWidth: z.number().int().optional().nullable(),
+    viewportHeight: z.number().int().optional().nullable(),
+    devicePixelRatio: z.number().optional().nullable(),
+    connectionType: z.string().max(50).optional().nullable(),
+    connectionDownlink: z.number().optional().nullable(),
+    connectionRtt: z.number().int().optional().nullable(),
+    cpuCores: z.number().int().optional().nullable(),
+    deviceMemory: z.number().optional().nullable(),
+    touchSupport: z.boolean().optional().nullable(),
+    maxTouchPoints: z.number().int().optional().nullable(),
+    cookiesEnabled: z.boolean().optional().nullable(),
+    doNotTrack: z.boolean().optional().nullable(),
+    gpuVendor: z.string().max(200).optional().nullable(),
+    gpuRenderer: z.string().max(200).optional().nullable(),
+    adBlocker: z.boolean().optional().nullable(),
+    visitCount: z.number().int().optional().nullable(),
+    pluginCount: z.number().int().optional().nullable(),
   });
 
   const conversionSchema = z.object({
@@ -1346,6 +1373,71 @@ Svar KUN med valid JSON, ingen annen tekst.`
         await storage.updateSessionLastSeen(session.id);
       }
 
+      // Upsert visitor profile with enriched data
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '';
+      const enrichedFields = {
+        language: parsed.data.language, languages: parsed.data.languages,
+        timezone: parsed.data.timezone, os: parsed.data.os,
+        platform: parsed.data.platform,
+        screenWidth: parsed.data.screenWidth, screenHeight: parsed.data.screenHeight,
+        screenColorDepth: parsed.data.screenColorDepth,
+        viewportWidth: parsed.data.viewportWidth, viewportHeight: parsed.data.viewportHeight,
+        devicePixelRatio: parsed.data.devicePixelRatio ? String(parsed.data.devicePixelRatio) : null,
+        connectionType: parsed.data.connectionType,
+        connectionDownlink: parsed.data.connectionDownlink ? String(parsed.data.connectionDownlink) : null,
+        connectionRtt: parsed.data.connectionRtt,
+        cpuCores: parsed.data.cpuCores, deviceMemory: parsed.data.deviceMemory ? String(parsed.data.deviceMemory) : null,
+        touchSupport: parsed.data.touchSupport, maxTouchPoints: parsed.data.maxTouchPoints,
+        cookiesEnabled: parsed.data.cookiesEnabled, doNotTrack: parsed.data.doNotTrack,
+        gpuVendor: parsed.data.gpuVendor, gpuRenderer: parsed.data.gpuRenderer,
+        adBlocker: parsed.data.adBlocker,
+        visitCount: parsed.data.visitCount, pluginCount: parsed.data.pluginCount,
+        ipAddress: clientIp,
+        userAgent: req.headers['user-agent'] || null,
+      };
+
+      // Server-side IP geolocation
+      if (clientIp) {
+        try {
+          const geo = geoip.lookup(clientIp);
+          if (geo) {
+            (enrichedFields as Record<string, unknown>).ipCity = geo.city || null;
+            (enrichedFields as Record<string, unknown>).ipRegion = geo.region || null;
+            (enrichedFields as Record<string, unknown>).ipCountry = geo.country || null;
+            (enrichedFields as Record<string, unknown>).ipTimezone = geo.timezone || null;
+            (enrichedFields as Record<string, unknown>).ipLat = geo.ll ? String(geo.ll[0]) : null;
+            (enrichedFields as Record<string, unknown>).ipLon = geo.ll ? String(geo.ll[1]) : null;
+          }
+        } catch {}
+      }
+
+      // Server-side UA parsing
+      const rawUA = req.headers['user-agent'] || '';
+      if (rawUA) {
+        try {
+          const uaParser = new UAParser(rawUA);
+          const uaBrowser = uaParser.getBrowser();
+          const uaOS = uaParser.getOS();
+          const uaDevice = uaParser.getDevice();
+          (enrichedFields as Record<string, unknown>).browserName = uaBrowser.name || null;
+          (enrichedFields as Record<string, unknown>).browserVersion = uaBrowser.version || null;
+          (enrichedFields as Record<string, unknown>).osVersion = uaOS.version || null;
+          if (!enrichedFields.os && uaOS.name) {
+            (enrichedFields as Record<string, unknown>).os = uaOS.name;
+          }
+          (enrichedFields as Record<string, unknown>).deviceBrand = uaDevice.vendor || null;
+          (enrichedFields as Record<string, unknown>).deviceModel = uaDevice.model || null;
+        } catch {}
+      }
+      const hasEnrichedData = Object.values(enrichedFields).some(v => v !== undefined && v !== null);
+      if (hasEnrichedData) {
+        try {
+          await storage.upsertVisitorProfile(visitorId, enrichedFields);
+        } catch (e) {
+          console.error("Visitor profile upsert error:", e);
+        }
+      }
+
       const pageView = await storage.createPageView({
         sessionId: session.id,
         visitorId,
@@ -2279,6 +2371,100 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke deaktivere profil" });
+    }
+  });
+
+  // Badge counts for admin sidebar
+  app.get("/api/admin/badge-counts", requireAdmin, async (req, res) => {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      const [orderCount] = await db.select({ count: count() }).from(orders).where(
+        and(eq(orders.status, 'pending'), gte(orders.createdAt, today))
+      );
+      const [fraudCount] = await db.select({ count: count() }).from(orders).where(
+        eq(orders.status, 'fraud_held')
+      );
+      const [customerCount] = await db.select({ count: count() }).from(orders).where(
+        gte(orders.createdAt, today)
+      );
+
+      res.json({
+        orders: orderCount?.count || 0,
+        fraud: fraudCount?.count || 0,
+        customers: customerCount?.count || 0,
+      });
+    } catch (error) {
+      console.error("Badge counts error:", error);
+      res.json({ orders: 0, fraud: 0, customers: 0 });
+    }
+  });
+
+  // Visitor profiles list (admin)
+  app.get("/api/admin/visitor-profiles", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 50, 1, 200);
+      const offset = clampInt(req.query.offset as string | undefined, 0, 0, 100000);
+      const profiles = await storage.getVisitorProfiles(limit, offset);
+      const totalCount = await storage.getVisitorProfileCount();
+      const mapped = profiles.map(p => ({
+        id: p.id,
+        visitorId: p.visitorId,
+        deviceType: p.os === 'Android' || p.os === 'iOS' ? (p.touchSupport ? 'mobile' : 'tablet') : 'desktop',
+        screenResolution: p.screenWidth && p.screenHeight ? `${p.screenWidth}x${p.screenHeight}` : null,
+        viewportSize: p.viewportWidth && p.viewportHeight ? `${p.viewportWidth}x${p.viewportHeight}` : null,
+        pixelRatio: p.devicePixelRatio ? parseFloat(p.devicePixelRatio) : null,
+        colorDepth: p.screenColorDepth,
+        touchSupport: p.touchSupport,
+        gpu: [p.gpuVendor, p.gpuRenderer].filter(Boolean).join(' — ') || null,
+        browserName: p.browserName,
+        browserVersion: p.browserVersion,
+        osName: p.os,
+        osVersion: p.osVersion,
+        platform: p.platform,
+        language: p.language,
+        timezone: p.timezone,
+        cookiesEnabled: p.cookiesEnabled,
+        doNotTrack: p.doNotTrack,
+        plugins: p.pluginCount != null ? `${p.pluginCount} plugins` : null,
+        adBlocker: p.adBlocker,
+        connectionType: p.connectionType,
+        downlink: p.connectionDownlink ? parseFloat(p.connectionDownlink) : null,
+        rtt: p.connectionRtt,
+        cpuCores: p.cpuCores,
+        deviceMemory: p.deviceMemory ? parseFloat(p.deviceMemory) : null,
+        ipAddress: p.ipAddress,
+        city: p.ipCity,
+        region: p.ipRegion,
+        country: p.ipCountry,
+        ipTimezone: p.ipTimezone,
+        latitude: p.ipLat ? parseFloat(p.ipLat) : null,
+        longitude: p.ipLon ? parseFloat(p.ipLon) : null,
+        isp: p.ipIsp,
+        userAgent: p.userAgent,
+        visitCount: p.visitCount,
+        deviceBrand: p.deviceBrand,
+        deviceModel: p.deviceModel,
+        lastSeenAt: p.updatedAt,
+        createdAt: p.createdAt,
+      }));
+      res.json({ visitors: mapped, total: totalCount });
+    } catch (error) {
+      console.error("Visitor profiles error:", error);
+      res.status(500).json({ error: "Could not get visitor profiles" });
+    }
+  });
+
+  // Single visitor profile (admin)
+  app.get("/api/admin/visitor-profiles/:visitorId", requireAdmin, async (req, res) => {
+    try {
+      const profile = await storage.getVisitorProfileByVisitorId(req.params.visitorId);
+      if (!profile) return res.status(404).json({ error: "Not found" });
+      res.json(profile);
+    } catch (error) {
+      console.error("Visitor profile error:", error);
+      res.status(500).json({ error: "Could not get visitor profile" });
     }
   });
 

@@ -109,3 +109,94 @@ export function getUtmParams(): Record<string, string | null> {
     fbclid: params.get("fbclid"),
   };
 }
+
+export function getEnrichedVisitorData(): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+
+  data.language = navigator.language || null;
+  data.languages = navigator.languages ? Array.from(navigator.languages).join(',') : null;
+
+  try {
+    data.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch { data.timezone = null; }
+
+  const ua = navigator.userAgent;
+  if (/Windows/.test(ua)) data.os = 'Windows';
+  else if (/Mac OS X/.test(ua)) data.os = 'macOS';
+  else if (/CrOS/.test(ua)) data.os = 'ChromeOS';
+  else if (/Linux/.test(ua)) data.os = 'Linux';
+  else if (/Android/.test(ua)) data.os = 'Android';
+  else if (/iPhone|iPad|iPod/.test(ua)) data.os = 'iOS';
+  else data.os = 'Unknown';
+
+  data.screenWidth = screen.width;
+  data.screenHeight = screen.height;
+  data.screenColorDepth = screen.colorDepth;
+  data.viewportWidth = window.innerWidth;
+  data.viewportHeight = window.innerHeight;
+  data.devicePixelRatio = window.devicePixelRatio || 1;
+
+  const conn = (navigator as any).connection;
+  if (conn) {
+    data.connectionType = conn.effectiveType || null;
+    data.connectionDownlink = conn.downlink || null;
+    data.connectionRtt = conn.rtt || null;
+  }
+
+  data.cpuCores = navigator.hardwareConcurrency || null;
+  data.deviceMemory = (navigator as any).deviceMemory || null;
+
+  data.touchSupport = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  data.maxTouchPoints = navigator.maxTouchPoints || 0;
+
+  data.cookiesEnabled = navigator.cookieEnabled;
+
+  data.doNotTrack = navigator.doNotTrack === '1' || (window as any).doNotTrack === '1';
+
+  data.platform = navigator.platform || null;
+
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (gl) {
+      const debugInfo = (gl as WebGLRenderingContext).getExtension('WEBGL_debug_renderer_info');
+      if (debugInfo) {
+        data.gpuVendor = (gl as WebGLRenderingContext).getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || null;
+        data.gpuRenderer = (gl as WebGLRenderingContext).getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || null;
+      }
+    }
+  } catch { /* WebGL not available */ }
+
+  data.adBlocker = null;
+
+  const VISIT_COUNT_KEY = 'rt_visit_count';
+  try {
+    const count = parseInt(localStorage.getItem(VISIT_COUNT_KEY) || '0', 10);
+    data.visitCount = count;
+  } catch { data.visitCount = 0; }
+
+  data.pluginCount = navigator.plugins ? navigator.plugins.length : 0;
+
+  return data;
+}
+
+export function incrementVisitCount(): void {
+  const VISIT_COUNT_KEY = 'rt_visit_count';
+  const SESSION_COUNTED_KEY = 'rt_session_counted';
+  try {
+    if (sessionStorage.getItem(SESSION_COUNTED_KEY)) return;
+    const count = parseInt(localStorage.getItem(VISIT_COUNT_KEY) || '0', 10);
+    localStorage.setItem(VISIT_COUNT_KEY, String(count + 1));
+    sessionStorage.setItem(SESSION_COUNTED_KEY, '1');
+  } catch { /* ignore */ }
+}
+
+export async function detectAdBlocker(): Promise<boolean> {
+  try {
+    const testUrl = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
+    await fetch(testUrl, { method: 'HEAD', mode: 'no-cors', cache: 'no-cache' });
+    return false;
+  } catch {
+    return true;
+  }
+}

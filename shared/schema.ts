@@ -1237,3 +1237,61 @@ export const insertWooSyncLogSchema = createInsertSchema(wooSyncLog).omit({
 
 export type InsertWooSyncLog = z.infer<typeof insertWooSyncLogSchema>;
 export type WooSyncLog = typeof wooSyncLog.$inferSelect;
+
+// Visitor Profiles: Enriched visitor device/browser data
+export const visitorProfiles = pgTable("visitor_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  language: text("language"),
+  languages: text("languages"),
+  timezone: text("timezone"),
+  os: text("os"),
+  platform: text("platform"),
+  screenWidth: integer("screen_width"),
+  screenHeight: integer("screen_height"),
+  screenColorDepth: integer("screen_color_depth"),
+  viewportWidth: integer("viewport_width"),
+  viewportHeight: integer("viewport_height"),
+  devicePixelRatio: text("device_pixel_ratio"),
+  connectionType: text("connection_type"),
+  connectionDownlink: text("connection_downlink"),
+  connectionRtt: integer("connection_rtt"),
+  cpuCores: integer("cpu_cores"),
+  deviceMemory: text("device_memory"),
+  touchSupport: boolean("touch_support"),
+  maxTouchPoints: integer("max_touch_points"),
+  cookiesEnabled: boolean("cookies_enabled"),
+  doNotTrack: boolean("do_not_track"),
+  gpuVendor: text("gpu_vendor"),
+  gpuRenderer: text("gpu_renderer"),
+  adBlocker: boolean("ad_blocker"),
+  visitCount: integer("visit_count").default(0),
+  pluginCount: integer("plugin_count"),
+  ipAddress: text("ip_address"),
+  ipCity: text("ip_city"),
+  ipRegion: text("ip_region"),
+  ipCountry: text("ip_country"),
+  ipIsp: text("ip_isp"),
+  ipTimezone: text("ip_timezone"),
+  ipLat: text("ip_lat"),
+  ipLon: text("ip_lon"),
+  browserName: text("browser_name"),
+  browserVersion: text("browser_version"),
+  osVersion: text("os_version"),
+  deviceBrand: text("device_brand"),
+  deviceModel: text("device_model"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("visitor_profiles_visitor_idx").on(table.visitorId),
+]);
+
+export const insertVisitorProfileSchema = createInsertSchema(visitorProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertVisitorProfile = z.infer<typeof insertVisitorProfileSchema>;
+export type VisitorProfile = typeof visitorProfiles.$inferSelect;
