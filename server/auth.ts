@@ -102,16 +102,23 @@ export async function adminLogin(req: Request, res: Response) {
       return res.status(401).json({ error: "Feil brukernavn eller passord" });
     }
     
-    req.session.userId = user.id;
-    req.session.isAdmin = true;
-    req.session.role = user.role;
-    
-    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-    
-    return res.json({ 
-      success: true, 
-      role: user.role,
-      displayName: user.displayName || user.email
+    const oldSession = req.session;
+    req.session.regenerate((err) => {
+      if (err) {
+        console.error("[Auth] Session regeneration error:", err);
+        return res.status(500).json({ error: "Innloggingsfeil" });
+      }
+      req.session.userId = user.id;
+      req.session.isAdmin = true;
+      req.session.role = user.role;
+      
+      db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch(() => {});
+      
+      return res.json({ 
+        success: true, 
+        role: user.role,
+        displayName: user.displayName || user.email
+      });
     });
   } catch (error) {
     console.error("[Auth] Login error:", error);

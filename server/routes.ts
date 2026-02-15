@@ -36,12 +36,47 @@ const orderDataSchema = z.object({
   phone: z.string().regex(/^\d{8}$/, "Telefonnummer må være 8 siffer"),
 });
 
+const abandonedCartSchema = z.object({
+  firstName: z.string().max(100).optional(),
+  lastName: z.string().max(100).optional(),
+  email: z.string().email().max(255).optional(),
+  phone: z.string().regex(/^\d{8}$/).optional(),
+  address: z.string().max(255).optional(),
+  zipCode: z.string().regex(/^\d{4}$/).optional(),
+  city: z.string().max(100).optional(),
+  visitorId: z.string().max(255).optional(),
+  sessionId: z.string().max(255).optional(),
+}).refine(data => data.email || data.phone, { message: "E-post eller telefon kreves" });
+
+function csrfProtection(req: any, res: any, next: any) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  if (req.path.startsWith('/api/woo/webhook')) {
+    return next();
+  }
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost !== host) {
+        return res.status(403).json({ error: "Forbidden: Cross-origin request" });
+      }
+    } catch {
+      return res.status(403).json({ error: "Forbidden: Invalid origin" });
+    }
+  }
+  return next();
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
 
   setupAuth(app);
+  app.use(csrfProtection);
   
   await seedSuperAdmin();
   
@@ -1383,13 +1418,13 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Abandoned Cart: save partial form data
-  app.post("/api/abandoned-cart", async (req, res) => {
+  app.post("/api/abandoned-cart", publicLimiter, async (req, res) => {
     try {
-      const { firstName, lastName, email, phone, address, zipCode, city, visitorId, sessionId } = req.body;
-      
-      if (!email && !phone) {
-        return res.status(400).json({ error: "E-post eller telefon kreves" });
+      const parsed = abandonedCartSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
+      const { firstName, lastName, email, phone, address, zipCode, city, visitorId, sessionId } = parsed.data;
 
       if (email) {
         const existing = await storage.getAbandonedCartsByEmail(email);
@@ -1425,12 +1460,17 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Abandoned Cart: recover by token
-  app.get("/api/abandoned-cart/recover/:token", async (req, res) => {
+  app.get("/api/abandoned-cart/recover/:token", publicLimiter, async (req, res) => {
     try {
-      const cart = await storage.getAbandonedCartByToken(req.params.token);
+      const token = req.params.token;
+      if (!/^[a-f0-9]{64}$/.test(token)) {
+        return res.status(400).json({ error: "Ugyldig token" });
+      }
+      const cart = await storage.getAbandonedCartByToken(token);
       if (!cart || cart.recovered || cart.expiresAt < new Date()) {
         return res.status(404).json({ error: "Ugyldig eller utløpt lenke" });
       }
+      res.setHeader('Referrer-Policy', 'no-referrer');
       res.json({
         firstName: cart.firstName,
         lastName: cart.lastName,

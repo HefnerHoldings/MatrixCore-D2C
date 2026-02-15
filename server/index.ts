@@ -15,6 +15,7 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Download-Options', 'noopen');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://www.facebook.com https://graph.facebook.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
   next();
 }
 
@@ -78,7 +79,9 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
+      const piiPaths = ['/api/order/', '/api/abandoned-cart', '/api/newsletter', '/api/admin/customers'];
+      const hasPii = piiPaths.some(p => path.startsWith(p));
+      if (capturedJsonResponse && !hasPii) {
         const jsonStr = JSON.stringify(capturedJsonResponse);
         logLine += ` :: ${jsonStr.length > 200 ? jsonStr.slice(0, 200) + '...' : jsonStr}`;
       }
@@ -95,10 +98,9 @@ app.use((req, res, next) => {
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
+    const message = status === 500 ? "Internal Server Error" : (err.message || "Internal Server Error");
+    console.error(`[Error] ${err.message || err}`, status >= 500 ? err.stack : '');
     res.status(status).json({ message });
-    throw err;
   });
 
   // importantly only setup vite in development and after
