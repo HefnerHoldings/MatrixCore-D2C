@@ -11,10 +11,6 @@ function hashValue(value: string | undefined | null): string | undefined {
   return crypto.createHash('sha256').update(value.toLowerCase().trim()).digest('hex');
 }
 
-export function hashExternalId(visitorId: string): string {
-  return crypto.createHash('sha256').update(visitorId).digest('hex');
-}
-
 export interface UserData {
   email?: string;
   phone?: string;

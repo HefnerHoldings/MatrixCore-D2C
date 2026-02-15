@@ -86,8 +86,7 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
   const wooOrderId = wooOrder.id.toString();
   const newStatus = WOO_STATUS_MAP[wooOrder.status] || wooOrder.status;
 
-  const orders = await storage.getOrders({ limit: 1000 });
-  const localOrder = orders.find(o => o.wooOrderId === wooOrderId);
+  const localOrder = await storage.getOrderByWooOrderId(wooOrderId);
 
   if (localOrder) {
     await storage.updateOrderWooStatus(localOrder.id, newStatus);

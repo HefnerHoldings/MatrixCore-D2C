@@ -34,7 +34,7 @@ import {
   type ReviewHelpfulVote, reviewHelpfulVotes,
   type ContentProposal, type InsertContentProposal, contentProposals,
   type PipelineSettings, pipelineSettings,
-  type Customer, type InsertCustomer, customers,
+  type Customer, type InsertCustomer, type UpdateCustomer, customers,
   type CustomerAddress, type InsertCustomerAddress, customerAddresses,
   type Touchpoint, type InsertTouchpoint, touchpoints,
   type FbEventLog, type InsertFbEventLog, fbEventLog,
@@ -108,6 +108,7 @@ export interface IStorage {
   // Orders
   createOrder(order: InsertOrder): Promise<Order>;
   getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
+  getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined>;
   getOrderById(id: string): Promise<Order | undefined>;
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
   getOrderStats(days?: number): Promise<{
@@ -270,7 +271,7 @@ export interface IStorage {
   getCustomerById(id: string): Promise<Customer | undefined>;
   getCustomerByPhone(phone: string): Promise<Customer | undefined>;
   upsertCustomerByPhone(data: InsertCustomer): Promise<Customer>;
-  updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined>;
+  updateCustomer(id: string, data: UpdateCustomer): Promise<Customer | undefined>;
   getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }>;
 
   // Customer Addresses
@@ -766,6 +767,11 @@ export class DatabaseStorage implements IStorage {
       return query.where(and(...conditions)).orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
     }
     return query.orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
+  }
+
+  async getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.wooOrderId, wooOrderId));
+    return order;
   }
 
   async getOrderById(id: string): Promise<Order | undefined> {
@@ -1909,7 +1915,7 @@ export class DatabaseStorage implements IStorage {
   async upsertCustomerByPhone(data: InsertCustomer): Promise<Customer> {
     const existing = await this.getCustomerByPhone(data.phone);
     if (existing) {
-      const updateData: Partial<InsertCustomer> = { updatedAt: new Date() };
+      const updateData: UpdateCustomer = { updatedAt: new Date() };
       if (data.email && !existing.email) updateData.email = data.email;
       if (data.firstName && !existing.firstName) updateData.firstName = data.firstName;
       if (data.lastName && !existing.lastName) updateData.lastName = data.lastName;
@@ -1938,8 +1944,9 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async updateCustomer(id: string, data: Partial<InsertCustomer>): Promise<Customer | undefined> {
-    const [updated] = await db.update(customers).set({ ...data, updatedAt: new Date() }).where(eq(customers.id, id)).returning();
+  async updateCustomer(id: string, data: UpdateCustomer): Promise<Customer | undefined> {
+    const updatePayload: UpdateCustomer = { ...data, updatedAt: new Date() };
+    const [updated] = await db.update(customers).set(updatePayload).where(eq(customers.id, id)).returning();
     return updated;
   }
 

@@ -2388,14 +2388,6 @@ export default function AdminDashboard() {
       ]
     },
     {
-      label: "Produksjon",
-      items: [
-        { id: "pipeline" as const, label: "Innholdspipeline", icon: Zap },
-        { id: "generate" as const, label: "AI Generator", icon: Sparkles },
-        { id: "keywords" as const, label: "Søkeord", icon: Search },
-      ]
-    },
-    {
       label: "E-handel",
       items: [
         { id: "orders" as const, label: "Ordre", icon: ShoppingCart },
@@ -2403,6 +2395,14 @@ export default function AdminDashboard() {
         { id: "fraud" as const, label: "Svindel", icon: AlertTriangle },
         { id: "woocommerce" as const, label: "WooCommerce", icon: Webhook },
         { id: "tracking" as const, label: "UTM & Sporing", icon: Target },
+      ]
+    },
+    {
+      label: "Produksjon",
+      items: [
+        { id: "pipeline" as const, label: "Innholdspipeline", icon: Zap },
+        { id: "generate" as const, label: "AI Generator", icon: Sparkles },
+        { id: "keywords" as const, label: "Søkeord", icon: Search },
       ]
     },
     {
