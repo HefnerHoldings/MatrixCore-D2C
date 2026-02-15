@@ -12,6 +12,7 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-15**: Code optimization pass: sendBeacon for tracking reliability, consolidated visitor.ts with canvas fingerprinting, scroll depth memory leak fix (O(1)), 3 new DB indexes (orders.phone/wooOrderId/visitorId), removed all `as any` casts, PageView eventId deduplication between analytics and FB CAPI, API log trimming (200 char cap), fixed fraud-insights endpoint type errors
 - **2026-02-15**: Built E-Commerce Intelligence Module: fraud engine (weighted scoring 0-100), delayed FB conversions (Purchase fires only on WooCommerce approval), WooCommerce webhook (HMAC-SHA256 verified), customer intelligence (CLV, RFM), enhanced behavioral tracking (scroll depth, CTA clicks, exit intent)
 - **2026-02-15**: Upgraded Facebook CAPI to v22.0 with EMQ event logging, sendAndLogFacebookEvent wrapper, parameter counting
 - **2026-02-15**: Created 7 new database tables: customers, customer_addresses, touchpoints, fb_event_log, pending_conversions, fraud_profiles, woo_sync_log

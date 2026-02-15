@@ -67,8 +67,8 @@ async function trackFacebookEvent(eventName: string, options: TrackOptions = {})
   }
 }
 
-export async function fbTrackPageView(userData?: UserData) {
-  const eventId = generateEventId();
+export async function fbTrackPageView(userData?: UserData, sharedEventId?: string) {
+  const eventId = sharedEventId || generateEventId();
   
   if (window.fbq) {
     window.fbq('track', 'PageView', {}, { eventID: eventId });

@@ -2068,7 +2068,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
         await storage.updateOrderStatus(order.id, 'cancelled');
         const pending = await storage.getPendingConversionByOrderId(order.id);
         if (pending) {
-          await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Fraud review rejected' } as any);
+          await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Fraud review rejected' });
         }
         if (order.phone) {
           await recordFraudSignal(
@@ -2207,14 +2207,17 @@ Inkluder: 1) Oppsummering av kundebasen, 2) Anbefalinger for å beholde "at risk
       const profiles = await storage.getFraudProfiles({ limit: 50 });
       const highRiskOrders = await storage.getHighRiskOrders(20);
       const totalProfiles = profiles.length;
-      const avgScore = profiles.length > 0 ? Math.round(profiles.reduce((s, p) => s + (p.fraudScore || 0), 0) / profiles.length) : 0;
-      const blockedCount = profiles.filter(p => p.isBlocked).length;
-
-      const flagsSummary: Record<string, number> = {};
+      const severityCounts: Record<string, number> = {};
       profiles.forEach(p => {
-        if (p.fraudFlags) {
-          const flags = typeof p.fraudFlags === 'string' ? p.fraudFlags.split(',') : [];
-          flags.forEach(f => { flagsSummary[f.trim()] = (flagsSummary[f.trim()] || 0) + 1; });
+        const sev = p.severity || 'unknown';
+        severityCounts[sev] = (severityCounts[sev] || 0) + 1;
+      });
+      const activeCount = profiles.filter(p => p.isActive).length;
+
+      const riskTypeSummary: Record<string, number> = {};
+      profiles.forEach(p => {
+        if (p.riskType) {
+          riskTypeSummary[p.riskType] = (riskTypeSummary[p.riskType] || 0) + 1;
         }
       });
 
@@ -2227,16 +2230,16 @@ Inkluder: 1) Oppsummering av kundebasen, 2) Anbefalinger for å beholde "at risk
           content: `Du er en svindelanalytiker for Royal Tan (norsk kosttilskudd, faktura-betaling). Gi en svindelanalyse på norsk (maks 200 ord).
 
 Data:
-- ${totalProfiles} svindelprofiler, gjennomsnittlig score: ${avgScore}/100
-- ${blockedCount} blokkerte kunder
+- ${totalProfiles} svindelprofiler, ${activeCount} aktive
+- Alvorlighetsfordeling: ${JSON.stringify(severityCounts)}
 - ${highRiskOrders.length} høyrisiko-ordrer
-- Flagg-fordeling: ${JSON.stringify(flagsSummary)}
+- Risikotyper: ${JSON.stringify(riskTypeSummary)}
 
 Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak. Bruk norsk.`
         }]
       });
       const text = message.content[0].type === 'text' ? message.content[0].text : '';
-      res.json({ analysis: text, stats: { totalProfiles, avgScore, blockedCount, flagsSummary } });
+      res.json({ analysis: text, stats: { totalProfiles, activeCount, severityCounts, riskTypeSummary } });
     } catch (error) {
       console.error("AI fraud insights error:", error);
       res.status(500).json({ error: "Kunne ikke generere svindelinnsikt" });
