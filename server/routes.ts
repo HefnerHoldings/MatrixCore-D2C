@@ -75,6 +75,133 @@ export async function registerRoutes(
     legacyHeaders: false,
   });
 
+  const trackingLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    message: { error: "For mange forespørsler. Prøv igjen om litt." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const publicLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    message: { error: "For mange forespørsler. Prøv igjen om litt." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const pageviewSchema = z.object({
+    url: z.string().max(2000),
+    title: z.string().max(500).optional(),
+    referrer: z.string().max(2000).optional().nullable(),
+    visitorId: z.string().max(200),
+    sessionId: z.string().max(200).optional().nullable(),
+    eventId: z.string().max(200).optional(),
+    utmSource: z.string().max(200).optional().nullable(),
+    utmMedium: z.string().max(200).optional().nullable(),
+    utmCampaign: z.string().max(500).optional().nullable(),
+    utmContent: z.string().max(500).optional().nullable(),
+    utmTerm: z.string().max(500).optional().nullable(),
+    gclid: z.string().max(200).optional().nullable(),
+    fbclid: z.string().max(200).optional().nullable(),
+    device: z.string().max(50).optional().nullable(),
+    browser: z.string().max(50).optional().nullable(),
+  });
+
+  const conversionSchema = z.object({
+    sessionId: z.string().max(200).optional().nullable(),
+    visitorId: z.string().max(200),
+    orderId: z.string().max(200).optional().nullable(),
+    value: z.number().optional().nullable(),
+    type: z.string().max(100).optional(),
+    utmSource: z.string().max(200).optional().nullable(),
+    utmMedium: z.string().max(200).optional().nullable(),
+    utmCampaign: z.string().max(500).optional().nullable(),
+    landingPage: z.string().max(2000).optional().nullable(),
+  });
+
+  const fbTrackSchema = z.object({
+    eventName: z.enum(['PageView', 'ViewContent', 'InitiateCheckout', 'AddPaymentInfo', 'Subscribe', 'Purchase', 'Lead', 'CompleteRegistration']),
+    eventId: z.string().max(200).optional(),
+    url: z.string().max(2000).optional(),
+    email: z.string().max(200).optional(),
+    phone: z.string().max(50).optional(),
+    firstName: z.string().max(100).optional(),
+    lastName: z.string().max(100).optional(),
+    city: z.string().max(100).optional(),
+    zipCode: z.string().max(20).optional(),
+    gender: z.string().max(20).optional(),
+    value: z.number().optional(),
+    orderId: z.string().max(200).optional(),
+    subscriptionId: z.string().max(200).optional(),
+    contentName: z.string().max(500).optional(),
+    fbc: z.string().max(500).optional(),
+    fbp: z.string().max(500).optional(),
+  });
+
+  const funnelSchema = z.object({
+    step: z.string().max(100),
+    visitorId: z.string().max(200),
+    sessionId: z.string().max(200).optional().nullable(),
+    page: z.string().max(2000).optional().nullable(),
+    utmSource: z.string().max(200).optional().nullable(),
+    utmMedium: z.string().max(200).optional().nullable(),
+    utmCampaign: z.string().max(500).optional().nullable(),
+  });
+
+  const touchpointSchema = z.object({
+    visitorId: z.string().max(200),
+    sessionId: z.string().max(200).optional().nullable(),
+    page: z.string().max(2000),
+    scrollDepthMax: z.number().min(0).max(100).optional().nullable(),
+    scrollDepthAvg: z.number().min(0).max(100).optional().nullable(),
+    timeOnPageMs: z.number().min(0).max(3600000).optional().nullable(),
+    ctaClicks: z.array(z.string().max(200)).max(50).optional(),
+    ctaClickCount: z.number().min(0).max(1000).optional(),
+    formInteractions: z.number().min(0).max(1000).optional(),
+    exitIntent: z.boolean().optional(),
+    exitIntentCount: z.number().min(0).max(100).optional(),
+    bounced: z.boolean().optional(),
+    screenWidth: z.number().optional().nullable(),
+    screenHeight: z.number().optional().nullable(),
+    deviceType: z.string().max(50).optional().nullable(),
+  });
+
+  const reviewSchema = z.object({
+    name: z.string().max(200),
+    email: z.string().email().max(200).optional(),
+    rating: z.number().min(1).max(5),
+    title: z.string().max(500).optional(),
+    content: z.string().max(5000),
+    location: z.string().max(200).optional(),
+    ageGroup: z.string().max(50).optional(),
+    skinType: z.string().max(100).optional(),
+    usageDuration: z.string().max(100).optional(),
+    wouldRecommend: z.boolean().optional(),
+    verifiedPurchase: z.boolean().optional(),
+  });
+
+  const videoReviewSchema = z.object({
+    name: z.string().max(200),
+    email: z.string().email().max(200).optional(),
+    videoUrl: z.string().url().max(2000),
+    thumbnailUrl: z.string().url().max(2000).optional(),
+    title: z.string().max(500).optional(),
+    description: z.string().max(5000).optional(),
+    rating: z.number().min(1).max(5).optional(),
+    duration: z.number().optional(),
+  });
+
+  const unsubscribeSchema = z.object({
+    email: z.string().email().max(200),
+  });
+
+  const helpfulVoteSchema = z.object({
+    visitorId: z.string().max(200),
+    isHelpful: z.boolean(),
+  });
+
   app.post("/api/admin/login", loginLimiter, adminLogin);
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
@@ -912,7 +1039,10 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Automatic scheduled publishing - check every minute
+  let isPublishingScheduled = false;
   setInterval(async () => {
+    if (isPublishingScheduled) return;
+    isPublishingScheduled = true;
     try {
       const count = await storage.publishScheduledArticles();
       if (count > 0) {
@@ -920,6 +1050,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
     } catch (error) {
       console.error("[scheduler] Error publishing scheduled articles:", error);
+    } finally {
+      isPublishingScheduled = false;
     }
   }, 60000);
 
@@ -1126,15 +1258,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Analytics - Track page views (public, no auth required)
-  app.post("/api/analytics/pageview", async (req, res) => {
+  app.post("/api/analytics/pageview", trackingLimiter, async (req, res) => {
     try {
-      const { url, title, referrer, visitorId, sessionId,
-              utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
-              gclid, fbclid, device, browser } = req.body;
-      
-      if (!url || !visitorId) {
-        return res.status(400).json({ error: "URL and visitorId are required" });
-      }
+      const parsed = pageviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
+      const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, gclid, fbclid, device, browser } = parsed.data;
 
       let session = await storage.getSession(sessionId);
       if (!session) {
@@ -1175,13 +1303,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Analytics - Track conversions (public, no auth required)
-  app.post("/api/analytics/conversion", async (req, res) => {
+  app.post("/api/analytics/conversion", trackingLimiter, async (req, res) => {
     try {
-      const { sessionId, visitorId, orderId, value, utmSource, utmMedium, utmCampaign, landingPage } = req.body;
-      
-      if (!visitorId) {
-        return res.status(400).json({ error: "visitorId is required" });
-      }
+      const parsed = conversionSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
+      const { sessionId, visitorId, orderId, value, utmSource, utmMedium, utmCampaign, landingPage } = parsed.data;
 
       const conversion = await storage.createConversion({
         sessionId: sessionId || null,
@@ -1202,29 +1328,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Facebook Conversions API tracking
-  app.post("/api/fb/track", async (req, res) => {
+  app.post("/api/fb/track", trackingLimiter, async (req, res) => {
     try {
-      const { 
-        eventName, 
-        eventId,
-        url,
-        email,
-        phone,
-        firstName,
-        lastName,
-        city,
-        zipCode,
-        gender,
-        value,
-        orderId,
-        subscriptionId,
-        fbc,
-        fbp
-      } = req.body;
-
-      if (!eventName) {
-        return res.status(400).json({ error: "eventName is required" });
-      }
+      const parsed = fbTrackSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid event data" });
+      const { eventName, eventId, url, email, phone, firstName, lastName, city, zipCode, gender, value, orderId, subscriptionId, fbc, fbp } = parsed.data;
 
       const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || '';
       const userAgent = req.headers['user-agent'] || '';
@@ -1374,12 +1482,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Funnel Events - Track funnel step (public)
-  app.post("/api/analytics/funnel", async (req, res) => {
+  app.post("/api/analytics/funnel", trackingLimiter, async (req, res) => {
     try {
-      const { step, visitorId, sessionId, page, utmSource, utmMedium, utmCampaign } = req.body;
-      if (!step || !visitorId) {
-        return res.status(400).json({ error: "Step and visitorId required" });
-      }
+      const parsed = funnelSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
+      const { step, visitorId, sessionId, page, utmSource, utmMedium, utmCampaign } = parsed.data;
       const event = await storage.createFunnelEvent({
         step,
         visitorId,
@@ -2298,12 +2405,11 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   });
 
   // Touchpoints
-  app.post("/api/touchpoint", async (req, res) => {
+  app.post("/api/touchpoint", trackingLimiter, async (req, res) => {
     try {
-      const { visitorId, sessionId, page, scrollDepthMax, scrollDepthAvg, timeOnPageMs, ctaClicks, ctaClickCount, formInteractions, exitIntent, exitIntentCount, bounced, screenWidth, screenHeight, deviceType } = req.body;
-      if (!visitorId || !page) {
-        return res.status(400).json({ error: "visitorId and page required" });
-      }
+      const parsed = touchpointSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
+      const { visitorId, sessionId, page, scrollDepthMax, scrollDepthAvg, timeOnPageMs, ctaClicks, ctaClickCount, formInteractions, exitIntent, exitIntentCount, bounced, screenWidth, screenHeight, deviceType } = parsed.data;
       const touchpoint = await storage.createTouchpoint({
         visitorId,
         sessionId: sessionId || null,
@@ -2494,7 +2600,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     }
   });
 
-  app.post("/api/ab-test/impression", async (req, res) => {
+  app.post("/api/ab-test/impression", trackingLimiter, async (req, res) => {
     try {
       const { testId, visitorId, variant } = req.body;
       if (!testId || !visitorId || !variant) {
@@ -2519,7 +2625,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     }
   });
 
-  app.post("/api/ab-test/convert", async (req, res) => {
+  app.post("/api/ab-test/convert", trackingLimiter, async (req, res) => {
     try {
       const { testId, visitorId } = req.body;
       if (!testId || !visitorId) {
@@ -3206,7 +3312,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     consentText: z.string().min(1, "Samtykketekst er påkrevd"),
   });
 
-  app.post("/api/newsletter/subscribe", async (req, res) => {
+  app.post("/api/newsletter/subscribe", publicLimiter, async (req, res) => {
     try {
       const parseResult = newsletterSubscribeSchema.safeParse(req.body);
       if (!parseResult.success) {
@@ -3272,12 +3378,11 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     }
   });
 
-  app.post("/api/newsletter/unsubscribe", async (req, res) => {
+  app.post("/api/newsletter/unsubscribe", publicLimiter, async (req, res) => {
     try {
-      const { email } = req.body;
-      if (!email) {
-        return res.status(400).json({ error: "E-post er påkrevd" });
-      }
+      const parsed = unsubscribeSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig e-postadresse" });
+      const { email } = parsed.data;
       
       const existing = await storage.getNewsletterSubscriberByEmail(email);
       if (!existing) {
@@ -3677,9 +3782,11 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   });
 
   // Create product review (for customers - no auth required)
-  app.post("/api/reviews", async (req, res) => {
+  app.post("/api/reviews", publicLimiter, async (req, res) => {
     try {
-      const review = await storage.createProductReview(req.body);
+      const parsed = reviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
+      const review = await storage.createProductReview(parsed.data);
       res.status(201).json(review);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
@@ -3739,12 +3846,11 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   });
 
   // Vote review as helpful/not helpful (public)
-  app.post("/api/reviews/:id/helpful", async (req, res) => {
+  app.post("/api/reviews/:id/helpful", publicLimiter, async (req, res) => {
     try {
-      const { visitorId, isHelpful } = req.body;
-      if (!visitorId) {
-        return res.status(400).json({ error: "visitorId er påkrevd" });
-      }
+      const parsed = helpfulVoteSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig data" });
+      const { visitorId, isHelpful } = parsed.data;
       await storage.voteReviewHelpful(req.params.id, visitorId, isHelpful === true);
       res.json({ success: true });
     } catch (error) {
@@ -3782,9 +3888,11 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   });
 
   // Create video review (public - for customers)
-  app.post("/api/video-reviews", async (req, res) => {
+  app.post("/api/video-reviews", publicLimiter, async (req, res) => {
     try {
-      const review = await storage.createVideoReview(req.body);
+      const parsed = videoReviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata" });
+      const review = await storage.createVideoReview(parsed.data);
       res.status(201).json(review);
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke opprette videoanmeldelse" });

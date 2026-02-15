@@ -235,6 +235,7 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
 }
 
 let schedulerInterval: NodeJS.Timeout | null = null;
+let isSchedulerRunning = false;
 
 export function startScheduler(intervalMinutes: number = 1): void {
   if (schedulerInterval) {
@@ -246,8 +247,14 @@ export function startScheduler(intervalMinutes: number = 1): void {
   
   runScheduler();
   
-  schedulerInterval = setInterval(() => {
-    runScheduler();
+  schedulerInterval = setInterval(async () => {
+    if (isSchedulerRunning) return;
+    isSchedulerRunning = true;
+    try {
+      await runScheduler();
+    } finally {
+      isSchedulerRunning = false;
+    }
   }, intervalMinutes * 60 * 1000);
 }
 

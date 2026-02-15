@@ -2,6 +2,20 @@ const VISITOR_ID_KEY = "rt_visitor_id";
 const SESSION_ID_KEY = "rt_session_id";
 const FINGERPRINT_KEY = "rt_fp";
 
+function safeGetItem(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(storage: Storage, key: string, value: string): void {
+  try {
+    storage.setItem(key, value);
+  } catch {}
+}
+
 function generateFingerprint(): string {
   const components: string[] = [];
 
@@ -9,7 +23,7 @@ function generateFingerprint(): string {
   components.push(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
   components.push(navigator.language || "");
   components.push(String(navigator.hardwareConcurrency || 0));
-  components.push(String((navigator as any).deviceMemory || 0));
+  components.push(String((navigator as Record<string, unknown>).deviceMemory || 0));
 
   try {
     const canvas = document.createElement("canvas");
@@ -40,30 +54,30 @@ function generateFingerprint(): string {
 }
 
 export function getFingerprint(): string {
-  let fp = sessionStorage.getItem(FINGERPRINT_KEY);
+  let fp = safeGetItem(sessionStorage, FINGERPRINT_KEY);
   if (!fp) {
     fp = generateFingerprint();
-    sessionStorage.setItem(FINGERPRINT_KEY, fp);
+    safeSetItem(sessionStorage, FINGERPRINT_KEY, fp);
   }
   return fp;
 }
 
 export function getVisitorId(): string {
-  let id = localStorage.getItem(VISITOR_ID_KEY);
+  let id = safeGetItem(localStorage, VISITOR_ID_KEY);
   if (!id) {
     const fp = getFingerprint();
     id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}-${fp}`;
-    localStorage.setItem(VISITOR_ID_KEY, id);
+    safeSetItem(localStorage, VISITOR_ID_KEY, id);
   }
   return id;
 }
 
 export function getSessionId(): string | null {
-  return sessionStorage.getItem(SESSION_ID_KEY);
+  return safeGetItem(sessionStorage, SESSION_ID_KEY);
 }
 
 export function setSessionId(id: string): void {
-  sessionStorage.setItem(SESSION_ID_KEY, id);
+  safeSetItem(sessionStorage, SESSION_ID_KEY, id);
 }
 
 export function getDeviceType(): string {

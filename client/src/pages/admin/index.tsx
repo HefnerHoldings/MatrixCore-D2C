@@ -2678,7 +2678,7 @@ export default function AdminDashboard() {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               onClick={() => {
-                                setStudioArticle(article as any);
+                                setStudioArticle(article);
                                 setShowArticleStudio(true);
                               }}
                               className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors"
@@ -2767,7 +2767,7 @@ export default function AdminDashboard() {
                       <label className="block text-sm font-medium text-stone-700 mb-2">
                         Artikkellengde
                       </label>
-                      <Select value={articleLength} onValueChange={(v) => setArticleLength(v as any)}>
+                      <Select value={articleLength} onValueChange={(v) => setArticleLength(v as "short" | "medium" | "long")}>
                         <SelectTrigger data-testid="select-length">
                           <SelectValue />
                         </SelectTrigger>

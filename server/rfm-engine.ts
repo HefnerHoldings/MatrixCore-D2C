@@ -73,23 +73,32 @@ export async function recomputeAllRFM(): Promise<{ updated: number; errors: numb
   try {
     const customers = await storage.getCustomers({ limit: 10000 });
 
-    for (const customer of customers) {
-      try {
+    const BATCH_SIZE = 50;
+    for (let i = 0; i < customers.length; i += BATCH_SIZE) {
+      const batch = customers.slice(i, i + BATCH_SIZE);
+      const updates = batch.map(customer => {
         const rfm = computeRFM({
           totalOrders: customer.totalOrders,
           totalRevenue: customer.totalRevenue,
           lastOrderAt: customer.lastOrderAt,
         });
+        return { id: customer.id, rfm };
+      });
 
-        await storage.updateCustomer(customer.id, {
-          rfmRecency: rfm.recency,
-          rfmFrequency: rfm.frequency,
-          rfmMonetary: rfm.monetary,
-          rfmSegment: rfm.segment,
-        });
-        updated++;
-      } catch {
-        errors++;
+      const results = await Promise.allSettled(
+        updates.map(u =>
+          storage.updateCustomer(u.id, {
+            rfmRecency: u.rfm.recency,
+            rfmFrequency: u.rfm.frequency,
+            rfmMonetary: u.rfm.monetary,
+            rfmSegment: u.rfm.segment,
+          })
+        )
+      );
+
+      for (const r of results) {
+        if (r.status === 'fulfilled') updated++;
+        else errors++;
       }
     }
   } catch (error) {

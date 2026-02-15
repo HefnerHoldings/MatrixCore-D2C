@@ -343,7 +343,7 @@ export function TrackingTab() {
                   <td className="py-3">
                     <div className="flex items-center justify-center gap-0.5 flex-wrap">
                       {paramLabels.map((p) => {
-                        const hasParam = (evt as any)[p.key];
+                        const hasParam = evt[p.key as keyof typeof evt];
                         return (
                           <span
                             key={p.key}

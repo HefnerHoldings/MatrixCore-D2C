@@ -6,6 +6,26 @@ const FB_ACCESS_TOKEN = process.env.FB_CONVERSIONS_API_TOKEN;
 const FB_API_VERSION = 'v22.0';
 const FB_API_URL = `https://graph.facebook.com/${FB_API_VERSION}/${FB_PIXEL_ID}/events`;
 
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries: number = 2,
+  baseDelayMs: number = 500,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxRetries) {
+        const delay = baseDelayMs * Math.pow(2, attempt);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+  throw lastError;
+}
+
 function hashValue(value: string | undefined | null): string | undefined {
   if (!value) return undefined;
   return crypto.createHash('sha256').update(value.toLowerCase().trim()).digest('hex');
@@ -140,26 +160,31 @@ export async function sendFacebookEvent(event: FacebookEvent): Promise<{ success
   };
 
   try {
-    const response = await fetch(`${FB_API_URL}?access_token=${FB_ACCESS_TOKEN}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
+    const result = await withRetry(async () => {
+      const response = await fetch(`${FB_API_URL}?access_token=${FB_ACCESS_TOKEN}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        console.error('[Facebook] API Error:', data);
+        throw new Error(data.error?.message || 'API error');
+      }
+
+      return data;
     });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      console.error('[Facebook] API Error:', result);
-      return { success: false, error: result.error?.message || 'API error' };
-    }
 
     console.log(`[Facebook] Event ${event.eventName} sent successfully:`, result);
     return { success: true, fbResponseId: result.fbtrace_id };
   } catch (error) {
-    console.error('[Facebook] Network error:', error);
-    return { success: false, error: 'Network error' };
+    const message = error instanceof Error ? error.message : 'Network error';
+    console.error(`[Facebook] Failed after retries for ${event.eventName}:`, message);
+    return { success: false, error: message };
   }
 }
 

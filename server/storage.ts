@@ -682,48 +682,57 @@ export class DatabaseStorage implements IStorage {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
-    const allPageViews = await this.getPageViews({ startDate });
-    const allConversions = await this.getConversions({ startDate });
-    
-    const uniqueVisitors = new Set(allPageViews.map(pv => pv.visitorId)).size;
-    
-    // Top sources from sessions
-    const allSessions = await db.select().from(sessions)
-      .where(gte(sessions.firstSeen, startDate));
-    
-    const sourceCounts: Record<string, number> = {};
-    allSessions.forEach(s => {
-      const source = s.utmSource || s.referrer || "direct";
-      sourceCounts[source] = (sourceCounts[source] || 0) + 1;
-    });
-    
-    const topSources = Object.entries(sourceCounts)
-      .map(([source, count]) => ({ source, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+    const [pvStats] = await db
+      .select({
+        total: count(),
+        unique: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
+      })
+      .from(pageViews)
+      .where(gte(pageViews.createdAt, startDate));
 
-    // Top pages
-    const pageCounts: Record<string, number> = {};
-    allPageViews.forEach(pv => {
-      pageCounts[pv.url] = (pageCounts[pv.url] || 0) + 1;
-    });
-    
-    const topPages = Object.entries(pageCounts)
-      .map(([url, count]) => ({ url, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+    const totalPageViews = pvStats?.total ?? 0;
+    const uniqueVisitors = pvStats?.unique ?? 0;
 
-    const conversionRate = uniqueVisitors > 0 
-      ? (allConversions.length / uniqueVisitors) * 100 
+    const [convStats] = await db
+      .select({ total: count() })
+      .from(conversions)
+      .where(gte(conversions.createdAt, startDate));
+
+    const totalConversions = convStats?.total ?? 0;
+
+    const topSourcesRaw = await db
+      .select({
+        source: sql<string>`COALESCE(${sessions.utmSource}, ${sessions.referrer}, 'direct')`,
+        count: count(),
+      })
+      .from(sessions)
+      .where(gte(sessions.firstSeen, startDate))
+      .groupBy(sql`COALESCE(${sessions.utmSource}, ${sessions.referrer}, 'direct')`)
+      .orderBy(sql`count(*) DESC`)
+      .limit(10);
+
+    const topPagesRaw = await db
+      .select({
+        url: pageViews.url,
+        count: count(),
+      })
+      .from(pageViews)
+      .where(gte(pageViews.createdAt, startDate))
+      .groupBy(pageViews.url)
+      .orderBy(sql`count(*) DESC`)
+      .limit(10);
+
+    const conversionRate = uniqueVisitors > 0
+      ? Math.round(((totalConversions / uniqueVisitors) * 100) * 100) / 100
       : 0;
 
     return {
-      totalPageViews: allPageViews.length,
+      totalPageViews,
       uniqueVisitors,
-      totalConversions: allConversions.length,
-      conversionRate: Math.round(conversionRate * 100) / 100,
-      topSources,
-      topPages,
+      totalConversions,
+      conversionRate,
+      topSources: topSourcesRaw.map(s => ({ source: s.source, count: Number(s.count) })),
+      topPages: topPagesRaw.map(p => ({ url: p.url, count: Number(p.count) })),
     };
   }
 
@@ -1877,7 +1886,7 @@ export class DatabaseStorage implements IStorage {
       return updated;
     }
     const [created] = await db.insert(pipelineSettings)
-      .values({ ...settings } as any)
+      .values(settings)
       .returning();
     return created;
   }
