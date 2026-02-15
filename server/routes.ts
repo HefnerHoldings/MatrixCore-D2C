@@ -18,6 +18,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import rateLimit from "express-rate-limit";
 import { generateSitemap, generateRobotsTxt } from "./sitemap";
 import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, trackPageView, generateEventId } from "./facebook";
+import { runFraudCheck, computeAddressHash, recordFraudSignal } from "./fraud-engine";
+import { createPendingConversion as createPendingConversionFn } from "./delayed-conversion";
+import { handleWooWebhook } from "./woo-webhook";
 
 const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
@@ -43,6 +46,9 @@ export async function registerRoutes(
   
   // Register external API v1 routes
   registerApiV1Routes(app);
+
+  // WooCommerce webhook receiver (must be before rate limiting)
+  app.post("/api/woo/webhook", handleWooWebhook);
 
   // Rate limiting for sensitive endpoints
   const loginLimiter = rateLimit({
@@ -941,28 +947,70 @@ Svar KUN med valid JSON, ingen annen tekst.`
         return res.status(400).json({ error: firstError?.message || "Ugyldig data" });
       }
 
-      // Extract UTM and session data from request body
-      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid } = req.body;
+      const { utmSource, utmMedium, utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '';
+      const clientUa = req.headers['user-agent'] || '';
 
-      // Pass UTM data to WooCommerce order
+      const fraudResult = await runFraudCheck({
+        phone: parsed.data.phone,
+        email: parsed.data.email,
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        address: parsed.data.address,
+        zipCode: parsed.data.zipCode,
+        city: parsed.data.city,
+        ipAddress: clientIp,
+        paymentMethod: paymentMethod || 'card',
+        orderValue: 17900,
+        visitorId: visitorId || undefined,
+      });
+
+      const customer = await storage.upsertCustomerByPhone({
+        phone: parsed.data.phone,
+        email: parsed.data.email,
+        firstName: parsed.data.firstName,
+        lastName: parsed.data.lastName,
+        totalRevenue: 17900,
+        firstUtmSource: utmSource || null,
+        firstUtmMedium: utmMedium || null,
+        firstUtmCampaign: utmCampaign || null,
+        firstLandingPage: landingPage || null,
+        firstReferrer: referrer || null,
+        lastUtmSource: utmSource || null,
+        lastUtmMedium: utmMedium || null,
+        lastUtmCampaign: utmCampaign || null,
+      });
+
+      const addressHash = computeAddressHash(parsed.data.address, parsed.data.zipCode, parsed.data.city);
+      await storage.upsertCustomerAddress({
+        customerId: customer.id,
+        phone: parsed.data.phone,
+        addressHash,
+        address: parsed.data.address,
+        zipCode: parsed.data.zipCode,
+        city: parsed.data.city,
+        names: JSON.stringify([`${parsed.data.firstName} ${parsed.data.lastName}`]),
+      });
+
+      let orderStatus = 'pending';
+      if (fraudResult.shouldHold) {
+        orderStatus = 'fraud_held';
+      }
+
       const orderWithUtm = {
         ...parsed.data,
-        utmSource,
-        utmMedium,
-        utmCampaign,
-        utmTerm,
-        utmContent,
-        referrer,
-        landingPage,
-        gclid,
-        fbclid,
+        utmSource, utmMedium, utmCampaign, utmTerm, utmContent,
+        referrer, landingPage, gclid, fbclid,
       };
-      
-      const result = await createSubscriptionOrder(orderWithUtm);
 
-      // Save order locally for tracking regardless of WooCommerce result
+      let wooResult: { success: boolean; orderId?: number; error?: string } = { success: false };
+      if (!fraudResult.shouldHold) {
+        wooResult = await createSubscriptionOrder(orderWithUtm);
+        if (wooResult.success) orderStatus = 'woo_created';
+      }
+
       const localOrder = await storage.createOrder({
-        wooOrderId: result.success ? result.orderId?.toString() : null,
+        wooOrderId: wooResult.success ? wooResult.orderId?.toString() : null,
         firstName: parsed.data.firstName,
         lastName: parsed.data.lastName,
         email: parsed.data.email,
@@ -970,8 +1018,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
         address: parsed.data.address,
         zipCode: parsed.data.zipCode,
         city: parsed.data.city,
-        orderValue: 179, // Intro price in NOK
-        status: result.success ? "completed" : "failed",
+        orderValue: 17900,
+        status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,
         utmCampaign: utmCampaign || null,
@@ -983,18 +1031,61 @@ Svar KUN med valid JSON, ingen annen tekst.`
         visitorId: visitorId || null,
         gclid: gclid || null,
         fbclid: fbclid || null,
+        ipAddress: clientIp || null,
+        userAgent: clientUa || null,
+        customerId: customer.id,
+        fraudScore: fraudResult.score,
+        fraudFlags: fraudResult.flags.length > 0 ? JSON.stringify(fraudResult.flags) : null,
+        screenWidth: screenWidth || null,
+        scrollDepthOnCheckout: scrollDepth || null,
+        sessionPages: sessionPages || null,
+        sessionEntry: sessionEntry || null,
+        sessionDuration: sessionDuration || null,
       });
 
-      if (result.success) {
+      if (wooResult.success && wooResult.orderId) {
+        const externalId = visitorId || undefined;
+        const baseUrl = req.headers.origin || `https://${req.headers.host}`;
+        await createPendingConversionFn({
+          orderId: localOrder.id,
+          wooOrderId: wooResult.orderId.toString(),
+          eventSourceUrl: `${baseUrl}/bestill`,
+          email: parsed.data.email,
+          phone: parsed.data.phone,
+          firstName: parsed.data.firstName,
+          lastName: parsed.data.lastName,
+          city: parsed.data.city,
+          zipCode: parsed.data.zipCode,
+          externalId,
+          clientIpAddress: clientIp,
+          clientUserAgent: clientUa,
+          fbc: fbc || undefined,
+          fbp: fbp || undefined,
+          orderValue: 17900,
+          currency: 'NOK',
+          utmSource, utmMedium, utmCampaign, utmTerm, utmContent,
+          fraudScore: fraudResult.score,
+          fraudBlocked: fraudResult.shouldHold,
+        });
+      }
+
+      if (fraudResult.shouldHold) {
+        console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
         res.json({
           success: true,
-          orderId: result.orderId,
+          localOrderId: localOrder.id,
+          message: "Ordre mottatt! Vi behandler bestillingen din og sender bekreftelse på e-post.",
+        });
+      } else if (wooResult.success) {
+        res.json({
+          success: true,
+          orderId: wooResult.orderId,
           localOrderId: localOrder.id,
           message: "Ordre opprettet! Du vil motta en bekreftelse på e-post fra royaltan.no.",
         });
       } else {
         res.status(500).json({ 
-          error: result.error || "Kunne ikke opprette ordre",
+          error: wooResult.error || "Kunne ikke opprette ordre",
           localOrderId: localOrder.id,
         });
       }
@@ -1854,6 +1945,250 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Customer journey error:", error);
       res.status(500).json({ error: "Kunne ikke hente kundereise" });
+    }
+  });
+
+  // === E-Commerce Intelligence API Routes ===
+
+  // Customers
+  app.get("/api/admin/customers", requireAdmin, async (req, res) => {
+    try {
+      const { search, rfmSegment, minFraudScore, limit } = req.query;
+      const customers = await storage.getCustomers({
+        search: search as string,
+        rfmSegment: rfmSegment as string,
+        minFraudScore: minFraudScore ? parseInt(minFraudScore as string) : undefined,
+        limit: limit ? parseInt(limit as string) : 100,
+      });
+      res.json(customers);
+    } catch (error) {
+      console.error("Get customers error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kunder" });
+    }
+  });
+
+  app.get("/api/admin/customers/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getCustomerStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente kundestatistikk" });
+    }
+  });
+
+  app.get("/api/admin/customers/:id", requireAdmin, async (req, res) => {
+    try {
+      const customer = await storage.getCustomerById(req.params.id);
+      if (!customer) return res.status(404).json({ error: "Kunde ikke funnet" });
+      const addresses = await storage.getCustomerAddresses(customer.id);
+      const customerOrders = await storage.getOrdersByCustomerId(customer.id);
+      res.json({ customer, addresses, orders: customerOrders });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente kunde" });
+    }
+  });
+
+  app.put("/api/admin/customers/:id/block", requireAdmin, async (req, res) => {
+    try {
+      const { isBlocked } = req.body;
+      const updated = await storage.updateCustomer(req.params.id, { isBlocked: !!isBlocked });
+      if (!updated) return res.status(404).json({ error: "Kunde ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere kunde" });
+    }
+  });
+
+  // Fraud
+  app.get("/api/admin/fraud/profiles", requireAdmin, async (req, res) => {
+    try {
+      const { isActive, limit } = req.query;
+      const profiles = await storage.getFraudProfiles({
+        isActive: isActive !== undefined ? isActive === 'true' : true,
+        limit: limit ? parseInt(limit as string) : 100,
+      });
+      res.json(profiles);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente svindelprofiler" });
+    }
+  });
+
+  app.get("/api/admin/fraud/high-risk-orders", requireAdmin, async (req, res) => {
+    try {
+      const minScore = parseInt(req.query.minScore as string) || 31;
+      const highRisk = await storage.getHighRiskOrders(minScore);
+      res.json(highRisk);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente høyrisiko-ordrer" });
+    }
+  });
+
+  app.post("/api/admin/fraud/review/:orderId", requireAdmin, async (req, res) => {
+    try {
+      const { action } = req.body;
+      const order = await storage.getOrderById(req.params.orderId);
+      if (!order) return res.status(404).json({ error: "Ordre ikke funnet" });
+
+      if (action === 'approve') {
+        await storage.updateOrderStatus(order.id, 'woo_created');
+        if (order.phone) {
+          const orderWithUtm = {
+            firstName: order.firstName,
+            lastName: order.lastName,
+            address: order.address || '',
+            zipCode: order.zipCode || '',
+            city: order.city || '',
+            email: order.email,
+            phone: order.phone,
+          };
+          const wooResult = await createSubscriptionOrder(orderWithUtm);
+          if (wooResult.success && wooResult.orderId) {
+            await storage.updateOrderWooStatus(order.id, 'processing');
+            const baseUrl = `https://${req.headers.host}`;
+            await createPendingConversionFn({
+              orderId: order.id,
+              wooOrderId: wooResult.orderId.toString(),
+              eventSourceUrl: `${baseUrl}/bestill`,
+              email: order.email,
+              phone: order.phone,
+              firstName: order.firstName,
+              lastName: order.lastName,
+              city: order.city || undefined,
+              zipCode: order.zipCode || undefined,
+              clientIpAddress: order.ipAddress || undefined,
+              clientUserAgent: order.userAgent || undefined,
+              orderValue: order.orderValue || 17900,
+              fraudScore: order.fraudScore || 0,
+              fraudBlocked: false,
+            });
+          }
+        }
+        res.json({ success: true, action: 'approved' });
+      } else if (action === 'reject') {
+        await storage.updateOrderStatus(order.id, 'cancelled');
+        const pending = await storage.getPendingConversionByOrderId(order.id);
+        if (pending) {
+          await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Fraud review rejected' } as any);
+        }
+        if (order.phone) {
+          await recordFraudSignal(
+            order.phone,
+            order.email,
+            order.ipAddress || undefined,
+            order.address && order.zipCode && order.city
+              ? computeAddressHash(order.address, order.zipCode, order.city) : '',
+            'admin_rejected',
+            'high',
+            'admin_review',
+            order.wooOrderId || undefined,
+            `Admin rejected order ${order.id}`,
+          );
+        }
+        res.json({ success: true, action: 'rejected' });
+      } else {
+        res.status(400).json({ error: "Ugyldig handling" });
+      }
+    } catch (error) {
+      console.error("Fraud review error:", error);
+      res.status(500).json({ error: "Kunne ikke behandle svindelgjennomgang" });
+    }
+  });
+
+  app.post("/api/admin/fraud/deactivate/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deactivateFraudProfile(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke deaktivere profil" });
+    }
+  });
+
+  // FB Event Log / EMQ
+  app.get("/api/admin/fb/events", requireAdmin, async (req, res) => {
+    try {
+      const { eventName, success, limit, days } = req.query;
+      const startDate = days ? new Date(Date.now() - parseInt(days as string) * 86400000) : undefined;
+      const events = await storage.getFbEventLogs({
+        eventName: eventName as string,
+        success: success !== undefined ? success === 'true' : undefined,
+        limit: limit ? parseInt(limit as string) : 100,
+        startDate,
+      });
+      res.json(events);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente FB-hendelser" });
+    }
+  });
+
+  app.get("/api/admin/fb/emq", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 7;
+      const stats = await storage.getFbEmqStats(days);
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente EMQ-statistikk" });
+    }
+  });
+
+  // Pending Conversions
+  app.get("/api/admin/conversions/pending", requireAdmin, async (req, res) => {
+    try {
+      const status = req.query.status as string;
+      const pending = await storage.getPendingConversions(status);
+      res.json(pending);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente ventende konverteringer" });
+    }
+  });
+
+  // WooCommerce Sync Log
+  app.get("/api/admin/woo/sync-log", requireAdmin, async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 50;
+      const logs = await storage.getWooSyncLogs(limit);
+      res.json(logs);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente synkroniseringslogg" });
+    }
+  });
+
+  // Touchpoints
+  app.post("/api/touchpoint", async (req, res) => {
+    try {
+      const { visitorId, sessionId, page, scrollDepthMax, scrollDepthAvg, timeOnPageMs, ctaClicks, ctaClickCount, formInteractions, exitIntent, exitIntentCount, bounced, screenWidth, screenHeight, deviceType } = req.body;
+      if (!visitorId || !page) {
+        return res.status(400).json({ error: "visitorId and page required" });
+      }
+      const touchpoint = await storage.createTouchpoint({
+        visitorId,
+        sessionId: sessionId || null,
+        page,
+        scrollDepthMax: scrollDepthMax || null,
+        scrollDepthAvg: scrollDepthAvg || null,
+        timeOnPageMs: timeOnPageMs || null,
+        ctaClicks: ctaClicks ? JSON.stringify(ctaClicks) : null,
+        ctaClickCount: ctaClickCount || 0,
+        formInteractions: formInteractions || 0,
+        exitIntent: exitIntent || false,
+        exitIntentCount: exitIntentCount || 0,
+        bounced: bounced || false,
+        screenWidth: screenWidth || null,
+        screenHeight: screenHeight || null,
+        deviceType: deviceType || null,
+      });
+      res.json({ success: true, id: touchpoint.id });
+    } catch (error) {
+      console.error("Touchpoint error:", error);
+      res.status(500).json({ error: "Kunne ikke lagre touchpoint" });
+    }
+  });
+
+  app.get("/api/admin/touchpoints/:visitorId", requireAdmin, async (req, res) => {
+    try {
+      const touchpointList = await storage.getTouchpointsByVisitor(req.params.visitorId);
+      res.json(touchpointList);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente touchpoints" });
     }
   });
 

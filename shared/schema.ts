@@ -221,6 +221,80 @@ export const insertPageSeoSchema = createInsertSchema(pageSeo).omit({
 export type InsertPageSeo = z.infer<typeof insertPageSeoSchema>;
 export type PageSeo = typeof pageSeo.$inferSelect;
 
+// Customers: Central customer intelligence table
+export const customers = pgTable("customers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull().unique(),
+  email: text("email"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  totalOrders: integer("total_orders").default(0),
+  totalRevenue: integer("total_revenue").default(0),
+  cancelledOrders: integer("cancelled_orders").default(0),
+  clv: integer("clv").default(0),
+  fraudScore: integer("fraud_score").default(0),
+  fraudFlags: text("fraud_flags"),
+  isBlocked: boolean("is_blocked").default(false),
+  firstUtmSource: text("first_utm_source"),
+  firstUtmMedium: text("first_utm_medium"),
+  firstUtmCampaign: text("first_utm_campaign"),
+  firstLandingPage: text("first_landing_page"),
+  firstReferrer: text("first_referrer"),
+  lastUtmSource: text("last_utm_source"),
+  lastUtmMedium: text("last_utm_medium"),
+  lastUtmCampaign: text("last_utm_campaign"),
+  rfmRecency: integer("rfm_recency"),
+  rfmFrequency: integer("rfm_frequency"),
+  rfmMonetary: integer("rfm_monetary"),
+  rfmSegment: text("rfm_segment"),
+  firstOrderAt: timestamp("first_order_at"),
+  lastOrderAt: timestamp("last_order_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("customers_email_idx").on(table.email),
+  index("customers_fraud_score_idx").on(table.fraudScore),
+  index("customers_rfm_segment_idx").on(table.rfmSegment),
+]);
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+export type Customer = typeof customers.$inferSelect;
+
+// Customer Addresses: Address history for fraud detection
+export const customerAddresses = pgTable("customer_addresses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").references(() => customers.id),
+  phone: text("phone").notNull(),
+  address: text("address").notNull(),
+  zipCode: text("zip_code").notNull(),
+  city: text("city").notNull(),
+  normalizedAddress: text("normalized_address"),
+  addressHash: text("address_hash"),
+  timesUsed: integer("times_used").default(1),
+  lastUsedAt: timestamp("last_used_at").defaultNow(),
+  names: text("names"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_addresses_phone_idx").on(table.phone),
+  index("customer_addresses_hash_idx").on(table.addressHash),
+  index("customer_addresses_zip_idx").on(table.zipCode),
+  index("cust_addr_hash_phone_idx").on(table.addressHash, table.phone),
+]);
+
+export const insertCustomerAddressSchema = createInsertSchema(customerAddresses).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCustomerAddress = z.infer<typeof insertCustomerAddressSchema>;
+export type CustomerAddress = typeof customerAddresses.$inferSelect;
+
 // Orders: Local order tracking with attribution data
 export const orders = pgTable("orders", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -246,16 +320,42 @@ export const orders = pgTable("orders", {
   visitorId: text("visitor_id"),
   gclid: text("gclid"),
   fbclid: text("fbclid"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  deviceType: text("device_type"),
+  fraudScore: integer("fraud_score").default(0),
+  fraudFlags: text("fraud_flags"),
+  fraudReviewed: boolean("fraud_reviewed").default(false),
+  fraudReviewedBy: text("fraud_reviewed_by"),
+  fraudReviewedAt: timestamp("fraud_reviewed_at"),
+  wooStatus: text("woo_status"),
+  wooSyncedAt: timestamp("woo_synced_at"),
+  wooNotes: text("woo_notes"),
+  sessionPages: integer("session_pages"),
+  sessionEntry: text("session_entry"),
+  sessionDuration: integer("session_duration"),
+  screenWidth: integer("screen_width"),
+  scrollDepthOnCheckout: integer("scroll_depth_checkout"),
+  fbEventId: text("fb_event_id"),
+  fbPurchaseFired: boolean("fb_purchase_fired").default(false),
+  fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
+  customerId: varchar("customer_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
   index("orders_status_idx").on(table.status),
   index("orders_utm_source_idx").on(table.utmSource),
+  index("orders_customer_idx").on(table.customerId),
+  index("orders_woo_status_idx").on(table.wooStatus),
+  index("orders_fraud_score_idx").on(table.fraudScore),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({
   id: true,
   createdAt: true,
+  fraudReviewedAt: true,
+  wooSyncedAt: true,
+  fbPurchaseFiredAt: true,
 });
 
 export type InsertOrder = z.infer<typeof insertOrderSchema>;
@@ -945,17 +1045,184 @@ export const insertAbTestImpressionSchema = createInsertSchema(abTestImpressions
 export type InsertAbTestImpression = z.infer<typeof insertAbTestImpressionSchema>;
 export type AbTestImpression = typeof abTestImpressions.$inferSelect;
 
-// ============ DATABASE INDEXES ============
-// These SQL commands should be run to improve query performance:
-// CREATE INDEX idx_articles_status ON articles(status);
-// CREATE INDEX idx_articles_slug ON articles(slug);
-// CREATE INDEX idx_articles_category ON articles(category_id);
-// CREATE INDEX idx_articles_published ON articles(published_at);
-// CREATE INDEX idx_categories_slug ON categories(slug);
-// CREATE INDEX idx_categories_parent ON categories(parent_id);
-// CREATE INDEX idx_page_views_session ON page_views(session_id);
-// CREATE INDEX idx_page_views_created ON page_views(created_at);
-// CREATE INDEX idx_orders_status ON orders(status);
-// CREATE INDEX idx_orders_created ON orders(created_at);
-// CREATE INDEX idx_product_reviews_status ON product_reviews(status);
-// CREATE INDEX idx_video_reviews_status ON video_reviews(status);
+// Touchpoints: Behavioral tracking per page visit
+export const touchpoints = pgTable("touchpoints", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id").notNull(),
+  page: text("page").notNull(),
+  scrollDepthMax: integer("scroll_depth_max"),
+  scrollDepthAvg: integer("scroll_depth_avg"),
+  timeOnPageMs: integer("time_on_page_ms"),
+  ctaClicks: text("cta_clicks"),
+  ctaClickCount: integer("cta_click_count").default(0),
+  formInteractions: integer("form_interactions").default(0),
+  exitIntent: boolean("exit_intent").default(false),
+  exitIntentCount: integer("exit_intent_count").default(0),
+  bounced: boolean("bounced").default(false),
+  screenWidth: integer("screen_width"),
+  screenHeight: integer("screen_height"),
+  deviceType: text("device_type"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("touchpoints_visitor_idx").on(table.visitorId),
+  index("touchpoints_session_idx").on(table.sessionId),
+  index("touchpoints_page_idx").on(table.page),
+]);
+
+export const insertTouchpointSchema = createInsertSchema(touchpoints).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertTouchpoint = z.infer<typeof insertTouchpointSchema>;
+export type Touchpoint = typeof touchpoints.$inferSelect;
+
+// Facebook Event Log: Audit trail for CAPI events
+export const fbEventLog = pgTable("fb_event_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(),
+  eventTime: integer("event_time").notNull(),
+  eventSourceUrl: text("event_source_url"),
+  actionSource: text("action_source").default("website"),
+  hasEmail: boolean("has_email").default(false),
+  hasPhone: boolean("has_phone").default(false),
+  hasFirstName: boolean("has_fn").default(false),
+  hasLastName: boolean("has_ln").default(false),
+  hasExternalId: boolean("has_external_id").default(false),
+  hasFbp: boolean("has_fbp").default(false),
+  hasFbc: boolean("has_fbc").default(false),
+  hasIp: boolean("has_ip").default(false),
+  hasUserAgent: boolean("has_ua").default(false),
+  hasCity: boolean("has_city").default(false),
+  hasZip: boolean("has_zip").default(false),
+  hasCountry: boolean("has_country").default(false),
+  hasContents: boolean("has_contents").default(false),
+  paramCount: integer("param_count").default(0),
+  success: boolean("success").default(false),
+  errorMessage: text("error_message"),
+  fbResponseId: text("fb_response_id"),
+  orderId: text("order_id"),
+  wooOrderId: text("woo_order_id"),
+  visitorId: text("visitor_id"),
+  isDelayed: boolean("is_delayed").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("fb_event_log_event_name_idx").on(table.eventName),
+  index("fb_event_log_created_idx").on(table.createdAt),
+  index("fb_event_log_order_idx").on(table.orderId),
+  index("fb_event_log_success_idx").on(table.success),
+  index("fb_log_event_created_idx").on(table.eventName, table.createdAt),
+]);
+
+export const insertFbEventLogSchema = createInsertSchema(fbEventLog).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFbEventLog = z.infer<typeof insertFbEventLogSchema>;
+export type FbEventLog = typeof fbEventLog.$inferSelect;
+
+// Pending Conversions: Delayed Purchase event queue
+export const pendingConversions = pgTable("pending_conversions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").references(() => orders.id),
+  wooOrderId: text("woo_order_id").unique(),
+  eventId: text("event_id").notNull(),
+  eventSourceUrl: text("event_source_url").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  city: text("city"),
+  zipCode: text("zip_code"),
+  externalId: text("external_id"),
+  clientIpAddress: text("client_ip_address"),
+  clientUserAgent: text("client_user_agent"),
+  fbc: text("fbc"),
+  fbp: text("fbp"),
+  orderValue: integer("order_value").notNull(),
+  currency: text("currency").default("NOK"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  status: text("status").default("pending"),
+  firedAt: timestamp("fired_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  cancelReason: text("cancel_reason"),
+  fraudScore: integer("fraud_score").default(0),
+  fraudBlocked: boolean("fraud_blocked").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("pending_conv_status_idx").on(table.status),
+  index("pending_conv_woo_idx").on(table.wooOrderId),
+  index("pending_conv_order_idx").on(table.orderId),
+  index("pending_conv_status_created_idx").on(table.status, table.createdAt),
+]);
+
+export const insertPendingConversionSchema = createInsertSchema(pendingConversions).omit({
+  id: true,
+  createdAt: true,
+  firedAt: true,
+  cancelledAt: true,
+});
+
+export type InsertPendingConversion = z.infer<typeof insertPendingConversionSchema>;
+export type PendingConversion = typeof pendingConversions.$inferSelect;
+
+// Fraud Profiles: Known-bad identifiers from historical fraud
+export const fraudProfiles = pgTable("fraud_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone"),
+  email: text("email"),
+  ipAddress: text("ip_address"),
+  addressHash: text("address_hash"),
+  source: text("source").notNull(),
+  wooOrderId: text("woo_order_id"),
+  riskType: text("risk_type").notNull(),
+  severity: text("severity").default("medium"),
+  details: text("details"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+}, (table) => [
+  index("fraud_profiles_phone_idx").on(table.phone),
+  index("fraud_profiles_email_idx").on(table.email),
+  index("fraud_profiles_ip_idx").on(table.ipAddress),
+  index("fraud_profiles_hash_idx").on(table.addressHash),
+  index("fraud_profiles_active_idx").on(table.isActive),
+]);
+
+export const insertFraudProfileSchema = createInsertSchema(fraudProfiles).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFraudProfile = z.infer<typeof insertFraudProfileSchema>;
+export type FraudProfile = typeof fraudProfiles.$inferSelect;
+
+// WooCommerce Sync Log: Track sync operations
+export const wooSyncLog = pgTable("woo_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  syncType: text("sync_type").notNull(),
+  status: text("status").notNull(),
+  recordsProcessed: integer("records_processed").default(0),
+  recordsCreated: integer("records_created").default(0),
+  recordsUpdated: integer("records_updated").default(0),
+  errors: text("errors"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  duration: integer("duration"),
+});
+
+export const insertWooSyncLogSchema = createInsertSchema(wooSyncLog).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertWooSyncLog = z.infer<typeof insertWooSyncLogSchema>;
+export type WooSyncLog = typeof wooSyncLog.$inferSelect;
