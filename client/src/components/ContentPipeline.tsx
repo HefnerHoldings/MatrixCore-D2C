@@ -1348,9 +1348,9 @@ function ProposalDetailDialog({
         <div className="border-t border-stone-200 bg-white px-8 py-3 flex items-center gap-2">
           {nextAction && (
             <Button
-              onClick={() => {
+              onClick={async () => {
                 if ((editorialNote !== (proposal.editorialNotes || "")) || JSON.stringify(selectedGoals) !== (proposal.contentGoals || "[]")) {
-                  saveNotesMutation.mutate();
+                  await saveNotesMutation.mutateAsync();
                 }
                 nextAction.action();
               }}
