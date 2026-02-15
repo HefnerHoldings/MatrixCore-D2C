@@ -20,6 +20,7 @@ import {
   Navigation,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
   Dialog,
   DialogContent,
@@ -370,6 +371,8 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
 export function OrdersTab() {
   const [days, setDays] = useState(30);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const { data: orderStats } = useQuery<OrderStats>({
     queryKey: ["order-stats", days],
@@ -408,7 +411,7 @@ export function OrdersTab() {
           {[7, 30, 90].map((d) => (
             <button
               key={d}
-              onClick={() => setDays(d)}
+              onClick={() => { setDays(d); setCurrentPage(1); }}
               className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
                 days === d
                   ? "bg-[#D4AF37] text-black font-medium"
@@ -589,7 +592,7 @@ export function OrdersTab() {
             </thead>
             <tbody>
               {orders.length > 0 ? (
-                orders.map((order, idx) => (
+                orders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((order, idx) => (
                   <tr
                     key={order.id}
                     className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
@@ -625,6 +628,14 @@ export function OrdersTab() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="px-6 pb-6">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={orders.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setCurrentPage}
+          />
         </div>
       </div>
 

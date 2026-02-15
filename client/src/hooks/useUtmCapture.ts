@@ -37,16 +37,30 @@ function storeUtmData(data: UtmData): void {
 function captureUtmFromUrl(): UtmData {
   const params = new URLSearchParams(window.location.search);
   
+  let utmSource = params.get('utm_source');
+  let utmMedium = params.get('utm_medium');
+  const fbclid = params.get('fbclid');
+  const gclid = params.get('gclid');
+
+  if (fbclid && !utmSource) {
+    utmSource = 'facebook';
+    utmMedium = utmMedium || 'paid';
+  }
+  if (gclid && !utmSource) {
+    utmSource = 'google';
+    utmMedium = utmMedium || 'cpc';
+  }
+
   return {
-    utmSource: params.get('utm_source'),
-    utmMedium: params.get('utm_medium'),
+    utmSource,
+    utmMedium,
     utmCampaign: params.get('utm_campaign'),
     utmTerm: params.get('utm_term'),
     utmContent: params.get('utm_content'),
     referrer: document.referrer || null,
     landingPage: window.location.pathname + window.location.search,
-    gclid: params.get('gclid'),
-    fbclid: params.get('fbclid'),
+    gclid,
+    fbclid,
   };
 }
 

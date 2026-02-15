@@ -3,13 +3,36 @@ import { useLocation } from "wouter";
 import { fbTrackPageView, generateEventId } from "@/lib/fbTracking";
 import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName } from "@/lib/visitor";
 
+function sendDuration(url: string, durationMs: number) {
+  if (durationMs < 1000 || durationMs > 1800000) return;
+  const payload = JSON.stringify({
+    url,
+    duration: Math.round(durationMs / 1000),
+    visitorId: getVisitorId(),
+    sessionId: getSessionId(),
+  });
+  if (navigator.sendBeacon) {
+    navigator.sendBeacon("/api/analytics/duration", new Blob([payload], { type: "application/json" }));
+  } else {
+    fetch("/api/analytics/duration", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload, keepalive: true }).catch(() => {});
+  }
+}
+
 export function usePageTracking() {
   const [location] = useLocation();
   const lastTrackedPath = useRef<string | null>(null);
+  const pageEnteredAt = useRef<number>(Date.now());
 
   useEffect(() => {
     if (location === lastTrackedPath.current) return;
+
+    if (lastTrackedPath.current !== null) {
+      const elapsed = Date.now() - pageEnteredAt.current;
+      sendDuration(lastTrackedPath.current, elapsed);
+    }
+
     lastTrackedPath.current = location;
+    pageEnteredAt.current = Date.now();
 
     const visitorId = getVisitorId();
     const sessionId = getSessionId();
@@ -60,6 +83,16 @@ export function usePageTracking() {
       console.error("FB PageView tracking error:", err);
     });
   }, [location]);
+
+  useEffect(() => {
+    const handleUnload = () => {
+      if (lastTrackedPath.current) {
+        sendDuration(lastTrackedPath.current, Date.now() - pageEnteredAt.current);
+      }
+    };
+    window.addEventListener("beforeunload", handleUnload);
+    return () => window.removeEventListener("beforeunload", handleUnload);
+  }, []);
 }
 
 function mapPageToFunnelStep(path: string): string | null {

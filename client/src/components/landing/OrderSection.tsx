@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
-import { useConversionTracking } from "@/hooks/useAnalytics";
+import { useConversionTracking, useFunnelTracking } from "@/hooks/useAnalytics";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
@@ -28,6 +28,7 @@ export function OrderSection() {
   });
   const { toast } = useToast();
   const { trackConversion } = useConversionTracking();
+  const { trackFunnel } = useFunnelTracking();
   const [, setLocation] = useLocation();
 
   const handlePhoneSubmit = async (e: React.FormEvent) => {
@@ -62,6 +63,8 @@ export function OrderSection() {
     setLoading(false);
     setStep("details");
     trackConversion("order_started");
+    trackFunnel("form_phone_entered", "/bestill");
+    trackFunnel("form_details_shown", "/bestill");
     
     fbTrackInitiateCheckout(228, {
       phone: phoneNumber,
@@ -94,6 +97,7 @@ export function OrderSection() {
     }
     
     setSubmitting(true);
+    trackFunnel("form_submitted", "/bestill");
     
     try {
       const utmData = getUtmData();

@@ -57,6 +57,9 @@ interface FunnelStats {
   landing: number;
   productView: number;
   checkoutStart: number;
+  formPhoneEntered: number;
+  formDetailsShown: number;
+  formSubmitted: number;
   checkoutComplete: number;
   dropOffRates: { step: string; rate: number }[];
 }
@@ -473,8 +476,11 @@ function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
   const steps = [
     { label: "Besøk", value: funnel.landing, icon: Eye, color: "#78716c" },
     { label: "Produktvisning", value: funnel.productView, icon: ShoppingBag, color: "#a8a29e" },
-    { label: "Kassen", value: funnel.checkoutStart, icon: CreditCard, color: "#D4AF37" },
-    { label: "Kjøp", value: funnel.checkoutComplete, icon: Activity, color: "#16a34a" },
+    { label: "Bestillingsside", value: funnel.checkoutStart, icon: CreditCard, color: "#D4AF37" },
+    { label: "Telefon oppgitt", value: funnel.formPhoneEntered ?? 0, icon: Activity, color: "#ca8a04" },
+    { label: "Skjema vist", value: funnel.formDetailsShown ?? 0, icon: Activity, color: "#b45309" },
+    { label: "Skjema sendt", value: funnel.formSubmitted ?? 0, icon: Activity, color: "#ea580c" },
+    { label: "Fullført kjøp", value: funnel.checkoutComplete, icon: Activity, color: "#16a34a" },
   ];
 
   const maxVal = Math.max(funnel.landing, 1);

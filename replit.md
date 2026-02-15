@@ -12,6 +12,15 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-15**: UTM attribution fix: fbclid → facebook/paid and gclid → google/cpc auto-detection in frontend (useUtmCapture.ts) and backend (order create route). Backfilled existing DB orders.
+- **2026-02-15**: Funnel tracking fix: getFunnelStats counts 'purchase' events, optimized with GROUP BY. Added 3 new form events (form_phone_entered, form_details_shown, form_submitted) in OrderSection.tsx.
+- **2026-02-15**: Duration tracking: sendBeacon-based page duration tracking on route change + beforeunload. New /api/analytics/duration endpoint with updatePageViewDuration storage method.
+- **2026-02-15**: Auto newsletter signup: Orders automatically subscribe customer email to newsletter (source: 'ordre'). Handles duplicates and re-subscribes unsubscribed users.
+- **2026-02-15**: Dashboard funnel: Updated FunnelVisual to 7 steps (landing → product → checkout page → phone entered → form shown → form submitted → purchase).
+- **2026-02-15**: Admin pagination: Reusable PaginationControls component (20 items/page) added to OrdersTab, CustomersTab, FraudTab, WooCommerceTab, TrackingTab.
+- **2026-02-15**: TrackingTab improvements: UTM parameter legend, clickable expandable rows with full detail view (all UTM fields, device, conversion status).
+- **2026-02-15**: Customer conversion details: "Konvertering" column in CustomersTab showing green/gray badge with revenue.
+- **2026-02-15**: AI Generator ↔ Keywords: Saved keywords shown as clickable chips grouped by status (lagret/brukt) in AI Generator tab.
 - **2026-02-15**: Security audit: Removed hardcoded passwords from auth.ts/woocommerce.ts, moved to env vars. FB access_token moved from URL param to Authorization header. All dangerouslySetInnerHTML wrapped with DOMPurify sanitizeHtml(). Added 8 security headers (HSTS, CSP, Referrer-Policy, etc). Input validation with clampInt() on all query params (days/limit capped). UUID validation for route params.
 - **2026-02-15**: Database optimization: Added 4 missing indexes (sessions.visitor_id, conversions.created_at, funnel_events.visitor_id/created_at). Added daily data retention cleanup (90 days) for page_views, fb_event_log, touchpoints, sessions. Graceful shutdown for all setInterval timers (SIGTERM/SIGINT).
 - **2026-02-15**: Security hardening: Rate limiting on all 12 public POST endpoints (trackingLimiter 60/min, publicLimiter 30/min), Zod validation schemas for 9 endpoint types with string length limits

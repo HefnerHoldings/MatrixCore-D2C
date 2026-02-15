@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PaginationControls } from "@/components/ui/pagination-controls";
 
 interface HighRiskOrder {
   id: string;
@@ -81,6 +82,9 @@ function formatDate(dateStr: string) {
 export function FraudTab() {
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+  const [highRiskPage, setHighRiskPage] = useState(1);
+  const [profilesPage, setProfilesPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const aiMutation = useMutation({
     mutationFn: () =>
@@ -211,7 +215,7 @@ export function FraudTab() {
               </tr>
             </thead>
             <tbody>
-              {highRiskOrders.map((order) => {
+              {highRiskOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).map((order) => {
                 const scoreColors = getFraudScoreColor(order.fraudScore);
                 const flags = parseFraudFlags(order.fraudFlags);
                 return (
@@ -272,7 +276,7 @@ export function FraudTab() {
                   </tr>
                 );
               })}
-              {highRiskOrders.length === 0 && (
+              {highRiskOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-stone-400">
                     Ingen høyrisiko-ordrer
@@ -282,6 +286,12 @@ export function FraudTab() {
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={highRiskPage}
+          totalItems={highRiskOrders.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setHighRiskPage}
+        />
       </div>
 
       <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-fraud-profiles">
@@ -303,7 +313,7 @@ export function FraudTab() {
               </tr>
             </thead>
             <tbody>
-              {fraudProfiles.map((profile) => {
+              {fraudProfiles.slice((profilesPage - 1) * PAGE_SIZE, profilesPage * PAGE_SIZE).map((profile) => {
                 const sev = severityConfig[profile.severity || "medium"] || severityConfig.medium;
                 const identifier = profile.phone || profile.email || profile.ipAddress || profile.addressHash?.slice(0, 12) || "—";
                 return (
@@ -340,7 +350,7 @@ export function FraudTab() {
                   </tr>
                 );
               })}
-              {fraudProfiles.length === 0 && (
+              {fraudProfiles.slice((profilesPage - 1) * PAGE_SIZE, profilesPage * PAGE_SIZE).length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-stone-400">
                     Ingen aktive svindelprofiler
@@ -350,6 +360,12 @@ export function FraudTab() {
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={profilesPage}
+          totalItems={fraudProfiles.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setProfilesPage}
+        />
       </div>
     </motion.div>
   );

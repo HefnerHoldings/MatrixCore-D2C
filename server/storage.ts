@@ -86,6 +86,7 @@ export interface IStorage {
   updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null }): Promise<void>;
   
   createPageView(pageView: InsertPageView): Promise<PageView>;
+  updatePageViewDuration(url: string, visitorId: string | null, sessionId: string | null, duration: number): Promise<void>;
   getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number }): Promise<PageView[]>;
   
   createConversion(conversion: InsertConversion): Promise<Conversion>;
@@ -625,6 +626,15 @@ export class DatabaseStorage implements IStorage {
     return newPageView;
   }
 
+  async updatePageViewDuration(url: string, visitorId: string | null, sessionId: string | null, duration: number): Promise<void> {
+    const conditions = [eq(pageViews.url, url)];
+    if (visitorId) conditions.push(eq(pageViews.visitorId, visitorId));
+    if (sessionId) conditions.push(eq(pageViews.sessionId, sessionId));
+    await db.update(pageViews)
+      .set({ duration })
+      .where(and(...conditions));
+  }
+
   async getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number }): Promise<PageView[]> {
     let query = db.select().from(pageViews);
     const conditions = [];
@@ -858,35 +868,43 @@ export class DatabaseStorage implements IStorage {
     landing: number;
     productView: number;
     checkoutStart: number;
+    formPhoneEntered: number;
+    formDetailsShown: number;
+    formSubmitted: number;
     checkoutComplete: number;
     dropOffRates: { step: string; rate: number }[];
   }> {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
 
-    const events = await db.select().from(funnelEvents)
-      .where(gte(funnelEvents.createdAt, startDate));
+    const rows = await db.select({
+      step: funnelEvents.step,
+      cnt: count(),
+    }).from(funnelEvents)
+      .where(gte(funnelEvents.createdAt, startDate))
+      .groupBy(funnelEvents.step);
+
+    const c = (step: string) => rows.find(r => r.step === step)?.cnt ?? 0;
 
     const stepCounts = {
-      landing: events.filter(e => e.step === "landing").length,
-      productView: events.filter(e => e.step === "product_view").length,
-      checkoutStart: events.filter(e => e.step === "checkout_start").length,
-      checkoutComplete: events.filter(e => e.step === "checkout_complete").length,
+      landing: c("landing"),
+      productView: c("product_view"),
+      checkoutStart: c("checkout_start"),
+      formPhoneEntered: c("form_phone_entered"),
+      formDetailsShown: c("form_details_shown"),
+      formSubmitted: c("form_submitted"),
+      checkoutComplete: c("checkout_complete") + c("purchase"),
     };
 
+    const dropOff = (from: number, to: number) => from > 0 ? Math.round((1 - to / from) * 100) : 0;
+
     const dropOffRates = [
-      { 
-        step: "Landing → Produkt", 
-        rate: stepCounts.landing > 0 ? Math.round((1 - stepCounts.productView / stepCounts.landing) * 100) : 0 
-      },
-      { 
-        step: "Produkt → Bestilling", 
-        rate: stepCounts.productView > 0 ? Math.round((1 - stepCounts.checkoutStart / stepCounts.productView) * 100) : 0 
-      },
-      { 
-        step: "Bestilling → Fullført", 
-        rate: stepCounts.checkoutStart > 0 ? Math.round((1 - stepCounts.checkoutComplete / stepCounts.checkoutStart) * 100) : 0 
-      },
+      { step: "Landing → Produkt", rate: dropOff(stepCounts.landing, stepCounts.productView) },
+      { step: "Produkt → Bestillingsside", rate: dropOff(stepCounts.productView, stepCounts.checkoutStart) },
+      { step: "Bestillingsside → Telefon", rate: dropOff(stepCounts.checkoutStart, stepCounts.formPhoneEntered) },
+      { step: "Telefon → Skjema vist", rate: dropOff(stepCounts.formPhoneEntered, stepCounts.formDetailsShown) },
+      { step: "Skjema vist → Sendt", rate: dropOff(stepCounts.formDetailsShown, stepCounts.formSubmitted) },
+      { step: "Sendt → Fullført kjøp", rate: dropOff(stepCounts.formSubmitted, stepCounts.checkoutComplete) },
     ];
 
     return { ...stepCounts, dropOffRates };
