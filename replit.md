@@ -12,7 +12,11 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
-- **2026-02-15**: Code optimization pass: sendBeacon for tracking reliability, consolidated visitor.ts with canvas fingerprinting, scroll depth memory leak fix (O(1)), 3 new DB indexes (orders.phone/wooOrderId/visitorId), removed all `as any` casts, PageView eventId deduplication between analytics and FB CAPI, API log trimming (200 char cap), fixed fraud-insights endpoint type errors
+- **2026-02-15**: Security hardening: Rate limiting on all 12 public POST endpoints (trackingLimiter 60/min, publicLimiter 30/min), Zod validation schemas for 9 endpoint types with string length limits
+- **2026-02-15**: Performance: SQL COUNT/GROUP BY for analytics overview (was loading all rows into JS), batched RFM updates (Promise.allSettled in groups of 50)
+- **2026-02-15**: Reliability: Facebook CAPI retry with exponential backoff (3 attempts, 500ms→2s), scheduler overlap prevention (isRunning locks), try/catch on delayed conversion storage, localStorage/sessionStorage safety wrappers for private browsing
+- **2026-02-15**: Type safety: Zero 'as any' casts remaining, zero TypeScript errors, fixed review/video-review schema-to-storage type mapping
+- **2026-02-15**: Code optimization pass: sendBeacon for tracking reliability, consolidated visitor.ts with canvas fingerprinting, scroll depth memory leak fix (O(1)), 3 new DB indexes (orders.phone/wooOrderId/visitorId), PageView eventId deduplication between analytics and FB CAPI, API log trimming (200 char cap), fixed fraud-insights endpoint type errors
 - **2026-02-15**: Built E-Commerce Intelligence Module: fraud engine (weighted scoring 0-100), delayed FB conversions (Purchase fires only on WooCommerce approval), WooCommerce webhook (HMAC-SHA256 verified), customer intelligence (CLV, RFM), enhanced behavioral tracking (scroll depth, CTA clicks, exit intent)
 - **2026-02-15**: Upgraded Facebook CAPI to v22.0 with EMQ event logging, sendAndLogFacebookEvent wrapper, parameter counting
 - **2026-02-15**: Created 7 new database tables: customers, customer_addresses, touchpoints, fb_event_log, pending_conversions, fraud_profiles, woo_sync_log
