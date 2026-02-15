@@ -11,6 +11,7 @@ import {
   Eye,
   Phone,
   Sparkles,
+  Wifi,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PaginationControls } from "@/components/ui/pagination-controls";
@@ -233,6 +234,11 @@ export function FraudTab() {
                     </td>
                     <td className="py-3">
                       <div className="flex flex-wrap gap-1">
+                        {flags.some(f => f.toLowerCase().includes('vpn')) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 rounded-full" data-testid={`badge-vpn-${order.id}`}>
+                            <Wifi size={12} /> VPN
+                          </span>
+                        )}
                         {flags.map((flag, i) => (
                           <span key={i} className="px-1.5 py-0.5 bg-red-50 text-red-600 text-xs rounded" data-testid={`tag-flag-${order.id}-${i}`}>
                             {flag}

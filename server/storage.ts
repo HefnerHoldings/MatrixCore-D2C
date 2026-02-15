@@ -326,6 +326,7 @@ export interface IStorage {
   getVisitorProfileCount(): Promise<number>;
   getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined>;
   getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }>;
+  getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }>;
 
   // Data Retention / Cleanup
   cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
@@ -2233,6 +2234,15 @@ export class DatabaseStorage implements IStorage {
     const blocked = Number(blockedResult?.count || 0);
     const percentage = total > 0 ? Math.round((blocked / total) * 100) : 0;
     return { total, blocked, percentage };
+  }
+
+  async getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }> {
+    const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+    const total = Number(totalResult?.count || 0);
+    const [vpnResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.vpnSuspected, true));
+    const vpnSuspected = Number(vpnResult?.count || 0);
+    const percentage = total > 0 ? Math.round((vpnSuspected / total) * 100) : 0;
+    return { total, vpnSuspected, percentage };
   }
 
   async cleanupOldTrackingData(retentionDays: number = 90): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }> {

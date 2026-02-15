@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Sparkles, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { trackCTA } from "@/hooks/useEnhancedTracking";
 
 const ctaTexts = [
   "Få din glow nå",
@@ -55,7 +56,7 @@ export function StickyCTA() {
           <span className="bg-[#D4AF37] text-black text-[10px] font-bold px-1.5 py-0.5 rounded">-40%</span>
         </div>
         <Button 
-          onClick={scrollToOrderForm}
+          onClick={() => { trackCTA('sticky_cta_bestill'); scrollToOrderForm(); }}
           className="relative overflow-hidden bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] hover:from-[#C9A432] hover:via-[#DAB85C] hover:to-[#C9A432] text-black font-bold px-6 h-12 rounded-full shadow-[0_0_20px_rgba(212,175,55,0.5)] animate-pulse group"
           data-testid="button-sticky-buy"
         >

@@ -8,6 +8,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle } from "lucide-reac
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { useConversionTracking, useFunnelTracking } from "@/hooks/useAnalytics";
+import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
@@ -395,6 +396,7 @@ export function OrderSection() {
 
                             <Button 
                               type="submit"
+                              onClick={() => trackCTA('order_submit')}
                               className="w-full h-14 bg-[#D4AF37] hover:bg-[#C4A030] text-black text-lg font-bold rounded-lg shadow-lg transition-all hover:scale-[1.01] flex justify-between px-8 items-center"
                               disabled={submitting}
                               data-testid="button-submit-order"
