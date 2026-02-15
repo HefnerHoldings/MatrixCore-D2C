@@ -1281,6 +1281,8 @@ export const visitorProfiles = pgTable("visitor_profiles", {
   deviceBrand: text("device_brand"),
   deviceModel: text("device_model"),
   userAgent: text("user_agent"),
+  vpnSuspected: boolean("vpn_suspected").default(false),
+  vpnReason: text("vpn_reason"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

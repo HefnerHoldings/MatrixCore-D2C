@@ -28,6 +28,7 @@ import {
   FileText,
   Zap,
   ExternalLink,
+  Shield,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -931,6 +932,15 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     },
   });
 
+  const { data: adBlockerStats } = useQuery<{ total: number; blocked: number; percentage: number }>({
+    queryKey: ["/api/admin/adblocker-stats"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/adblocker-stats", { credentials: "include" });
+      if (!res.ok) return { total: 0, blocked: 0, percentage: 0 };
+      return res.json();
+    },
+  });
+
   const { data: recommendations = [] } = useQuery<AiRecommendation[]>({
     queryKey: ["ai-recommendations", "dashboard"],
     queryFn: async () => {
@@ -1019,7 +1029,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-kpi-cards">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-kpi-cards">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-revenue">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
@@ -1086,6 +1096,20 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </p>
           <p className="text-[11px] text-stone-500 mt-2">
             {draftCount} utkast &middot; {scheduledCount} planlagt
+          </p>
+        </motion.div>
+
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="bg-white p-5" data-testid="card-kpi-adblocker">
+          <div className="flex items-center justify-between mb-3">
+            <div className="w-8 h-8 bg-red-50 flex items-center justify-center">
+              <Shield size={15} className="text-red-500" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-adblocker">
+            {adBlockerStats?.percentage || 0}<span className="text-sm font-medium text-stone-400">%</span>
+          </p>
+          <p className="text-[11px] text-stone-500 mt-2">
+            {adBlockerStats?.blocked || 0} av {adBlockerStats?.total || 0} besøkere
           </p>
         </motion.div>
       </div>

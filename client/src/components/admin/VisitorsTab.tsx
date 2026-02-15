@@ -39,6 +39,8 @@ interface VisitorProfile {
   longitude: number | null;
   isp: string | null;
   userAgent: string | null;
+  vpnSuspected: boolean | null;
+  vpnReason: string | null;
   visitCount: number | null;
   lastSeenAt: string | null;
   createdAt: string;
@@ -148,6 +150,8 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
           <DetailField label="Tidssone" value={visitor.ipTimezone} />
           <DetailField label="Koordinater" value={visitor.latitude && visitor.longitude ? `${visitor.latitude}, ${visitor.longitude}` : null} />
           <DetailField label="ISP" value={visitor.isp} />
+          <DetailField label="VPN mistenkt" value={visitor.vpnSuspected} />
+          <DetailField label="VPN-årsak" value={visitor.vpnReason} />
         </DetailSection>
 
         <div className="bg-stone-50 rounded-lg p-4">
@@ -233,6 +237,7 @@ export function VisitorsTab() {
                     <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Lokasjon</th>
                     <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Språk</th>
                     <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Tilkobling</th>
+                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">VPN</th>
                     <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Besøk</th>
                     <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Sist sett</th>
                   </tr>
@@ -243,7 +248,7 @@ export function VisitorsTab() {
                     const isExpanded = expandedVisitorId === visitor.visitorId;
                     return (
                       <tr key={visitor.visitorId} className="contents" data-testid={`row-visitor-${visitor.visitorId}`}>
-                        <td colSpan={9} className="p-0">
+                        <td colSpan={10} className="p-0">
                           <table className="w-full">
                             <tbody>
                               <tr
@@ -269,13 +274,20 @@ export function VisitorsTab() {
                                 </td>
                                 <td className="py-3 text-stone-700">{visitor.language || "—"}</td>
                                 <td className="py-3 text-stone-700">{visitor.connectionType || "—"}</td>
+                                <td className="py-3">
+                                  {visitor.vpnSuspected ? (
+                                    <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-amber-100 text-amber-700 rounded" title={visitor.vpnReason || ""}>Mistenkt</span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-green-100 text-green-700 rounded">Nei</span>
+                                  )}
+                                </td>
                                 <td className="py-3 text-right text-stone-700 tabular-nums">{visitor.visitCount ?? "—"}</td>
                                 <td className="py-3 text-right text-stone-500 text-xs">{formatDate(visitor.lastSeenAt)}</td>
                               </tr>
                               <AnimatePresence>
                                 {isExpanded && (
                                   <tr>
-                                    <td colSpan={9} className="p-0">
+                                    <td colSpan={10} className="p-0">
                                       <VisitorDetailPanel visitor={visitor} />
                                     </td>
                                   </tr>
@@ -289,7 +301,7 @@ export function VisitorsTab() {
                   })}
                   {visitors.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-stone-400">
+                      <td colSpan={10} className="py-12 text-center text-stone-400">
                         Ingen besøkerprofiler funnet
                       </td>
                     </tr>

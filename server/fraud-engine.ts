@@ -13,6 +13,7 @@ export interface FraudCheckInput {
   paymentMethod?: string;
   orderValue: number;
   visitorId?: string;
+  vpnSuspected?: boolean;
 }
 
 export interface FraudCheckResult {
@@ -124,6 +125,13 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
     score += pts;
     details['repeated_failures'] = pts;
     flags.push(`${failedOrders.length} feilede ordrer nylig`);
+  }
+
+  if (input.vpnSuspected) {
+    const pts = 15;
+    score += pts;
+    details['vpn_detected'] = pts;
+    flags.push('VPN/proxy mistenkt (tidssone-mismatch)');
   }
 
   score = Math.min(score, 100);

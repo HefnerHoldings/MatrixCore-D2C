@@ -45,6 +45,9 @@ Preferred communication style: Simple, everyday language.
 - **A/B Testing System**: Supports content variants, traffic splitting, and conversion tracking per variant.
 - **Security**: Session-based authentication, environment variable usage for sensitive data, input validation, HMAC signature enforcement for webhooks, rate limiting, and security headers.
 - **Compliance**: Adherence to Norwegian dietary supplement regulations, avoiding medical claims, and using EFSA-approved health claims.
+- **VPN Detection**: Timezone mismatch comparison (browser vs IP) and IP country check. Integrated with fraud engine (+15 points). Displayed in VisitorsTab.
+- **Ad Blocker KPI**: Dashboard shows percentage of visitors using ad blockers. CAPI events fire server-side regardless of ad blocker status.
+- **Visitor Profiling**: 38+ field visitor_profiles table with device, browser, OS, screen, hardware, network, IP geolocation, VPN detection, and ad blocker status.
 
 ## External Dependencies
 
