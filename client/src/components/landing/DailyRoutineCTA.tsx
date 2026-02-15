@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 import { Check, Clock, Droplets, Sun, ArrowRight } from "lucide-react";
+import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { motion } from "framer-motion";
 
 export function DailyRoutineCTA() {
@@ -84,7 +85,7 @@ export function DailyRoutineCTA() {
             </div>
             
             <button 
-              onClick={scrollToOrderForm}
+              onClick={() => { trackCTA('daily_routine_cta'); scrollToOrderForm(); }}
               className="flex items-center gap-2 text-[#1C1C1C] font-medium group cursor-pointer w-fit"
               data-testid="button-routine-cta"
             >

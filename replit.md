@@ -48,6 +48,8 @@ Preferred communication style: Simple, everyday language.
 - **VPN Detection**: Timezone mismatch comparison (browser vs IP) and IP country check. Integrated with fraud engine (+15 points). Displayed in VisitorsTab.
 - **Ad Blocker KPI**: Dashboard shows percentage of visitors using ad blockers. CAPI events fire server-side regardless of ad blocker status.
 - **Visitor Profiling**: 38+ field visitor_profiles table with device, browser, OS, screen, hardware, network, IP geolocation, VPN detection, and ad blocker status.
+- **CTA Click Tracking**: Global trackCTA function wired to 6 landing page components (Hero, StickyCTA, OrderSection, LifestyleCTA, DailyRoutineCTA, ImageCTA). Behavioral data flows via touchpoints.
+- **Dashboard Privacy KPI**: Combined adblocker + VPN stats card showing ad blocker percentage and VPN-suspected visitor count.
 
 ## External Dependencies
 

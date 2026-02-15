@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import lifestyleImage from "@assets/mira_11_kopi_1768377368456.jpg";
 import { Trophy, FlaskConical, ArrowRight, ShieldCheck } from "lucide-react";
+import { trackCTA } from "@/hooks/useEnhancedTracking";
 
 export function LifestyleCTA() {
   return (
@@ -89,7 +90,7 @@ export function LifestyleCTA() {
             </div>
 
             <Button 
-              onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => { trackCTA('lifestyle_cta'); document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' }); }}
               className="h-16 px-10 bg-[#1C1C1C] hover:bg-black hover:shadow-lg text-white text-lg font-bold rounded-full group transition-all hover:scale-105"
             >
               <span>Kom i gang nå</span>

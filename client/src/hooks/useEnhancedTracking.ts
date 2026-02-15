@@ -2,6 +2,12 @@ import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { getVisitorId, getSessionId, getDeviceType } from "@/lib/visitor";
 
+const globalCtaClicks: string[] = [];
+
+export function trackCTA(ctaName: string) {
+  globalCtaClicks.push(ctaName);
+}
+
 interface TouchpointData {
   scrollDepthMax: number;
   scrollDepthAvg: number;
@@ -70,6 +76,10 @@ export function useEnhancedTracking() {
   const flushTouchpoint = useCallback((useBeacon = false) => {
     if (hasSentTouchpoint.current) return;
     hasSentTouchpoint.current = true;
+
+    while (globalCtaClicks.length > 0) {
+      ctaClicks.current.push(globalCtaClicks.shift()!);
+    }
 
     const timeOnPage = Date.now() - pageEntryTime.current;
     const avgScroll = scrollCount.current > 0

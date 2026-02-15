@@ -2540,6 +2540,15 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.get("/api/admin/vpn-stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getVpnStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get VPN stats" });
+    }
+  });
+
   // Pending Conversions
   app.get("/api/admin/conversions/pending", requireAdmin, async (req, res) => {
     try {
