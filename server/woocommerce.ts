@@ -6,9 +6,8 @@ const SUBSCRIPTION_PRODUCT_ID = parseInt(process.env.WOOCOMMERCE_PRODUCT_ID || "
 const NROP_API_KEY = process.env.NROP_API_KEY;
 const NROP_PASSWORD = process.env.NROP_PASSWORD;
 
-// InTouch phone lookup API (Norwegian phone directory)
-const INTOUCH_USERNAME = process.env.INTOUCH_USERNAME || "VITA PURA AS";
-const INTOUCH_PASSWORD = process.env.INTOUCH_PASSWORD || "ngmgfs";
+const INTOUCH_USERNAME = process.env.INTOUCH_USERNAME;
+const INTOUCH_PASSWORD = process.env.INTOUCH_PASSWORD;
 
 interface WooCustomer {
   id: number;
@@ -126,6 +125,10 @@ async function lookupWithInTouch(phone: string): Promise<{
 }> {
   try {
     // Build URL with encoded credentials (HTTPS required)
+    if (!INTOUCH_USERNAME || !INTOUCH_PASSWORD) {
+      console.warn('[InTouch] INTOUCH_USERNAME or INTOUCH_PASSWORD not set');
+      return { found: false, error: 'InTouch credentials not configured' };
+    }
     const url = `https://live.intouch.no/tk/search.php?qry=${phone}&maxpass=1&format=json&username=${encodeURIComponent(INTOUCH_USERNAME)}&password=${encodeURIComponent(INTOUCH_PASSWORD)}`;
     
     const response = await fetch(url);

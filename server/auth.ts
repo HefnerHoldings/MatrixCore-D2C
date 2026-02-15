@@ -44,8 +44,13 @@ export function setupAuth(app: any) {
 }
 
 export async function seedSuperAdmin() {
-  const adminEmail = process.env.ADMIN_USERNAME || "andre@hefnerholdings.com";
-  const adminPassword = process.env.ADMIN_PASSWORD || "royaltan2025";
+  const adminEmail = process.env.ADMIN_USERNAME;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  
+  if (!adminEmail || !adminPassword) {
+    console.warn('[Auth] ADMIN_USERNAME or ADMIN_PASSWORD not set, skipping superadmin seed');
+    return;
+  }
   
   try {
     const existing = await db.select().from(users).where(eq(users.email, adminEmail)).limit(1);

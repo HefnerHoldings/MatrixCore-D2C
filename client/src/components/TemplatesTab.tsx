@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { FileStack, Plus, Edit, Trash2, Copy, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -305,7 +306,7 @@ export function TemplatesTab() {
           </DialogHeader>
           <div
             className="prose prose-stone max-w-none"
-            dangerouslySetInnerHTML={{ __html: previewTemplate?.content || "" }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(previewTemplate?.content || "") }}
           />
         </DialogContent>
       </Dialog>

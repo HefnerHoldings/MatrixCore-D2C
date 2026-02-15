@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { sanitizeHtml } from "@/lib/sanitize";
 import {
   Sparkles,
   Check,
@@ -664,7 +665,7 @@ function ArticlePreview({ content }: { content: string }) {
         {showFull && (
           <div
             className="mt-3 pt-3 border-t border-stone-200 prose prose-sm max-w-none text-stone-700"
-            dangerouslySetInnerHTML={{ __html: parsed.content }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(parsed.content) }}
           />
         )}
       </div>
@@ -1336,7 +1337,7 @@ function ProposalDetailDialog({
                   <div className="px-6 py-5">
                     <div
                       className="prose prose-stone max-w-none prose-sm prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-7 prose-li:text-stone-700"
-                      dangerouslySetInnerHTML={{ __html: article.content }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content) }}
                     />
                   </div>
                 </div>

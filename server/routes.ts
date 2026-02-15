@@ -91,6 +91,18 @@ export async function registerRoutes(
     legacyHeaders: false,
   });
 
+  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function isValidId(id: string): boolean {
+    return UUID_REGEX.test(id) || /^[a-zA-Z0-9_-]{1,100}$/.test(id);
+  }
+
+  function clampInt(value: string | undefined, defaultVal: number, min: number, max: number): number {
+    const parsed = parseInt(value || String(defaultVal));
+    if (isNaN(parsed)) return defaultVal;
+    return Math.max(min, Math.min(max, parsed));
+  }
+
   const pageviewSchema = z.object({
     url: z.string().max(2000),
     title: z.string().max(500).optional(),
@@ -503,7 +515,7 @@ export async function registerRoutes(
       const articles = await storage.getArticles({
         status: status as string | undefined,
         categoryId: categoryId as string | undefined,
-        limit: limit ? parseInt(limit as string) : undefined,
+        limit: limit ? clampInt(limit as string | undefined, 100, 1, 1000) : undefined,
       });
       res.json(articles);
     } catch (error) {
@@ -1040,7 +1052,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   // Automatic scheduled publishing - check every minute
   let isPublishingScheduled = false;
-  setInterval(async () => {
+  const publishTimer = setInterval(async () => {
     if (isPublishingScheduled) return;
     isPublishingScheduled = true;
     try {
@@ -1054,6 +1066,24 @@ Svar KUN med valid JSON, ingen annen tekst.`
       isPublishingScheduled = false;
     }
   }, 60000);
+
+  // Daily data retention cleanup - remove tracking data older than 90 days
+  let isCleanupRunning = false;
+  const cleanupTimer = setInterval(async () => {
+    if (isCleanupRunning) return;
+    isCleanupRunning = true;
+    try {
+      const result = await storage.cleanupOldTrackingData(90);
+      const total = result.pageViews + result.fbEvents + result.touchpoints + result.sessions;
+      if (total > 0) {
+        console.log(`[cleanup] Removed ${total} old records: ${result.pageViews} page views, ${result.fbEvents} FB events, ${result.touchpoints} touchpoints, ${result.sessions} sessions`);
+      }
+    } catch (error) {
+      console.error("[cleanup] Error during data cleanup:", error);
+    } finally {
+      isCleanupRunning = false;
+    }
+  }, 24 * 60 * 60 * 1000); // Run once per day
 
   // WooCommerce Order Integration
   app.post("/api/order/lookup", orderLimiter, async (req, res) => {
@@ -1230,8 +1260,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Orders - Get all (admin only)
   app.get("/api/orders", requireAdmin, async (req, res) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 100;
-      const days = parseInt(req.query.days as string) || 90;
+      const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
+      const days = clampInt(req.query.days as string | undefined, 90, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
       
@@ -1393,7 +1423,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Analytics - Get overview (admin only)
   app.get("/api/analytics/overview", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const overview = await storage.getAnalyticsOverview(days);
       res.json(overview);
     } catch (error) {
@@ -1405,8 +1435,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Analytics - Get page views (admin only)
   app.get("/api/analytics/pageviews", requireAdmin, async (req, res) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 100;
-      const days = parseInt(req.query.days as string) || 30;
+      const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
       
@@ -1421,7 +1451,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Analytics - Get conversions (admin only)
   app.get("/api/analytics/conversions", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
       
@@ -1506,7 +1536,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Funnel Stats (admin only)
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const stats = await storage.getFunnelStats(days);
       res.json(stats);
     } catch (error) {
@@ -1518,7 +1548,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Order Stats (admin only)
   app.get("/api/orders/stats", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const stats = await storage.getOrderStats(days);
       res.json(stats);
     } catch (error) {
@@ -1530,7 +1560,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Daily Trends (admin only)
   app.get("/api/analytics/daily-trends", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -1593,7 +1623,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Pages by Conversion Rate (admin only)
   app.get("/api/analytics/pages-by-conversion", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -1653,7 +1683,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // Sources by Conversion Rate (admin only)
   app.get("/api/analytics/sources-by-conversion", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -1700,7 +1730,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.get("/api/analytics/purchase-journeys", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 90;
+      const days = clampInt(req.query.days as string | undefined, 90, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -1808,7 +1838,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.get("/api/analytics/page-performance", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -1900,7 +1930,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.get("/api/analytics/source-attribution", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 30;
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - days);
 
@@ -2229,7 +2259,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.get("/api/admin/fb/emq", requireAdmin, async (req, res) => {
     try {
-      const days = parseInt(req.query.days as string) || 7;
+      const days = clampInt(req.query.days as string | undefined, 7, 1, 365);
       const stats = await storage.getFbEmqStats(days);
       res.json(stats);
     } catch (error) {
@@ -2251,7 +2281,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   // WooCommerce Sync Log
   app.get("/api/admin/woo/sync-log", requireAdmin, async (req, res) => {
     try {
-      const limit = parseInt(req.query.limit as string) || 50;
+      const limit = clampInt(req.query.limit as string | undefined, 50, 1, 1000);
       const logs = await storage.getWooSyncLogs(limit);
       res.json(logs);
     } catch (error) {
@@ -2925,7 +2955,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
     try {
       const type = req.query.type as string | undefined;
       const search = req.query.search as string | undefined;
-      const limit = req.query.limit ? parseInt(req.query.limit as string) : undefined;
+      const limit = req.query.limit ? clampInt(req.query.limit as string | undefined, 100, 1, 1000) : undefined;
       
       const assets = await storage.getMediaAssets({ type, search, limit });
       res.json(assets);
@@ -3205,7 +3235,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   app.get("/api/schedule-runs", requireAdmin, async (req, res) => {
     try {
       const scheduleId = req.query.scheduleId as string | undefined;
-      const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+      const limit = clampInt(req.query.limit as string | undefined, 50, 1, 1000);
       const runs = await storage.getScheduleRuns(scheduleId, limit);
       res.json(runs);
     } catch (error) {
@@ -3217,7 +3247,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   app.get("/api/redirects", requireAdmin, async (req, res) => {
     try {
       const isActive = req.query.isActive === 'true' ? true : req.query.isActive === 'false' ? false : undefined;
-      const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+      const limit = clampInt(req.query.limit as string | undefined, 100, 1, 1000);
       const redirects = await storage.getRedirects({ isActive, limit });
       res.json(redirects);
     } catch (error) {
@@ -3694,7 +3724,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
   // Get approved reviews for public display
   app.get("/api/reviews", async (req, res) => {
     try {
-      const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+      const limit = clampInt(req.query.limit as string | undefined, 10, 1, 1000);
       const reviews = await storage.getProductReviews({ status: "approved", limit });
       const publicReviews = reviews.map(r => ({
         id: r.id,
@@ -4322,6 +4352,15 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
 
   // Start the scheduler when routes are registered
   startScheduler(1);
+
+  const shutdownTimers = () => {
+    clearInterval(publishTimer);
+    clearInterval(cleanupTimer);
+    console.log('[shutdown] Cleared all interval timers');
+  };
+
+  process.on('SIGTERM', shutdownTimers);
+  process.on('SIGINT', shutdownTimers);
 
   return httpServer;
 }
