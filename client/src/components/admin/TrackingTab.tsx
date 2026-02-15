@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   Activity,
@@ -10,7 +10,9 @@ import {
   BarChart3,
   Zap,
   TrendingUp,
+  Sparkles,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -111,6 +113,19 @@ export function TrackingTab() {
   const [days, setDays] = useState("7");
   const [eventFilter, setEventFilter] = useState("all");
   const [successFilter, setSuccessFilter] = useState("all");
+  const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+
+  const aiMutation = useMutation({
+    mutationFn: () =>
+      fetch("/api/admin/ai/attribution-insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+      }).then((r) => r.json()),
+    onSuccess: (data) => {
+      setAiAnalysis(data.analysis);
+    },
+  });
 
   const { data: emqStats = [] } = useQuery<EmqStat[]>({
     queryKey: ["admin-fb-emq", days],
@@ -172,6 +187,33 @@ export function TrackingTab() {
           );
         })}
       </div>
+
+      <div className="flex flex-wrap gap-3 mb-6">
+        <Button
+          onClick={() => aiMutation.mutateAsync()}
+          disabled={aiMutation.isPending}
+          className="bg-[#D4AF37] hover:bg-[#B8962E] text-black font-medium"
+          data-testid="button-generate-tracking-insights"
+        >
+          <Sparkles size={16} className="mr-2" />
+          {aiMutation.isPending ? "Genererer..." : "Generer sporingsanalyse"}
+        </Button>
+      </div>
+
+      {aiAnalysis && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 rounded-lg p-4 mb-6"
+          data-testid="panel-ai-tracking-insights"
+        >
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles size={18} className="text-[#D4AF37]" />
+            <h3 className="font-medium text-[#D4AF37] text-sm">AI Sporingsanalyse</h3>
+          </div>
+          <div className="text-stone-300 text-sm whitespace-pre-wrap">{aiAnalysis}</div>
+        </motion.div>
+      )}
 
       <div className="bg-white rounded-xl p-6 shadow-sm mb-8" data-testid="panel-emq-score">
         <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">
