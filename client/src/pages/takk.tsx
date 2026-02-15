@@ -118,6 +118,36 @@ export default function TakkPage() {
   const params = new URLSearchParams(window.location.search);
   const orderId = params.get("orderId");
 
+  const orderData = (() => {
+    try {
+      const raw = sessionStorage.getItem("orderData");
+      if (raw) return JSON.parse(raw) as {
+        orderId?: string; firstName?: string; lastName?: string;
+        phone?: string; email?: string; address?: string;
+        zipCode?: string; city?: string; orderDate?: string;
+        originalUtmSource?: string | null; originalUtmMedium?: string | null;
+        originalUtmCampaign?: string | null; originalReferrer?: string | null;
+      };
+    } catch {}
+    return null;
+  })();
+
+  const displayOrderId = orderId || orderData?.orderId || null;
+
+  const buildCrossSellUrl = (baseUrl: string, productId: string) => {
+    const url = new URL(baseUrl);
+    url.searchParams.set("utm_source", "betakaroten.plus");
+    url.searchParams.set("utm_medium", "cross-sell");
+    url.searchParams.set("utm_campaign", "takk-side");
+    url.searchParams.set("utm_content", productId);
+    if (displayOrderId) url.searchParams.set("utm_term", String(displayOrderId));
+    if (orderData?.originalUtmSource) url.searchParams.set("original_source", orderData.originalUtmSource);
+    if (orderData?.originalUtmMedium) url.searchParams.set("original_medium", orderData.originalUtmMedium);
+    if (orderData?.originalUtmCampaign) url.searchParams.set("original_campaign", orderData.originalUtmCampaign);
+    if (orderData?.originalReferrer) url.searchParams.set("original_referrer", orderData.originalReferrer);
+    return url.toString();
+  };
+
   const toggleSection = (section: string) => {
     setExpandedSections((prev) => ({
       ...prev,
@@ -270,35 +300,44 @@ export default function TakkPage() {
             </h2>
             
             <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
-              {crossSellProducts.map((product) => (
-                <motion.div
-                  key={product.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-[#F5F2ED] rounded-xl p-6 text-center"
-                  data-testid={`card-crosssell-${product.id}`}
-                >
-                  <div className="w-40 h-48 mx-auto mb-4 bg-white rounded-lg overflow-hidden p-2">
-                    <img
-                      src={product.image}
-                      alt={product.name}
-                      className="w-full h-full object-contain"
-                      data-testid={`img-crosssell-${product.id}`}
-                    />
-                  </div>
-                  <h3 className="font-serif text-lg text-[#1C1C1C] mb-1">{product.name}</h3>
-                  <p className="text-sm text-stone-600 mb-4">{product.tagline}</p>
-                  <a
-                    href={product.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 text-[#D4AF37] hover:underline text-sm font-medium"
-                    data-testid={`link-crosssell-${product.id}`}
+              {crossSellProducts.map((product) => {
+                const trackedUrl = buildCrossSellUrl(product.link, product.id);
+                return (
+                  <motion.div
+                    key={product.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-[#F5F2ED] rounded-xl p-6 text-center"
+                    data-testid={`card-crosssell-${product.id}`}
                   >
-                    Les mer <ExternalLink size={14} />
-                  </a>
-                </motion.div>
-              ))}
+                    <a
+                      href={trackedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block w-40 h-48 mx-auto mb-4 bg-white rounded-lg overflow-hidden p-2 hover:shadow-md transition-shadow cursor-pointer"
+                      data-testid={`img-link-crosssell-${product.id}`}
+                    >
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        className="w-full h-full object-contain"
+                        data-testid={`img-crosssell-${product.id}`}
+                      />
+                    </a>
+                    <h3 className="font-serif text-lg text-[#1C1C1C] mb-1">{product.name}</h3>
+                    <p className="text-sm text-stone-600 mb-4">{product.tagline}</p>
+                    <a
+                      href={trackedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-[#D4AF37] hover:underline text-sm font-medium"
+                      data-testid={`link-crosssell-${product.id}`}
+                    >
+                      Les mer <ExternalLink size={14} />
+                    </a>
+                  </motion.div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -317,20 +356,50 @@ export default function TakkPage() {
                     <div className="flex justify-between">
                       <span className="text-stone-500">Ordrenummer:</span>
                       <span className="font-mono text-[#1C1C1C]" data-testid="text-order-reference">
-                        #{orderId ? orderId.slice(0, 12).toUpperCase() : "RT50011283MQ"}
+                        #{displayOrderId || "—"}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-stone-500">Bestillingsdato:</span>
-                      <span className="text-[#1C1C1C]">{new Date().toLocaleDateString("nb-NO")} kl. {new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+                      <span className="text-[#1C1C1C]">
+                        {(() => {
+                          const d = orderData?.orderDate ? new Date(orderData.orderDate) : new Date();
+                          return `${d.toLocaleDateString("nb-NO")} kl. ${d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}`;
+                        })()}
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-stone-500">Status:</span>
                       <span className="text-emerald-600 font-medium" data-testid="text-order-status">Mottatt</span>
                     </div>
                     <div className="border-t border-stone-100 pt-3 mt-3">
-                      <p className="text-stone-500 mb-2">Kontaktinformasjon:</p>
-                      <p className="text-[#1C1C1C]">Telefonnummer og e-post oppgitt ved bestilling</p>
+                      <p className="text-stone-500 mb-2">Kunde:</p>
+                      {orderData ? (
+                        <div className="space-y-1">
+                          <p className="text-[#1C1C1C] font-medium" data-testid="text-customer-name">
+                            {orderData.firstName} {orderData.lastName}
+                          </p>
+                          <p className="text-[#1C1C1C]" data-testid="text-customer-phone">
+                            Tlf: {orderData.phone}
+                          </p>
+                          <p className="text-[#1C1C1C]" data-testid="text-customer-email">
+                            {orderData.email}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-stone-400 italic">Kontaktinformasjon ikke tilgjengelig</p>
+                      )}
+                    </div>
+                    <div className="border-t border-stone-100 pt-3 mt-3">
+                      <p className="text-stone-500 mb-2">Leveringsadresse:</p>
+                      {orderData ? (
+                        <div className="space-y-1" data-testid="text-shipping-address">
+                          <p className="text-[#1C1C1C]">{orderData.address}</p>
+                          <p className="text-[#1C1C1C]">{orderData.zipCode} {orderData.city}</p>
+                        </div>
+                      ) : (
+                        <p className="text-stone-400 italic">Adresse ikke tilgjengelig</p>
+                      )}
                     </div>
                     <div className="border-t border-stone-100 pt-3 mt-3">
                       <p className="text-stone-500 mb-2">Betalingsmetode:</p>

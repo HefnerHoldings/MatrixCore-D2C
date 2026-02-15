@@ -128,8 +128,27 @@ export function OrderSection() {
           city: formData.city,
           zipCode: formData.zipCode,
         });
+
+        try {
+          const utmInfo = getUtmData();
+          sessionStorage.setItem("orderData", JSON.stringify({
+            orderId: data.orderId || data.localOrderId,
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            phone: phoneNumber,
+            email: formData.email,
+            address: formData.address,
+            zipCode: formData.zipCode,
+            city: formData.city,
+            orderDate: new Date().toISOString(),
+            originalUtmSource: utmInfo.utmSource || null,
+            originalUtmMedium: utmInfo.utmMedium || null,
+            originalUtmCampaign: utmInfo.utmCampaign || null,
+            originalReferrer: utmInfo.referrer || null,
+          }));
+        } catch {}
         
-        setLocation(`/takk?orderId=${data.orderId}`);
+        setLocation(`/takk?orderId=${data.orderId || data.localOrderId}`);
       } else {
         toast({
           title: "Noe gikk galt",
