@@ -12,6 +12,8 @@ Preferred communication style: Simple, everyday language.
 
 ## Recent Changes
 
+- **2026-02-15**: Security audit: Removed hardcoded passwords from auth.ts/woocommerce.ts, moved to env vars. FB access_token moved from URL param to Authorization header. All dangerouslySetInnerHTML wrapped with DOMPurify sanitizeHtml(). Added 8 security headers (HSTS, CSP, Referrer-Policy, etc). Input validation with clampInt() on all query params (days/limit capped). UUID validation for route params.
+- **2026-02-15**: Database optimization: Added 4 missing indexes (sessions.visitor_id, conversions.created_at, funnel_events.visitor_id/created_at). Added daily data retention cleanup (90 days) for page_views, fb_event_log, touchpoints, sessions. Graceful shutdown for all setInterval timers (SIGTERM/SIGINT).
 - **2026-02-15**: Security hardening: Rate limiting on all 12 public POST endpoints (trackingLimiter 60/min, publicLimiter 30/min), Zod validation schemas for 9 endpoint types with string length limits
 - **2026-02-15**: Performance: SQL COUNT/GROUP BY for analytics overview (was loading all rows into JS), batched RFM updates (Promise.allSettled in groups of 50)
 - **2026-02-15**: Reliability: Facebook CAPI retry with exponential backoff (3 attempts, 500ms→2s), scheduler overlap prevention (isRunning locks), try/catch on delayed conversion storage, localStorage/sessionStorage safety wrappers for private browsing

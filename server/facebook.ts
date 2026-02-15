@@ -161,10 +161,11 @@ export async function sendFacebookEvent(event: FacebookEvent): Promise<{ success
 
   try {
     const result = await withRetry(async () => {
-      const response = await fetch(`${FB_API_URL}?access_token=${FB_ACCESS_TOKEN}`, {
+      const response = await fetch(FB_API_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${FB_ACCESS_TOKEN}`,
         },
         body: JSON.stringify(payload),
       });

@@ -134,7 +134,9 @@ export const sessions = pgTable("sessions", {
   country: text("country"),
   firstSeen: timestamp("first_seen").defaultNow().notNull(),
   lastSeen: timestamp("last_seen").defaultNow().notNull(),
-});
+}, (table) => [
+  index("sessions_visitor_idx").on(table.visitorId),
+]);
 
 export const insertSessionSchema = createInsertSchema(sessions).omit({
   id: true,
@@ -182,7 +184,9 @@ export const conversions = pgTable("conversions", {
   utmCampaign: text("utm_campaign"),
   landingPage: text("landing_page"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("conversions_created_at_idx").on(table.createdAt),
+]);
 
 export const insertConversionSchema = createInsertSchema(conversions).omit({
   id: true,
@@ -397,7 +401,10 @@ export const funnelEvents = pgTable("funnel_events", {
   utmMedium: text("utm_medium"),
   utmCampaign: text("utm_campaign"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("funnel_events_visitor_idx").on(table.visitorId),
+  index("funnel_events_created_at_idx").on(table.createdAt),
+]);
 
 export const insertFunnelEventSchema = createInsertSchema(funnelEvents).omit({
   id: true,

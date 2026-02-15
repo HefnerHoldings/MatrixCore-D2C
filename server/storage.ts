@@ -317,6 +317,9 @@ export interface IStorage {
   getHighRiskOrders(minScore?: number): Promise<Order[]>;
   getOrdersByCustomerId(customerId: string): Promise<Order[]>;
   getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]>;
+
+  // Data Retention / Cleanup
+  cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2172,6 +2175,33 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(orders)
       .where(and(eq(orders.phone, phone), gte(orders.createdAt, since)))
       .orderBy(desc(orders.createdAt));
+  }
+  async cleanupOldTrackingData(retentionDays: number = 90): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }> {
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
+
+    const pvResult = await db.delete(pageViews).where(
+      sql`${pageViews.createdAt} < ${cutoffDate}`
+    ).returning({ id: pageViews.id });
+
+    const fbResult = await db.delete(fbEventLog).where(
+      sql`${fbEventLog.createdAt} < ${cutoffDate}`
+    ).returning({ id: fbEventLog.id });
+
+    const tpResult = await db.delete(touchpoints).where(
+      sql`${touchpoints.createdAt} < ${cutoffDate}`
+    ).returning({ id: touchpoints.id });
+
+    const sessResult = await db.delete(sessions).where(
+      sql`${sessions.firstSeen} < ${cutoffDate}`
+    ).returning({ id: sessions.id });
+
+    return {
+      pageViews: pvResult.length,
+      fbEvents: fbResult.length,
+      touchpoints: tpResult.length,
+      sessions: sessResult.length,
+    };
   }
 }
 

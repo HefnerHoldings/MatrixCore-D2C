@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { 
   LayoutDashboard, 
   FileText, 
@@ -2852,7 +2853,7 @@ export default function AdminDashboard() {
                         <label className="text-xs text-stone-500 uppercase">Innhold (forhåndsvisning)</label>
                         <div 
                           className="prose prose-sm max-w-none mt-2 max-h-64 overflow-y-auto border border-stone-200 rounded-lg p-4"
-                          dangerouslySetInnerHTML={{ __html: generatedArticle.content.slice(0, 1500) + "..." }}
+                          dangerouslySetInnerHTML={{ __html: sanitizeHtml(generatedArticle.content.slice(0, 1500) + "...") }}
                         />
                       </div>
                     </div>
