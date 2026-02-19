@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/admin-utils";
 import { motion } from "framer-motion";
 import {
   RefreshCw,
@@ -87,12 +88,12 @@ export function WooCommerceTab() {
 
   const { data: syncLogs = [] } = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log"],
-    queryFn: () => fetch("/api/admin/woo/sync-log?limit=50").then((r) => r.json()),
+    queryFn: () => apiRequest<WooSyncLog[]>("/api/admin/woo/sync-log?limit=50"),
   });
 
   const { data: allConversions = [] } = useQuery<PendingConversion[]>({
     queryKey: ["admin-conversions-pending"],
-    queryFn: () => fetch("/api/admin/conversions/pending").then((r) => r.json()),
+    queryFn: () => apiRequest<PendingConversion[]>("/api/admin/conversions/pending"),
   });
 
   const filteredConversions = statusFilter === "all"

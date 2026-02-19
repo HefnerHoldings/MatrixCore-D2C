@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/admin-utils";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
@@ -279,11 +280,7 @@ export function TrackingTab() {
 
   const aiMutation = useMutation({
     mutationFn: () =>
-      fetch("/api/admin/ai/attribution-insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-      }).then((r) => r.json()),
+      apiRequest<{ analysis: string }>("/api/admin/ai/attribution-insights", { method: "POST" }),
     onSuccess: (data) => {
       setAiAnalysis(data.analysis);
     },
@@ -291,7 +288,7 @@ export function TrackingTab() {
 
   const { data: emqStats = [] } = useQuery<EmqStat[]>({
     queryKey: ["admin-fb-emq", days],
-    queryFn: () => fetch(`/api/admin/fb/emq?days=${days}`).then((r) => r.json()),
+    queryFn: () => apiRequest<EmqStat[]>(`/api/admin/fb/emq?days=${days}`),
   });
 
   const { data: events = [] } = useQuery<FbEventLog[]>({
@@ -300,7 +297,7 @@ export function TrackingTab() {
       const params = new URLSearchParams({ limit: "100", days });
       if (eventFilter !== "all") params.set("eventName", eventFilter);
       if (successFilter !== "all") params.set("success", successFilter);
-      return fetch(`/api/admin/fb/events?${params}`).then((r) => r.json());
+      return apiRequest<FbEventLog[]>(`/api/admin/fb/events?${params}`);
     },
   });
 
