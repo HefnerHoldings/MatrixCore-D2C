@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/admin-utils";
 import { motion } from "framer-motion";
 import {
   Users,
@@ -151,17 +152,13 @@ function CustomerDetailDialog({
 
   const { data, isLoading } = useQuery<CustomerDetail>({
     queryKey: ["customer-detail", customerId],
-    queryFn: () => fetch(`/api/admin/customers/${customerId}`).then((r) => r.json()),
+    queryFn: () => apiRequest<CustomerDetail>(`/api/admin/customers/${customerId}`),
     enabled: open,
   });
 
   const blockMutation = useMutation({
     mutationFn: (isBlocked: boolean) =>
-      fetch(`/api/admin/customers/${customerId}/block`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isBlocked }),
-      }).then((r) => r.json()),
+      apiRequest(`/api/admin/customers/${customerId}/block`, { method: "PUT", body: JSON.stringify({ isBlocked }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["customer-detail", customerId] });
       queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
@@ -385,20 +382,12 @@ export function CustomersTab() {
 
   const rfmMutation = useMutation({
     mutationFn: () =>
-      fetch("/api/admin/rfm/recompute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-      }).then((r) => r.json()),
+      apiRequest("/api/admin/rfm/recompute", { method: "POST" }),
   });
 
   const aiMutation = useMutation({
     mutationFn: () =>
-      fetch("/api/admin/ai/customer-insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-      }).then((r) => r.json()),
+      apiRequest<{ analysis: string }>("/api/admin/ai/customer-insights", { method: "POST" }),
     onSuccess: (data) => {
       setAiAnalysis(data.analysis);
     },
@@ -406,15 +395,13 @@ export function CustomersTab() {
 
   const { data: stats } = useQuery<CustomerStats>({
     queryKey: ["admin-customers-stats"],
-    queryFn: () => fetch("/api/admin/customers/stats").then((r) => r.json()),
+    queryFn: () => apiRequest<CustomerStats>("/api/admin/customers/stats"),
   });
 
   const { data: customers = [] } = useQuery<Customer[]>({
     queryKey: ["admin-customers", search, rfmFilter],
     queryFn: () =>
-      fetch(
-        `/api/admin/customers?search=${encodeURIComponent(search)}&rfmSegment=${rfmFilter === "all" ? "" : rfmFilter}&limit=100`
-      ).then((r) => r.json()),
+      apiRequest<Customer[]>(`/api/admin/customers?search=${encodeURIComponent(search)}&rfmSegment=${rfmFilter === "all" ? "" : rfmFilter}&limit=100`),
   });
 
   const kpis = [

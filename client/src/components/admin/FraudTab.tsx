@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/admin-utils";
 import { motion } from "framer-motion";
 import {
   ShieldAlert,
@@ -89,11 +90,7 @@ export function FraudTab() {
 
   const aiMutation = useMutation({
     mutationFn: () =>
-      fetch("/api/admin/ai/fraud-insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-      }).then((r) => r.json()),
+      apiRequest<{ analysis: string }>("/api/admin/ai/fraud-insights", { method: "POST" }),
     onSuccess: (data) => {
       setAiAnalysis(data.analysis);
     },
@@ -101,21 +98,17 @@ export function FraudTab() {
 
   const { data: highRiskOrders = [] } = useQuery<HighRiskOrder[]>({
     queryKey: ["admin-fraud-high-risk"],
-    queryFn: () => fetch("/api/admin/fraud/high-risk-orders?minScore=31").then((r) => r.json()),
+    queryFn: () => apiRequest<HighRiskOrder[]>("/api/admin/fraud/high-risk-orders?minScore=31"),
   });
 
   const { data: fraudProfiles = [] } = useQuery<FraudProfile[]>({
     queryKey: ["admin-fraud-profiles"],
-    queryFn: () => fetch("/api/admin/fraud/profiles?isActive=true&limit=100").then((r) => r.json()),
+    queryFn: () => apiRequest<FraudProfile[]>("/api/admin/fraud/profiles?isActive=true&limit=100"),
   });
 
   const reviewMutation = useMutation({
     mutationFn: ({ orderId, action }: { orderId: string; action: "approve" | "reject" }) =>
-      fetch(`/api/admin/fraud/review/${orderId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      }).then((r) => r.json()),
+      apiRequest(`/api/admin/fraud/review/${orderId}`, { method: "POST", body: JSON.stringify({ action }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-fraud-high-risk"] });
     },
@@ -123,7 +116,7 @@ export function FraudTab() {
 
   const deactivateMutation = useMutation({
     mutationFn: (id: string) =>
-      fetch(`/api/admin/fraud/deactivate/${id}`, { method: "POST" }).then((r) => r.json()),
+      apiRequest(`/api/admin/fraud/deactivate/${id}`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-fraud-profiles"] });
     },
