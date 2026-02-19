@@ -120,7 +120,7 @@ export function registerIntelligenceRoutes(app: Express) {
               zipCode: order.zipCode || undefined,
               clientIpAddress: order.ipAddress || undefined,
               clientUserAgent: order.userAgent || undefined,
-              orderValue: order.orderValue || 17900,
+              orderValue: order.orderValue || 22800,
               fraudScore: order.fraudScore || 0,
               fraudBlocked: false,
             });

@@ -41,6 +41,8 @@ export function registerOrderRoutes(app: Express) {
 
       const visitorProfile = visitorId ? await storage.getVisitorProfileByVisitorId(visitorId) : null;
 
+      const ORDER_TOTAL_ORE = 22800;
+
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,
         email: parsed.data.email,
@@ -51,7 +53,7 @@ export function registerOrderRoutes(app: Express) {
         city: parsed.data.city,
         ipAddress: clientIp,
         paymentMethod: paymentMethod || 'card',
-        orderValue: 17900,
+        orderValue: ORDER_TOTAL_ORE,
         visitorId: visitorId || undefined,
         vpnSuspected: visitorProfile?.vpnSuspected || false,
       });
@@ -61,7 +63,7 @@ export function registerOrderRoutes(app: Express) {
         email: parsed.data.email,
         firstName: parsed.data.firstName,
         lastName: parsed.data.lastName,
-        totalRevenue: 17900,
+        totalRevenue: ORDER_TOTAL_ORE,
         firstUtmSource: utmSource || null,
         firstUtmMedium: utmMedium || null,
         firstUtmCampaign: utmCampaign || null,
@@ -109,7 +111,7 @@ export function registerOrderRoutes(app: Express) {
         address: parsed.data.address,
         zipCode: parsed.data.zipCode,
         city: parsed.data.city,
-        orderValue: 17900,
+        orderValue: ORDER_TOTAL_ORE,
         status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,
@@ -146,7 +148,7 @@ export function registerOrderRoutes(app: Express) {
               email: localOrder.email,
               fraudScore: localOrder.fraudScore || 0,
               fraudFlags: localOrder.fraudFlags || null,
-              orderValue: localOrder.orderValue || 17900,
+              orderValue: localOrder.orderValue || ORDER_TOTAL_ORE,
               createdAt: localOrder.createdAt,
             }, adminUser.email);
           }
@@ -211,7 +213,7 @@ export function registerOrderRoutes(app: Express) {
           clientUserAgent: clientUa,
           fbc: fbc || undefined,
           fbp: fbp || undefined,
-          orderValue: 17900,
+          orderValue: ORDER_TOTAL_ORE,
           currency: 'NOK',
           utmSource: utmSource || undefined, utmMedium: utmMedium || undefined, utmCampaign: utmCampaign || undefined, utmTerm: utmTerm || undefined, utmContent: utmContent || undefined,
           fraudScore: fraudResult.score,
