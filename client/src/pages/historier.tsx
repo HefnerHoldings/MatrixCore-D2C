@@ -16,19 +16,11 @@ export default function Historier() {
   const [, setLocation] = useLocation();
   
   const { data: articles = [], isLoading: articlesLoading } = useQuery<Article[]>({
-    queryKey: ["/api/articles", { status: "published" }],
-    queryFn: async () => {
-      const res = await fetch("/api/articles?status=published");
-      return res.json();
-    },
+    queryKey: ["/api/articles?status=published"],
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["/api/categories"],
-    queryFn: async () => {
-      const res = await fetch("/api/categories");
-      return res.json();
-    },
   });
 
   const formatDate = (date: string | Date | null) => {
