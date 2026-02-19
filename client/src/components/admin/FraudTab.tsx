@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { AiMarkdown } from "./AiMarkdown";
 
 interface HighRiskOrder {
   id: string;
@@ -224,12 +225,19 @@ export function FraudTab() {
       </div>
 
       {aiAnalysis && (
-        <div className="border border-amber-200 bg-amber-50/50 p-4 mb-6" data-testid="panel-ai-fraud-insights">
-          <div className="flex items-center gap-2 mb-2">
-            <Sparkles size={15} className="text-amber-600" />
-            <h3 className="text-sm font-medium text-stone-800">AI Svindelanalyse</h3>
+        <div className="border border-amber-200 bg-amber-50/50 mb-6" data-testid="panel-ai-fraud-insights">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-amber-200">
+            <div className="flex items-center gap-2">
+              <Sparkles size={15} className="text-amber-600" />
+              <h3 className="text-sm font-medium text-stone-800">AI Svindelanalyse</h3>
+            </div>
+            <button onClick={() => setAiAnalysis(null)} className="text-stone-400 hover:text-stone-600" data-testid="button-close-ai-fraud">
+              <XCircle size={14} />
+            </button>
           </div>
-          <div className="text-sm text-stone-700 whitespace-pre-wrap leading-relaxed">{aiAnalysis}</div>
+          <div className="px-5 py-4 max-h-[500px] overflow-y-auto">
+            <AiMarkdown content={aiAnalysis} />
+          </div>
         </div>
       )}
 

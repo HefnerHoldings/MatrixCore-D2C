@@ -30,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { AiMarkdown } from "./AiMarkdown";
 import {
   Select,
   SelectContent,
@@ -428,7 +429,9 @@ export function CustomersTab() {
             </div>
             <button onClick={() => setAiAnalysis(null)} className="text-stone-400 hover:text-stone-600"><X size={14} /></button>
           </div>
-          <div className="text-sm text-stone-700 whitespace-pre-wrap leading-relaxed">{aiAnalysis}</div>
+          <div className="max-h-[500px] overflow-y-auto">
+            <AiMarkdown content={aiAnalysis} />
+          </div>
         </div>
       )}
 
