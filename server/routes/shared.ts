@@ -54,6 +54,28 @@ export function clampInt(value: string | undefined, defaultVal: number, min: num
   return Math.max(min, Math.min(max, parsed));
 }
 
+export function parseDateRange(query: { from?: string; to?: string; days?: string }, defaultDays = 30): { startDate: Date; endDate: Date; prevStartDate: Date; prevEndDate: Date } {
+  let startDate: Date;
+  let endDate: Date;
+
+  if (query.from && query.to) {
+    startDate = new Date(query.from);
+    endDate = new Date(query.to);
+    endDate.setHours(23, 59, 59, 999);
+  } else {
+    const days = clampInt(query.days as string | undefined, defaultDays, 1, 365);
+    endDate = new Date();
+    startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+  }
+
+  const periodMs = endDate.getTime() - startDate.getTime();
+  const prevEndDate = new Date(startDate.getTime() - 1);
+  const prevStartDate = new Date(prevEndDate.getTime() - periodMs);
+
+  return { startDate, endDate, prevStartDate, prevEndDate };
+}
+
 export const orderDataSchema = z.object({
   firstName: z.string().min(1, "Fornavn er påkrevd"),
   lastName: z.string().min(1, "Etternavn er påkrevd"),

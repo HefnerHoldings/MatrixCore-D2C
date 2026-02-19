@@ -1340,3 +1340,57 @@ export const insertAbandonedCartSchema = createInsertSchema(abandonedCarts).omit
 
 export type InsertAbandonedCart = z.infer<typeof insertAbandonedCartSchema>;
 export type AbandonedCart = typeof abandonedCarts.$inferSelect;
+
+export const adPlatformConnections = pgTable("ad_platform_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  accountId: text("account_id"),
+  accountName: text("account_name"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: timestamp("token_expires_at"),
+  status: text("status").notNull().default("disconnected"),
+  lastSyncAt: timestamp("last_sync_at"),
+  syncError: text("sync_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdPlatformConnectionSchema = createInsertSchema(adPlatformConnections).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdPlatformConnection = z.infer<typeof insertAdPlatformConnectionSchema>;
+export type AdPlatformConnection = typeof adPlatformConnections.$inferSelect;
+
+export const adSpend = pgTable("ad_spend", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adsetName: text("adset_name"),
+  date: timestamp("date").notNull(),
+  spend: integer("spend").notNull().default(0),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions_count").default(0),
+  reach: integer("reach").default(0),
+  cpm: integer("cpm").default(0),
+  cpc: integer("cpc").default(0),
+  ctr: integer("ctr").default(0),
+  currency: text("currency").default("NOK"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_spend_platform_date_idx").on(table.platform, table.date),
+  index("ad_spend_campaign_idx").on(table.campaignId),
+]);
+
+export const insertAdSpendSchema = createInsertSchema(adSpend).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdSpend = z.infer<typeof insertAdSpendSchema>;
+export type AdSpend = typeof adSpend.$inferSelect;
