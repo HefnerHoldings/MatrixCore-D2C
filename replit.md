@@ -69,7 +69,20 @@ Preferred communication style: Simple, everyday language.
 - **Database**: `drizzle-orm`, `drizzle-zod`
 - **Session Management**: `connect-pg-simple`
 - **Analytics Utilities**: `geoip-lite`, `ua-parser-js`
-- **Security**: `dompurify`
+- **Security**: `dompurify`, `bcryptjs`, `express-rate-limit`
+
+### Security Measures (Deep Audit - Feb 2025)
+- **Authentication**: Session-based admin auth, bcrypt password hashing with timing-safe comparison, session regeneration on login, `__Host-` cookie prefix in production.
+- **CSRF Protection**: Origin-based CSRF middleware for all mutating requests; exempts webhooks and API v1 (Bearer token auth).
+- **Rate Limiting**: Login (5/15min), orders (3/min), tracking (60/min), public endpoints (30/min), API v1 (100/min per key).
+- **Input Validation**: Zod schemas on all public-facing endpoints, abandoned cart schema with email/phone format checks.
+- **Error Handling**: Generic error messages returned to clients (no `error.message` leak), full details logged server-side only.
+- **Upload Security**: Object storage uploads require admin authentication; path traversal prevention on object serving.
+- **Email/SMS Safety**: HTML escaping on all user-supplied data in email templates; SMS body sanitization.
+- **Webhook Security**: HMAC SHA256 signature verification mandatory for WooCommerce webhooks.
+- **Headers**: CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy.
+- **PII Protection**: Logging filter suppresses response bodies for order/cart/newsletter/customer endpoints.
+- **Recovery Tokens**: 64-char hex format validation, rate-limited, no-referrer policy.
 
 ### Replit Integration
 - **Plugins**: `@replit/vite-plugin-runtime-error-modal`, `@replit/vite-plugin-cartographer`, `@replit/vite-plugin-dev-banner`, `vite-plugin-meta-images`.
