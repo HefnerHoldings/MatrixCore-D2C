@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { Monitor, Globe, Cpu, Wifi, MapPin, Fingerprint, ChevronDown, ChevronRight, Eye, Smartphone, Tablet, Shield } from "lucide-react";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { apiRequest } from "@/lib/admin-utils";
 
 interface VisitorProfile {
   id: string;
@@ -176,11 +177,7 @@ export function VisitorsTab() {
     queryKey: ["admin-visitor-profiles", currentPage],
     queryFn: async () => {
       const offset = (currentPage - 1) * PAGE_SIZE;
-      const res = await fetch(`/api/admin/visitor-profiles?limit=${PAGE_SIZE}&offset=${offset}`, {
-        credentials: "include",
-      });
-      if (!res.ok) return { visitors: [], total: 0 };
-      return res.json();
+      return apiRequest<{ visitors: VisitorProfile[]; total: number }>(`/api/admin/visitor-profiles?limit=${PAGE_SIZE}&offset=${offset}`);
     },
   });
 

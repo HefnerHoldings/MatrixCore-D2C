@@ -8,6 +8,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { PageStudio } from "@/pages/admin/PageStudio";
+import { apiRequest } from "@/lib/admin-utils";
 
 interface PageSeo {
   id: string;
@@ -66,9 +67,7 @@ export function PagesTab() {
   const { data: seoData = [] } = useQuery<PageSeo[]>({
     queryKey: ["seo-pages"],
     queryFn: async () => {
-      const res = await fetch("/api/seo");
-      if (!res.ok) return [];
-      return res.json();
+      return apiRequest<PageSeo[]>("/api/seo");
     },
   });
 
