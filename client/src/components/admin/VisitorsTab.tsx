@@ -1,7 +1,23 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { motion, AnimatePresence } from "framer-motion";
-import { Monitor, Globe, Cpu, Wifi, MapPin, Fingerprint, ChevronDown, ChevronRight, Eye, Smartphone, Tablet, Shield } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Monitor,
+  Globe,
+  Cpu,
+  Wifi,
+  MapPin,
+  Fingerprint,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  Smartphone,
+  Tablet,
+  Shield,
+  ShieldAlert,
+  BarChart3,
+  Signal,
+} from "lucide-react";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { apiRequest } from "@/lib/admin-utils";
 
@@ -43,6 +59,8 @@ interface VisitorProfile {
   vpnSuspected: boolean | null;
   vpnReason: string | null;
   visitCount: number | null;
+  deviceBrand: string | null;
+  deviceModel: string | null;
   lastSeenAt: string | null;
   createdAt: string;
 }
@@ -60,31 +78,13 @@ function getDeviceIcon(deviceType: string | null) {
 function formatDate(dateStr: string | null) {
   if (!dateStr) return "—";
   return new Date(dateStr).toLocaleString("nb-NO", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
+    day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit",
   });
 }
 
 function truncateId(id: string) {
   if (id.length <= 12) return id;
   return id.slice(0, 6) + "…" + id.slice(-4);
-}
-
-function DetailSection({ title, icon: Icon, children }: { title: string; icon: any; children: React.ReactNode }) {
-  return (
-    <div className="bg-stone-50 rounded-lg p-4">
-      <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
-        <Icon size={16} className="text-[#D4AF37]" />
-        {title}
-      </h4>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-        {children}
-      </div>
-    </div>
-  );
 }
 
 function DetailField({ label, value }: { label: string; value: string | number | boolean | null | undefined }) {
@@ -95,13 +95,89 @@ function DetailField({ label, value }: { label: string; value: string | number |
 
   return (
     <div>
-      <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">{label}</span>
+      <span className="text-stone-400 text-[10px] uppercase tracking-wider block mb-0.5">{label}</span>
       <span className="text-stone-800 text-xs break-all">{display}</span>
     </div>
   );
 }
 
+function DistributionBar({ items, total }: { items: { label: string; count: number; color: string }[]; total: number }) {
+  return (
+    <div className="space-y-1.5">
+      {items.filter(i => i.count > 0).slice(0, 6).map(item => {
+        const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+        return (
+          <div key={item.label} className="flex items-center gap-2">
+            <span className="text-xs text-stone-600 w-24 truncate" title={item.label}>{item.label}</span>
+            <div className="flex-1 h-2.5 bg-stone-100 overflow-hidden">
+              <div className={`h-full ${item.color}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className="text-[10px] text-stone-500 tabular-nums w-12 text-right">{item.count} ({pct}%)</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
+  const sections = [
+    {
+      title: "Enhet & Skjerm", icon: Monitor,
+      fields: [
+        { label: "Enhetstype", value: visitor.deviceType },
+        { label: "Merke", value: visitor.deviceBrand },
+        { label: "Modell", value: visitor.deviceModel },
+        { label: "Skjerm", value: visitor.screenResolution },
+        { label: "Viewport", value: visitor.viewportSize },
+        { label: "Pikselforhold", value: visitor.pixelRatio },
+        { label: "Fargedybde", value: visitor.colorDepth },
+        { label: "Touch", value: visitor.touchSupport },
+        { label: "GPU", value: visitor.gpu },
+      ],
+    },
+    {
+      title: "Nettleser & System", icon: Globe,
+      fields: [
+        { label: "Nettleser", value: visitor.browserName },
+        { label: "Versjon", value: visitor.browserVersion },
+        { label: "OS", value: visitor.osName },
+        { label: "OS-versjon", value: visitor.osVersion },
+        { label: "Plattform", value: visitor.platform },
+        { label: "Språk", value: visitor.language },
+        { label: "Tidssone", value: visitor.timezone },
+        { label: "Cookies", value: visitor.cookiesEnabled },
+        { label: "DNT", value: visitor.doNotTrack },
+        { label: "Plugins", value: visitor.plugins },
+        { label: "Annonseblokkerer", value: visitor.adBlocker },
+      ],
+    },
+    {
+      title: "Tilkobling & Maskinvare", icon: Cpu,
+      fields: [
+        { label: "Tilkobling", value: visitor.connectionType },
+        { label: "Hastighet", value: visitor.downlink ? `${visitor.downlink} Mbps` : null },
+        { label: "RTT", value: visitor.rtt ? `${visitor.rtt} ms` : null },
+        { label: "CPU-kjerner", value: visitor.cpuCores },
+        { label: "Minne", value: visitor.deviceMemory ? `${visitor.deviceMemory} GB` : null },
+      ],
+    },
+    {
+      title: "IP & Lokasjon", icon: MapPin,
+      fields: [
+        { label: "IP", value: visitor.ipAddress },
+        { label: "By", value: visitor.city },
+        { label: "Region", value: visitor.region },
+        { label: "Land", value: visitor.country },
+        { label: "Tidssone", value: visitor.ipTimezone },
+        { label: "Koordinater", value: visitor.latitude && visitor.longitude ? `${visitor.latitude}, ${visitor.longitude}` : null },
+        { label: "ISP", value: visitor.isp },
+        { label: "VPN mistenkt", value: visitor.vpnSuspected },
+        { label: "VPN-årsak", value: visitor.vpnReason },
+      ],
+    },
+  ];
+
   return (
     <motion.div
       initial={{ opacity: 0, height: 0 }}
@@ -110,60 +186,32 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
       transition={{ duration: 0.2 }}
       className="overflow-hidden"
     >
-      <div className="bg-white border border-stone-200 rounded-lg mx-2 mb-3 p-5 space-y-4" data-testid={`detail-visitor-${visitor.visitorId}`}>
-        <DetailSection title="Enhet & Skjerm" icon={Monitor}>
-          <DetailField label="Enhetstype" value={visitor.deviceType} />
-          <DetailField label="Skjermoppløsning" value={visitor.screenResolution} />
-          <DetailField label="Viewport" value={visitor.viewportSize} />
-          <DetailField label="Pikselforhold" value={visitor.pixelRatio} />
-          <DetailField label="Fargedybde" value={visitor.colorDepth} />
-          <DetailField label="Touch-støtte" value={visitor.touchSupport} />
-          <DetailField label="GPU" value={visitor.gpu} />
-        </DetailSection>
-
-        <DetailSection title="Nettleser & System" icon={Globe}>
-          <DetailField label="Nettleser" value={visitor.browserName} />
-          <DetailField label="Versjon" value={visitor.browserVersion} />
-          <DetailField label="OS" value={visitor.osName} />
-          <DetailField label="OS-versjon" value={visitor.osVersion} />
-          <DetailField label="Plattform" value={visitor.platform} />
-          <DetailField label="Språk" value={visitor.language} />
-          <DetailField label="Tidssone" value={visitor.timezone} />
-          <DetailField label="Cookies" value={visitor.cookiesEnabled} />
-          <DetailField label="DNT" value={visitor.doNotTrack} />
-          <DetailField label="Plugins" value={visitor.plugins} />
-          <DetailField label="Annonseblokkerer" value={visitor.adBlocker} />
-        </DetailSection>
-
-        <DetailSection title="Tilkobling & Maskinvare" icon={Cpu}>
-          <DetailField label="Tilkoblingstype" value={visitor.connectionType} />
-          <DetailField label="Nedlastingshastighet" value={visitor.downlink ? `${visitor.downlink} Mbps` : null} />
-          <DetailField label="RTT" value={visitor.rtt ? `${visitor.rtt} ms` : null} />
-          <DetailField label="CPU-kjerner" value={visitor.cpuCores} />
-          <DetailField label="Enhetsminne" value={visitor.deviceMemory ? `${visitor.deviceMemory} GB` : null} />
-        </DetailSection>
-
-        <DetailSection title="IP & Lokasjon" icon={MapPin}>
-          <DetailField label="IP-adresse" value={visitor.ipAddress} />
-          <DetailField label="By" value={visitor.city} />
-          <DetailField label="Region" value={visitor.region} />
-          <DetailField label="Land" value={visitor.country} />
-          <DetailField label="Tidssone" value={visitor.ipTimezone} />
-          <DetailField label="Koordinater" value={visitor.latitude && visitor.longitude ? `${visitor.latitude}, ${visitor.longitude}` : null} />
-          <DetailField label="ISP" value={visitor.isp} />
-          <DetailField label="VPN mistenkt" value={visitor.vpnSuspected} />
-          <DetailField label="VPN-årsak" value={visitor.vpnReason} />
-        </DetailSection>
-
-        <div className="bg-stone-50 rounded-lg p-4">
-          <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
-            <Shield size={16} className="text-[#D4AF37]" />
-            Brukeragent
-          </h4>
-          <p className="text-xs text-stone-600 font-mono break-all bg-white rounded p-2 border border-stone-200">
-            {visitor.userAgent || "—"}
-          </p>
+      <div className="px-5 pb-4 pl-9 border-t border-stone-100">
+        <div className="grid lg:grid-cols-2 gap-4 pt-3">
+          {sections.map(section => {
+            const Icon = section.icon;
+            return (
+              <div key={section.title} className="border border-stone-200 p-3">
+                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2 flex items-center gap-1">
+                  <Icon size={10} /> {section.title}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {section.fields.map(f => (
+                    <DetailField key={f.label} label={f.label} value={f.value} />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
+        {visitor.userAgent && (
+          <div className="border border-stone-200 p-3 mt-3">
+            <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+              <Shield size={10} /> Brukeragent
+            </p>
+            <p className="text-[10px] text-stone-600 font-mono break-all bg-stone-50 p-2">{visitor.userAgent}</p>
+          </div>
+        )}
       </div>
     </motion.div>
   );
@@ -172,6 +220,7 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
 export function VisitorsTab() {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedVisitorId, setExpandedVisitorId] = useState<string | null>(null);
+  const [showDistributions, setShowDistributions] = useState(true);
 
   const { data, isLoading } = useQuery<{ visitors: VisitorProfile[]; total: number }>({
     queryKey: ["admin-visitor-profiles", currentPage],
@@ -181,141 +230,221 @@ export function VisitorsTab() {
     },
   });
 
+  const { data: adBlockerStats } = useQuery<{ total: number; withAdBlocker: number; percentage: number }>({
+    queryKey: ["admin-adblocker-stats"],
+    queryFn: () => apiRequest("/api/admin/adblocker-stats"),
+  });
+
+  const { data: vpnStats } = useQuery<{ total: number; vpnSuspected: number; percentage: number }>({
+    queryKey: ["admin-vpn-stats"],
+    queryFn: () => apiRequest("/api/admin/vpn-stats"),
+  });
+
   const visitors = data?.visitors ?? [];
   const total = data?.total ?? 0;
 
-  return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-visitors-tab">
-      <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2">Besøkerprofiler</h2>
-      <p className="text-stone-500 mb-8 text-sm">Detaljert fingeravtrykk og enhetsdata for alle besøkende</p>
+  const distributions = useMemo(() => {
+    const deviceCounts: Record<string, number> = {};
+    const browserCounts: Record<string, number> = {};
+    const osCounts: Record<string, number> = {};
+    const countryCounts: Record<string, number> = {};
+    const connectionCounts: Record<string, number> = {};
+    let mobileCount = 0, desktopCount = 0, tabletCount = 0;
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        {[
-          { label: "Totalt besøkende", value: total, icon: Fingerprint, color: "text-[#D4AF37]" },
-          { label: "Mobil", value: visitors.filter(v => v.deviceType?.toLowerCase().includes("mobile")).length, icon: Smartphone, color: "text-blue-500" },
-          { label: "Desktop", value: visitors.filter(v => !v.deviceType?.toLowerCase().includes("mobile") && !v.deviceType?.toLowerCase().includes("tablet")).length, icon: Monitor, color: "text-green-500" },
-          { label: "Tablet", value: visitors.filter(v => v.deviceType?.toLowerCase().includes("tablet")).length, icon: Tablet, color: "text-orange-500" },
-        ].map((kpi, idx) => {
-          const Icon = kpi.icon;
-          return (
-            <motion.div
-              key={kpi.label}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.05 }}
-              className="bg-white rounded-xl p-5 shadow-sm"
-              data-testid={`card-kpi-${kpi.label.toLowerCase().replace(/\s/g, "-")}`}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-stone-500 text-sm">{kpi.label}</span>
-                <Icon size={18} className={kpi.color} />
-              </div>
-              <p className="text-2xl font-bold text-[#1C1C1C]">{kpi.value.toLocaleString("nb-NO")}</p>
-            </motion.div>
-          );
-        })}
+    visitors.forEach(v => {
+      const dt = v.deviceType?.toLowerCase() || "";
+      if (dt.includes("mobile")) mobileCount++;
+      else if (dt.includes("tablet")) tabletCount++;
+      else desktopCount++;
+
+      const device = v.deviceType || "Ukjent";
+      deviceCounts[device] = (deviceCounts[device] || 0) + 1;
+
+      const browser = v.browserName || "Ukjent";
+      browserCounts[browser] = (browserCounts[browser] || 0) + 1;
+
+      const os = v.osName || "Ukjent";
+      osCounts[os] = (osCounts[os] || 0) + 1;
+
+      const country = v.country || "Ukjent";
+      countryCounts[country] = (countryCounts[country] || 0) + 1;
+
+      const conn = v.connectionType || "Ukjent";
+      connectionCounts[conn] = (connectionCounts[conn] || 0) + 1;
+    });
+
+    const sortEntries = (counts: Record<string, number>) =>
+      Object.entries(counts).sort(([, a], [, b]) => b - a).map(([label, count]) => ({ label, count, color: "bg-stone-400" }));
+
+    return {
+      mobileCount, desktopCount, tabletCount,
+      browsers: sortEntries(browserCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
+      os: sortEntries(osCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
+      countries: sortEntries(countryCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
+      connections: sortEntries(connectionCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
+    };
+  }, [visitors]);
+
+  return (
+    <div data-testid="panel-visitors-tab">
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold text-stone-900">Besøkerprofiler</h2>
+        <p className="text-stone-500 text-sm mt-1">38+ datapunkter per besøkende – fingeravtrykk, enhetsdata og nettverksinformasjon</p>
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-visitors-table">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="visitor-kpis">
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Fingerprint size={10} /> Totalt</div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{total.toLocaleString("nb-NO")}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Smartphone size={10} /> Mobil</div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.mobileCount}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Monitor size={10} /> Desktop</div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.desktopCount}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Tablet size={10} /> Tablet</div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.tabletCount}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><ShieldAlert size={10} /> Annonseblokkerer</div>
+          <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-amber-600" : "text-stone-900"}`}>
+            {adBlockerStats?.percentage ?? 0}%
+          </p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Wifi size={10} /> VPN mistenkt</div>
+          <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-amber-600" : "text-stone-900"}`}>
+            {vpnStats?.vpnSuspected ?? 0}
+          </p>
+        </div>
+      </div>
+
+      <div className="border border-stone-200 bg-white mb-6">
+        <button
+          className="w-full flex items-center justify-between px-5 py-3 border-b border-stone-200 hover:bg-stone-50 transition-colors"
+          onClick={() => setShowDistributions(!showDistributions)}
+          data-testid="button-toggle-distributions"
+        >
+          <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+            <BarChart3 size={15} className="text-stone-500" />
+            Enhets- og nettleserfordeling
+          </h3>
+          {showDistributions ? <ChevronUp size={15} className="text-stone-400" /> : <ChevronDown size={15} className="text-stone-400" />}
+        </button>
+
+        {showDistributions && (
+          <div className="p-5 grid lg:grid-cols-4 gap-5">
+            <div>
+              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Nettlesere</p>
+              <DistributionBar items={distributions.browsers} total={visitors.length} />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Operativsystem</p>
+              <DistributionBar items={distributions.os} total={visitors.length} />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Land</p>
+              <DistributionBar items={distributions.countries} total={visitors.length} />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Tilkobling</p>
+              <DistributionBar items={distributions.connections} total={visitors.length} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="border border-stone-200 bg-white" data-testid="panel-visitors-table">
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
-            <div className="animate-spin w-6 h-6 border-2 border-[#D4AF37] border-t-transparent rounded-full" />
+            <div className="animate-spin w-6 h-6 border-2 border-stone-400 border-t-transparent rounded-full" />
           </div>
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-stone-200">
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Besøker-ID</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Enhet</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">OS</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Nettleser</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Lokasjon</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Språk</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Tilkobling</th>
-                    <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">VPN</th>
-                    <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Besøk</th>
-                    <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Sist sett</th>
+                  <tr className="border-b border-stone-200 bg-stone-50">
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Besøker-ID</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Enhet</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">OS</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Nettleser</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Lokasjon</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Tilkobling</th>
+                    <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Privatliv</th>
+                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Besøk</th>
+                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Sist sett</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-stone-100">
                   {visitors.map((visitor) => {
                     const DeviceIcon = getDeviceIcon(visitor.deviceType);
                     const isExpanded = expandedVisitorId === visitor.visitorId;
                     return (
                       <tr key={visitor.visitorId} className="contents" data-testid={`row-visitor-${visitor.visitorId}`}>
-                        <td colSpan={10} className="p-0">
-                          <table className="w-full">
-                            <tbody>
-                              <tr
-                                className="border-b border-stone-50 hover:bg-stone-50 transition-colors cursor-pointer"
-                                onClick={() => setExpandedVisitorId(isExpanded ? null : visitor.visitorId)}
-                              >
-                                <td className="py-3 font-mono text-xs text-stone-700">
-                                  <div className="flex items-center gap-1.5">
-                                    {isExpanded ? <ChevronDown size={14} className="text-stone-400" /> : <ChevronRight size={14} className="text-stone-400" />}
-                                    {truncateId(visitor.visitorId)}
-                                  </div>
-                                </td>
-                                <td className="py-3">
-                                  <div className="flex items-center gap-1.5">
-                                    <DeviceIcon size={14} className="text-stone-400" />
-                                    <span className="text-stone-700">{visitor.deviceType || "—"}</span>
-                                  </div>
-                                </td>
-                                <td className="py-3 text-stone-700">{visitor.osName || "—"}</td>
-                                <td className="py-3 text-stone-700">{visitor.browserName || "—"}</td>
-                                <td className="py-3 text-stone-700">
-                                  {[visitor.city, visitor.country].filter(Boolean).join(", ") || "—"}
-                                </td>
-                                <td className="py-3 text-stone-700">{visitor.language || "—"}</td>
-                                <td className="py-3 text-stone-700">{visitor.connectionType || "—"}</td>
-                                <td className="py-3">
-                                  {visitor.vpnSuspected ? (
-                                    <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-amber-100 text-amber-700 rounded" title={visitor.vpnReason || ""}>Mistenkt</span>
-                                  ) : (
-                                    <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-green-100 text-green-700 rounded">Nei</span>
-                                  )}
-                                </td>
-                                <td className="py-3 text-right text-stone-700 tabular-nums">{visitor.visitCount ?? "—"}</td>
-                                <td className="py-3 text-right text-stone-500 text-xs">{formatDate(visitor.lastSeenAt)}</td>
-                              </tr>
-                              <AnimatePresence>
-                                {isExpanded && (
-                                  <tr>
-                                    <td colSpan={10} className="p-0">
-                                      <VisitorDetailPanel visitor={visitor} />
-                                    </td>
-                                  </tr>
-                                )}
-                              </AnimatePresence>
-                            </tbody>
-                          </table>
+                        <td colSpan={9} className="p-0">
+                          <div
+                            className={`flex items-center cursor-pointer hover:bg-stone-50 transition-colors ${isExpanded ? "bg-stone-50" : ""}`}
+                            onClick={() => setExpandedVisitorId(isExpanded ? null : visitor.visitorId)}
+                            data-testid={`button-expand-visitor-${visitor.visitorId}`}
+                          >
+                            <div className="py-2.5 px-4 font-mono text-xs text-stone-700 flex items-center gap-1">
+                              {isExpanded ? <ChevronDown size={12} className="text-stone-400" /> : <Eye size={12} className="text-stone-400" />}
+                              {truncateId(visitor.visitorId)}
+                            </div>
+                            <div className="py-2.5 px-4 flex items-center gap-1.5">
+                              <DeviceIcon size={13} className="text-stone-400" />
+                              <span className="text-stone-700 text-xs">{visitor.deviceType || "—"}</span>
+                            </div>
+                            <div className="py-2.5 px-4 text-stone-700 text-xs">{visitor.osName || "—"}</div>
+                            <div className="py-2.5 px-4 text-stone-700 text-xs">{visitor.browserName || "—"}</div>
+                            <div className="py-2.5 px-4 text-stone-700 text-xs">
+                              {[visitor.city, visitor.country].filter(Boolean).join(", ") || "—"}
+                            </div>
+                            <div className="py-2.5 px-4 text-stone-700 text-xs flex items-center gap-1">
+                              {visitor.connectionType ? (
+                                <><Signal size={10} className="text-stone-400" /> {visitor.connectionType}</>
+                              ) : "—"}
+                            </div>
+                            <div className="py-2.5 px-4 text-center flex items-center gap-1.5 justify-center">
+                              {visitor.vpnSuspected && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-700" title={visitor.vpnReason || ""}>VPN</span>
+                              )}
+                              {visitor.adBlocker && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-100 text-red-600">AdBlock</span>
+                              )}
+                              {!visitor.vpnSuspected && !visitor.adBlocker && (
+                                <span className="text-[10px] text-stone-300">—</span>
+                              )}
+                            </div>
+                            <div className="py-2.5 px-4 text-right text-stone-700 tabular-nums text-xs">{visitor.visitCount ?? "—"}</div>
+                            <div className="py-2.5 px-4 text-right text-stone-500 text-[11px]">{formatDate(visitor.lastSeenAt)}</div>
+                          </div>
+                          <AnimatePresence>
+                            {isExpanded && <VisitorDetailPanel visitor={visitor} />}
+                          </AnimatePresence>
                         </td>
                       </tr>
                     );
                   })}
                   {visitors.length === 0 && (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-stone-400">
-                        Ingen besøkerprofiler funnet
-                      </td>
+                      <td colSpan={9} className="py-12 text-center text-stone-400">Ingen besøkerprofiler funnet</td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
-
-            <PaginationControls
-              currentPage={currentPage}
-              totalItems={total}
-              pageSize={PAGE_SIZE}
-              onPageChange={setCurrentPage}
-            />
+            <div className="border-t border-stone-200 px-5 py-2">
+              <PaginationControls currentPage={currentPage} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} />
+            </div>
           </>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }
