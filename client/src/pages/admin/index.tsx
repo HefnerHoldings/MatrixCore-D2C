@@ -31,7 +31,8 @@ import {
   Key,
   Webhook,
   Star,
-  FlaskConical
+  FlaskConical,
+  Megaphone
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link, useLocation } from "wouter";
@@ -53,6 +54,7 @@ import { FraudTab } from "@/components/admin/FraudTab";
 import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
 import { TrackingTab } from "@/components/admin/TrackingTab";
 import { VisitorsTab } from "@/components/admin/VisitorsTab";
+import { MarketingTab } from "@/components/admin/MarketingTab";
 import { SchedulesTab } from "@/components/admin/SchedulesTab";
 import { RedirectsTab } from "@/components/admin/RedirectsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
@@ -91,7 +93,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing";
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
@@ -226,6 +228,7 @@ export default function AdminDashboard() {
         { id: "fraud", label: "Svindel", icon: AlertTriangle, badge: "fraud" },
         { id: "woocommerce", label: "WooCommerce", icon: Webhook },
         { id: "tracking", label: "UTM & Sporing", icon: Target },
+        { id: "marketing", label: "Markedsføring", icon: Megaphone },
       ]
     },
     {
@@ -615,6 +618,7 @@ export default function AdminDashboard() {
           {activeTab === "woocommerce" && <WooCommerceTab />}
           {activeTab === "tracking" && <TrackingTab />}
           {activeTab === "visitors" && <VisitorsTab />}
+          {activeTab === "marketing" && <MarketingTab />}
 
           {activeTab === "media" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

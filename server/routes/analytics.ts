@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { clampInt } from "./shared";
+import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
 import { pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
 import { eq, gte, and, sql, desc, count } from "drizzle-orm";
@@ -16,6 +16,88 @@ export function registerAnalyticsRoutes(app: Express) {
     } catch (error) {
       console.error("Funnel stats error:", error);
       res.status(500).json({ error: "Could not get funnel stats" });
+    }
+  });
+
+  app.get("/api/analytics/comparison", requireAdmin, async (req, res) => {
+    try {
+      const { startDate, endDate, prevStartDate, prevEndDate } = parseDateRange(
+        req.query as { from?: string; to?: string; days?: string }
+      );
+
+      async function getPeriodStats(periodStart: Date, periodEnd: Date) {
+        const [revenueResult, ordersResult, visitorsResult, pageViewsResult, conversionsResult] = await Promise.all([
+          db
+            .select({
+              total: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+              completedCount: count(),
+            })
+            .from(orders)
+            .where(and(
+              gte(orders.createdAt, periodStart),
+              sql`${orders.createdAt} <= ${periodEnd}`,
+              sql`${orders.status} = 'completed'`
+            )),
+          db
+            .select({ count: count() })
+            .from(orders)
+            .where(and(
+              gte(orders.createdAt, periodStart),
+              sql`${orders.createdAt} <= ${periodEnd}`
+            )),
+          db
+            .select({
+              count: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
+            })
+            .from(pageViews)
+            .where(and(
+              gte(pageViews.createdAt, periodStart),
+              sql`${pageViews.createdAt} <= ${periodEnd}`
+            )),
+          db
+            .select({ count: count() })
+            .from(pageViews)
+            .where(and(
+              gte(pageViews.createdAt, periodStart),
+              sql`${pageViews.createdAt} <= ${periodEnd}`
+            )),
+          db
+            .select({ count: count() })
+            .from(conversions)
+            .where(and(
+              gte(conversions.createdAt, periodStart),
+              sql`${conversions.createdAt} <= ${periodEnd}`
+            )),
+        ]);
+
+        const revenue = Number(revenueResult[0]?.total ?? 0);
+        const completedOrders = Number(revenueResult[0]?.completedCount ?? 0);
+        const ordersCount = Number(ordersResult[0]?.count ?? 0);
+        const visitors = Number(visitorsResult[0]?.count ?? 0);
+        const pvCount = Number(pageViewsResult[0]?.count ?? 0);
+        const convsCount = Number(conversionsResult[0]?.count ?? 0);
+        const conversionRate = visitors > 0 ? Math.round((convsCount / visitors) * 10000) / 100 : 0;
+        const avgOrderValue = completedOrders > 0 ? Math.round(revenue / completedOrders) : 0;
+
+        return {
+          revenue,
+          orders: ordersCount,
+          visitors,
+          pageViews: pvCount,
+          conversionRate,
+          avgOrderValue,
+        };
+      }
+
+      const [current, previous] = await Promise.all([
+        getPeriodStats(startDate, endDate),
+        getPeriodStats(prevStartDate, prevEndDate),
+      ]);
+
+      res.json({ current, previous });
+    } catch (error) {
+      console.error("Comparison stats error:", error);
+      res.status(500).json({ error: "Could not get comparison stats" });
     }
   });
 

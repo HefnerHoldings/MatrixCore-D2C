@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { format, subDays } from "date-fns";
+import { nb } from "date-fns/locale";
 import {
   Sparkles,
   X,
   RefreshCw,
   ArrowUpRight,
+  ArrowDownRight,
   Activity,
   ShoppingBag,
   BarChart3,
@@ -23,8 +26,11 @@ import {
   ShieldAlert,
   Wifi,
   Download,
+  CalendarIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   fmt,
@@ -100,47 +106,121 @@ interface AiRecommendation {
   impact: string;
 }
 
+interface ComparisonStats {
+  current: {
+    revenue: number;
+    orders: number;
+    visitors: number;
+    pageViews: number;
+    conversionRate: number;
+    avgOrderValue: number;
+  };
+  previous: {
+    revenue: number;
+    orders: number;
+    visitors: number;
+    pageViews: number;
+    conversionRate: number;
+    avgOrderValue: number;
+  };
+}
+
+function pctChange(current: number, previous: number): number | null {
+  if (previous === 0) return current > 0 ? 100 : null;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+function ChangeIndicator({ current, previous, invert = false }: { current: number; previous: number; invert?: boolean }) {
+  const change = pctChange(current, previous);
+  if (change === null) return null;
+  const positive = invert ? change < 0 : change > 0;
+  const neutral = change === 0;
+  return (
+    <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
+      neutral ? "text-stone-400" : positive ? "text-emerald-600" : "text-red-500"
+    }`} data-testid="indicator-change">
+      {!neutral && (change > 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />)}
+      {change > 0 ? "+" : ""}{change}%
+    </span>
+  );
+}
+
 interface DashboardTabProps {
   onNavigate?: (tab: string) => void;
 }
 
 export function DashboardTab({ onNavigate }: DashboardTabProps) {
   const [days, setDays] = useState(7);
+  const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const queryClient = useQueryClient();
 
+  const queryParams = useMemo(() => {
+    if (dateRange.from && dateRange.to) {
+      return `from=${format(dateRange.from, "yyyy-MM-dd")}&to=${format(dateRange.to, "yyyy-MM-dd")}`;
+    }
+    return `days=${days}`;
+  }, [days, dateRange]);
+
+  const periodLabel = useMemo(() => {
+    if (dateRange.from && dateRange.to) {
+      return `${format(dateRange.from, "d. MMM", { locale: nb })} – ${format(dateRange.to, "d. MMM yyyy", { locale: nb })}`;
+    }
+    return `Siste ${days} dager`;
+  }, [days, dateRange]);
+
+  const handlePreset = (d: number) => {
+    setDays(d);
+    setDateRange({});
+  };
+
+  const handleDateSelect = (range: { from?: Date; to?: Date } | undefined) => {
+    if (range?.from && range?.to) {
+      setDateRange(range);
+      setCalendarOpen(false);
+    } else if (range?.from) {
+      setDateRange({ from: range.from });
+    }
+  };
+
   const { data: overview, isLoading } = useQuery<AnalyticsOverview>({
-    queryKey: ["dashboard-overview", days],
-    queryFn: () => apiRequest<AnalyticsOverview>(`/api/analytics/overview?days=${days}`),
+    queryKey: ["dashboard-overview", queryParams],
+    queryFn: () => apiRequest<AnalyticsOverview>(`/api/analytics/overview?${queryParams}`),
   });
 
   const { data: orderStats } = useQuery<OrderStats>({
-    queryKey: ["dashboard-orders", days],
-    queryFn: () => apiRequest<OrderStats>(`/api/orders/stats?days=${days}`),
+    queryKey: ["dashboard-orders", queryParams],
+    queryFn: () => apiRequest<OrderStats>(`/api/orders/stats?${queryParams}`),
+  });
+
+  const { data: comparison } = useQuery<ComparisonStats>({
+    queryKey: ["dashboard-comparison", queryParams],
+    queryFn: () => apiRequest<ComparisonStats>(`/api/analytics/comparison?${queryParams}`),
   });
 
   const { data: dailyTrends } = useQuery<DailyTrend[]>({
-    queryKey: ["daily-trends", days],
-    queryFn: () => apiRequest<DailyTrend[]>(`/api/analytics/daily-trends?days=${days}`),
+    queryKey: ["daily-trends", queryParams],
+    queryFn: () => apiRequest<DailyTrend[]>(`/api/analytics/daily-trends?${queryParams}`),
   });
 
   const { data: funnelStats } = useQuery<FunnelStats>({
-    queryKey: ["dashboard-funnel", days],
-    queryFn: () => apiRequest<FunnelStats>(`/api/analytics/funnel?days=${days}`),
+    queryKey: ["dashboard-funnel", queryParams],
+    queryFn: () => apiRequest<FunnelStats>(`/api/analytics/funnel?${queryParams}`),
   });
 
   const { data: sourceAttribution } = useQuery<SourceAttribution>({
-    queryKey: ["source-attribution", days],
-    queryFn: () => apiRequest<SourceAttribution>(`/api/analytics/source-attribution?days=${days}`),
+    queryKey: ["source-attribution", queryParams],
+    queryFn: () => apiRequest<SourceAttribution>(`/api/analytics/source-attribution?${queryParams}`),
   });
 
   const { data: pagePerformance } = useQuery<PagePerformance>({
-    queryKey: ["page-performance", days],
-    queryFn: () => apiRequest<PagePerformance>(`/api/analytics/page-performance?days=${days}`),
+    queryKey: ["page-performance", queryParams],
+    queryFn: () => apiRequest<PagePerformance>(`/api/analytics/page-performance?${queryParams}`),
   });
 
   const { data: purchaseJourneys } = useQuery<PurchaseJourneys>({
-    queryKey: ["purchase-journeys", days],
-    queryFn: () => apiRequest<PurchaseJourneys>(`/api/analytics/purchase-journeys?days=${days}`),
+    queryKey: ["purchase-journeys", queryParams],
+    queryFn: () => apiRequest<PurchaseJourneys>(`/api/analytics/purchase-journeys?${queryParams}`),
   });
 
   const { data: articles } = useQuery<ArticleSummary[]>({
@@ -224,7 +304,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       <div className="flex items-center justify-between pb-6" data-testid="panel-period-selector">
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Oversikt</h2>
-          <p className="text-xs text-stone-400 mt-0.5">Siste {days} dager</p>
+          <p className="text-xs text-stone-400 mt-0.5">{periodLabel}</p>
         </div>
         <div className="flex items-center gap-2">
           <DropdownMenu>
@@ -236,22 +316,41 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem data-testid="button-export-orders" onClick={() => {
-                window.open(`/api/admin/export/orders-csv?days=${days}`, '_blank');
+                window.open(`/api/admin/export/orders-csv?${queryParams}`, '_blank');
               }}>
                 Ordrer (CSV)
               </DropdownMenuItem>
               <DropdownMenuItem data-testid="button-export-analytics" onClick={() => {
-                window.open(`/api/admin/export/analytics-csv?days=${days}`, '_blank');
+                window.open(`/api/admin/export/analytics-csv?${queryParams}`, '_blank');
               }}>
                 Analyse (CSV)
               </DropdownMenuItem>
               <DropdownMenuItem data-testid="button-export-report" onClick={() => {
-                window.open(`/api/admin/export/dashboard-pdf?days=${days}`, '_blank');
+                window.open(`/api/admin/export/dashboard-pdf?${queryParams}`, '_blank');
               }}>
                 Rapport (HTML/PDF)
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" className={`text-xs ${dateRange.from ? "text-stone-900" : "text-stone-500"}`} data-testid="button-date-picker">
+                <CalendarIcon className="w-3.5 h-3.5 mr-1.5" />
+                {dateRange.from && dateRange.to
+                  ? `${format(dateRange.from, "d. MMM", { locale: nb })} – ${format(dateRange.to, "d. MMM", { locale: nb })}`
+                  : "Velg periode"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="end">
+              <Calendar
+                mode="range"
+                selected={dateRange.from ? { from: dateRange.from, to: dateRange.to } : undefined}
+                onSelect={handleDateSelect}
+                numberOfMonths={2}
+                disabled={{ after: new Date() }}
+              />
+            </PopoverContent>
+          </Popover>
           <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
             {[
               { value: 7, label: "7d" },
@@ -260,9 +359,9 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             ].map((opt) => (
               <button
                 key={opt.value}
-                onClick={() => setDays(opt.value)}
+                onClick={() => handlePreset(opt.value)}
                 className={`px-3.5 py-1.5 text-xs font-medium transition-all ${
-                  days === opt.value
+                  !dateRange.from && days === opt.value
                     ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
                     : "text-stone-500 hover:text-stone-700"
                 }`}
@@ -284,9 +383,12 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             </div>
             <Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />
           </div>
-          <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-revenue">
-            {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-400">kr</span>
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-revenue">
+              {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-400">kr</span>
+            </p>
+            {comparison && <ChangeIndicator current={comparison.current.revenue} previous={comparison.previous.revenue} />}
+          </div>
           <p className="text-[11px] text-stone-500 mt-2">
             {orderStats?.completedOrders || 0} ordre &middot; snitt {formatCurrency(orderStats?.averageOrderValue || 0)}
           </p>
@@ -299,9 +401,12 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             </div>
             <Sparkline data={sessionTrend} color="#78716c" height={28} width={64} />
           </div>
-          <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-visitors">
-            {fmt(overview?.uniqueVisitors || 0)}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-visitors">
+              {fmt(overview?.uniqueVisitors || 0)}
+            </p>
+            {comparison && <ChangeIndicator current={comparison.current.visitors} previous={comparison.previous.visitors} />}
+          </div>
           <p className="text-[11px] text-stone-500 mt-2">
             {fmt(overview?.totalPageViews || 0)} sidevisninger
             {pagePerformance?.siteMetrics && (
@@ -317,9 +422,12 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             </div>
             <Sparkline data={convTrend} color="#16a34a" height={28} width={64} />
           </div>
-          <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-conversions">
-            {overview?.conversionRate || 0}<span className="text-sm font-medium text-stone-400">%</span>
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-conversions">
+              {overview?.conversionRate || 0}<span className="text-sm font-medium text-stone-400">%</span>
+            </p>
+            {comparison && <ChangeIndicator current={comparison.current.conversionRate} previous={comparison.previous.conversionRate} />}
+          </div>
           <p className="text-[11px] text-stone-500 mt-2">
             {fmt(overview?.totalConversions || 0)} totalt
             {pagePerformance?.siteMetrics && (
