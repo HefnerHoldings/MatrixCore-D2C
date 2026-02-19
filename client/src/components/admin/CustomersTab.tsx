@@ -387,7 +387,7 @@ export function CustomersTab() {
             onClick={() => rfmMutation.mutateAsync()}
             disabled={rfmMutation.isPending}
             variant="outline"
-            className="rounded-none border-stone-200"
+            className="rounded-none border-stone-300 text-stone-900 bg-white hover:bg-stone-100"
             data-testid="button-recompute-rfm"
           >
             <RefreshCw size={16} className={`mr-2 ${rfmMutation.isPending ? "animate-spin" : ""}`} />
