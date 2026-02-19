@@ -335,6 +335,10 @@ export interface FullArticleGeneration {
   faqSchema: { question: string; answer: string }[];
   internalLinks: { slug: string; anchor: string }[];
   externalLinks: { url: string; anchor: string }[];
+  shortAnswer: string;
+  definitions: { term: string; definition: string }[];
+  howToSteps: { name: string; text: string }[] | null;
+  citations: { title: string; url: string; publisher: string }[];
 }
 
 export async function generateFullArticleFromOutline(
@@ -395,6 +399,10 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
 - Følg EFSA-regler for helsepåstander
 - Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
+- Lag en 'shortAnswer' — en kort faktaboks-oppsummering (2-3 setninger) som besvarer hovedspørsmålet direkte. Denne brukes for AI-utdrag og featured snippets.
+- Inkluder 'definitions' — nøkkeldefinisjoner av viktige begreper i artikkelen (3-5 definisjoner)
+- Hvis artikkelen er en guide/veiledning, inkluder 'howToSteps' med steg-for-steg instruksjoner. Sett null hvis ikke relevant.
+- Inkluder 'citations' — kildehenvisninger med tittel, URL og utgiver for vitenskapelige studier og autoritetskilder
 
 Returner kun JSON (ingen markdown):
 {
@@ -407,7 +415,11 @@ Returner kun JSON (ingen markdown):
   "keywords": "kommaseparerte søkeord",
   "faqSchema": [{"question": "...", "answer": "..."}],
   "internalLinks": [{"slug": "/slug", "anchor": "tekst"}],
-  "externalLinks": [{"url": "https://...", "anchor": "tekst"}]
+  "externalLinks": [{"url": "https://...", "anchor": "tekst"}],
+  "shortAnswer": "Kort faktabasert svar på hovedspørsmålet (2-3 setninger)",
+  "definitions": [{"term": "Begrep", "definition": "Klar definisjon av begrepet"}],
+  "howToSteps": [{"name": "Steg 1", "text": "Beskrivelse"}],
+  "citations": [{"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver"}]
 }`;
 
   const message = await anthropic.messages.create({

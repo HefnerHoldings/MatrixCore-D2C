@@ -507,6 +507,56 @@ export function registerReviewsPipelineRoutes(app: Express) {
         } catch {}
       }
 
+      if (generated.howToSteps && generated.howToSteps.length > 0) {
+        try {
+          await storage.createStructuredData({
+            pageType: "article",
+            pagePath: `/${generated.slug}`,
+            schemaType: "HowTo",
+            jsonLd: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "HowTo",
+              name: generated.title,
+              description: generated.metaDescription,
+              step: generated.howToSteps.map((s: any, i: number) => ({
+                "@type": "HowToStep",
+                position: i + 1,
+                name: s.name,
+                text: s.text
+              }))
+            }),
+            isActive: true,
+          });
+        } catch {}
+      }
+
+      try {
+        await storage.createStructuredData({
+          pageType: "article",
+          pagePath: `/${generated.slug}`,
+          schemaType: "Article",
+          jsonLd: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Article",
+            headline: generated.metaTitle || generated.title,
+            description: generated.metaDescription,
+            keywords: generated.keywords,
+            author: { "@type": "Organization", name: "Royal Tan" },
+            publisher: { "@type": "Organization", name: "Royal Tan", url: "https://betakaroten.plus" },
+            ...(generated.shortAnswer && { abstract: generated.shortAnswer }),
+            ...(generated.citations && generated.citations.length > 0 && {
+              citation: generated.citations.map((c: any) => ({
+                "@type": "CreativeWork",
+                name: c.title,
+                url: c.url,
+                publisher: { "@type": "Organization", name: c.publisher }
+              }))
+            })
+          }),
+          isActive: true,
+        });
+      } catch {}
+
       await storage.updateContentProposal(req.params.id, {
         status: "published",
         articleId: newArticle.id,

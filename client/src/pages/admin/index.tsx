@@ -53,12 +53,10 @@ import { FraudTab } from "@/components/admin/FraudTab";
 import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
 import { TrackingTab } from "@/components/admin/TrackingTab";
 import { VisitorsTab } from "@/components/admin/VisitorsTab";
-import { KeywordsTab } from "@/components/admin/KeywordsTab";
 import { SchedulesTab } from "@/components/admin/SchedulesTab";
 import { RedirectsTab } from "@/components/admin/RedirectsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { CategoriesTab } from "@/components/admin/CategoriesTab";
-import { AIGenerateTab } from "@/components/admin/AIGenerateTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -93,7 +91,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "generate" | "keywords" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors";
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
@@ -233,9 +231,7 @@ export default function AdminDashboard() {
     {
       label: "Produksjon",
       items: [
-        { id: "pipeline", label: "Innholdspipeline", icon: Zap },
-        { id: "generate", label: "AI Generator", icon: Sparkles },
-        { id: "keywords", label: "Søkeord", icon: Search },
+        { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
       ]
     },
     {
@@ -404,13 +400,13 @@ export default function AdminDashboard() {
                     Ny artikkel
                   </Button>
                   <Button 
-                    onClick={() => setActiveTab("generate")}
+                    onClick={() => setActiveTab("pipeline")}
                     variant="outline"
                     className="flex items-center gap-2 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium px-4 py-2"
                     data-testid="button-ai-generate"
                   >
                     <Sparkles size={18} />
-                    AI Generator
+                    Innholdsproduksjon
                   </Button>
                 </div>
               </div>
@@ -607,8 +603,6 @@ export default function AdminDashboard() {
             </motion.div>
           )}
 
-          {activeTab === "generate" && <AIGenerateTab />}
-          {activeTab === "keywords" && <KeywordsTab />}
 
           {activeTab === "analytics" && (
             <DashboardTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />
