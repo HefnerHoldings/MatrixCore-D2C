@@ -1,0 +1,601 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { requireAdmin, requireSuperAdmin } from "../auth";
+import { publicLimiter, unsubscribeSchema } from "./shared";
+import { insertNewsletterSubscriberSchema } from "@shared/schema";
+import { db } from "../db";
+import { users } from "@shared/schema";
+import { eq } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+import { generateApiKey } from "../api-v1";
+import { z } from "zod";
+
+export function registerAdminRoutes(app: Express) {
+  // User management (superadmin only)
+  app.get("/api/admin/users", requireAdmin, async (req, res) => {
+    try {
+      const allUsers = await db.select({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+        lastLoginAt: users.lastLoginAt,
+        createdAt: users.createdAt,
+      }).from(users).orderBy(users.createdAt);
+      res.json(allUsers);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente brukere" });
+    }
+  });
+
+  app.post("/api/admin/users", requireSuperAdmin, async (req, res) => {
+    try {
+      const { email, password, displayName, role } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ error: "E-post og passord er påkrevd" });
+      }
+      if (role === "superadmin") {
+        return res.status(403).json({ error: "Kan ikke opprette superadmin" });
+      }
+      const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      if (existing.length > 0) {
+        return res.status(409).json({ error: "E-postadressen er allerede i bruk" });
+      }
+      const hashedPassword = await bcrypt.hash(password, 12);
+      const [newUser] = await db.insert(users).values({
+        username: email,
+        email,
+        password: hashedPassword,
+        role: role || "admin",
+        displayName: displayName || email.split("@")[0],
+        active: true,
+      }).returning({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+        createdAt: users.createdAt,
+      });
+      res.json(newUser);
+    } catch (error) {
+      console.error("Create user error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette bruker" });
+    }
+  });
+
+  app.put("/api/admin/users/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { displayName, role, active, password } = req.body;
+      const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Bruker ikke funnet" });
+      }
+      if (targetUser.role === "superadmin" && req.session.userId !== targetUser.id) {
+        return res.status(403).json({ error: "Kan ikke redigere annen superadmin" });
+      }
+      const updates: Record<string, any> = {};
+      if (displayName !== undefined) updates.displayName = displayName;
+      if (role !== undefined && role !== "superadmin") updates.role = role;
+      if (active !== undefined) updates.active = active;
+      if (password) updates.password = await bcrypt.hash(password, 12);
+
+      const [updated] = await db.update(users).set(updates).where(eq(users.id, id)).returning({
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        displayName: users.displayName,
+        active: users.active,
+      });
+      res.json(updated);
+    } catch (error) {
+      console.error("Update user error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere bruker" });
+    }
+  });
+
+  app.delete("/api/admin/users/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Bruker ikke funnet" });
+      }
+      if (targetUser.role === "superadmin") {
+        return res.status(403).json({ error: "Kan ikke slette superadmin" });
+      }
+      await db.delete(users).where(eq(users.id, id));
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette bruker" });
+    }
+  });
+
+  app.put("/api/admin/users/:id/password", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { currentPassword, newPassword } = req.body;
+      if (req.session.userId !== id && req.session.role !== "superadmin") {
+        return res.status(403).json({ error: "Du kan kun endre ditt eget passord" });
+      }
+      if (!newPassword || newPassword.length < 6) {
+        return res.status(400).json({ error: "Passord må være minst 6 tegn" });
+      }
+      if (req.session.userId === id) {
+        const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+        if (!user) return res.status(404).json({ error: "Bruker ikke funnet" });
+        if (currentPassword) {
+          const valid = await bcrypt.compare(currentPassword, user.password);
+          if (!valid) return res.status(401).json({ error: "Nåværende passord er feil" });
+        }
+      }
+      const hashedPassword = await bcrypt.hash(newPassword, 12);
+      await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke endre passord" });
+    }
+  });
+
+  // SEO settings
+  app.get("/api/seo", requireAdmin, async (req, res) => {
+    try {
+      const allSeo = await storage.getAllPageSeo();
+      res.json(allSeo);
+    } catch (error) {
+      console.error("SEO fetch error:", error);
+      res.status(500).json({ error: "Could not get SEO data" });
+    }
+  });
+
+  app.post("/api/seo", requireAdmin, async (req, res) => {
+    try {
+      const seo = await storage.upsertPageSeo(req.body);
+      res.json(seo);
+    } catch (error) {
+      console.error("SEO upsert error:", error);
+      res.status(500).json({ error: "Could not save SEO data" });
+    }
+  });
+
+  app.get("/api/page-content/:path", async (req, res) => {
+    try {
+      const pagePath = "/" + req.params.path;
+      const seo = await storage.getPageSeo(pagePath);
+      if (!seo) {
+        return res.json({ content: null, title: null });
+      }
+      res.json({ content: seo.content, title: seo.title });
+    } catch (error) {
+      res.status(500).json({ error: "Could not get page content" });
+    }
+  });
+
+  app.get("/api/page-content", async (req, res) => {
+    try {
+      const pagePath = "/";
+      const seo = await storage.getPageSeo(pagePath);
+      if (!seo) {
+        return res.json({ content: null, title: null });
+      }
+      res.json({ content: seo.content, title: seo.title });
+    } catch (error) {
+      res.status(500).json({ error: "Could not get page content" });
+    }
+  });
+
+  // Newsletter
+  app.get("/api/newsletter/subscribers", requireAdmin, async (_req, res) => {
+    try {
+      const subscribers = await storage.getNewsletterSubscribers({ limit: 500 });
+      res.json(subscribers);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente abonnenter" });
+    }
+  });
+
+  app.get("/api/newsletter/stats", requireAdmin, async (_req, res) => {
+    try {
+      const stats = await storage.getNewsletterStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  const newsletterSubscribeSchema = z.object({
+    email: z.string().email("Ugyldig e-postadresse"),
+    firstName: z.string().optional().nullable(),
+    lastName: z.string().optional().nullable(),
+    phone: z.string().optional().nullable(),
+    gender: z.enum(["male", "female", "other", "prefer_not_to_say"]).optional().nullable(),
+    ageGroup: z.enum(["18-24", "25-34", "35-44", "45-54", "55-64", "65+"]).optional().nullable(),
+    interests: z.array(z.string()).optional(),
+    source: z.string().optional().nullable(),
+    utmSource: z.string().optional().nullable(),
+    utmMedium: z.string().optional().nullable(),
+    utmCampaign: z.string().optional().nullable(),
+    consentGiven: z.literal(true, { errorMap: () => ({ message: "Du må godta vilkårene" }) }),
+    consentText: z.string().min(1, "Samtykketekst er påkrevd"),
+  });
+
+  app.post("/api/newsletter/subscribe", publicLimiter, async (req, res) => {
+    try {
+      const parseResult = newsletterSubscribeSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        const errorMessage = parseResult.error.errors[0]?.message || "Ugyldig data";
+        return res.status(400).json({ error: errorMessage });
+      }
+      
+      const { 
+        email, 
+        firstName, 
+        lastName, 
+        phone, 
+        gender, 
+        ageGroup, 
+        interests, 
+        source,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        consentText
+      } = parseResult.data;
+      
+      const existing = await storage.getNewsletterSubscriberByEmail(email);
+      if (existing) {
+        if (existing.status === 'unsubscribed') {
+          const updated = await storage.updateNewsletterSubscriber(existing.id, {
+            status: 'active',
+            firstName: firstName || existing.firstName,
+            lastName: lastName || existing.lastName,
+            phone: phone || existing.phone,
+            gender: gender || existing.gender,
+            ageGroup: ageGroup || existing.ageGroup,
+            interests: interests ? JSON.stringify(interests) : existing.interests,
+            consentGiven: true,
+            consentText,
+            consentTimestamp: new Date(),
+          });
+          return res.json({ success: true, subscriber: updated, resubscribed: true });
+        }
+        return res.json({ success: true, subscriber: existing, alreadySubscribed: true });
+      }
+      
+      const subscriber = await storage.createNewsletterSubscriber({
+        email,
+        firstName: firstName || null,
+        lastName: lastName || null,
+        phone: phone || null,
+        gender: gender || null,
+        ageGroup: ageGroup || null,
+        interests: interests ? JSON.stringify(interests) : null,
+        source: source || 'footer',
+        utmSource: utmSource || null,
+        utmMedium: utmMedium || null,
+        utmCampaign: utmCampaign || null,
+        consentGiven: true,
+        consentText,
+        consentTimestamp: new Date(),
+        status: 'active',
+      });
+      res.json({ success: true, subscriber });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke registrere abonnement" });
+    }
+  });
+
+  app.post("/api/newsletter/unsubscribe", publicLimiter, async (req, res) => {
+    try {
+      const parsed = unsubscribeSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig e-postadresse" });
+      const { email } = parsed.data;
+      
+      const existing = await storage.getNewsletterSubscriberByEmail(email);
+      if (!existing) {
+        return res.status(404).json({ error: "Abonnent ikke funnet" });
+      }
+      
+      await storage.updateNewsletterSubscriber(existing.id, {
+        status: 'unsubscribed',
+      });
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke avslutte abonnement" });
+    }
+  });
+
+  app.delete("/api/newsletter/subscribers/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteNewsletterSubscriber(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette abonnent" });
+    }
+  });
+
+  app.get("/api/newsletter/export", requireAdmin, async (_req, res) => {
+    try {
+      const subscribers = await storage.getNewsletterSubscribers({ status: 'active' });
+      const csv = [
+        'email,first_name,last_name,phone,gender,age_group,interests,source,created_at',
+        ...subscribers.map(s => 
+          `${s.email},${s.firstName || ''},${s.lastName || ''},${s.phone || ''},${s.gender || ''},${s.ageGroup || ''},${s.interests || ''},${s.source || ''},${s.createdAt.toISOString()}`
+        )
+      ].join('\n');
+      
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename=newsletter-subscribers.csv');
+      res.send(csv);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke eksportere abonnenter" });
+    }
+  });
+
+  // Article Templates
+  app.get("/api/templates", requireAdmin, async (_req, res) => {
+    try {
+      const templates = await storage.getArticleTemplates();
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente maler" });
+    }
+  });
+
+  app.get("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente mal" });
+    }
+  });
+
+  app.post("/api/templates", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.createArticleTemplate(req.body);
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette mal" });
+    }
+  });
+
+  app.put("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.updateArticleTemplate(req.params.id, req.body);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere mal" });
+    }
+  });
+
+  app.delete("/api/templates/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteArticleTemplate(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette mal" });
+    }
+  });
+
+  app.post("/api/templates/:id/use", requireAdmin, async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      await storage.incrementTemplateUsage(req.params.id);
+      res.json({ content: template.content });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke bruke mal" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: API KEYS MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const keys = await storage.getApiKeys();
+      const safeKeys = keys.map(k => ({
+        id: k.id,
+        name: k.name,
+        keyPrefix: k.keyPrefix,
+        permissions: k.permissions,
+        rateLimit: k.rateLimit,
+        isActive: k.isActive,
+        lastUsedAt: k.lastUsedAt,
+        expiresAt: k.expiresAt,
+        createdAt: k.createdAt,
+      }));
+      res.json(safeKeys);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente API-nøkler" });
+    }
+  });
+
+  app.post("/api/admin/api-keys", requireAdmin, async (req, res) => {
+    try {
+      const { key, prefix, hash } = generateApiKey();
+      const apiKeyRecord = await storage.createApiKey({
+        name: req.body.name,
+        keyHash: hash,
+        keyPrefix: prefix,
+        permissions: req.body.permissions || ['*'],
+        rateLimit: req.body.rateLimit || 1000,
+        isActive: true,
+        expiresAt: req.body.expiresAt || null,
+      });
+      res.status(201).json({ 
+        ...apiKeyRecord,
+        key,
+        message: 'Lagre denne API-nøkkelen - den vises ikke igjen'
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette API-nøkkel" });
+    }
+  });
+
+  app.put("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+    try {
+      const apiKeyRecord = await storage.updateApiKey(req.params.id, {
+        name: req.body.name,
+        permissions: req.body.permissions,
+        rateLimit: req.body.rateLimit,
+        isActive: req.body.isActive,
+        expiresAt: req.body.expiresAt,
+      });
+      if (!apiKeyRecord) {
+        return res.status(404).json({ error: "API-nøkkel ikke funnet" });
+      }
+      res.json(apiKeyRecord);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere API-nøkkel" });
+    }
+  });
+
+  app.delete("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteApiKey(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette API-nøkkel" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: WEBHOOKS MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/webhooks", requireAdmin, async (req, res) => {
+    try {
+      const webhooks = await storage.getWebhooks();
+      const safeWebhooks = webhooks.map(w => ({
+        ...w,
+        secret: '••••••••',
+      }));
+      res.json(safeWebhooks);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente webhooks" });
+    }
+  });
+
+  app.post("/api/admin/webhooks", requireAdmin, async (req, res) => {
+    try {
+      const { randomBytes } = await import('crypto');
+      const secret = randomBytes(32).toString('hex');
+      const webhook = await storage.createWebhook({ ...req.body, secret });
+      res.status(201).json(webhook);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette webhook" });
+    }
+  });
+
+  app.put("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+    try {
+      const { secret, ...rest } = req.body;
+      const webhook = await storage.updateWebhook(req.params.id, rest);
+      if (!webhook) {
+        return res.status(404).json({ error: "Webhook ikke funnet" });
+      }
+      res.json({ ...webhook, secret: '••••••••' });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere webhook" });
+    }
+  });
+
+  app.delete("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteWebhook(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette webhook" });
+    }
+  });
+
+  app.get("/api/admin/webhooks/:id/deliveries", requireAdmin, async (req, res) => {
+    try {
+      const deliveries = await storage.getWebhookDeliveries(req.params.id, 50);
+      res.json(deliveries);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente leveranser" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: SITES MANAGEMENT
+  // ============================================
+
+  app.get("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      const allSites = await storage.getSites();
+      const safeSites = allSites.map(site => ({
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      }));
+      res.json(safeSites);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente sider" });
+    }
+  });
+
+  app.get("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.getSiteById(req.params.id);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      const safeSite = {
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      };
+      res.json(safeSite);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente side" });
+    }
+  });
+
+  app.post("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.createSite(req.body);
+      res.status(201).json(site);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette side" });
+    }
+  });
+
+  app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const site = await storage.updateSite(req.params.id, req.body);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      res.json(site);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere side" });
+    }
+  });
+
+  app.delete("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteSite(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette side" });
+    }
+  });
+}

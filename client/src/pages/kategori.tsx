@@ -14,29 +14,16 @@ export default function Kategori() {
 
   const { data: category, isLoading: categoryLoading } = useQuery<Category>({
     queryKey: ["/api/categories", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/categories/${slug}`);
-      if (!res.ok) throw new Error("Kategori ikke funnet");
-      return res.json();
-    },
     enabled: !!slug,
   });
 
   const { data: articles = [], isLoading: articlesLoading } = useQuery<Article[]>({
     queryKey: ["/api/articles/by-category", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/articles/by-category/${slug}`);
-      return res.json();
-    },
     enabled: !!slug,
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["/api/categories"],
-    queryFn: async () => {
-      const res = await fetch("/api/categories");
-      return res.json();
-    },
   });
 
   const formatDate = (date: string | Date | null) => {

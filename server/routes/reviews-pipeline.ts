@@ -1,0 +1,614 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { requireAdmin } from "../auth";
+import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
+import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "../anthropic";
+import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
+
+export function registerReviewsPipelineRoutes(app: Express) {
+
+  // ============ PRODUCT REVIEWS ============
+  
+  // Get approved reviews for public display
+  app.get("/api/reviews", async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 10, 1, 1000);
+      const reviews = await storage.getProductReviews({ status: "approved", limit });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        customerName: r.customerName,
+        rating: r.rating,
+        title: r.title,
+        content: r.content,
+        solbrunGlod: r.solbrunGlod,
+        hudkvalitet: r.hudkvalitet,
+        har: r.har,
+        negler: r.negler,
+        generellEffekt: r.generellEffekt,
+        verifiedPurchase: r.verifiedPurchase,
+        helpfulCount: r.helpfulCount,
+        createdAt: r.createdAt,
+      }));
+      res.json(publicReviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  // Get public review stats
+  app.get("/api/reviews/stats", async (req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const stats = await storage.getReviewStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  // Get approved video reviews for public display
+  app.get("/api/video-reviews", async (req, res) => {
+    try {
+      const reviews = await storage.getVideoReviews({ status: "approved" });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        firstName: r.firstName,
+        videoUrl: r.videoUrl,
+        thumbnailUrl: r.thumbnailUrl,
+      }));
+      res.json(publicReviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
+    }
+  });
+
+  // Get all product reviews (admin only)
+  app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
+    try {
+      const { status, limit } = req.query;
+      const options: { status?: string; limit?: number } = {};
+      if (status && typeof status === "string") options.status = status;
+      if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      const reviews = await storage.getProductReviews(options);
+      res.json(reviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  // Get review stats (admin only)
+  app.get("/api/admin/reviews/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getReviewStats();
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  // Get single product review (admin only)
+  app.get("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.getProductReviewById(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente anmeldelse" });
+    }
+  });
+
+  // Create product review (for customers - no auth required)
+  app.post("/api/reviews", publicLimiter, async (req, res) => {
+    try {
+      const parsed = reviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
+      const { name, email, ...rest } = parsed.data;
+      const review = await storage.createProductReview({
+        ...rest,
+        customerName: name,
+        customerEmail: email || "",
+        title: rest.title || "",
+      });
+      res.status(201).json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
+    }
+  });
+
+  // Update product review (admin only)
+  app.put("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.updateProductReview(req.params.id, req.body);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere anmeldelse" });
+    }
+  });
+
+  // Approve product review (admin only) - generates reward code
+  app.post("/api/admin/reviews/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      // Generate unique reward code (100 NOK for written review)
+      const rewardCode = `RT100-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const review = await storage.approveProductReview(req.params.id, rewardCode);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke godkjenne anmeldelse" });
+    }
+  });
+
+  // Reject product review (admin only)
+  app.post("/api/admin/reviews/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { reason } = req.body;
+      const review = await storage.rejectProductReview(req.params.id, reason || "Ikke godkjent");
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke avvise anmeldelse" });
+    }
+  });
+
+  // Delete product review (admin only)
+  app.delete("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteProductReview(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette anmeldelse" });
+    }
+  });
+
+  // Vote review as helpful/not helpful (public)
+  app.post("/api/reviews/:id/helpful", publicLimiter, async (req, res) => {
+    try {
+      const parsed = helpfulVoteSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig data" });
+      const { visitorId, isHelpful } = parsed.data;
+      await storage.voteReviewHelpful(req.params.id, visitorId, isHelpful === true);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke registrere stemme" });
+    }
+  });
+
+  // ============ VIDEO REVIEWS ============
+  
+  // Get all video reviews (admin only)
+  app.get("/api/admin/video-reviews", requireAdmin, async (req, res) => {
+    try {
+      const { status, limit } = req.query;
+      const options: { status?: string; limit?: number } = {};
+      if (status && typeof status === "string") options.status = status;
+      if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      const reviews = await storage.getVideoReviews(options);
+      res.json(reviews);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
+    }
+  });
+
+  // Get single video review (admin only)
+  app.get("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.getVideoReviewById(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelse" });
+    }
+  });
+
+  // Create video review (public - for customers)
+  app.post("/api/video-reviews", publicLimiter, async (req, res) => {
+    try {
+      const parsed = videoReviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata" });
+      const { name, email, ...rest } = parsed.data;
+      const nameParts = name.trim().split(/\s+/);
+      const review = await storage.createVideoReview({
+        ...rest,
+        firstName: nameParts[0] || name,
+        lastName: nameParts.slice(1).join(" ") || "",
+        email: email || "",
+        phone: "",
+      });
+      res.status(201).json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke opprette videoanmeldelse" });
+    }
+  });
+
+  // Update video review (admin only)
+  app.put("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.updateVideoReview(req.params.id, req.body);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere videoanmeldelse" });
+    }
+  });
+
+  // Approve video review (admin only) - generates 500 NOK gift card code
+  app.post("/api/admin/video-reviews/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      // Generate unique gift card code (500 NOK for video review)
+      const giftCardCode = `RTVIDEO500-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const review = await storage.approveVideoReview(req.params.id, giftCardCode);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke godkjenne videoanmeldelse" });
+    }
+  });
+
+  // Reject video review (admin only)
+  app.post("/api/admin/video-reviews/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { reason } = req.body;
+      const review = await storage.rejectVideoReview(req.params.id, reason || "Ikke godkjent");
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke avvise videoanmeldelse" });
+    }
+  });
+
+  // Delete video review (admin only)
+  app.delete("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteVideoReview(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke slette videoanmeldelse" });
+    }
+  });
+
+  // Mark reward as sent (admin only)
+  app.post("/api/admin/reviews/:id/mark-reward-sent", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.markProductReviewRewardSent(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere belønningsstatus" });
+    }
+  });
+
+  // Mark video gift card as sent (admin only)
+  app.post("/api/admin/video-reviews/:id/mark-gift-sent", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.markVideoReviewGiftSent(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
+    }
+  });
+
+  // ============ CONTENT PIPELINE ============
+
+  app.get("/api/admin/pipeline/proposals", requireAdmin, async (req, res) => {
+    try {
+      const status = req.query.status as string | undefined;
+      const proposals = await storage.getContentProposals({ status });
+      res.json(proposals);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.get("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      res.json(proposal);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/generate-proposals", requireAdmin, async (req, res) => {
+    try {
+      const { count } = req.body;
+      const settings = await storage.getPipelineSettings();
+      const focusKeywords = settings?.focusKeywords ? settings.focusKeywords.split(",").map(k => k.trim()) : [];
+      const focusTopics = settings?.focusTopics ? settings.focusTopics.split(",").map(t => t.trim()) : [];
+      const existingArticles = await storage.getArticles({ limit: 50 });
+      const existingTitles = existingArticles.map(a => a.title);
+
+      const proposals = await generateTopicProposals(focusKeywords, focusTopics, existingTitles, count || 5);
+
+      const categories = await storage.getCategories();
+      const saved = [];
+      for (const p of proposals) {
+        const matchedCategory = categories.find(c =>
+          c.name.toLowerCase().includes(p.suggestedCategory.toLowerCase()) ||
+          p.suggestedCategory.toLowerCase().includes(c.name.toLowerCase())
+        );
+        const created = await storage.createContentProposal({
+          keyword: p.keyword,
+          title: p.title,
+          reasoning: p.reasoning,
+          introPreview: p.introPreview,
+          status: "suggested",
+          categoryId: matchedCategory?.id || null,
+          targetAudience: settings?.defaultAudience || null,
+          tone: settings?.defaultTone || null,
+          articleLength: p.suggestedLength || settings?.defaultLength || "medium",
+          plannedImageCount: p.suggestedImageCount || 3,
+          contentGoal: p.contentGoal || null,
+          searchIntent: p.searchIntent || null,
+        });
+        saved.push(created);
+      }
+
+      if (settings) {
+        await storage.upsertPipelineSettings({ lastProposalGeneratedAt: new Date() });
+      }
+
+      res.json(saved);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "suggested") return res.status(400).json({ error: "Kan kun godkjenne forslag med status 'foreslått'" });
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "approved",
+        reviewedAt: new Date(),
+        ...(req.body.scheduledDate && { scheduledDate: new Date(req.body.scheduledDate) }),
+        ...(req.body.categoryId && { categoryId: req.body.categoryId }),
+      });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/generate-outline", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "approved") return res.status(400).json({ error: "Kan kun generere struktur for godkjente forslag" });
+
+      const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
+      const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+
+      const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
+      const outline = await generateArticleOutline(
+        proposal.keyword,
+        proposal.title,
+        articleList,
+        proposal.targetAudience || undefined,
+        proposal.tone || undefined,
+        proposal.editorialNotes || undefined,
+        contentGoals
+      );
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "structured",
+        outline: JSON.stringify(outline),
+        internalLinks: JSON.stringify(outline.internalLinkSuggestions),
+        externalLinks: JSON.stringify(outline.externalLinkSuggestions),
+        faqItems: JSON.stringify(outline.faqItems),
+      });
+      res.json({ proposal: updated, outline });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/generate-article", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "structured") return res.status(400).json({ error: "Kan kun skrive artikkel for strukturerte forslag" });
+      if (!proposal.outline) return res.status(400).json({ error: "Struktur mangler - generer struktur først" });
+
+      const outline = JSON.parse(proposal.outline);
+
+      const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
+      const article = await generateFullArticleFromOutline(
+        proposal.keyword,
+        proposal.title,
+        outline,
+        (proposal.articleLength as "short" | "medium" | "long") || "medium",
+        proposal.targetAudience || undefined,
+        proposal.tone || undefined,
+        proposal.editorialNotes || undefined,
+        contentGoals
+      );
+
+      const updated = await storage.updateContentProposal(req.params.id, {
+        status: "written",
+        generatedContent: JSON.stringify(article),
+        title: article.title,
+        faqItems: JSON.stringify(article.faqSchema),
+        internalLinks: JSON.stringify(article.internalLinks),
+        externalLinks: JSON.stringify(article.externalLinks),
+      });
+      res.json({ proposal: updated, article });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/publish", requireAdmin, async (req, res) => {
+    try {
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+      if (proposal.status !== "written") return res.status(400).json({ error: "Kan kun publisere skrevne artikler" });
+      if (proposal.articleId) return res.status(400).json({ error: "Artikkelen er allerede publisert" });
+      if (!proposal.generatedContent) return res.status(400).json({ error: "Artikkel ikke generert ennå" });
+
+      const generated = JSON.parse(proposal.generatedContent);
+      const { asDraft } = req.body;
+
+      const newArticle = await storage.createArticle({
+        title: generated.title || proposal.title,
+        slug: generated.slug,
+        content: generated.content,
+        excerpt: generated.excerpt,
+        metaTitle: generated.metaTitle,
+        metaDescription: generated.metaDescription,
+        keywords: generated.keywords,
+        status: asDraft ? "draft" : "published",
+        categoryId: proposal.categoryId,
+        publishedAt: asDraft ? null : new Date(),
+        authorId: null,
+      });
+
+      if (generated.faqSchema && generated.faqSchema.length > 0) {
+        try {
+          await storage.createStructuredData({
+            pageType: "article",
+            pagePath: `/${generated.slug}`,
+            schemaType: "FAQPage",
+            jsonLd: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              mainEntity: generated.faqSchema.map((f: any) => ({
+                "@type": "Question",
+                name: f.question,
+                acceptedAnswer: { "@type": "Answer", text: f.answer }
+              }))
+            }),
+            isActive: true,
+          });
+        } catch {}
+      }
+
+      await storage.updateContentProposal(req.params.id, {
+        status: "published",
+        articleId: newArticle.id,
+      });
+
+      res.json({ article: newArticle });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      await storage.updateContentProposal(req.params.id, { status: "rejected" });
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.delete("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteContentProposal(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.put("/api/admin/pipeline/proposals/:id", requireAdmin, async (req, res) => {
+    try {
+      const updated = await storage.updateContentProposal(req.params.id, req.body);
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/enrich-keywords", requireAdmin, async (req, res) => {
+    try {
+      if (!isDataForSEOConfigured()) {
+        return res.status(400).json({ error: "DataForSEO er ikke konfigurert. Legg til DATAFORSEO_LOGIN og DATAFORSEO_PASSWORD." });
+      }
+      const proposal = await storage.getContentProposalById(req.params.id);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+
+      const keywords = proposal.keyword.split(/[,\s]+/).map((k: string) => k.trim()).filter((k: string) => k.length > 0);
+      const enriched = await enrichKeywords(keywords);
+
+      const primary = enriched[0];
+      if (primary) {
+        await storage.updateContentProposal(req.params.id, {
+          keywordVolume: primary.searchVolume,
+          keywordDifficulty: primary.keywordDifficulty,
+          keywordCpc: primary.cpc?.toString() || null,
+          keywordCompetition: primary.competitionLevel || null,
+          keywordTrend: primary.monthlySearches.length > 0 ? JSON.stringify(primary.monthlySearches) : null,
+        });
+      }
+
+      res.json({ keywords: enriched });
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.get("/api/admin/dataforseo/status", requireAdmin, async (_req, res) => {
+    res.json({ configured: isDataForSEOConfigured() });
+  });
+
+  app.get("/api/admin/pipeline/settings", requireAdmin, async (req, res) => {
+    try {
+      let settings = await storage.getPipelineSettings();
+      if (!settings) {
+        settings = await storage.upsertPipelineSettings({});
+      }
+      res.json(settings);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.put("/api/admin/pipeline/settings", requireAdmin, async (req, res) => {
+    try {
+      const settings = await storage.upsertPipelineSettings(req.body);
+      res.json(settings);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.get("/api/admin/pipeline/calendar", requireAdmin, async (req, res) => {
+    try {
+      const { start, end } = req.query;
+      if (!start || !end) return res.status(400).json({ error: "start og end påkrevd" });
+      const proposals = await storage.getContentProposalsByDateRange(
+        new Date(start as string),
+        new Date(end as string)
+      );
+      res.json(proposals);
+    } catch (error: any) {
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+}

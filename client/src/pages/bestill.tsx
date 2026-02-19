@@ -13,6 +13,7 @@ import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
+import { apiRequest } from "@/lib/queryClient";
 
 declare global {
   interface Window {
@@ -48,12 +49,7 @@ export default function Bestill() {
     setLoading(true);
     
     try {
-      const response = await fetch("/api/order/lookup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phoneNumber }),
-      });
-      
+      const response = await apiRequest("POST", "/api/order/lookup", { phone: phoneNumber });
       const data = await response.json();
       
       if (data.found && data.customer) {
@@ -108,24 +104,19 @@ export default function Bestill() {
     
     try {
       const utmData = getUtmData();
-      const response = await fetch("/api/order/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phoneNumber,
-          ...formData,
-          utmSource: utmData.utmSource,
-          utmMedium: utmData.utmMedium,
-          utmCampaign: utmData.utmCampaign,
-          utmTerm: utmData.utmTerm,
-          utmContent: utmData.utmContent,
-          referrer: utmData.referrer,
-          landingPage: utmData.landingPage,
-          gclid: utmData.gclid,
-          fbclid: utmData.fbclid,
-        }),
+      const response = await apiRequest("POST", "/api/order/create", {
+        phone: phoneNumber,
+        ...formData,
+        utmSource: utmData.utmSource,
+        utmMedium: utmData.utmMedium,
+        utmCampaign: utmData.utmCampaign,
+        utmTerm: utmData.utmTerm,
+        utmContent: utmData.utmContent,
+        referrer: utmData.referrer,
+        landingPage: utmData.landingPage,
+        gclid: utmData.gclid,
+        fbclid: utmData.fbclid,
       });
-      
       const data = await response.json();
       
       if (data.success) {

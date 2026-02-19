@@ -15,20 +15,11 @@ export default function Artikkel() {
 
   const { data: article, isLoading, error } = useQuery<Article>({
     queryKey: ["/api/articles/by-slug", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/articles/by-slug/${slug}`);
-      if (!res.ok) throw new Error("Artikkel ikke funnet");
-      return res.json();
-    },
     enabled: !!slug,
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["/api/categories"],
-    queryFn: async () => {
-      const res = await fetch("/api/categories");
-      return res.json();
-    },
   });
 
   const formatDate = (date: string | Date | null) => {

@@ -34,21 +34,12 @@ export default function ArticlePage() {
   const slug = params?.slug;
 
   const { data: article, isLoading, error } = useQuery<Article>({
-    queryKey: ["article", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/articles/by-slug/${slug}`);
-      if (!res.ok) throw new Error("Artikkel ikke funnet");
-      return res.json();
-    },
+    queryKey: ["/api/articles/by-slug", slug],
     enabled: !!slug,
   });
 
   const { data: categories } = useQuery<Category[]>({
-    queryKey: ["categories"],
-    queryFn: async () => {
-      const res = await fetch("/api/categories");
-      return res.json();
-    },
+    queryKey: ["/api/categories"],
   });
 
   const category = categories?.find(c => c.id === article?.categoryId);

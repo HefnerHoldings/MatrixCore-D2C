@@ -37,40 +37,22 @@ export default function CategoryPage() {
   const slug = params?.slug;
 
   const { data: category, isLoading: categoryLoading } = useQuery<Category>({
-    queryKey: ["category", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/categories/${slug}`);
-      if (!res.ok) throw new Error("Kategori ikke funnet");
-      return res.json();
-    },
+    queryKey: ["/api/categories", slug],
     enabled: !!slug,
   });
 
   const { data: articles, isLoading: articlesLoading } = useQuery<Article[]>({
-    queryKey: ["articles-by-category", slug],
-    queryFn: async () => {
-      const res = await fetch(`/api/articles/by-category/${slug}`);
-      return res.json();
-    },
+    queryKey: ["/api/articles/by-category", slug],
     enabled: !!slug,
   });
 
   const { data: childCategories } = useQuery<Category[]>({
-    queryKey: ["child-categories", category?.id],
-    queryFn: async () => {
-      const res = await fetch(`/api/categories/${category!.id}/children`);
-      return res.json();
-    },
+    queryKey: ["/api/categories", category?.id, "children"],
     enabled: !!category?.id,
   });
 
   const { data: parentCategory } = useQuery<Category | null>({
-    queryKey: ["parent-category", category?.parentId],
-    queryFn: async () => {
-      const res = await fetch(`/api/categories/by-id/${category!.parentId}`);
-      if (!res.ok) return null; // Return null instead of throwing
-      return res.json();
-    },
+    queryKey: ["/api/categories/by-id", category?.parentId],
     enabled: !!category?.parentId,
   });
 

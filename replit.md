@@ -21,8 +21,10 @@ Preferred communication style: Simple, everyday language.
 
 ### Backend Architecture
 - **Runtime**: Node.js with Express
-- **API Pattern**: RESTful
+- **API Pattern**: RESTful, modular route architecture
 - **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
+- **Routes**: Split into 8 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator (106 lines).
+- **Frontend Fetch**: Public pages use default queryFn from `client/src/lib/queryClient.ts`; admin pages use `apiRequest()` from `client/src/lib/admin-utils.ts`.
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
