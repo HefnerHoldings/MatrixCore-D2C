@@ -2406,6 +2406,7 @@ export default function AdminDashboard() {
       return res.json();
     },
     refetchInterval: 60000,
+    enabled: isAuthenticated === true,
   });
 
   const menuGroups: { label: string; icon?: any; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [

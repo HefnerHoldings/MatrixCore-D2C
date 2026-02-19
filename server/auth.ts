@@ -25,7 +25,9 @@ export function setupAuth(app: any) {
   
   const PgStore = connectPgSimple(session);
   
+  const isProduction = process.env.NODE_ENV === "production";
   app.use(session({
+    name: isProduction ? "__Host-sid" : "sid",
     secret: SESSION_SECRET || require("crypto").randomBytes(32).toString("hex"),
     resave: false,
     saveUninitialized: false,
@@ -35,10 +37,11 @@ export function setupAuth(app: any) {
       tableName: "session",
     }),
     cookie: {
-      secure: process.env.NODE_ENV === "production",
+      secure: isProduction,
       httpOnly: true,
       sameSite: "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+      path: "/",
     }
   }));
 }
@@ -93,6 +96,7 @@ export async function adminLogin(req: Request, res: Response) {
     ).limit(1);
     
     if (!user) {
+      await bcrypt.compare(password, "$2b$12$QrIdoDJlNFCcziK3G8Hju.z/1Iz80vaHQl4SKAuBeWYlLBllgHGsu");
       return res.status(401).json({ error: "Feil brukernavn eller passord" });
     }
     

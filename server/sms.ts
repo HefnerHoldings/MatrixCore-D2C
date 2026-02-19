@@ -63,7 +63,7 @@ export async function sendAbandonedCartSMS(phone: string, firstName: string, rec
     const toNumber = formatNorwegianPhone(phone);
     
     await client.messages.create({
-      body: `Hei ${firstName}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`,
+      body: `Hei ${firstName.replace(/[^\p{L}\p{N}\s]/gu, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`,
       from: fromNumber,
       to: toNumber,
     });

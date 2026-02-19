@@ -52,7 +52,7 @@ function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
-  if (req.path.startsWith('/api/woo/webhook')) {
+  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/v1/')) {
     return next();
   }
   const origin = req.headers.origin;
@@ -100,7 +100,7 @@ export async function registerRoutes(
 
   const orderLimiter = rateLimit({
     windowMs: 60 * 1000, // 1 minute
-    max: 10, // 10 orders per minute
+    max: 3, // 3 orders per minute
     message: { error: "For mange forespørsler. Prøv igjen om litt." },
     standardHeaders: true,
     legacyHeaders: false,
@@ -944,7 +944,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(article);
     } catch (error: any) {
       console.error("AI generation error:", error);
-      res.status(500).json({ error: error.message || "Kunne ikke generere artikkel" });
+      res.status(500).json({ error: "Kunne ikke generere artikkel" });
     }
   });
 
@@ -958,7 +958,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(keywords);
     } catch (error: any) {
       console.error("Keyword generation error:", error);
-      res.status(500).json({ error: error.message || "Kunne ikke generere søkeord" });
+      res.status(500).json({ error: "Kunne ikke generere søkeord" });
     }
   });
 
@@ -972,7 +972,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json({ content: improved });
     } catch (error: any) {
       console.error("Article improvement error:", error);
-      res.status(500).json({ error: error.message || "Kunne ikke forbedre artikkel" });
+      res.status(500).json({ error: "Kunne ikke forbedre artikkel" });
     }
   });
 
@@ -1002,7 +1002,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json({ ...response, auditLogId: auditLog.id });
     } catch (error: any) {
       console.error("Copilot chat error:", error);
-      res.status(500).json({ error: error.message || "Kunne ikke behandle forespørsel" });
+      res.status(500).json({ error: "Kunne ikke behandle forespørsel" });
     }
   });
 
@@ -1012,7 +1012,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json({ success: true });
     } catch (error: any) {
       console.error("Mark audit log applied error:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -1023,7 +1023,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(logs);
     } catch (error: any) {
       console.error("Get audit logs error:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -1049,7 +1049,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       res.json(updated);
     } catch (error: any) {
       console.error("CTA generation error:", error);
-      res.status(500).json({ error: error.message || "Kunne ikke generere oppfordring" });
+      res.status(500).json({ error: "Kunne ikke generere oppfordring" });
     }
   });
 
@@ -4523,7 +4523,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       const proposals = await storage.getContentProposals({ status });
       res.json(proposals);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4533,7 +4533,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
       res.json(proposal);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4578,7 +4578,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
 
       res.json(saved);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4596,7 +4596,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       });
       res.json(updated);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4629,7 +4629,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       });
       res.json({ proposal: updated, outline });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4664,7 +4664,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       });
       res.json({ proposal: updated, article });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4720,7 +4720,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
 
       res.json({ article: newArticle });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4729,7 +4729,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       await storage.updateContentProposal(req.params.id, { status: "rejected" });
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4738,7 +4738,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       await storage.deleteContentProposal(req.params.id);
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4747,7 +4747,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       const updated = await storage.updateContentProposal(req.params.id, req.body);
       res.json(updated);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4775,7 +4775,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
 
       res.json({ keywords: enriched });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4791,7 +4791,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       }
       res.json(settings);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4800,7 +4800,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       const settings = await storage.upsertPipelineSettings(req.body);
       res.json(settings);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 
@@ -4814,7 +4814,7 @@ Inkluder: 1) EMQ-vurdering (er nok data sendt?), 2) Sideengasjement-analyse, 3) 
       );
       res.json(proposals);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: "Intern feil" });
     }
   });
 

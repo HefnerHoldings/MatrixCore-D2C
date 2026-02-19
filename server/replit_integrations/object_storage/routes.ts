@@ -1,11 +1,12 @@
 import type { Express } from "express";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 import { storage } from "../../storage";
+import { requireAdmin } from "../../auth";
 
 export function registerObjectStorageRoutes(app: Express): void {
   const objectStorageService = new ObjectStorageService();
 
-  app.post("/api/uploads/request-url", async (req, res) => {
+  app.post("/api/uploads/request-url", requireAdmin, async (req, res) => {
     try {
       const { name, size, contentType } = req.body;
 
@@ -29,7 +30,7 @@ export function registerObjectStorageRoutes(app: Express): void {
     }
   });
 
-  app.post("/api/uploads/complete", async (req, res) => {
+  app.post("/api/uploads/complete", requireAdmin, async (req, res) => {
     try {
       const { objectPath, name, size, contentType } = req.body;
 
@@ -70,6 +71,10 @@ export function registerObjectStorageRoutes(app: Express): void {
    */
   app.get("/objects/:objectPath(*)", async (req, res) => {
     try {
+      const requestedPath = req.params.objectPath;
+      if (requestedPath.includes('..') || requestedPath.includes('\0')) {
+        return res.status(400).json({ error: "Invalid path" });
+      }
       const objectFile = await objectStorageService.getObjectEntityFile(req.path);
       await objectStorageService.downloadObject(objectFile, res);
     } catch (error) {
