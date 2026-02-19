@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/admin-utils";
-import { motion } from "framer-motion";
+import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
   ShieldAlert,
   AlertTriangle,
@@ -13,6 +12,16 @@ import {
   Phone,
   Sparkles,
   Wifi,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ArrowRight,
+  ShoppingCart,
+  Send,
+  Shield,
+  User,
+  MapPin,
+  Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PaginationControls } from "@/components/ui/pagination-controls";
@@ -23,11 +32,17 @@ interface HighRiskOrder {
   firstName: string;
   lastName: string;
   phone: string;
+  email: string | null;
+  address: string | null;
+  city: string | null;
+  zipCode: string | null;
   fraudScore: number;
   fraudFlags: string | null;
   fraudReviewed: boolean;
   status: string | null;
   orderValue: number | null;
+  ipAddress: string | null;
+  userAgent: string | null;
   createdAt: string;
 }
 
@@ -48,16 +63,23 @@ interface FraudProfile {
 }
 
 const severityConfig: Record<string, { label: string; color: string; bg: string }> = {
-  low: { label: "Lav", color: "text-green-700", bg: "bg-green-100" },
-  medium: { label: "Medium", color: "text-yellow-700", bg: "bg-yellow-100" },
-  high: { label: "Høy", color: "text-orange-700", bg: "bg-orange-100" },
-  critical: { label: "Kritisk", color: "text-red-700", bg: "bg-red-100" },
+  low: { label: "Lav", color: "text-green-700", bg: "bg-green-50" },
+  medium: { label: "Medium", color: "text-amber-700", bg: "bg-amber-50" },
+  high: { label: "Høy", color: "text-orange-700", bg: "bg-orange-50" },
+  critical: { label: "Kritisk", color: "text-red-700", bg: "bg-red-50" },
 };
 
+const statusFlow = [
+  { key: "fraud_held", label: "Holdt", color: "bg-red-500" },
+  { key: "approved", label: "Godkjent", color: "bg-green-500" },
+  { key: "woo_created", label: "WooCommerce", color: "bg-blue-500" },
+  { key: "fb_purchase", label: "FB Purchase", color: "bg-purple-500" },
+];
+
 function getFraudScoreColor(score: number) {
-  if (score > 60) return { bar: "bg-red-500", text: "text-red-600" };
-  if (score >= 30) return { bar: "bg-yellow-500", text: "text-yellow-600" };
-  return { bar: "bg-green-500", text: "text-green-600" };
+  if (score > 60) return { bar: "bg-red-500", text: "text-red-600", bg: "bg-red-50" };
+  if (score >= 30) return { bar: "bg-amber-500", text: "text-amber-600", bg: "bg-amber-50" };
+  return { bar: "bg-green-500", text: "text-green-600", bg: "bg-green-50" };
 }
 
 function parseFraudFlags(flags: string | null): string[] {
@@ -73,27 +95,23 @@ function parseFraudFlags(flags: string | null): string[] {
 
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("nb-NO", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
 
 export function FraudTab() {
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [highRiskPage, setHighRiskPage] = useState(1);
   const [profilesPage, setProfilesPage] = useState(1);
+  const [filterView, setFilterView] = useState<"all" | "pending" | "reviewed">("all");
   const PAGE_SIZE = 20;
 
   const aiMutation = useMutation({
     mutationFn: () =>
       apiRequest<{ analysis: string }>("/api/admin/ai/fraud-insights", { method: "POST" }),
-    onSuccess: (data) => {
-      setAiAnalysis(data.analysis);
-    },
+    onSuccess: (data) => setAiAnalysis(data.analysis),
   });
 
   const { data: highRiskOrders = [] } = useQuery<HighRiskOrder[]>({
@@ -111,6 +129,7 @@ export function FraudTab() {
       apiRequest(`/api/admin/fraud/review/${orderId}`, { method: "POST", body: JSON.stringify({ action }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-fraud-high-risk"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
     },
   });
 
@@ -122,227 +141,332 @@ export function FraudTab() {
     },
   });
 
-  const totalFlagged = highRiskOrders.length;
-  const activeProfiles = fraudProfiles.filter((p) => p.isActive).length;
-  const heldOrders = highRiskOrders.filter((o) => !o.fraudReviewed).length;
-  const avgScore = highRiskOrders.length > 0
-    ? Math.round(highRiskOrders.reduce((s, o) => s + o.fraudScore, 0) / highRiskOrders.length)
-    : 0;
+  const filteredOrders = useMemo(() => {
+    if (filterView === "pending") return highRiskOrders.filter(o => !o.fraudReviewed);
+    if (filterView === "reviewed") return highRiskOrders.filter(o => o.fraudReviewed);
+    return highRiskOrders;
+  }, [highRiskOrders, filterView]);
 
-  const kpis = [
-    { label: "Totalt flagget", value: totalFlagged, icon: AlertTriangle, color: "text-yellow-500" },
-    { label: "Aktive profiler", value: activeProfiles, icon: ShieldAlert, color: "text-red-500" },
-    { label: "Ordrer holdt", value: heldOrders, icon: Eye, color: "text-orange-500" },
-    { label: "Gjennomsnitt score", value: avgScore, icon: Activity, color: "text-[#D4AF37]" },
-  ];
+  const heldOrders = highRiskOrders.filter(o => !o.fraudReviewed);
+  const totalHeldValue = heldOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+  const criticalOrders = highRiskOrders.filter(o => o.fraudScore > 60);
+  const activeProfiles = fraudProfiles.filter(p => p.isActive).length;
+  const avgScore = highRiskOrders.length > 0
+    ? Math.round(highRiskOrders.reduce((s, o) => s + o.fraudScore, 0) / highRiskOrders.length) : 0;
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-fraud-tab">
-      <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Svindelovervåking</h2>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-        {kpis.map((kpi, idx) => {
-          const Icon = kpi.icon;
-          return (
-            <motion.div
-              key={kpi.label}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.05 }}
-              className="bg-white rounded-xl p-5 shadow-sm"
-              data-testid={`card-kpi-${kpi.label.toLowerCase().replace(/\s/g, "-")}`}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-stone-500 text-sm">{kpi.label}</span>
-                <Icon size={18} className={kpi.color} />
-              </div>
-              <p className="text-2xl font-bold text-[#1C1C1C]">{kpi.value}</p>
-            </motion.div>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap gap-3 mb-6">
+    <div data-testid="panel-fraud-tab">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-2xl font-bold text-stone-900">Svindelovervåking & Godkjenningskø</h2>
+          <p className="text-stone-500 text-sm mt-1">Ordrer med svindelscore &gt;60 holdes automatisk for manuell gjennomgang</p>
+        </div>
         <Button
           onClick={() => aiMutation.mutateAsync()}
           disabled={aiMutation.isPending}
-          className="bg-[#D4AF37] hover:bg-[#B8962E] text-black font-medium"
+          className="bg-stone-900 hover:bg-stone-800 text-white rounded-none"
           data-testid="button-generate-fraud-insights"
         >
           <Sparkles size={16} className="mr-2" />
-          {aiMutation.isPending ? "Genererer..." : "Generer svindelanalyse"}
+          {aiMutation.isPending ? "Analyserer..." : "AI Svindelanalyse"}
         </Button>
       </div>
 
-      {aiAnalysis && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 rounded-lg p-4 mb-6"
-          data-testid="panel-ai-fraud-insights"
-        >
-          <div className="flex items-center gap-2 mb-3">
-            <Sparkles size={18} className="text-[#D4AF37]" />
-            <h3 className="font-medium text-[#D4AF37] text-sm">AI Svindelanalyse</h3>
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="fraud-kpis">
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+            <Eye size={10} /> Venter godkjenning
           </div>
-          <div className="text-stone-300 text-sm whitespace-pre-wrap">{aiAnalysis}</div>
-        </motion.div>
-      )}
-
-      <div className="bg-white rounded-xl p-6 shadow-sm mb-8" data-testid="panel-high-risk-orders">
-        <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">
-          <AlertTriangle size={18} className="text-red-500" />
-          Høyrisiko-ordrer
-        </h3>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-stone-200">
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Ordre</th>
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Kunde</th>
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Telefon</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Score</th>
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Flagg</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Status</th>
-                <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Handlinger</th>
-              </tr>
-            </thead>
-            <tbody>
-              {highRiskOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).map((order) => {
-                const scoreColors = getFraudScoreColor(order.fraudScore);
-                const flags = parseFraudFlags(order.fraudFlags);
-                return (
-                  <tr key={order.id} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-high-risk-${order.id}`}>
-                    <td className="py-3 font-medium text-stone-800">#{order.wooOrderId || order.id.slice(0, 8)}</td>
-                    <td className="py-3 text-stone-700">{order.firstName} {order.lastName}</td>
-                    <td className="py-3 text-stone-600">{order.phone}</td>
-                    <td className="py-3">
-                      <div className="flex flex-col items-center gap-1">
-                        <span className={`font-bold tabular-nums ${scoreColors.text}`}>{order.fraudScore}</span>
-                        <div className="w-16 h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full ${scoreColors.bar}`} style={{ width: `${Math.min(order.fraudScore, 100)}%` }} />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {flags.some(f => f.toLowerCase().includes('vpn')) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 rounded-full" data-testid={`badge-vpn-${order.id}`}>
-                            <Wifi size={12} /> VPN
-                          </span>
-                        )}
-                        {flags.map((flag, i) => (
-                          <span key={i} className="px-1.5 py-0.5 bg-red-50 text-red-600 text-xs rounded" data-testid={`tag-flag-${order.id}-${i}`}>
-                            {flag}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 text-center">
-                      {order.fraudReviewed ? (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">Gjennomgått</span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700">Venter</span>
-                      )}
-                    </td>
-                    <td className="py-3 text-right">
-                      {!order.fraudReviewed && (
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-green-600 border-green-200 hover:bg-green-50 h-7 px-2"
-                            onClick={() => reviewMutation.mutate({ orderId: order.id, action: "approve" })}
-                            disabled={reviewMutation.isPending}
-                            data-testid={`approve-order-${order.id}`}
-                          >
-                            <CheckCircle size={14} className="mr-1" /> Godkjenn
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-red-600 border-red-200 hover:bg-red-50 h-7 px-2"
-                            onClick={() => reviewMutation.mutate({ orderId: order.id, action: "reject" })}
-                            disabled={reviewMutation.isPending}
-                            data-testid={`reject-order-${order.id}`}
-                          >
-                            <XCircle size={14} className="mr-1" /> Avvis
-                          </Button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {highRiskOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).length === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-stone-400">
-                    Ingen høyrisiko-ordrer
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          <p className={`text-xl font-bold mt-0.5 ${heldOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{heldOrders.length}</p>
         </div>
-        <PaginationControls
-          currentPage={highRiskPage}
-          totalItems={highRiskOrders.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setHighRiskPage}
-        />
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+            <ShoppingCart size={10} /> Holdt verdi
+          </div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{formatCurrency(totalHeldValue)}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+            <AlertTriangle size={10} /> Kritisk (&gt;60)
+          </div>
+          <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{criticalOrders.length}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+            <Activity size={10} /> Gj.snitt score
+          </div>
+          <p className={`text-xl font-bold mt-0.5 ${getFraudScoreColor(avgScore).text}`}>{avgScore}</p>
+        </div>
+        <div className="px-4 py-3">
+          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+            <ShieldAlert size={10} /> Aktive profiler
+          </div>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{activeProfiles}</p>
+        </div>
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-fraud-profiles">
-        <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">
-          <ShieldAlert size={18} className="text-[#D4AF37]" />
-          Svindelprofiler
-        </h3>
+      <div className="border border-stone-200 bg-stone-50 p-3 mb-6">
+        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Godkjenningsflyt</p>
+        <div className="flex items-center gap-0">
+          {statusFlow.map((step, i) => (
+            <div key={step.key} className="flex items-center">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-200">
+                <div className={`w-2 h-2 rounded-full ${step.color}`} />
+                <span className="text-xs font-medium text-stone-700">{step.label}</span>
+              </div>
+              {i < statusFlow.length - 1 && <ArrowRight size={12} className="text-stone-300 mx-1" />}
+            </div>
+          ))}
+          <div className="ml-3 text-[10px] text-stone-400 leading-tight">
+            Ordre holdes → Admin godkjenner → WooCommerce opprettet → FB Purchase fires ved WooCommerce-godkjenning
+          </div>
+        </div>
+      </div>
+
+      {aiAnalysis && (
+        <div className="border border-amber-200 bg-amber-50/50 p-4 mb-6" data-testid="panel-ai-fraud-insights">
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles size={15} className="text-amber-600" />
+            <h3 className="text-sm font-medium text-stone-800">AI Svindelanalyse</h3>
+          </div>
+          <div className="text-sm text-stone-700 whitespace-pre-wrap leading-relaxed">{aiAnalysis}</div>
+        </div>
+      )}
+
+      <div className="border border-stone-200 bg-white mb-8" data-testid="panel-high-risk-orders">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
+          <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+            <AlertTriangle size={15} className="text-red-500" />
+            Høyrisiko-ordrer ({filteredOrders.length})
+          </h3>
+          <div className="flex border border-stone-200 divide-x divide-stone-200">
+            {([
+              { key: "all" as const, label: "Alle" },
+              { key: "pending" as const, label: `Venter (${heldOrders.length})` },
+              { key: "reviewed" as const, label: "Gjennomgått" },
+            ]).map(f => (
+              <button
+                key={f.key}
+                onClick={() => setFilterView(f.key)}
+                className={`px-3 py-1 text-xs font-medium transition-colors ${filterView === f.key ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"}`}
+                data-testid={`button-filter-fraud-${f.key}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="divide-y divide-stone-100">
+          {filteredOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).map(order => {
+            const scoreColors = getFraudScoreColor(order.fraudScore);
+            const flags = parseFraudFlags(order.fraudFlags);
+            const isExpanded = expandedOrder === order.id;
+
+            return (
+              <div key={order.id} className={`transition-colors ${isExpanded ? "bg-stone-50" : ""}`} data-testid={`row-high-risk-${order.id}`}>
+                <div className="px-5 py-3 flex items-center gap-4">
+                  <div className={`w-1.5 h-12 shrink-0 ${order.fraudScore > 60 ? "bg-red-500" : order.fraudScore >= 30 ? "bg-amber-500" : "bg-green-500"}`} />
+
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-stone-900">#{order.wooOrderId || order.id.slice(0, 8)}</span>
+                      <span className="text-sm text-stone-600">{order.firstName} {order.lastName}</span>
+                      {order.orderValue && (
+                        <span className="text-xs font-semibold text-stone-800 bg-stone-100 px-1.5 py-0.5">
+                          {formatCurrency(order.orderValue)}
+                        </span>
+                      )}
+                      {!order.fraudReviewed ? (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-yellow-100 text-yellow-700">VENTER</span>
+                      ) : order.status === "cancelled" ? (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-red-100 text-red-700">AVVIST</span>
+                      ) : (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-green-100 text-green-700">GODKJENT</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
+                      <span className="flex items-center gap-1"><Phone size={10} />{order.phone}</span>
+                      <span>{formatDate(order.createdAt)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-1 shrink-0 w-14">
+                    <span className={`text-lg font-bold tabular-nums ${scoreColors.text}`}>{order.fraudScore}</span>
+                    <div className="w-full h-1.5 bg-stone-100 overflow-hidden">
+                      <div className={`h-full ${scoreColors.bar}`} style={{ width: `${Math.min(order.fraudScore, 100)}%` }} />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {flags.some(f => f.toLowerCase().includes("vpn")) && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-100 text-amber-700" data-testid={`badge-vpn-${order.id}`}>
+                        <Wifi size={10} /> VPN
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!order.fraudReviewed && (
+                      <>
+                        <Button
+                          size="sm" variant="outline"
+                          className="text-green-600 border-green-200 hover:bg-green-50 h-8 px-3 rounded-none text-xs"
+                          onClick={() => reviewMutation.mutate({ orderId: order.id, action: "approve" })}
+                          disabled={reviewMutation.isPending}
+                          data-testid={`approve-order-${order.id}`}
+                        >
+                          <CheckCircle size={13} className="mr-1" /> Godkjenn
+                        </Button>
+                        <Button
+                          size="sm" variant="outline"
+                          className="text-red-600 border-red-200 hover:bg-red-50 h-8 px-3 rounded-none text-xs"
+                          onClick={() => reviewMutation.mutate({ orderId: order.id, action: "reject" })}
+                          disabled={reviewMutation.isPending}
+                          data-testid={`reject-order-${order.id}`}
+                        >
+                          <XCircle size={13} className="mr-1" /> Avvis
+                        </Button>
+                      </>
+                    )}
+                    <button
+                      onClick={() => setExpandedOrder(isExpanded ? null : order.id)}
+                      className="p-1.5 text-stone-400 hover:text-stone-700"
+                    >
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="px-5 pb-4 pl-9 border-t border-stone-100">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3">
+                      <div>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kontaktinfo</p>
+                        <div className="mt-1 space-y-1">
+                          <p className="text-sm text-stone-700 flex items-center gap-1"><User size={11} /> {order.firstName} {order.lastName}</p>
+                          <p className="text-sm text-stone-700 flex items-center gap-1"><Phone size={11} /> {order.phone}</p>
+                          {order.email && <p className="text-sm text-stone-700 truncate">{order.email}</p>}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Adresse</p>
+                        <div className="mt-1 space-y-0.5">
+                          {order.address && <p className="text-sm text-stone-700 flex items-center gap-1"><MapPin size={11} /> {order.address}</p>}
+                          {order.zipCode && order.city && <p className="text-sm text-stone-700 ml-4">{order.zipCode} {order.city}</p>}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Teknisk</p>
+                        <div className="mt-1 space-y-0.5">
+                          {order.ipAddress && <p className="text-xs text-stone-500 flex items-center gap-1"><Globe size={10} /> {order.ipAddress}</p>}
+                          {order.userAgent && <p className="text-xs text-stone-400 truncate max-w-xs" title={order.userAgent}>{order.userAgent.slice(0, 60)}...</p>}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Ordre</p>
+                        <div className="mt-1 space-y-0.5">
+                          <p className="text-sm font-medium text-stone-800">{order.orderValue ? formatCurrency(order.orderValue) : "—"}</p>
+                          <p className="text-xs text-stone-500">Status: {order.status || "pending"}</p>
+                          {order.wooOrderId && <p className="text-xs text-stone-500">WooCommerce #{order.wooOrderId}</p>}
+                        </div>
+                      </div>
+                    </div>
+
+                    {flags.length > 0 && (
+                      <div className="py-3 border-t border-stone-100">
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Svindelflagg ({flags.length})</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {flags.map((flag, i) => (
+                            <span key={i} className="px-2 py-1 bg-red-50 text-red-700 text-xs border border-red-100" data-testid={`tag-flag-${order.id}-${i}`}>
+                              {flag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="py-3 border-t border-stone-100">
+                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Hva skjer ved godkjenning/avvisning</p>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="border border-green-200 bg-green-50/50 p-3">
+                          <p className="text-xs font-semibold text-green-800 flex items-center gap-1 mb-1.5"><CheckCircle size={12} /> Ved godkjenning</p>
+                          <ul className="space-y-1 text-xs text-stone-600">
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> Ordre sendes til WooCommerce</li>
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> Ventende FB-konvertering opprettes</li>
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> FB Purchase fires når WooCommerce godkjenner</li>
+                          </ul>
+                        </div>
+                        <div className="border border-red-200 bg-red-50/50 p-3">
+                          <p className="text-xs font-semibold text-red-800 flex items-center gap-1 mb-1.5"><XCircle size={12} /> Ved avvisning</p>
+                          <ul className="space-y-1 text-xs text-stone-600">
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Ordre kanselleres</li>
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Svindelprofil opprettes</li>
+                            <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Ingen FB/WooCommerce-aktivitet</li>
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {filteredOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).length === 0 && (
+            <div className="py-16 text-center text-stone-400">
+              <Shield size={32} className="mx-auto text-stone-300 mb-2" />
+              <p>Ingen ordrer i denne visningen</p>
+            </div>
+          )}
+        </div>
+        <div className="border-t border-stone-200 px-5 py-2">
+          <PaginationControls currentPage={highRiskPage} totalItems={filteredOrders.length} pageSize={PAGE_SIZE} onPageChange={setHighRiskPage} />
+        </div>
+      </div>
+
+      <div className="border border-stone-200 bg-white" data-testid="panel-fraud-profiles">
+        <div className="px-5 py-3 border-b border-stone-200">
+          <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+            <ShieldAlert size={15} className="text-stone-500" />
+            Aktive svindelprofiler ({activeProfiles})
+          </h3>
+        </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-stone-200">
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Type</th>
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Identifikator</th>
-                <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Alvorlighet</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Status</th>
-                <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Handlinger</th>
+              <tr className="border-b border-stone-200 bg-stone-50">
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Type</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Identifikator</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kilde</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Alvorlighet</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Detaljer</th>
+                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Handling</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-stone-100">
               {fraudProfiles.slice((profilesPage - 1) * PAGE_SIZE, profilesPage * PAGE_SIZE).map((profile) => {
                 const sev = severityConfig[profile.severity || "medium"] || severityConfig.medium;
                 const identifier = profile.phone || profile.email || profile.ipAddress || profile.addressHash?.slice(0, 12) || "—";
                 return (
-                  <tr key={profile.id} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-profile-${profile.id}`}>
-                    <td className="py-3 font-medium text-stone-800">{profile.riskType || "—"}</td>
-                    <td className="py-3 text-stone-600 font-mono text-xs">{identifier}</td>
-                    <td className="py-3 text-stone-600">{profile.source || "—"}</td>
-                    <td className="py-3 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${sev.bg} ${sev.color}`}>
-                        {sev.label}
-                      </span>
+                  <tr key={profile.id} className="hover:bg-stone-50 transition-colors" data-testid={`row-profile-${profile.id}`}>
+                    <td className="py-2.5 px-4 font-medium text-stone-800">{profile.riskType || "—"}</td>
+                    <td className="py-2.5 px-4 text-stone-600 font-mono text-xs">{identifier}</td>
+                    <td className="py-2.5 px-4 text-stone-600">{profile.source || "—"}</td>
+                    <td className="py-2.5 px-4 text-center">
+                      <span className={`px-2 py-0.5 text-[10px] font-semibold ${sev.bg} ${sev.color}`}>{sev.label}</span>
                     </td>
-                    <td className="py-3 text-center">
-                      {profile.isActive ? (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">Aktiv</span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-500">Inaktiv</span>
-                      )}
-                    </td>
-                    <td className="py-3 text-right">
+                    <td className="py-2.5 px-4 text-xs text-stone-500 max-w-xs truncate">{profile.details || "—"}</td>
+                    <td className="py-2.5 px-4 text-right">
                       {profile.isActive && (
                         <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-stone-600 h-7 px-2"
+                          size="sm" variant="outline"
+                          className="text-stone-600 h-7 px-2 rounded-none border-stone-200 text-xs"
                           onClick={() => deactivateMutation.mutate(profile.id)}
                           disabled={deactivateMutation.isPending}
                           data-testid={`deactivate-profile-${profile.id}`}
                         >
-                          <Ban size={14} className="mr-1" /> Deaktiver
+                          <Ban size={12} className="mr-1" /> Deaktiver
                         </Button>
                       )}
                     </td>
@@ -351,21 +475,16 @@ export function FraudTab() {
               })}
               {fraudProfiles.slice((profilesPage - 1) * PAGE_SIZE, profilesPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-stone-400">
-                    Ingen aktive svindelprofiler
-                  </td>
+                  <td colSpan={6} className="py-12 text-center text-stone-400">Ingen aktive svindelprofiler</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-        <PaginationControls
-          currentPage={profilesPage}
-          totalItems={fraudProfiles.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setProfilesPage}
-        />
+        <div className="border-t border-stone-200 px-5 py-2">
+          <PaginationControls currentPage={profilesPage} totalItems={fraudProfiles.length} pageSize={PAGE_SIZE} onPageChange={setProfilesPage} />
+        </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
