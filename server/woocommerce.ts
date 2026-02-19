@@ -61,8 +61,9 @@ async function wooFetch(endpoint: string, options: RequestInit = {}) {
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`WooCommerce API error: ${response.status} - ${error}`);
+    const errorText = await response.text();
+    console.error(`WooCommerce API error: ${response.status} - ${errorText}`);
+    throw new Error(`WooCommerce API error: ${response.status}`);
   }
 
   return response.json();

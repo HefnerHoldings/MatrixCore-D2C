@@ -1,6 +1,9 @@
 import { Resend } from 'resend';
 
-// Resend integration - connection:conn_resend
+function escapeHtml(str: string): string {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 let connectionSettings: any;
 
 async function getCredentials() {
@@ -50,7 +53,7 @@ export async function sendFraudAlert(order: {
   try {
     const { client, fromEmail } = await getResendClient();
     const flags = order.fraudFlags ? JSON.parse(order.fraudFlags) : [];
-    const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${f}</li>`).join('');
+    const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${escapeHtml(f)}</li>`).join('');
     
     await client.emails.send({
       from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
@@ -66,9 +69,9 @@ export async function sendFraudAlert(order: {
             <h2 style="color:#fff;margin:0 0 12px">Ordre holdt automatisk</h2>
             <table style="width:100%;color:#ccc">
               <tr><td style="padding:4px 0;color:#999">Ordre-ID:</td><td style="padding:4px 0">${order.id}</td></tr>
-              <tr><td style="padding:4px 0;color:#999">Kunde:</td><td style="padding:4px 0">${order.firstName} ${order.lastName}</td></tr>
-              <tr><td style="padding:4px 0;color:#999">Telefon:</td><td style="padding:4px 0">${order.phone}</td></tr>
-              <tr><td style="padding:4px 0;color:#999">E-post:</td><td style="padding:4px 0">${order.email}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Kunde:</td><td style="padding:4px 0">${escapeHtml(order.firstName)} ${escapeHtml(order.lastName)}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Telefon:</td><td style="padding:4px 0">${escapeHtml(order.phone)}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">E-post:</td><td style="padding:4px 0">${escapeHtml(order.email)}</td></tr>
               <tr><td style="padding:4px 0;color:#999">Beløp:</td><td style="padding:4px 0;color:#D4AF37;font-weight:bold">${(order.orderValue / 100).toFixed(0)} kr</td></tr>
               <tr><td style="padding:4px 0;color:#999">Svindelscore:</td><td style="padding:4px 0;color:#dc2626;font-weight:bold;font-size:18px">${order.fraudScore}/100</td></tr>
             </table>
@@ -112,7 +115,7 @@ export async function sendAbandonedCartEmail(cart: {
             <p style="color:#999;margin:8px 0">Gylden hud fra innsiden</p>
           </div>
           <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
-            <h2 style="color:#fff;margin:0 0 12px">Hei ${cart.firstName}!</h2>
+            <h2 style="color:#fff;margin:0 0 12px">Hei ${escapeHtml(cart.firstName)}!</h2>
             <p style="color:#ccc;line-height:1.6">Vi la merke til at du ikke fullførte bestillingen din. Din Royal Tan venter fortsatt på deg!</p>
             <p style="color:#ccc;line-height:1.6">Klikk knappen under for å fortsette der du slapp:</p>
           </div>
