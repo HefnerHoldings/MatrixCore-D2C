@@ -937,7 +937,7 @@ function OrdersTab() {
             <TrendingUp size={20} className="text-purple-500" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-revenue">
-            {totalRevenue.toLocaleString("nb-NO")} kr
+            {(totalRevenue / 100).toLocaleString("nb-NO")} kr
           </p>
         </div>
       </div>
@@ -1008,7 +1008,7 @@ function OrdersTab() {
                         <p className="text-xs text-stone-500">{data.count} ordre</p>
                       </div>
                     </div>
-                    <p className="font-bold text-green-600">{data.revenue.toLocaleString("nb-NO")} kr</p>
+                    <p className="font-bold text-green-600">{(data.revenue / 100).toLocaleString("nb-NO")} kr</p>
                   </div>
                 ))}
               </div>
@@ -1133,7 +1133,7 @@ function OrdersTab() {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right font-medium text-[#1C1C1C]">
-                      {order.orderValue ? order.orderValue.toLocaleString("nb-NO") : "-"} {order.currency || "NOK"}
+                      {order.orderValue ? (order.orderValue / 100).toLocaleString("nb-NO") : "-"} {order.currency || "NOK"}
                     </td>
                   </tr>
                 ))}
