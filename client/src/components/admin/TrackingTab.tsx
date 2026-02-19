@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { AiMarkdown } from "./AiMarkdown";
 
 interface FbEventLog {
   id: string;
@@ -391,7 +392,9 @@ export function TrackingTab() {
             <Sparkles size={18} className="text-[#D4AF37]" />
             <h3 className="font-medium text-[#D4AF37] text-sm">AI Sporingsanalyse</h3>
           </div>
-          <div className="text-stone-300 text-sm whitespace-pre-wrap">{aiAnalysis}</div>
+          <div className="max-h-[500px] overflow-y-auto [&_h3]:text-stone-200 [&_h4]:text-stone-200 [&_h5]:text-stone-300 [&_p]:text-stone-300 [&_li]:text-stone-300 [&_strong]:text-stone-100 [&_span.w-1]:bg-[#D4AF37]">
+            <AiMarkdown content={aiAnalysis} />
+          </div>
         </motion.div>
       )}
 
