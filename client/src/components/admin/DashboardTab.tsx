@@ -617,7 +617,7 @@ function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                 <td className="text-right py-3 px-3 tabular-nums text-stone-700">{src.orders}</td>
                 <td className="text-right py-3 tabular-nums">
                   {src.revenue > 0 ? (
-                    <span className="font-semibold text-stone-900">{fmt(src.revenue)} kr</span>
+                    <span className="font-semibold text-stone-900">{fmt(Math.round(src.revenue / 100))} kr</span>
                   ) : (
                     <span className="text-stone-300">-</span>
                   )}
@@ -636,7 +636,7 @@ function SourceAttributionTable({ data }: { data: SourceAttribution }) {
               {totalSessions > 0 ? ((sources.reduce((s, r) => s + r.conversions, 0) / totalSessions) * 100).toFixed(1) : "0"}%
             </td>
             <td className="text-right py-3 px-3 tabular-nums font-bold text-stone-800">{sources.reduce((s, r) => s + r.orders, 0)}</td>
-            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{fmt(sources.reduce((s, r) => s + r.revenue, 0))} kr</td>
+            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{fmt(Math.round(sources.reduce((s, r) => s + r.revenue, 0) / 100))} kr</td>
           </tr>
         </tfoot>
       </table>
