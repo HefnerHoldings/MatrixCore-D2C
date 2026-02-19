@@ -97,7 +97,7 @@ const funnelStepLabels: Record<string, string> = {
 };
 
 function formatCurrency(num: number) {
-  return num.toLocaleString("nb-NO") + " kr";
+  return (num / 100).toLocaleString("nb-NO") + " kr";
 }
 
 function formatDate(dateStr: string) {

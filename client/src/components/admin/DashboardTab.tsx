@@ -166,10 +166,11 @@ function fmt(n: number) {
 }
 
 function fmtCurrency(n: number): string {
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-  if (n >= 10000) return `${(n / 1000).toFixed(0)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return fmt(n);
+  const kr = n / 100;
+  if (kr >= 1000000) return `${(kr / 1000000).toFixed(1)}M`;
+  if (kr >= 10000) return `${(kr / 1000).toFixed(0)}k`;
+  if (kr >= 1000) return `${(kr / 1000).toFixed(1)}k`;
+  return fmt(Math.round(kr));
 }
 
 function fmtTime(seconds: number): string {
@@ -1081,7 +1082,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-400">kr</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">
-            {orderStats?.completedOrders || 0} ordre &middot; snitt {fmt(orderStats?.averageOrderValue || 0)} kr
+            {orderStats?.completedOrders || 0} ordre &middot; snitt {fmt(Math.round((orderStats?.averageOrderValue || 0) / 100))} kr
           </p>
         </motion.div>
 
