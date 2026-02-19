@@ -19,6 +19,7 @@ import {
   Monitor,
   Navigation,
 } from "lucide-react";
+import { apiRequest } from "@/lib/admin-utils";
 import { Button } from "@/components/ui/button";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
@@ -160,8 +161,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({
     queryKey: ["order-journey", order.id],
     queryFn: async () => {
-      const res = await fetch(`/api/orders/${order.id}/journey`);
-      return res.json();
+      return apiRequest<CustomerJourney>(`/api/orders/${order.id}/journey`);
     },
     enabled: open,
   });
@@ -377,16 +377,14 @@ export function OrdersTab() {
   const { data: orderStats } = useQuery<OrderStats>({
     queryKey: ["order-stats", days],
     queryFn: async () => {
-      const res = await fetch(`/api/orders/stats?days=${days}`);
-      return res.json();
+      return apiRequest<OrderStats>(`/api/orders/stats?days=${days}`);
     },
   });
 
   const { data: orders = [] } = useQuery<Order[]>({
     queryKey: ["orders-list", days],
     queryFn: async () => {
-      const res = await fetch(`/api/orders?days=${days}`);
-      return res.json();
+      return apiRequest<Order[]>(`/api/orders?days=${days}`);
     },
   });
 
