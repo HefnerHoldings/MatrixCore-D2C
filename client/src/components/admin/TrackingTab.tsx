@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, Fragment } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -356,7 +356,7 @@ export function TrackingTab() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.05 }}
-              className="bg-white rounded-xl p-5 shadow-sm"
+              className="bg-white rounded-lg border border-stone-200 p-5"
               data-testid={`card-kpi-${kpi.label.toLowerCase().replace(/\s/g, "-")}`}
             >
               <div className="flex items-center justify-between mb-2">
@@ -398,19 +398,27 @@ export function TrackingTab() {
         </motion.div>
       )}
 
-      <div className="bg-white rounded-xl p-6 shadow-sm mb-8" data-testid="panel-emq-score">
+      <div className="bg-white rounded-lg border border-stone-200 p-6 mb-8" data-testid="panel-emq-score">
         <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">
           <BarChart3 size={18} className="text-[#D4AF37]" />
           EMQ Score
         </h3>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm table-fixed">
+            <colgroup>
+              <col className="w-[25%]" />
+              <col className="w-[12%]" />
+              <col className="w-[15%]" />
+              <col className="w-[15%]" />
+              <col className="w-[10%]" />
+              <col className="w-[23%]" />
+            </colgroup>
             <thead>
               <tr className="border-b border-stone-200">
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Hendelse</th>
                 <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Antall</th>
-                <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Snitt parametere</th>
+                <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Snitt param.</th>
                 <th className="text-right py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Suksessrate</th>
                 <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">EMQ</th>
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider pl-4">Dekning</th>
@@ -422,84 +430,77 @@ export function TrackingTab() {
                 const coveragePct = (stat.avgParams / 13) * 100;
                 const isExpanded = expandedEmqName === stat.eventName;
                 return (
-                  <tr key={stat.eventName} className="contents" data-testid={`row-emq-${stat.eventName}`}>
-                    <td colSpan={6} className="p-0">
-                      <table className="w-full">
-                        <tbody>
-                          <tr
-                            className="border-b border-stone-50 hover:bg-stone-50 transition-colors cursor-pointer"
-                            onClick={() => setExpandedEmqName(isExpanded ? null : stat.eventName)}
+                  <Fragment key={stat.eventName}>
+                    <tr
+                      className="border-b border-stone-100 hover:bg-stone-50 transition-colors cursor-pointer"
+                      onClick={() => setExpandedEmqName(isExpanded ? null : stat.eventName)}
+                      data-testid={`row-emq-${stat.eventName}`}
+                    >
+                      <td className="py-3 font-medium text-stone-800">
+                        <div className="flex items-center gap-1.5">
+                          <ChevronDown
+                            size={14}
+                            className={`text-stone-400 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
+                          />
+                          <span className="truncate">{stat.eventName}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 text-right text-stone-700 tabular-nums">{stat.count.toLocaleString("nb-NO")}</td>
+                      <td className="py-3 text-right text-stone-700 tabular-nums">{stat.avgParams.toFixed(1)}</td>
+                      <td className="py-3 text-right">
+                        <span className={`font-semibold tabular-nums ${
+                          stat.successRate >= 95 ? "text-green-600" : stat.successRate >= 80 ? "text-yellow-600" : "text-red-600"
+                        }`}>{stat.successRate.toFixed(1)}%</span>
+                      </td>
+                      <td className="py-3 text-center">
+                        <span className={`text-lg font-bold tabular-nums ${getEmqColor(emqScore)}`}>
+                          {emqScore.toFixed(1)}
+                        </span>
+                      </td>
+                      <td className="py-3 pl-4">
+                        <div className="h-3 bg-stone-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${getEmqBg(emqScore)}`}
+                            style={{ width: `${Math.min(coveragePct, 100)}%` }}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr key={`${stat.eventName}-detail`}>
+                        <td colSpan={6} className="p-0">
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.2 }}
+                            className="overflow-hidden"
                           >
-                            <td className="py-3 font-medium text-stone-800">
-                              <div className="flex items-center gap-1.5">
-                                <ChevronDown
-                                  size={14}
-                                  className={`text-stone-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
-                                />
-                                {stat.eventName}
+                            <div className="bg-stone-50 border border-stone-200 rounded-lg mx-2 mb-3 p-4" data-testid={`detail-emq-${stat.eventName}`}>
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                                <div>
+                                  <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Hendelsesnavn</span>
+                                  <span className="text-stone-800 font-medium">{stat.eventName}</span>
+                                </div>
+                                <div>
+                                  <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Totalt sendt</span>
+                                  <span className="text-stone-800 font-medium">{stat.count.toLocaleString("nb-NO")}</span>
+                                </div>
+                                <div>
+                                  <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Snitt parametere</span>
+                                  <span className="text-stone-800 font-medium">{stat.avgParams.toFixed(1)} av 13</span>
+                                </div>
+                                <div>
+                                  <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">EMQ Score</span>
+                                  <span className={`font-bold ${getEmqColor(emqScore)}`}>{emqScore.toFixed(1)} / 10</span>
+                                </div>
                               </div>
-                            </td>
-                            <td className="py-3 text-right text-stone-700 tabular-nums">{stat.count.toLocaleString("nb-NO")}</td>
-                            <td className="py-3 text-right text-stone-700 tabular-nums">{stat.avgParams.toFixed(1)}</td>
-                            <td className="py-3 text-right">
-                              <span className={`font-semibold tabular-nums ${
-                                stat.successRate >= 95 ? "text-green-600" : stat.successRate >= 80 ? "text-yellow-600" : "text-red-600"
-                              }`}>{stat.successRate.toFixed(1)}%</span>
-                            </td>
-                            <td className="py-3 text-center">
-                              <span className={`text-lg font-bold tabular-nums ${getEmqColor(emqScore)}`}>
-                                {emqScore.toFixed(1)}
-                              </span>
-                            </td>
-                            <td className="py-3 pl-4">
-                              <div className="w-32 h-3 bg-stone-100 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all ${getEmqBg(emqScore)}`}
-                                  style={{ width: `${Math.min(coveragePct, 100)}%` }}
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                          <AnimatePresence>
-                            {isExpanded && (
-                              <tr>
-                                <td colSpan={6} className="p-0">
-                                  <motion.div
-                                    initial={{ opacity: 0, height: 0 }}
-                                    animate={{ opacity: 1, height: "auto" }}
-                                    exit={{ opacity: 0, height: 0 }}
-                                    transition={{ duration: 0.2 }}
-                                    className="overflow-hidden"
-                                  >
-                                    <div className="bg-stone-50 border border-stone-200 rounded-lg mx-2 mb-3 p-4" data-testid={`detail-emq-${stat.eventName}`}>
-                                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                                        <div>
-                                          <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Hendelsesnavn</span>
-                                          <span className="text-stone-800 font-medium">{stat.eventName}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Totalt sendt</span>
-                                          <span className="text-stone-800 font-medium">{stat.count.toLocaleString("nb-NO")}</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Snitt parametere</span>
-                                          <span className="text-stone-800 font-medium">{stat.avgParams.toFixed(1)} av 13</span>
-                                        </div>
-                                        <div>
-                                          <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">EMQ Score</span>
-                                          <span className={`font-bold ${getEmqColor(emqScore)}`}>{emqScore.toFixed(1)} / 10</span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </motion.div>
-                                </td>
-                              </tr>
-                            )}
-                          </AnimatePresence>
-                        </tbody>
-                      </table>
-                    </td>
-                  </tr>
+                            </div>
+                          </motion.div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
               {emqStats.length === 0 && (
@@ -521,7 +522,7 @@ export function TrackingTab() {
         />
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="panel-fb-events">
+      <div className="bg-white rounded-lg border border-stone-200 p-6" data-testid="panel-fb-events">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6">
           <h3 className="font-medium text-[#1C1C1C] text-sm flex items-center gap-2">
             <Activity size={18} className="text-[#D4AF37]" />
@@ -564,15 +565,24 @@ export function TrackingTab() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm table-fixed">
+            <colgroup>
+              <col className="w-[15%]" />
+              <col className="w-[14%]" />
+              <col className="w-[18%]" />
+              <col className="w-[20%]" />
+              <col className="w-[8%]" />
+              <col className="w-[11%]" />
+              <col className="w-[14%]" />
+            </colgroup>
             <thead>
               <tr className="border-b border-stone-200">
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Hendelse</th>
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">EventID</th>
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">URL</th>
                 <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Parametere</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Resultat</th>
-                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Forsinkelse</th>
+                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">OK</th>
+                <th className="text-center py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Type</th>
                 <th className="text-left py-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Tidspunkt</th>
               </tr>
             </thead>
@@ -580,77 +590,70 @@ export function TrackingTab() {
               {paginatedEvents.map((evt) => {
                 const isExpanded = expandedEventId === evt.id;
                 return (
-                  <tr key={evt.id} className="contents" data-testid={`row-event-${evt.id}`}>
-                    <td colSpan={7} className="p-0">
-                      <table className="w-full">
-                        <tbody>
-                          <tr
-                            className="border-b border-stone-50 hover:bg-stone-50 transition-colors cursor-pointer"
-                            onClick={() => setExpandedEventId(isExpanded ? null : evt.id)}
-                          >
-                            <td className="py-3 font-medium text-stone-800">
-                              <div className="flex items-center gap-1.5">
-                                <ChevronDown
-                                  size={14}
-                                  className={`text-stone-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
-                                />
-                                {evt.eventName || "—"}
-                              </div>
-                            </td>
-                            <td className="py-3 text-stone-500 font-mono text-xs" title={evt.eventId || ""}>
-                              {evt.eventId ? evt.eventId.slice(0, 12) + "…" : "—"}
-                            </td>
-                            <td className="py-3 text-stone-600 text-xs" title={evt.eventSourceUrl || ""}>
-                              {shortenUrl(evt.eventSourceUrl)}
-                            </td>
-                            <td className="py-3">
-                              <div className="flex items-center justify-center gap-0.5 flex-wrap">
-                                {paramLabels.map((p) => {
-                                  const hasParam = evt[p.key as keyof typeof evt];
-                                  return (
-                                    <span
-                                      key={p.key}
-                                      title={p.fullName}
-                                      className={`w-4 h-4 rounded-sm flex items-center justify-center text-[8px] font-bold ${
-                                        hasParam ? "bg-green-100 text-green-600" : "bg-stone-100 text-stone-300"
-                                      }`}
-                                      data-testid={`param-${p.key}-${evt.id}`}
-                                    >
-                                      {hasParam ? "✓" : "·"}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            </td>
-                            <td className="py-3 text-center">
-                              {evt.success ? (
-                                <CheckCircle size={16} className="text-green-500 mx-auto" />
-                              ) : (
-                                <XCircle size={16} className="text-red-500 mx-auto" />
-                              )}
-                            </td>
-                            <td className="py-3 text-center">
-                              {evt.isDelayed ? (
-                                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">Forsinket</span>
-                              ) : (
-                                <span className="text-stone-400 text-xs">Sanntid</span>
-                              )}
-                            </td>
-                            <td className="py-3 text-stone-500 text-xs">{formatDateTime(evt.createdAt)}</td>
-                          </tr>
-                          <AnimatePresence>
-                            {isExpanded && (
-                              <tr>
-                                <td colSpan={7} className="p-0">
-                                  <EventDetailPanel evt={evt} onClose={() => setExpandedEventId(null)} />
-                                </td>
-                              </tr>
-                            )}
-                          </AnimatePresence>
-                        </tbody>
-                      </table>
-                    </td>
-                  </tr>
+                  <Fragment key={evt.id}>
+                    <tr
+                      className="border-b border-stone-100 hover:bg-stone-50 transition-colors cursor-pointer"
+                      onClick={() => setExpandedEventId(isExpanded ? null : evt.id)}
+                      data-testid={`row-event-${evt.id}`}
+                    >
+                      <td className="py-3 font-medium text-stone-800">
+                        <div className="flex items-center gap-1.5">
+                          <ChevronDown
+                            size={14}
+                            className={`text-stone-400 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
+                          />
+                          <span className="truncate">{evt.eventName || "—"}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 text-stone-500 font-mono text-xs truncate" title={evt.eventId || ""}>
+                        {evt.eventId ? evt.eventId.slice(0, 12) + "…" : "—"}
+                      </td>
+                      <td className="py-3 text-stone-600 text-xs truncate" title={evt.eventSourceUrl || ""}>
+                        {shortenUrl(evt.eventSourceUrl)}
+                      </td>
+                      <td className="py-3">
+                        <div className="flex items-center justify-center gap-px flex-nowrap">
+                          {paramLabels.map((p) => {
+                            const hasParam = evt[p.key as keyof typeof evt];
+                            return (
+                              <span
+                                key={p.key}
+                                title={p.fullName}
+                                className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center text-[7px] font-bold ${
+                                  hasParam ? "bg-green-100 text-green-600" : "bg-stone-100 text-stone-300"
+                                }`}
+                                data-testid={`param-${p.key}-${evt.id}`}
+                              >
+                                {hasParam ? "✓" : "·"}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      <td className="py-3 text-center">
+                        {evt.success ? (
+                          <CheckCircle size={15} className="text-green-500 mx-auto" />
+                        ) : (
+                          <XCircle size={15} className="text-red-500 mx-auto" />
+                        )}
+                      </td>
+                      <td className="py-3 text-center">
+                        {evt.isDelayed ? (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-orange-100 text-orange-700">Forsinket</span>
+                        ) : (
+                          <span className="text-stone-400 text-[10px]">Sanntid</span>
+                        )}
+                      </td>
+                      <td className="py-3 text-stone-500 text-xs">{formatDateTime(evt.createdAt)}</td>
+                    </tr>
+                    {isExpanded && (
+                      <tr key={`${evt.id}-detail`}>
+                        <td colSpan={7} className="p-0">
+                          <EventDetailPanel evt={evt} onClose={() => setExpandedEventId(null)} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
               {events.length === 0 && (
