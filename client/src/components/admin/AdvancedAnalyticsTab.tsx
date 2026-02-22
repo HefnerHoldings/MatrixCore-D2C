@@ -79,41 +79,54 @@ function EmptySection({ text }: { text: string }) {
   return <p className="text-sm text-stone-400 text-center py-6">{text}</p>;
 }
 
+function ErrorSection() {
+  return <p className="text-sm text-red-400 text-center py-6">Kunne ikke laste data. Prøv igjen senere.</p>;
+}
+
 export function AdvancedAnalyticsTab() {
   const [days, setDays] = useState("30");
   const daysNum = parseInt(days);
 
-  const { data: cohorts, isLoading: cohortsLoading } = useQuery({
+  const { data: cohorts, isLoading: cohortsLoading, isError: cohortsError } = useQuery({
     queryKey: ["cohorts", daysNum],
     queryFn: () => apiRequest<any>(`/api/analytics/cohorts?days=${daysNum}`),
+    retry: 1,
   });
 
-  const { data: geo, isLoading: geoLoading } = useQuery({
+  const { data: geo, isLoading: geoLoading, isError: geoError } = useQuery({
     queryKey: ["geo", daysNum],
     queryFn: () => apiRequest<any>(`/api/analytics/geo?days=${daysNum}`),
+    retry: 1,
   });
 
-  const { data: attribution, isLoading: attrLoading } = useQuery({
+  const { data: attribution, isLoading: attrLoading, isError: attrError } = useQuery({
     queryKey: ["attribution", daysNum],
     queryFn: () => apiRequest<any>(`/api/analytics/attribution?days=${daysNum}`),
+    retry: 1,
   });
 
-  const { data: behavior, isLoading: behaviorLoading } = useQuery({
+  const { data: behavior, isLoading: behaviorLoading, isError: behaviorError } = useQuery({
     queryKey: ["behavior", daysNum],
     queryFn: () => apiRequest<any>(`/api/analytics/behavior?days=${daysNum}`),
+    retry: 1,
   });
 
-  const { data: retention, isLoading: retentionLoading } = useQuery({
+  const { data: retention, isLoading: retentionLoading, isError: retentionError } = useQuery({
     queryKey: ["retention", daysNum * 3],
     queryFn: () => apiRequest<any>(`/api/analytics/retention?days=${daysNum * 3}`),
+    retry: 1,
   });
 
-  const { data: intelligence, isLoading: intelLoading } = useQuery({
+  const { data: intelligence, isLoading: intelLoading, isError: intelError } = useQuery({
     queryKey: ["customer-intelligence"],
     queryFn: () => apiRequest<any>("/api/analytics/customer-intelligence"),
+    retry: 1,
   });
 
-  const fmt = (n: number) => n.toLocaleString("nb-NO");
+  const fmt = (n: number | null | undefined) => {
+    if (n == null || isNaN(n as number)) return "0";
+    return (n as number).toLocaleString("nb-NO");
+  };
 
   return (
     <div className="space-y-6" data-testid="advanced-analytics-tab">
@@ -141,6 +154,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Kohorte-analyse" subtitle="Ukentlige kohorter etter kilde" icon={BarChart3}>
           {cohortsLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : cohortsError ? (
+            <ErrorSection />
           ) : cohorts?.cohorts?.length > 0 ? (
             <MiniTable
               headers={["Uke", "Kilde", "Sesjoner", "Besøkende", "Ordre", "Konv.rate"]}
@@ -156,6 +171,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Geografisk fordeling" subtitle="Besøkende og ordre per region" icon={Globe}>
           {geoLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : geoError ? (
+            <ErrorSection />
           ) : geo?.regions?.length > 0 ? (
             <>
               <MiniTable
@@ -184,6 +201,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Multi-touch attribusjon" subtitle="Første og siste berøringspunkt" icon={GitBranch}>
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : attrError ? (
+            <ErrorSection />
           ) : attribution ? (
             <div className="space-y-4">
               {attribution.firstTouch?.length > 0 && (
@@ -217,6 +236,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Tid til kjøp" subtitle="Tid fra første besøk til ordre" icon={Clock}>
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : attrError ? (
+            <ErrorSection />
           ) : attribution?.timeToConvert?.length > 0 ? (
             <MiniTable
               headers={["Kilde", "Snitt tid", "Min", "Maks", "Ordre"]}
@@ -238,6 +259,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Returrate per kanal" subtitle="Besøkende som kommer tilbake" icon={Repeat}>
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : attrError ? (
+            <ErrorSection />
           ) : attribution?.returnRate?.length > 0 ? (
             <MiniTable
               headers={["Kilde", "Totalt", "Returnerer", "Returrate"]}
@@ -253,6 +276,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Atferdsanalyse" subtitle="Tid på side, scroll og CTA-klikk" icon={TrendingUp}>
           {behaviorLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : behaviorError ? (
+            <ErrorSection />
           ) : behavior ? (
             <div className="space-y-4">
               {behavior.timeOnPage?.length > 0 && (
@@ -290,6 +315,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Retensjon og gjenkjøp" subtitle="Kundelojalitet og gjenkjøpsmønstre" icon={Users}>
           {retentionLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : retentionError ? (
+            <ErrorSection />
           ) : retention ? (
             <div className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -338,6 +365,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Sesongmønstre" subtitle="Når kundene handler" icon={CalendarDays}>
           {retentionLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : retentionError ? (
+            <ErrorSection />
           ) : retention?.seasonal?.length > 0 ? (
             <div>
               <div className="grid grid-cols-7 gap-1 mb-3">
@@ -370,6 +399,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="RFM-segmentering" subtitle="Kundesegmenter basert på RFM-analyse" icon={Brain}>
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : intelError ? (
+            <ErrorSection />
           ) : intelligence?.rfmSegments?.length > 0 ? (
             <div className="space-y-3">
               {intelligence.rfmSegments.map((seg: any, i: number) => {
@@ -402,6 +433,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Prediktiv LTV" subtitle="Forventet kundeverdi basert på atferd" icon={TrendingUp}>
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : intelError ? (
+            <ErrorSection />
           ) : intelligence?.predictiveLTV?.length > 0 ? (
             <MiniTable
               headers={["Sider sett", "Snitt LTV", "Kunder", "Snitt ordre"]}
@@ -417,6 +450,8 @@ export function AdvancedAnalyticsTab() {
         <SectionCard title="Lookalike-profiler" subtitle="Fellesnevnere blant kjøpere" icon={Users}>
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
+          ) : intelError ? (
+            <ErrorSection />
           ) : intelligence?.lookalike?.length > 0 ? (
             <MiniTable
               headers={["Kilde", "Enhet", "By", "Snitt sider", "Kunder"]}
