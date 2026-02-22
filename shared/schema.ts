@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1394,3 +1394,81 @@ export const insertAdSpendSchema = createInsertSchema(adSpend).omit({
 
 export type InsertAdSpend = z.infer<typeof insertAdSpendSchema>;
 export type AdSpend = typeof adSpend.$inferSelect;
+
+// Dashboard Settings (conversion definitions, display preferences)
+export const dashboardSettings = pgTable("dashboard_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type DashboardSetting = typeof dashboardSettings.$inferSelect;
+
+// Audience Segments (rule-based customer segments for retargeting)
+export const audienceSegments = pgTable("audience_segments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  rules: jsonb("rules").notNull(),
+  estimatedSize: integer("estimated_size").default(0),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  syncFrequency: text("sync_frequency").default("daily"),
+  isActive: boolean("is_active").default(true).notNull(),
+  lastSyncAt: timestamp("last_sync_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("audience_segments_active_idx").on(table.isActive),
+]);
+
+export const insertAudienceSegmentSchema = createInsertSchema(audienceSegments).omit({
+  id: true,
+  estimatedSize: true,
+  lastSyncAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAudienceSegment = z.infer<typeof insertAudienceSegmentSchema>;
+export type AudienceSegment = typeof audienceSegments.$inferSelect;
+
+// Audience Sync Runs (history of syncs to platforms)
+export const audienceSyncRuns = pgTable("audience_sync_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").references(() => audienceSegments.id),
+  platform: text("platform").notNull(),
+  status: text("status").notNull().default("pending"),
+  audienceId: text("audience_id"),
+  audienceName: text("audience_name"),
+  matchedUsers: integer("matched_users").default(0),
+  exportedUsers: integer("exported_users").default(0),
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("audience_sync_runs_segment_idx").on(table.segmentId),
+  index("audience_sync_runs_status_idx").on(table.status),
+]);
+
+export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
+
+// Audience Platform Connections (Meta, Google, TikTok, Snapchat for audience sync)
+export const audiencePlatformConnections = pgTable("audience_platform_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  accountId: text("account_id"),
+  accountName: text("account_name"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  adAccountId: text("ad_account_id"),
+  tokenExpiresAt: timestamp("token_expires_at"),
+  status: text("status").notNull().default("disconnected"),
+  capabilities: text("capabilities").array().default(sql`'{}'::text[]`),
+  lastSyncAt: timestamp("last_sync_at"),
+  syncError: text("sync_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type AudiencePlatformConnection = typeof audiencePlatformConnections.$inferSelect;

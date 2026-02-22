@@ -27,11 +27,16 @@ import {
   Wifi,
   Download,
   CalendarIcon,
+  Settings2,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   fmt,
   fmtCurrency,
@@ -153,7 +158,28 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
   const [days, setDays] = useState(7);
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [convSettingsOpen, setConvSettingsOpen] = useState(false);
+  const [newStep, setNewStep] = useState("");
   const queryClient = useQueryClient();
+
+  const { data: convSettings } = useQuery<{ key: string; value: string[] | null }>({
+    queryKey: ["dashboard-settings", "conversion_events"],
+    queryFn: () => apiRequest<{ key: string; value: string[] | null }>("/api/admin/settings/conversion_events"),
+  });
+
+  const convSteps = convSettings?.value ?? ["checkout_start", "checkout_complete"];
+
+  const updateConvSettings = useMutation({
+    mutationFn: (steps: string[]) => apiRequest("/api/admin/settings/conversion_events", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: steps }),
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dashboard-settings"] });
+      queryClient.invalidateQueries({ queryKey: ["source-attribution"] });
+    },
+  });
 
   const queryParams = useMemo(() => {
     if (dateRange.from && dateRange.to) {
@@ -489,7 +515,18 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             <h3 className="text-sm font-semibold text-stone-900">Trafikkilder</h3>
             <p className="text-[11px] text-stone-400 mt-0.5">Kilde &rarr; sesjoner &rarr; konverteringer &rarr; omsetning</p>
           </div>
-          {sourceAttribution && <DeviceDonut data={sourceAttribution} />}
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConvSettingsOpen(true)}
+              className="h-7 w-7 p-0 text-stone-400 hover:text-stone-600"
+              data-testid="button-conv-settings"
+            >
+              <Settings2 size={14} />
+            </Button>
+            {sourceAttribution && <DeviceDonut data={sourceAttribution} />}
+          </div>
         </div>
         {sourceAttribution ? <SourceAttributionTable data={sourceAttribution} /> : (
           <EmptyState icon={Globe} title="Ingen kildedata" description="Trafikkilder vises her når besøkende ankommer" />
@@ -709,6 +746,63 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </div>
         </motion.div>
       )}
+
+      <Dialog open={convSettingsOpen} onOpenChange={setConvSettingsOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold">Konverteringsdefinisjoner</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">
+              Velg hvilke trinn i trakten som teller som konverteringer i kildetabellen.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-3">
+            {convSteps.map((step, idx) => (
+              <div key={step} className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded px-3 py-2">
+                <span className="text-sm text-stone-700 capitalize">{step.replace(/_/g, " ")}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 w-6 p-0 text-stone-400 hover:text-red-500"
+                  onClick={() => {
+                    const updated = convSteps.filter((_, i) => i !== idx);
+                    updateConvSettings.mutate(updated);
+                  }}
+                  data-testid={`button-remove-step-${idx}`}
+                >
+                  <Trash2 size={12} />
+                </Button>
+              </div>
+            ))}
+            <div className="flex gap-2 pt-2">
+              <Input
+                value={newStep}
+                onChange={(e) => setNewStep(e.target.value)}
+                placeholder="f.eks. checkout_start"
+                className="text-sm h-8"
+                data-testid="input-new-conv-step"
+              />
+              <Button
+                size="sm"
+                className="h-8 px-3"
+                disabled={!newStep.trim() || convSteps.includes(newStep.trim())}
+                onClick={() => {
+                  updateConvSettings.mutate([...convSteps, newStep.trim()]);
+                  setNewStep("");
+                }}
+                data-testid="button-add-conv-step"
+              >
+                <Plus size={12} className="mr-1" />
+                Legg til
+              </Button>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setConvSettingsOpen(false)} data-testid="button-close-conv-settings">
+              Lukk
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

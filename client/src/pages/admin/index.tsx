@@ -32,7 +32,9 @@ import {
   Webhook,
   Star,
   FlaskConical,
-  Megaphone
+  Megaphone,
+  TrendingUp,
+  UsersRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link, useLocation } from "wouter";
@@ -59,6 +61,8 @@ import { SchedulesTab } from "@/components/admin/SchedulesTab";
 import { RedirectsTab } from "@/components/admin/RedirectsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { CategoriesTab } from "@/components/admin/CategoriesTab";
+import { AdvancedAnalyticsTab } from "@/components/admin/AdvancedAnalyticsTab";
+import { AudiencesTab } from "@/components/admin/AudiencesTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -93,7 +97,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences";
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
@@ -241,6 +245,8 @@ export default function AdminDashboard() {
       label: "Analyse",
       items: [
         { id: "analytics", label: "Analytikk", icon: BarChart3 },
+        { id: "advanced-analytics", label: "Avansert analyse", icon: TrendingUp },
+        { id: "audiences", label: "Målgrupper", icon: UsersRound },
         { id: "ab-testing", label: "A/B-testing", icon: FlaskConical },
         { id: "reviews", label: "Anmeldelser", icon: Star },
         { id: "newsletter", label: "Nyhetsbrev", icon: Mail },
@@ -619,6 +625,8 @@ export default function AdminDashboard() {
           {activeTab === "tracking" && <TrackingTab />}
           {activeTab === "visitors" && <VisitorsTab />}
           {activeTab === "marketing" && <MarketingTab />}
+          {activeTab === "advanced-analytics" && <AdvancedAnalyticsTab />}
+          {activeTab === "audiences" && <AudiencesTab />}
 
           {activeTab === "media" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

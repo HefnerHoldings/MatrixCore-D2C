@@ -4,8 +4,9 @@ import { requireAdmin } from "../auth";
 import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
 import { pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
-import { eq, gte, and, sql, desc, count } from "drizzle-orm";
+import { eq, gte, and, sql, desc, count, lte } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML } from "../export";
+import { dashboardSettings } from "@shared/schema";
 
 export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
@@ -25,7 +26,7 @@ export function registerAnalyticsRoutes(app: Express) {
         req.query as { from?: string; to?: string; days?: string }
       );
 
-      async function getPeriodStats(periodStart: Date, periodEnd: Date) {
+      const getPeriodStats = async (periodStart: Date, periodEnd: Date) => {
         const [revenueResult, ordersResult, visitorsResult, pageViewsResult, conversionsResult] = await Promise.all([
           db
             .select({
@@ -557,6 +558,22 @@ export function registerAnalyticsRoutes(app: Express) {
         .groupBy(sql`COALESCE(NULLIF(o.utm_source, ''), 
             CASE WHEN o.referrer IS NOT NULL AND o.referrer != '' THEN 'referral' ELSE 'direct' END)`);
 
+      const settingsRow = await db.select().from(dashboardSettings).where(eq(dashboardSettings.key, "conversion_events")).limit(1);
+      const conversionSteps: string[] = settingsRow.length > 0 ? (settingsRow[0].value as string[]) : ["checkout_start", "checkout_complete"];
+
+      const funnelBySource = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(${funnelEvents.utmSource}, ''), 'direct')`,
+          step: funnelEvents.step,
+          stepCount: count(),
+        })
+        .from(funnelEvents)
+        .where(and(
+          gte(funnelEvents.createdAt, startDate),
+          sql`${funnelEvents.step} = ANY(${conversionSteps})`
+        ))
+        .groupBy(sql`COALESCE(NULLIF(${funnelEvents.utmSource}, ''), 'direct')`, funnelEvents.step);
+
       const conversionsBySource = await db
         .select({
           source: sql<string>`COALESCE(NULLIF(${conversions.utmSource}, ''), 'direct')`,
@@ -566,6 +583,13 @@ export function registerAnalyticsRoutes(app: Express) {
         .from(conversions)
         .where(gte(conversions.createdAt, startDate))
         .groupBy(sql`COALESCE(NULLIF(${conversions.utmSource}, ''), 'direct')`);
+
+      const funnelBreakdownMap = new Map<string, Record<string, number>>();
+      for (const row of funnelBySource) {
+        const src = String(row.source);
+        if (!funnelBreakdownMap.has(src)) funnelBreakdownMap.set(src, {});
+        funnelBreakdownMap.get(src)![String(row.step)] = Number(row.stepCount);
+      }
 
       const orderMap = new Map(ordersBySource.map(o => [String(o.source), {
         orders: Number(o.orderCount),
@@ -603,16 +627,23 @@ export function registerAnalyticsRoutes(app: Express) {
         const ord = orderMap.get(src) || { orders: 0, revenue: 0, avgOrderValue: 0 };
         const conv = convMap.get(src) || { conversions: 0, convRevenue: 0 };
         const sessCount = Number(s.sessionCount);
+        const funnelTotal = funnelBreakdownMap.get(src) || {};
+        const funnelConvCount = Object.values(funnelTotal).reduce((a, b) => a + b, 0);
+        const totalConv = conv.conversions + funnelConvCount;
         return {
           source: src,
           medium: String(s.medium),
           sessions: sessCount,
           uniqueVisitors: Number(s.uniqueVisitors),
-          conversions: conv.conversions,
-          conversionRate: sessCount > 0 ? Math.round((conv.conversions / sessCount) * 10000) / 100 : 0,
+          conversions: totalConv,
+          conversionRate: sessCount > 0 ? Math.round((totalConv / sessCount) * 10000) / 100 : 0,
           orders: ord.orders,
           revenue: ord.revenue,
           avgOrderValue: ord.avgOrderValue,
+          conversionBreakdown: {
+            ...funnelTotal,
+            ...(conv.conversions > 0 ? { purchase: conv.conversions } : {}),
+          },
         };
       });
 
@@ -624,6 +655,501 @@ export function registerAnalyticsRoutes(app: Express) {
     } catch (error) {
       console.error("Source attribution error:", error);
       res.status(500).json({ error: "Kunne ikke hente kildeattribusjon" });
+    }
+  });
+
+  app.get("/api/admin/settings/:key", requireAdmin, async (req, res) => {
+    try {
+      const rows = await db.select().from(dashboardSettings).where(eq(dashboardSettings.key, req.params.key)).limit(1);
+      if (rows.length === 0) {
+        return res.json({ key: req.params.key, value: null });
+      }
+      res.json({ key: rows[0].key, value: rows[0].value });
+    } catch (error) {
+      console.error("Get setting error:", error);
+      res.status(500).json({ error: "Kunne ikke hente innstilling" });
+    }
+  });
+
+  app.put("/api/admin/settings/:key", requireAdmin, async (req, res) => {
+    try {
+      const { value } = req.body;
+      if (value === undefined) {
+        return res.status(400).json({ error: "Verdi er påkrevd" });
+      }
+      if (req.params.key === "conversion_events") {
+        if (!Array.isArray(value) || !value.every((v: any) => typeof v === "string" && /^[a-z_]+$/.test(v))) {
+          return res.status(400).json({ error: "conversion_events må være en liste med gyldige stegnavn (a-z og underscore)" });
+        }
+      }
+      const existing = await db.select().from(dashboardSettings).where(eq(dashboardSettings.key, req.params.key)).limit(1);
+      if (existing.length > 0) {
+        await db.update(dashboardSettings)
+          .set({ value, updatedAt: new Date() })
+          .where(eq(dashboardSettings.key, req.params.key));
+      } else {
+        await db.insert(dashboardSettings).values({ key: req.params.key, value });
+      }
+      res.json({ key: req.params.key, value });
+    } catch (error) {
+      console.error("Update setting error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere innstilling" });
+    }
+  });
+
+  app.get("/api/analytics/cohorts", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 90, 7, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const cohortData = await db
+        .select({
+          cohortWeek: sql<string>`TO_CHAR(DATE_TRUNC('week', ${sessions.firstSeen}), 'YYYY-MM-DD')`,
+          source: sql<string>`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`,
+          totalSessions: count(),
+          uniqueVisitors: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
+        })
+        .from(sessions)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`DATE_TRUNC('week', ${sessions.firstSeen})`, sql`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`)
+        .orderBy(sql`DATE_TRUNC('week', ${sessions.firstSeen})`);
+
+      const orderCohorts = await db
+        .select({
+          cohortWeek: sql<string>`TO_CHAR(DATE_TRUNC('week', s.first_seen), 'YYYY-MM-DD')`,
+          source: sql<string>`COALESCE(NULLIF(s.utm_source, ''), 'direct')`,
+          orderCount: count(),
+          revenue: sql<number>`COALESCE(SUM(o.order_value), 0)`,
+        })
+        .from(sql`orders o JOIN sessions s ON o.session_id = s.id`)
+        .where(sql`s.first_seen >= ${startDate}`)
+        .groupBy(sql`DATE_TRUNC('week', s.first_seen)`, sql`COALESCE(NULLIF(s.utm_source, ''), 'direct')`)
+        .orderBy(sql`DATE_TRUNC('week', s.first_seen)`);
+
+      const orderMap = new Map<string, { orders: number; revenue: number }>();
+      for (const o of orderCohorts) {
+        orderMap.set(`${o.cohortWeek}_${o.source}`, { orders: Number(o.orderCount), revenue: Number(o.revenue) });
+      }
+
+      const cohorts = cohortData.map(c => {
+        const key = `${c.cohortWeek}_${c.source}`;
+        const ord = orderMap.get(key) || { orders: 0, revenue: 0 };
+        const visitors = Number(c.uniqueVisitors);
+        return {
+          week: c.cohortWeek,
+          source: c.source,
+          sessions: Number(c.totalSessions),
+          visitors,
+          orders: ord.orders,
+          revenue: ord.revenue,
+          conversionRate: visitors > 0 ? Math.round((ord.orders / visitors) * 10000) / 100 : 0,
+        };
+      });
+
+      res.json({ cohorts });
+    } catch (error) {
+      console.error("Cohort analysis error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kohorteanalyse" });
+    }
+  });
+
+  app.get("/api/analytics/geo", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const geoData = await db
+        .select({
+          country: sql<string>`COALESCE(vp.country, 'Ukjent')`,
+          city: sql<string>`COALESCE(vp.city, 'Ukjent')`,
+          region: sql<string>`COALESCE(vp.region, 'Ukjent')`,
+          visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
+          sessions: count(),
+        })
+        .from(sql`visitor_profiles vp`)
+        .where(sql`vp.created_at >= ${startDate}`)
+        .groupBy(sql`vp.country`, sql`vp.city`, sql`vp.region`)
+        .orderBy(desc(count()));
+
+      const orderGeo = await db
+        .select({
+          city: sql<string>`COALESCE(o.city, 'Ukjent')`,
+          orderCount: count(),
+          revenue: sql<number>`COALESCE(SUM(o.order_value), 0)`,
+        })
+        .from(sql`orders o`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`o.city`)
+        .orderBy(desc(count()));
+
+      res.json({
+        regions: geoData.map(g => ({
+          country: g.country,
+          city: g.city,
+          region: g.region,
+          visitors: Number(g.visitors),
+          sessions: Number(g.sessions),
+        })),
+        ordersByCity: orderGeo.map(o => ({
+          city: o.city,
+          orders: Number(o.orderCount),
+          revenue: Number(o.revenue),
+        })),
+      });
+    } catch (error) {
+      console.error("Geo analytics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente geografisk data" });
+    }
+  });
+
+  app.get("/api/analytics/attribution", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const firstTouch = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(first_session.utm_source, ''), 'direct')`,
+          orderCount: count(),
+          revenue: sql<number>`COALESCE(SUM(o.order_value), 0)`,
+        })
+        .from(sql`orders o
+          JOIN LATERAL (
+            SELECT s.utm_source FROM sessions s
+            WHERE s.visitor_id = o.visitor_id
+            ORDER BY s.first_seen ASC LIMIT 1
+          ) first_session ON TRUE`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`COALESCE(NULLIF(first_session.utm_source, ''), 'direct')`);
+
+      const lastTouch = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(last_session.utm_source, ''), 'direct')`,
+          orderCount: count(),
+          revenue: sql<number>`COALESCE(SUM(o.order_value), 0)`,
+        })
+        .from(sql`orders o
+          JOIN LATERAL (
+            SELECT s.utm_source FROM sessions s
+            WHERE s.visitor_id = o.visitor_id AND s.first_seen <= o.created_at
+            ORDER BY s.first_seen DESC LIMIT 1
+          ) last_session ON TRUE`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`COALESCE(NULLIF(last_session.utm_source, ''), 'direct')`);
+
+      const timeToConvertByChannel = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(s.utm_source, ''), 'direct')`,
+          avgTimeMs: sql<number>`AVG(EXTRACT(EPOCH FROM (o.created_at - s.first_seen)) * 1000)`,
+          minTimeMs: sql<number>`MIN(EXTRACT(EPOCH FROM (o.created_at - s.first_seen)) * 1000)`,
+          maxTimeMs: sql<number>`MAX(EXTRACT(EPOCH FROM (o.created_at - s.first_seen)) * 1000)`,
+          orderCount: count(),
+        })
+        .from(sql`orders o JOIN sessions s ON o.session_id = s.id`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`COALESCE(NULLIF(s.utm_source, ''), 'direct')`);
+
+      const returnRateByChannel = await db
+        .select({
+          source: sql<string>`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`,
+          totalVisitors: sql<number>`COUNT(DISTINCT ${sessions.visitorId})`,
+          returningVisitors: sql<number>`COUNT(DISTINCT CASE WHEN visitor_counts.cnt > 1 THEN ${sessions.visitorId} END)`,
+        })
+        .from(sql`sessions
+          JOIN (SELECT visitor_id, COUNT(*) as cnt FROM sessions WHERE first_seen >= ${startDate} GROUP BY visitor_id) visitor_counts
+          ON sessions.visitor_id = visitor_counts.visitor_id`)
+        .where(gte(sessions.firstSeen, startDate))
+        .groupBy(sql`COALESCE(NULLIF(${sessions.utmSource}, ''), 'direct')`);
+
+      res.json({
+        firstTouch: firstTouch.map(f => ({ source: f.source, orders: Number(f.orderCount), revenue: Number(f.revenue) })),
+        lastTouch: lastTouch.map(l => ({ source: l.source, orders: Number(l.orderCount), revenue: Number(l.revenue) })),
+        timeToConvert: timeToConvertByChannel.map(t => ({
+          source: t.source,
+          avgTimeMs: Number(t.avgTimeMs),
+          minTimeMs: Number(t.minTimeMs),
+          maxTimeMs: Number(t.maxTimeMs),
+          orders: Number(t.orderCount),
+        })),
+        returnRate: returnRateByChannel.map(r => ({
+          source: r.source,
+          totalVisitors: Number(r.totalVisitors),
+          returningVisitors: Number(r.returningVisitors),
+          returnRate: Number(r.totalVisitors) > 0 ? Math.round((Number(r.returningVisitors) / Number(r.totalVisitors)) * 10000) / 100 : 0,
+        })),
+      });
+    } catch (error) {
+      console.error("Attribution analysis error:", error);
+      res.status(500).json({ error: "Kunne ikke hente attribusjonsdata" });
+    }
+  });
+
+  app.get("/api/analytics/behavior", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const timeOnPage = await db
+        .select({
+          page: sql<string>`COALESCE(pv.page, '/')`,
+          avgDuration: sql<number>`AVG(pv.duration)`,
+          totalViews: count(),
+          converterAvgDuration: sql<number>`AVG(CASE WHEN o.id IS NOT NULL THEN pv.duration END)`,
+          nonConverterAvgDuration: sql<number>`AVG(CASE WHEN o.id IS NULL THEN pv.duration END)`,
+        })
+        .from(sql`page_views pv LEFT JOIN orders o ON pv.visitor_id = o.visitor_id`)
+        .where(sql`pv.created_at >= ${startDate}`)
+        .groupBy(sql`pv.page`)
+        .orderBy(desc(count()));
+
+      const scrollDepth = await db
+        .select({
+          page: sql<string>`COALESCE(t.page_url, '/')`,
+          avgScrollDepth: sql<number>`AVG(CASE WHEN t.event_type = 'scroll_depth' THEN CAST(t.metadata->>'depth' AS NUMERIC) END)`,
+          totalEvents: count(),
+        })
+        .from(sql`touchpoints t`)
+        .where(sql`t.created_at >= ${startDate} AND t.event_type = 'scroll_depth'`)
+        .groupBy(sql`t.page_url`)
+        .orderBy(desc(sql`AVG(CASE WHEN t.event_type = 'scroll_depth' THEN CAST(t.metadata->>'depth' AS NUMERIC) END)`));
+
+      const ctaClicks = await db
+        .select({
+          ctaId: sql<string>`COALESCE(t.metadata->>'ctaId', t.metadata->>'component', 'ukjent')`,
+          page: sql<string>`COALESCE(t.page_url, '/')`,
+          clicks: count(),
+        })
+        .from(sql`touchpoints t`)
+        .where(sql`t.created_at >= ${startDate} AND t.event_type = 'cta_click'`)
+        .groupBy(sql`t.metadata->>'ctaId', t.metadata->>'component', t.page_url`)
+        .orderBy(desc(count()));
+
+      res.json({
+        timeOnPage: timeOnPage.slice(0, 20).map(t => ({
+          page: t.page,
+          avgDuration: Number(t.avgDuration) || 0,
+          views: Number(t.totalViews),
+          converterAvg: Number(t.converterAvgDuration) || 0,
+          nonConverterAvg: Number(t.nonConverterAvgDuration) || 0,
+        })),
+        scrollDepth: scrollDepth.slice(0, 15).map(s => ({
+          page: s.page,
+          avgScrollDepth: Math.round(Number(s.avgScrollDepth) || 0),
+          events: Number(s.totalEvents),
+        })),
+        ctaClicks: ctaClicks.slice(0, 20).map(c => ({
+          ctaId: c.ctaId,
+          page: c.page,
+          clicks: Number(c.clicks),
+        })),
+      });
+    } catch (error) {
+      console.error("Behavior analytics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente atferdsdata" });
+    }
+  });
+
+  app.get("/api/analytics/retention", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 180, 30, 730);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const repurchaseData = await db
+        .select({
+          phone: sql<string>`o.phone`,
+          orderCount: count(),
+          totalRevenue: sql<number>`SUM(o.order_value)`,
+          firstOrder: sql<string>`MIN(o.created_at)::text`,
+          lastOrder: sql<string>`MAX(o.created_at)::text`,
+          avgDaysBetween: sql<number>`CASE WHEN COUNT(*) > 1 THEN
+            EXTRACT(EPOCH FROM (MAX(o.created_at) - MIN(o.created_at))) / (COUNT(*) - 1) / 86400
+          ELSE NULL END`,
+        })
+        .from(sql`orders o`)
+        .where(sql`o.created_at >= ${startDate} AND o.phone IS NOT NULL AND o.phone != ''`)
+        .groupBy(sql`o.phone`);
+
+      const totalCustomers = repurchaseData.length;
+      const repeatCustomers = repurchaseData.filter(r => Number(r.orderCount) > 1).length;
+      const avgOrdersPerCustomer = totalCustomers > 0 ? repurchaseData.reduce((s, r) => s + Number(r.orderCount), 0) / totalCustomers : 0;
+      const avgDaysBetweenOrders = repurchaseData
+        .filter(r => r.avgDaysBetween !== null)
+        .reduce((s, r, _, arr) => s + Number(r.avgDaysBetween) / arr.length, 0);
+
+      const monthlyRetention = await db
+        .select({
+          month: sql<string>`TO_CHAR(DATE_TRUNC('month', o.created_at), 'YYYY-MM')`,
+          newCustomers: sql<number>`COUNT(DISTINCT CASE WHEN first_orders.first_month = DATE_TRUNC('month', o.created_at) THEN o.phone END)`,
+          returningCustomers: sql<number>`COUNT(DISTINCT CASE WHEN first_orders.first_month < DATE_TRUNC('month', o.created_at) THEN o.phone END)`,
+          totalOrders: count(),
+          revenue: sql<number>`SUM(o.order_value)`,
+        })
+        .from(sql`orders o
+          JOIN (SELECT phone, DATE_TRUNC('month', MIN(created_at)) as first_month FROM orders WHERE phone IS NOT NULL GROUP BY phone) first_orders
+          ON o.phone = first_orders.phone`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`DATE_TRUNC('month', o.created_at)`)
+        .orderBy(sql`DATE_TRUNC('month', o.created_at)`);
+
+      const seasonalData = await db
+        .select({
+          dayOfWeek: sql<number>`EXTRACT(DOW FROM o.created_at)`,
+          hourOfDay: sql<number>`EXTRACT(HOUR FROM o.created_at)`,
+          orderCount: count(),
+          revenue: sql<number>`SUM(o.order_value)`,
+        })
+        .from(sql`orders o`)
+        .where(sql`o.created_at >= ${startDate}`)
+        .groupBy(sql`EXTRACT(DOW FROM o.created_at)`, sql`EXTRACT(HOUR FROM o.created_at)`)
+        .orderBy(sql`EXTRACT(DOW FROM o.created_at)`, sql`EXTRACT(HOUR FROM o.created_at)`);
+
+      res.json({
+        summary: {
+          totalCustomers,
+          repeatCustomers,
+          repeatRate: totalCustomers > 0 ? Math.round((repeatCustomers / totalCustomers) * 10000) / 100 : 0,
+          avgOrdersPerCustomer: Math.round(avgOrdersPerCustomer * 10) / 10,
+          avgDaysBetweenOrders: Math.round(avgDaysBetweenOrders),
+        },
+        monthlyRetention: monthlyRetention.map(m => ({
+          month: m.month,
+          newCustomers: Number(m.newCustomers),
+          returningCustomers: Number(m.returningCustomers),
+          orders: Number(m.totalOrders),
+          revenue: Number(m.revenue),
+        })),
+        seasonal: seasonalData.map(s => ({
+          dayOfWeek: Number(s.dayOfWeek),
+          hour: Number(s.hourOfDay),
+          orders: Number(s.orderCount),
+          revenue: Number(s.revenue),
+        })),
+        topCustomers: repurchaseData
+          .sort((a, b) => Number(b.totalRevenue) - Number(a.totalRevenue))
+          .slice(0, 10)
+          .map(c => ({
+            phone: String(c.phone).replace(/(\d{2})\d{4}(\d{2})/, "$1****$2"),
+            orders: Number(c.orderCount),
+            revenue: Number(c.totalRevenue),
+            firstOrder: c.firstOrder,
+            lastOrder: c.lastOrder,
+            avgDaysBetween: c.avgDaysBetween ? Math.round(Number(c.avgDaysBetween)) : null,
+          })),
+      });
+    } catch (error) {
+      console.error("Retention analytics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente retensjonsdata" });
+    }
+  });
+
+  app.get("/api/analytics/customer-intelligence", requireAdmin, async (req, res) => {
+    try {
+      const lookalike = await db
+        .select({
+          device: sql<string>`COALESCE(vp.device_type, 'ukjent')`,
+          os: sql<string>`COALESCE(vp.os, 'ukjent')`,
+          browser: sql<string>`COALESCE(vp.browser, 'ukjent')`,
+          country: sql<string>`COALESCE(vp.country, 'ukjent')`,
+          city: sql<string>`COALESCE(vp.city, 'ukjent')`,
+          source: sql<string>`COALESCE(s.utm_source, 'direct')`,
+          avgPagesBeforePurchase: sql<number>`AVG(page_counts.page_count)`,
+          avgTimeOnSite: sql<number>`AVG(EXTRACT(EPOCH FROM (o.created_at - s.first_seen)))`,
+          customerCount: sql<number>`COUNT(DISTINCT o.phone)`,
+        })
+        .from(sql`orders o
+          JOIN sessions s ON o.session_id = s.id
+          LEFT JOIN visitor_profiles vp ON o.visitor_id = vp.visitor_id
+          LEFT JOIN (
+            SELECT visitor_id, COUNT(*) as page_count FROM page_views GROUP BY visitor_id
+          ) page_counts ON o.visitor_id = page_counts.visitor_id`)
+        .where(sql`o.order_value > 0`)
+        .groupBy(sql`vp.device_type, vp.os, vp.browser, vp.country, vp.city, s.utm_source`)
+        .orderBy(desc(sql`COUNT(DISTINCT o.phone)`));
+
+      const rfmSegments = await db
+        .select({
+          segment: sql<string>`CASE
+            WHEN COUNT(*) >= 3 AND MAX(o.created_at) > NOW() - INTERVAL '30 days' THEN 'Champions'
+            WHEN COUNT(*) >= 2 AND MAX(o.created_at) > NOW() - INTERVAL '60 days' THEN 'Lojale'
+            WHEN COUNT(*) = 1 AND MAX(o.created_at) > NOW() - INTERVAL '30 days' THEN 'Nye'
+            WHEN MAX(o.created_at) > NOW() - INTERVAL '90 days' THEN 'I fare'
+            ELSE 'Tapte'
+          END`,
+          customerCount: sql<number>`COUNT(DISTINCT o.phone)`,
+          avgRevenue: sql<number>`AVG(total_rev.rev)`,
+          avgOrders: sql<number>`AVG(total_rev.cnt)`,
+        })
+        .from(sql`orders o
+          JOIN (SELECT phone, SUM(order_value) as rev, COUNT(*) as cnt FROM orders WHERE phone IS NOT NULL GROUP BY phone) total_rev
+          ON o.phone = total_rev.phone`)
+        .where(sql`o.phone IS NOT NULL AND o.phone != ''`)
+        .groupBy(sql`CASE
+            WHEN COUNT(*) >= 3 AND MAX(o.created_at) > NOW() - INTERVAL '30 days' THEN 'Champions'
+            WHEN COUNT(*) >= 2 AND MAX(o.created_at) > NOW() - INTERVAL '60 days' THEN 'Lojale'
+            WHEN COUNT(*) = 1 AND MAX(o.created_at) > NOW() - INTERVAL '30 days' THEN 'Nye'
+            WHEN MAX(o.created_at) > NOW() - INTERVAL '90 days' THEN 'I fare'
+            ELSE 'Tapte'
+          END`);
+
+      const predictiveLTV = await db
+        .select({
+          pagesViewed: sql<string>`CASE
+            WHEN page_counts.page_count <= 2 THEN '1-2 sider'
+            WHEN page_counts.page_count <= 5 THEN '3-5 sider'
+            WHEN page_counts.page_count <= 10 THEN '6-10 sider'
+            ELSE '10+ sider'
+          END`,
+          avgLTV: sql<number>`AVG(customer_rev.total_rev)`,
+          customerCount: sql<number>`COUNT(DISTINCT o.phone)`,
+          avgOrders: sql<number>`AVG(customer_rev.order_count)`,
+        })
+        .from(sql`orders o
+          LEFT JOIN (SELECT visitor_id, COUNT(*) as page_count FROM page_views GROUP BY visitor_id) page_counts
+            ON o.visitor_id = page_counts.visitor_id
+          JOIN (SELECT phone, SUM(order_value) as total_rev, COUNT(*) as order_count FROM orders WHERE phone IS NOT NULL GROUP BY phone) customer_rev
+            ON o.phone = customer_rev.phone`)
+        .where(sql`o.phone IS NOT NULL`)
+        .groupBy(sql`CASE
+            WHEN page_counts.page_count <= 2 THEN '1-2 sider'
+            WHEN page_counts.page_count <= 5 THEN '3-5 sider'
+            WHEN page_counts.page_count <= 10 THEN '6-10 sider'
+            ELSE '10+ sider'
+          END`)
+        .orderBy(sql`AVG(customer_rev.total_rev) DESC`);
+
+      res.json({
+        lookalike: lookalike.slice(0, 15).map(l => ({
+          device: l.device,
+          os: l.os,
+          browser: l.browser,
+          country: l.country,
+          city: l.city,
+          source: l.source,
+          avgPages: Math.round(Number(l.avgPagesBeforePurchase) || 0),
+          avgTimeOnSite: Math.round(Number(l.avgTimeOnSite) || 0),
+          customers: Number(l.customerCount),
+        })),
+        rfmSegments: rfmSegments.map(r => ({
+          segment: r.segment,
+          customers: Number(r.customerCount),
+          avgRevenue: Math.round(Number(r.avgRevenue) || 0),
+          avgOrders: Math.round(Number(r.avgOrders) * 10) / 10,
+        })),
+        predictiveLTV: predictiveLTV.map(p => ({
+          pagesViewed: p.pagesViewed,
+          avgLTV: Math.round(Number(p.avgLTV) || 0),
+          customers: Number(p.customerCount),
+          avgOrders: Math.round(Number(p.avgOrders) * 10) / 10,
+        })),
+      });
+    } catch (error) {
+      console.error("Customer intelligence error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kundeintelligens" });
     }
   });
 
