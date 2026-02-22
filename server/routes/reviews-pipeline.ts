@@ -504,7 +504,9 @@ export function registerReviewsPipelineRoutes(app: Express) {
             }),
             isActive: true,
           });
-        } catch {}
+        } catch (e) {
+          console.error("Failed to create FAQ structured data:", e);
+        }
       }
 
       if (generated.howToSteps && generated.howToSteps.length > 0) {
@@ -527,7 +529,9 @@ export function registerReviewsPipelineRoutes(app: Express) {
             }),
             isActive: true,
           });
-        } catch {}
+        } catch (e) {
+          console.error("Failed to create HowTo structured data:", e);
+        }
       }
 
       try {
@@ -555,7 +559,9 @@ export function registerReviewsPipelineRoutes(app: Express) {
           }),
           isActive: true,
         });
-      } catch {}
+      } catch (e) {
+        console.error("Failed to create Article structured data:", e);
+      }
 
       await storage.updateContentProposal(req.params.id, {
         status: "published",

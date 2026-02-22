@@ -72,7 +72,9 @@ export function registerTrackingRoutes(app: Express) {
             (enrichedFields as Record<string, unknown>).ipLat = geo.ll ? String(geo.ll[0]) : null;
             (enrichedFields as Record<string, unknown>).ipLon = geo.ll ? String(geo.ll[1]) : null;
           }
-        } catch {}
+        } catch (e) {
+          console.error("GeoIP lookup failed:", e);
+        }
       }
 
       const browserTz = parsed.data.timezone;
@@ -110,7 +112,9 @@ export function registerTrackingRoutes(app: Express) {
           }
           (enrichedFields as Record<string, unknown>).deviceBrand = uaDevice.vendor || null;
           (enrichedFields as Record<string, unknown>).deviceModel = uaDevice.model || null;
-        } catch {}
+        } catch (e) {
+          console.error("UA parsing failed:", e);
+        }
       }
       const hasEnrichedData = Object.values(enrichedFields).some(v => v !== undefined && v !== null);
       if (hasEnrichedData) {

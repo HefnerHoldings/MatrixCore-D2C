@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   UsersRound,
@@ -97,10 +98,12 @@ const platformOptions = [
 
 export function AudiencesTab() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
   const [previewSegmentId, setPreviewSegmentId] = useState<string | null>(null);
   const [syncSegmentId, setSyncSegmentId] = useState<string | null>(null);
   const [syncPlatform, setSyncPlatform] = useState("meta");
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -111,20 +114,23 @@ export function AudiencesTab() {
   const [newPlatforms, setNewPlatforms] = useState<string[]>(["meta"]);
   const [newFrequency, setNewFrequency] = useState("daily");
 
-  const { data: segments, isLoading } = useQuery<Segment[]>({
+  const { data: segments, isLoading, isError: segmentsError } = useQuery<Segment[]>({
     queryKey: ["segments"],
     queryFn: () => apiRequest<Segment[]>("/api/admin/segments"),
+    retry: 1,
   });
 
-  const { data: syncRuns } = useQuery<SyncRun[]>({
+  const { data: syncRuns, isError: syncRunsError } = useQuery<SyncRun[]>({
     queryKey: ["sync-runs"],
     queryFn: () => apiRequest<SyncRun[]>("/api/admin/sync-runs"),
+    retry: 1,
   });
 
-  const { data: preview, isLoading: previewLoading } = useQuery({
+  const { data: preview, isLoading: previewLoading, isError: previewError } = useQuery({
     queryKey: ["segment-preview", previewSegmentId],
     queryFn: () => apiRequest<any>(`/api/admin/segments/${previewSegmentId}/preview`),
     enabled: !!previewSegmentId,
+    retry: 1,
   });
 
   const createMutation = useMutation({
@@ -137,12 +143,23 @@ export function AudiencesTab() {
       queryClient.invalidateQueries({ queryKey: ["segments"] });
       setCreateOpen(false);
       resetForm();
+      toast({ title: "Segment opprettet" });
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke opprette segment", variant: "destructive" });
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/admin/segments/${id}`, { method: "DELETE" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["segments"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["segments"] });
+      setDeleteConfirmId(null);
+      toast({ title: "Segment slettet" });
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke slette segment", variant: "destructive" });
+    },
   });
 
   const syncMutation = useMutation({
@@ -156,6 +173,10 @@ export function AudiencesTab() {
       queryClient.invalidateQueries({ queryKey: ["segments"] });
       queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
       setSyncSegmentId(null);
+      toast({ title: "Eksport startet" });
+    },
+    onError: () => {
+      toast({ title: "Eksport feilet", variant: "destructive" });
     },
   });
 
@@ -166,7 +187,13 @@ export function AudiencesTab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["segments"] }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["segments"] });
+      toast({ title: vars.isActive ? "Segment aktivert" : "Segment deaktivert" });
+    },
+    onError: () => {
+      toast({ title: "Kunne ikke oppdatere segment", variant: "destructive" });
+    },
   });
 
   const resetForm = () => {
@@ -218,6 +245,11 @@ export function AudiencesTab() {
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => <div key={i} className="h-20 bg-stone-50 animate-pulse rounded-lg border border-stone-200" />)}
+        </div>
+      ) : segmentsError ? (
+        <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
+          <XCircle size={32} className="mx-auto text-red-300 mb-3" />
+          <p className="text-sm text-red-500">Kunne ikke laste segmenter. Prøv igjen senere.</p>
         </div>
       ) : segments?.length === 0 ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
@@ -278,7 +310,7 @@ export function AudiencesTab() {
                     variant="ghost"
                     size="sm"
                     className="h-7 w-7 p-0 text-stone-400 hover:text-red-500"
-                    onClick={() => deleteMutation.mutate(seg.id)}
+                    onClick={() => setDeleteConfirmId(seg.id)}
                     data-testid={`button-delete-${seg.id}`}
                   >
                     <Trash2 size={13} />
@@ -289,6 +321,12 @@ export function AudiencesTab() {
           ))}
         </div>
       )}
+
+      {syncRunsError ? (
+        <div className="border border-red-200 rounded-lg p-4 bg-red-50">
+          <p className="text-sm text-red-500">Kunne ikke laste synkroniseringslogg.</p>
+        </div>
+      ) : null}
 
       {syncRuns && syncRuns.length > 0 && (
         <div className="border border-stone-200 rounded-lg p-4 bg-white">
@@ -457,6 +495,8 @@ export function AudiencesTab() {
           </DialogHeader>
           {previewLoading ? (
             <div className="h-24 bg-stone-50 animate-pulse rounded" />
+          ) : previewError ? (
+            <p className="text-sm text-red-400 text-center py-4">Kunne ikke laste forhåndsvisning.</p>
           ) : preview ? (
             <div className="space-y-3 py-2">
               <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded p-3">
@@ -518,6 +558,30 @@ export function AudiencesTab() {
             >
               {syncMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Play size={12} className="mr-1" />}
               Eksporter nå
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteConfirmId} onOpenChange={() => setDeleteConfirmId(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold">Slett segment</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">
+              Er du sikker på at du vil slette dette segmentet? Handlingen kan ikke angres.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setDeleteConfirmId(null)}>Avbryt</Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => deleteConfirmId && deleteMutation.mutate(deleteConfirmId)}
+              data-testid="button-confirm-delete"
+            >
+              {deleteMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Trash2 size={12} className="mr-1" />}
+              Slett
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -99,11 +99,13 @@ export interface PurchaseJourneys {
   };
 }
 
-export function fmt(n: number) {
+export function fmt(n: number | null | undefined) {
+  if (n == null || isNaN(n)) return "0";
   return n.toLocaleString("nb-NO");
 }
 
-export function fmtCurrency(n: number): string {
+export function fmtCurrency(n: number | null | undefined): string {
+  if (n == null || isNaN(n)) return "0";
   const kr = n / 100;
   if (kr >= 1000000) return `${(kr / 1000000).toFixed(1)}M`;
   if (kr >= 10000) return `${(kr / 1000).toFixed(0)}k`;
@@ -111,7 +113,8 @@ export function fmtCurrency(n: number): string {
   return fmt(Math.round(kr));
 }
 
-export function fmtTime(seconds: number): string {
+export function fmtTime(seconds: number | null | undefined): string {
+  if (seconds == null || isNaN(seconds)) return "0s";
   if (seconds < 60) return `${seconds}s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
   const h = Math.floor(seconds / 3600);
