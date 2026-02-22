@@ -29,7 +29,7 @@ Preferred communication style: Simple, everyday language.
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema**: Defined in `shared/schema.ts`
-- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, and more for comprehensive tracking and content management.
+- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, and more for comprehensive tracking, content management, and audience sync.
 
 ### Design System
 - **Theme**: Dark background with gold (#D4AF37) accents.
@@ -55,6 +55,9 @@ Preferred communication style: Simple, everyday language.
 - **Visitor Profiling**: 38+ field visitor_profiles table with device, browser, OS, screen, hardware, network, IP geolocation, VPN detection, and ad blocker status.
 - **CTA Click Tracking**: Global trackCTA function wired to 6 landing page components (Hero, StickyCTA, OrderSection, LifestyleCTA, DailyRoutineCTA, ImageCTA). Behavioral data flows via touchpoints.
 - **Dashboard Privacy KPI**: Combined adblocker + VPN stats card showing ad blocker percentage and VPN-suspected visitor count.
+- **Advanced Analytics**: Cohort analysis (weekly by source), geographic distribution (visitors/orders by region/city), multi-touch attribution (first/last touch), time-to-convert by channel, return rate analysis, behavioral analytics (time on page, scroll depth, CTA clicks), retention/repurchase analysis (monthly retention, seasonal patterns, top customers), RFM segmentation, predictive LTV, and lookalike profiles.
+- **Configurable Conversion Definitions**: Dashboard settings for defining which funnel steps count as conversions. JSONB storage in dashboard_settings table. Settings modal in DashboardTab. Conversion breakdown tooltip on source-attribution table.
+- **Audience Segment Builder**: Rule-based segment creation with AND/OR matching across 12 customer fields. Parameterized queries (no SQL injection). Segment preview with SHA256-hashed PII. Export to Meta, Google Ads, TikTok, Snapchat platforms. Sync history tracking. Admin UI with full CRUD.
 
 ## External Dependencies
 

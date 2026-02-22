@@ -17,6 +17,18 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+const stepLabelMap: Record<string, string> = {
+  landing: "Landing",
+  product_view: "Produktvisning",
+  checkout_start: "Checkout start",
+  form_phone_entered: "Telefon fylt ut",
+  form_details_shown: "Detaljer vist",
+  form_submitted: "Skjema sendt",
+  checkout_complete: "Checkout fullført",
+  purchase: "Kjøp",
+};
+const stepLabel = (step: string) => stepLabelMap[step] || step.replace(/_/g, " ");
+
 export interface DailyTrend {
   date: string;
   pageViews: number;
@@ -46,6 +58,7 @@ export interface SourceAttribution {
     orders: number;
     revenue: number;
     avgOrderValue: number;
+    conversionBreakdown?: Record<string, number>;
   }>;
   deviceBreakdown: Array<{ device: string; sessions: number }>;
   browserBreakdown: Array<{ browser: string; sessions: number }>;
@@ -529,7 +542,23 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                   </div>
                 </td>
                 <td className="text-right py-3 px-3 tabular-nums text-stone-600">{fmt(src.uniqueVisitors)}</td>
-                <td className="text-right py-3 px-3 tabular-nums text-stone-700 font-medium">{src.conversions}</td>
+                <td className="text-right py-3 px-3 tabular-nums text-stone-700 font-medium">
+                  <div className="group relative inline-flex items-center gap-1">
+                    <span>{src.conversions}</span>
+                    {src.conversionBreakdown && Object.keys(src.conversionBreakdown).length > 0 && (
+                      <div className="absolute bottom-full right-0 mb-2 hidden group-hover:block z-50">
+                        <div className="bg-stone-900 text-white text-[11px] rounded px-3 py-2 whitespace-nowrap shadow-lg">
+                          {Object.entries(src.conversionBreakdown).map(([step, cnt]) => (
+                            <div key={step} className="flex items-center justify-between gap-4 py-0.5">
+                              <span className="text-stone-300 capitalize">{stepLabel(step)}</span>
+                              <span className="font-semibold tabular-nums">{cnt}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </td>
                 <td className="text-right py-3 px-3">
                   <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                     src.conversionRate > 5 ? "bg-emerald-50 text-emerald-700" :

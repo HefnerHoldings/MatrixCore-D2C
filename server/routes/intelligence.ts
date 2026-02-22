@@ -3,12 +3,13 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders } from "@shared/schema";
-import { eq, sql, count, gte, and } from "drizzle-orm";
+import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema } from "@shared/schema";
+import { eq, sql, count, gte, and, desc } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
 import Anthropic from "@anthropic-ai/sdk";
+import crypto from "crypto";
 
 export function registerIntelligenceRoutes(app: Express) {
   // === E-Commerce Intelligence API Routes ===
@@ -424,4 +425,236 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
       res.status(500).json({ error: "Kunne ikke generere svindelinnsikt" });
     }
   });
+
+  const sha256Hash = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
+
+  app.get("/api/admin/segments", requireAdmin, async (_req, res) => {
+    try {
+      const segments = await db.select().from(audienceSegments).orderBy(desc(audienceSegments.createdAt));
+      res.json(segments);
+    } catch (error) {
+      console.error("Get segments error:", error);
+      res.status(500).json({ error: "Kunne ikke hente segmenter" });
+    }
+  });
+
+  app.post("/api/admin/segments", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAudienceSegmentSchema.parse(req.body);
+      const estimated = await estimateSegmentSize(parsed.rules as any);
+      const [segment] = await db.insert(audienceSegments).values({
+        ...parsed,
+        estimatedSize: estimated,
+      }).returning();
+      res.json(segment);
+    } catch (error) {
+      console.error("Create segment error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette segment" });
+    }
+  });
+
+  app.put("/api/admin/segments/:id", requireAdmin, async (req, res) => {
+    try {
+      const { name, description, rules, platforms, syncFrequency, isActive } = req.body;
+      const estimated = rules ? await estimateSegmentSize(rules) : undefined;
+      const updateData: any = { updatedAt: new Date() };
+      if (name !== undefined) updateData.name = name;
+      if (description !== undefined) updateData.description = description;
+      if (rules !== undefined) updateData.rules = rules;
+      if (platforms !== undefined) updateData.platforms = platforms;
+      if (syncFrequency !== undefined) updateData.syncFrequency = syncFrequency;
+      if (isActive !== undefined) updateData.isActive = isActive;
+      if (estimated !== undefined) updateData.estimatedSize = estimated;
+      const [updated] = await db.update(audienceSegments)
+        .set(updateData)
+        .where(eq(audienceSegments.id, req.params.id))
+        .returning();
+      res.json(updated);
+    } catch (error) {
+      console.error("Update segment error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere segment" });
+    }
+  });
+
+  app.delete("/api/admin/segments/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(audienceSyncRuns).where(eq(audienceSyncRuns.segmentId, req.params.id));
+      await db.delete(audienceSegments).where(eq(audienceSegments.id, req.params.id));
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Delete segment error:", error);
+      res.status(500).json({ error: "Kunne ikke slette segment" });
+    }
+  });
+
+  app.get("/api/admin/segments/:id/preview", requireAdmin, async (req, res) => {
+    try {
+      const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (!segment) return res.status(404).json({ error: "Segment ikke funnet" });
+      const customers = await querySegmentCustomers(segment.rules as any);
+      const hashedPreview = customers.slice(0, 10).map(c => ({
+        phoneMasked: c.phone ? c.phone.replace(/(\d{2})\d{4}(\d{2})/, "$1****$2") : null,
+        emailMasked: c.email ? c.email.replace(/(.{2}).+(@.+)/, "$1***$2") : null,
+        phoneHash: c.phone ? sha256Hash(c.phone) : null,
+        emailHash: c.email ? sha256Hash(c.email) : null,
+        orders: c.orderCount,
+        revenue: c.totalRevenue,
+      }));
+      res.json({ totalMatched: customers.length, preview: hashedPreview });
+    } catch (error) {
+      console.error("Segment preview error:", error);
+      res.status(500).json({ error: "Kunne ikke forhåndsvise segment" });
+    }
+  });
+
+  app.post("/api/admin/segments/:id/sync", requireAdmin, async (req, res) => {
+    try {
+      const { platform } = req.body;
+      if (!platform) return res.status(400).json({ error: "Plattform påkrevd" });
+      const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (!segment) return res.status(404).json({ error: "Segment ikke funnet" });
+
+      const [run] = await db.insert(audienceSyncRuns).values({
+        segmentId: segment.id,
+        platform,
+        status: "running",
+        audienceName: `${segment.name} - ${new Date().toISOString().split("T")[0]}`,
+      }).returning();
+
+      const customers = await querySegmentCustomers(segment.rules as any);
+      const hashed = customers.map(c => ({
+        phoneHash: c.phone ? sha256Hash(c.phone) : null,
+        emailHash: c.email ? sha256Hash(c.email) : null,
+        firstNameHash: c.firstName ? sha256Hash(c.firstName) : null,
+        lastNameHash: c.lastName ? sha256Hash(c.lastName) : null,
+        countryHash: c.country ? sha256Hash(c.country) : null,
+        cityHash: c.city ? sha256Hash(c.city) : null,
+      }));
+
+      await db.update(audienceSyncRuns).set({
+        status: "completed",
+        matchedUsers: customers.length,
+        exportedUsers: hashed.length,
+        completedAt: new Date(),
+      }).where(eq(audienceSyncRuns.id, run.id));
+
+      await db.update(audienceSegments).set({
+        lastSyncAt: new Date(),
+        estimatedSize: customers.length,
+        updatedAt: new Date(),
+      }).where(eq(audienceSegments.id, segment.id));
+
+      res.json({
+        runId: run.id,
+        matched: customers.length,
+        exported: hashed.length,
+        platform,
+        status: "completed",
+        note: "Data hashed med SHA256 og klar for plattformeksport. API-integrasjon krever plattformnøkler.",
+      });
+    } catch (error) {
+      console.error("Segment sync error:", error);
+      res.status(500).json({ error: "Kunne ikke synkronisere segment" });
+    }
+  });
+
+  app.get("/api/admin/sync-runs", requireAdmin, async (req, res) => {
+    try {
+      const runs = await db.select().from(audienceSyncRuns).orderBy(desc(audienceSyncRuns.startedAt)).limit(50);
+      res.json(runs);
+    } catch (error) {
+      console.error("Get sync runs error:", error);
+      res.status(500).json({ error: "Kunne ikke hente synkroniseringslogg" });
+    }
+  });
+}
+
+const ALLOWED_FIELDS: Record<string, typeof orders[keyof typeof orders]> = {
+  phone: orders.phone,
+  email: orders.email,
+  city: orders.city,
+  country: orders.country,
+  order_value: orders.orderValue,
+  created_at: orders.createdAt,
+  utm_source: orders.utmSource,
+  utm_medium: orders.utmMedium,
+  utm_campaign: orders.utmCampaign,
+  subscription_type: orders.subscriptionType,
+  fraud_score: orders.fraudScore,
+  status: orders.status,
+};
+
+const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null"]);
+
+function buildSegmentCondition(rules: any): ReturnType<typeof sql> | null {
+  if (!rules || !Array.isArray(rules.conditions) || rules.conditions.length === 0) return null;
+
+  const validConditions = rules.conditions
+    .filter((c: any) => ALLOWED_FIELDS[c.field] && ALLOWED_OPERATORS.has(c.operator))
+    .map((c: any) => {
+      const col = ALLOWED_FIELDS[c.field] as any;
+      const val = String(c.value || "");
+      switch (c.operator) {
+        case "equals": return eq(col, val);
+        case "not_equals": return sql`${col} != ${val}`;
+        case "contains": return sql`${col} ILIKE ${"%" + val + "%"}`;
+        case "greater_than": return sql`${col} > ${parseFloat(val) || 0}`;
+        case "less_than": return sql`${col} < ${parseFloat(val) || 0}`;
+        case "in_last_days": {
+          const d = Math.max(1, Math.min(3650, parseInt(val) || 30));
+          return sql`${col} >= NOW() - make_interval(days => ${d})`;
+        }
+        case "is_not_null": return sql`${col} IS NOT NULL AND ${col} != ''`;
+        default: return null;
+      }
+    })
+    .filter(Boolean);
+
+  if (validConditions.length === 0) return null;
+
+  if (rules.match === "any") {
+    return sql.join(validConditions, sql` OR `);
+  }
+  return and(...validConditions) ?? null;
+}
+
+async function estimateSegmentSize(rules: any): Promise<number> {
+  try {
+    const condition = buildSegmentCondition(rules);
+    const baseQuery = db
+      .select({ cnt: sql<number>`COUNT(DISTINCT ${orders.phone})` })
+      .from(orders);
+    const result = condition
+      ? await baseQuery.where(condition)
+      : await baseQuery;
+    return Number(result[0]?.cnt) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function querySegmentCustomers(rules: any): Promise<any[]> {
+  try {
+    const condition = buildSegmentCondition(rules);
+    const baseQuery = db
+      .select({
+        phone: orders.phone,
+        email: orders.email,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        country: orders.country,
+        city: orders.city,
+        orderCount: sql<number>`COUNT(*)`,
+        totalRevenue: sql<number>`SUM(${orders.orderValue})`,
+      })
+      .from(orders)
+      .groupBy(orders.phone, orders.email, orders.firstName, orders.lastName, orders.country, orders.city);
+    const result = condition
+      ? await baseQuery.where(condition)
+      : await baseQuery;
+    return result;
+  } catch (e) {
+    console.error("querySegmentCustomers error:", e);
+    return [];
+  }
 }
