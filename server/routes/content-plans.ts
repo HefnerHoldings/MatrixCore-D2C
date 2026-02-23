@@ -442,6 +442,14 @@ export function registerContentPlanRoutes(app: Express) {
       if (!updated) {
         return res.status(404).json({ error: "Innholdsplan ikke funnet" });
       }
+
+      await db.update(contentPlanItems)
+        .set({ status: "approved" })
+        .where(and(
+          eq(contentPlanItems.planId, id),
+          eq(contentPlanItems.status, "planned")
+        ));
+
       res.json(updated);
     } catch (error) {
       console.error("Approve content plan error:", error);
@@ -524,8 +532,14 @@ export function registerContentPlanRoutes(app: Express) {
         return res.status(400).json({ error: "Regel er påkrevd" });
       }
 
+      const ruleTypeMap: Record<string, string> = {
+        tone: "tone", structure: "style", content: "content",
+        images: "style", seo: "content",
+      };
+
       const [created] = await db.insert(aiFeedbackRules).values({
         rule: rule.trim(),
+        ruleType: ruleTypeMap[category || ""] || "style",
         sourceType: sourceType || "manual",
         sourceId: sourceId || null,
         category: category || null,
