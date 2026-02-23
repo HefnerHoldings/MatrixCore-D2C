@@ -53,8 +53,4 @@ integrations = ["javascript_object_storage:2.0.0", "resend:1.0.0", "twilio:1.0.0
 [userenv]
 
 [userenv.shared]
-ADMIN_USERNAME = "andre@hefnerholdings.com"
-ADMIN_PASSWORD = "royaltan2025"
 WOOCOMMERCE_PRODUCT_ID = "33"
-INTOUCH_USERNAME = "VITA PURA AS"
-INTOUCH_PASSWORD = "ngmgfs"
