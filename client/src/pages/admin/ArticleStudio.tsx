@@ -10,8 +10,9 @@ import {
   Heading1, Heading2, Heading3, Pilcrow, Quote, List, ListOrdered,
   Minus, ImageIcon, MessageSquare, ListCollapse, Megaphone,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
-  Globe, Share2
+  Globe, Share2, Target
 } from "lucide-react";
+import { SEOScorePanel } from "@/components/admin/SEOScorePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -80,7 +81,7 @@ interface ArticleStudioProps {
   onSave: () => void;
 }
 
-type RightTab = "seo" | "metadata" | "settings";
+type RightTab = "seo" | "metadata" | "settings" | "scores";
 
 const convertMarkdownToHtml = (text: string): string => {
   if (!text) return "";
@@ -974,6 +975,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
                   { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
+                  { id: "scores" as RightTab, label: "Score", icon: Target },
                   { id: "metadata" as RightTab, label: "Meta", icon: Tag },
                   { id: "settings" as RightTab, label: "Mer", icon: Settings },
                 ]).map((tab) => {
@@ -1365,6 +1367,19 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                       </div>
                     )}
                   </div>
+                )}
+
+                {rightTab === "scores" && (
+                  <SEOScorePanel
+                    content={content}
+                    title={title}
+                    metaTitle={metaTitle}
+                    metaDescription={metaDescription}
+                    keywords={keywords}
+                    featuredImageUrl={featuredImageUrl}
+                    featuredImageAlt={featuredImageAlt}
+                    articleId={articleId || undefined}
+                  />
                 )}
               </div>
             </motion.aside>

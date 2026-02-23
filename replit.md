@@ -62,6 +62,17 @@ Preferred communication style: Simple, everyday language.
 - **Advanced Analytics**: Cohort analysis (weekly by source), geographic distribution (visitors/orders by region/city), multi-touch attribution (first/last touch), time-to-convert by channel, return rate analysis, behavioral analytics (time on page, scroll depth, CTA clicks), retention/repurchase analysis (monthly retention, seasonal patterns, top customers), RFM segmentation, predictive LTV, and lookalike profiles.
 - **Configurable Conversion Definitions**: Dashboard settings for defining which funnel steps count as conversions. JSONB storage in dashboard_settings table. Settings modal in DashboardTab. Conversion breakdown tooltip on source-attribution table.
 - **Audience Segment Builder**: Rule-based segment creation with AND/OR matching across 12 customer fields. Parameterized queries (no SQL injection). Segment preview with SHA256-hashed PII. Export to Meta, Google Ads, TikTok, Snapchat platforms. Sync history tracking. Admin UI with full CRUD.
+- **SEO/LIX/LLM Scoring Engine**: 10-element SEO scoring (100p), Norwegian LIX readability formula (target 30-40), 7-element LLM/GEO optimization scoring. Stored per article with detailed breakdowns. Server-side: `server/seo-scorer.ts`.
+- **AI Traffic Classification**: Identifies 12+ AI platforms (ChatGPT, Perplexity, Claude, Gemini, Copilot, Meta AI, DeepSeek, etc.) from referrers and user agents. Classifies traffic as ai_search, organic, social, paid, direct, or referral. Server-side: `server/traffic-classifier.ts`.
+- **Smart Internal Linking**: Relevance scoring (category match, keyword overlap, topic clustering). Suggests 3-7 internal links per article. Server-side: `server/internal-linker.ts`.
+- **Content Analytics Dashboard**: Admin tab "Innholdsanalyse" with overview cards, traffic charts (AI vs organic), platform breakdowns, top articles table, category performance, score-all button. Component: `client/src/components/admin/ContentAnalyticsTab.tsx`.
+- **Live SEO Score Panel**: Real-time SEO/LIX/LLM scoring in ArticleStudio sidebar (Score tab). Debounced preview scoring, SERP preview, internal link suggestions. Component: `client/src/components/admin/SEOScorePanel.tsx`.
+- **AI Improvement Engine**: Identifies articles with declining traffic/low scores. Claude generates 5-8 prioritized improvement suggestions per article. Endpoints: `/api/content-analytics/improvement-candidates`, `/api/content-analytics/ai-improve`.
+- **Monthly Content Report**: Period reports with traffic trends, AI traffic share, score averages, top articles. AI-generated summary with positives, improvements, and goals. Endpoints: `/api/content-analytics/monthly-report`, `/api/content-analytics/monthly-report/ai-summary`.
+- **Blog Magazine Page**: `/blogg` with hero featured article, category navigation, 3-column responsive grid, pagination. Component: `client/src/pages/blogg.tsx`.
+- **Article Page**: Reading progress bar, TOC sidebar, breadcrumbs, share buttons, shortAnswer box, definitions, citations, related articles, JSON-LD structured data. Component: `client/src/pages/article.tsx`.
+- **Enhanced SEOHead**: JSON-LD Article/FAQ/HowTo structured data, hreflang nb-NO, article OpenGraph tags, Twitter cards. Component: `client/src/components/SEOHead.tsx`.
+- **Sitemap & Robots.txt**: Dynamic sitemap with /blogg, articles, categories. Robots.txt allows AI crawlers (GPTBot, ChatGPT-User, PerplexityBot, Google-Extended, Anthropic-ai, ClaudeBot). Server-side: `server/sitemap.ts`.
 
 ## External Dependencies
 

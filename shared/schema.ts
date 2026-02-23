@@ -89,6 +89,19 @@ export const articles = pgTable("articles", {
   contentCostTokens: integer("content_cost_tokens").default(0),
   planItemId: varchar("plan_item_id"),
   searchPhrase: text("search_phrase"),
+  faqSchema: jsonb("faq_schema"),
+  shortAnswer: text("short_answer"),
+  definitions: jsonb("definitions"),
+  howToSteps: jsonb("how_to_steps"),
+  citations: jsonb("citations"),
+  articleInternalLinks: jsonb("article_internal_links"),
+  articleExternalLinks: jsonb("article_external_links"),
+  seoScore: integer("seo_score"),
+  readabilityScore: integer("readability_score"),
+  llmScore: integer("llm_score"),
+  seoDetails: jsonb("seo_details"),
+  llmDetails: jsonb("llm_details"),
+  lastScoredAt: timestamp("last_scored_at"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
@@ -146,10 +159,12 @@ export const sessions = pgTable("sessions", {
   device: text("device"),
   browser: text("browser"),
   country: text("country"),
+  trafficType: text("traffic_type"),
   firstSeen: timestamp("first_seen").defaultNow().notNull(),
   lastSeen: timestamp("last_seen").defaultNow().notNull(),
 }, (table) => [
   index("sessions_visitor_idx").on(table.visitorId),
+  index("sessions_traffic_type_idx").on(table.trafficType),
 ]);
 
 export const insertSessionSchema = createInsertSchema(sessions).omit({
@@ -170,11 +185,13 @@ export const pageViews = pgTable("page_views", {
   title: text("title"),
   referrer: text("referrer"),
   duration: integer("duration"),
+  trafficType: text("traffic_type"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("page_views_session_idx").on(table.sessionId),
   index("page_views_created_at_idx").on(table.createdAt),
   index("page_views_url_idx").on(table.url),
+  index("page_views_traffic_type_idx").on(table.trafficType),
 ]);
 
 export const insertPageViewSchema = createInsertSchema(pageViews).omit({

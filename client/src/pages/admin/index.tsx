@@ -68,6 +68,7 @@ import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
 import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
+import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -102,7 +103,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review" | "content-analytics";
 
 export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialReviewArticleId ? "content-review" : "dashboard");
@@ -255,6 +256,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       label: "Analyse",
       items: [
         { id: "analytics", label: "Analytikk", icon: BarChart3 },
+        { id: "content-analytics", label: "Innholdsanalyse", icon: BarChart3 },
         { id: "advanced-analytics", label: "Avansert analyse", icon: TrendingUp },
         { id: "audiences", label: "Målgrupper", icon: UsersRound },
         { id: "ab-testing", label: "A/B-testing", icon: FlaskConical },
@@ -684,6 +686,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "content-plans" && <ContentPlanTab />}
           {activeTab === "content-budget" && <ContentBudgetTab />}
           {activeTab === "ai-memory" && <AiMemoryTab />}
+          {activeTab === "content-analytics" && <ContentAnalyticsTab />}
           {activeTab === "content-review" && reviewArticleId && (
             <ContentReviewPage
               articleId={reviewArticleId}

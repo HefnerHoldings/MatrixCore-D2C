@@ -8,6 +8,7 @@ import { UAParser } from "ua-parser-js";
 import { db } from "../db";
 import { abTests, abTestImpressions, insertAbTestSchema, pageViews, sessions } from "@shared/schema";
 import { eq, gte, and, sql, desc, count } from "drizzle-orm";
+import { classifyTraffic } from "../traffic-classifier";
 
 export function registerTrackingRoutes(app: Express) {
   app.post("/api/analytics/pageview", trackingLimiter, async (req, res) => {
@@ -15,6 +16,8 @@ export function registerTrackingRoutes(app: Express) {
       const parsed = pageviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, gclid, fbclid, device, browser } = parsed.data;
+
+      const traffic = classifyTraffic(referrer, utmSource, utmMedium);
 
       let session = sessionId ? await storage.getSession(sessionId) : undefined;
       if (!session) {
@@ -29,6 +32,7 @@ export function registerTrackingRoutes(app: Express) {
           landingPage: url,
           device: device || null,
           browser: browser || null,
+          trafficType: traffic.type,
         });
       } else {
         if (!session.utmSource && utmSource) {
@@ -131,6 +135,7 @@ export function registerTrackingRoutes(app: Express) {
         url,
         title: title || null,
         referrer: referrer || null,
+        trafficType: traffic.type,
       });
 
       res.json({ success: true, sessionId: session.id, pageViewId: pageView.id });
