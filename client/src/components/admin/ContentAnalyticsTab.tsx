@@ -15,6 +15,15 @@ import {
   Loader2,
   CheckCircle2,
   RefreshCw,
+  Sparkles,
+  AlertTriangle,
+  Calendar,
+  Lightbulb,
+  Trophy,
+  ArrowRight,
+  ThumbsUp,
+  Wrench,
+  Flag,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -216,6 +225,340 @@ function ExpandedArticleDetail({ slug, days }: { slug: string; days: number }) {
         </div>
       )}
     </div>
+  );
+}
+
+function ImprovementCandidatesSection() {
+  const [selectedArticle, setSelectedArticle] = useState<string | null>(null);
+
+  const { data: candidates, isLoading, error: candidatesError } = useQuery<any[]>({
+    queryKey: ["/api/content-analytics/improvement-candidates", 30],
+    queryFn: () => apiRequest<any[]>("/api/content-analytics/improvement-candidates?days=30"),
+  });
+
+  const improveMutation = useMutation({
+    mutationFn: (articleId: string) =>
+      apiRequest<any>("/api/content-analytics/ai-improve", {
+        method: "POST",
+        body: JSON.stringify({ articleId }),
+      }),
+  });
+
+  const priorityColor = (p: string) =>
+    p === "Høy" ? "text-red-600 bg-red-50" : p === "Medium" ? "text-amber-600 bg-amber-50" : "text-stone-500 bg-stone-50";
+
+  return (
+    <Card data-testid="card-improvement-candidates">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Sparkles size={16} className="text-amber-500" />
+          AI-forbedringsmotor
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={20} className="animate-spin text-stone-400" />
+          </div>
+        ) : candidatesError ? (
+          <p className="text-sm text-red-500 py-4 text-center" data-testid="text-improvement-error">Kunne ikke hente forbedringskandidater</p>
+        ) : !candidates || candidates.length === 0 ? (
+          <p className="text-sm text-stone-400 py-4 text-center">Ingen forbedringskandidater funnet. Alle artikler scorer bra!</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-stone-500 mb-3">
+              Artikler som trenger forbedring, sortert etter prioritet ({candidates.length} funnet)
+            </p>
+            {candidates.slice(0, 10).map((article: any) => (
+              <div key={article.id} className="border border-stone-100 rounded-lg overflow-hidden">
+                <button
+                  className="w-full text-left p-3 hover:bg-stone-50 transition-colors"
+                  onClick={() => setSelectedArticle(selectedArticle === article.id ? null : article.id)}
+                  data-testid={`button-improvement-${article.id}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-sm font-medium text-stone-800 truncate">{article.title}</h4>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {article.issues?.map((issue: string, i: number) => (
+                          <span key={i} className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                            <AlertTriangle size={10} className="mr-0.5" />
+                            {issue}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex gap-1.5 text-[10px]">
+                        <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.seoScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                          SEO {article.seoScore || 0}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.llmScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                          LLM {article.llmScore || 0}
+                        </span>
+                      </div>
+                      {selectedArticle === article.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </div>
+                  </div>
+                </button>
+
+                {selectedArticle === article.id && (
+                  <div className="border-t border-stone-100 p-3 bg-stone-50/50">
+                    {improveMutation.isPending && improveMutation.variables === article.id ? (
+                      <div className="flex items-center justify-center py-6">
+                        <Loader2 size={16} className="animate-spin text-amber-500 mr-2" />
+                        <span className="text-sm text-stone-500">Analyserer med AI...</span>
+                      </div>
+                    ) : improveMutation.isSuccess && improveMutation.variables === article.id ? (
+                      <div className="space-y-3">
+                        {improveMutation.data?.summary && (
+                          <p className="text-xs text-stone-600 bg-white p-2 rounded border border-stone-100">{improveMutation.data.summary}</p>
+                        )}
+                        <div className="space-y-2">
+                          {improveMutation.data?.suggestions?.map((s: any, i: number) => (
+                            <div key={i} className="bg-white rounded-lg border border-stone-100 p-2.5">
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${priorityColor(s.priority)}`}>
+                                  {s.priority}
+                                </span>
+                                <span className="text-[10px] text-stone-400">{s.category}</span>
+                              </div>
+                              <h5 className="text-xs font-medium text-stone-800">{s.title}</h5>
+                              <p className="text-[11px] text-stone-500 mt-0.5">{s.description}</p>
+                              {s.expectedImpact && (
+                                <p className="text-[10px] text-emerald-600 mt-1 flex items-center gap-1">
+                                  <TrendingUp size={10} /> {s.expectedImpact}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-center py-3">
+                        {improveMutation.isError && improveMutation.variables === article.id && (
+                          <p className="text-xs text-red-500 mb-2">Kunne ikke generere forslag. Prøv igjen.</p>
+                        )}
+                        <p className="text-xs text-stone-500 mb-2">Bruk AI til å generere forbedringsforslag</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => improveMutation.mutate(article.id)}
+                          className="text-xs"
+                          data-testid={`button-ai-improve-${article.id}`}
+                        >
+                          <Sparkles size={12} className="mr-1.5" />
+                          Generer forbedringsforslag
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MonthlyReportSection() {
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+
+  const { data: report, isLoading, error: reportError } = useQuery<any>({
+    queryKey: ["/api/content-analytics/monthly-report", month, year],
+    queryFn: () => apiRequest<any>(`/api/content-analytics/monthly-report?month=${month}&year=${year}`),
+  });
+
+  const summaryMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<any>("/api/content-analytics/monthly-report/ai-summary", {
+        method: "POST",
+        body: JSON.stringify({ reportData: report }),
+      }),
+  });
+
+  const monthNames = ["Januar", "Februar", "Mars", "April", "Mai", "Juni",
+    "Juli", "August", "September", "Oktober", "November", "Desember"];
+
+  const prevMonth = () => {
+    if (month === 1) { setMonth(12); setYear(year - 1); }
+    else setMonth(month - 1);
+  };
+
+  const nextMonth = () => {
+    if (month === 12) { setMonth(1); setYear(year + 1); }
+    else setMonth(month + 1);
+  };
+
+  return (
+    <Card data-testid="card-monthly-report">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Calendar size={16} className="text-blue-500" />
+            Månedlig rapport
+          </CardTitle>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={prevMonth} className="h-7 w-7 p-0" data-testid="button-prev-month">
+              <ChevronDown size={14} className="rotate-90" />
+            </Button>
+            <span className="text-sm font-medium text-stone-700 min-w-[120px] text-center">
+              {monthNames[month - 1]} {year}
+            </span>
+            <Button variant="ghost" size="sm" onClick={nextMonth} className="h-7 w-7 p-0" data-testid="button-next-month">
+              <ChevronUp size={14} className="rotate-90" />
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={20} className="animate-spin text-stone-400" />
+          </div>
+        ) : reportError ? (
+          <p className="text-sm text-red-500 text-center py-4" data-testid="text-report-error">Kunne ikke hente rapporten</p>
+        ) : !report ? (
+          <p className="text-sm text-stone-400 text-center py-4">Ingen data for denne perioden</p>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="bg-stone-50 rounded-lg p-3">
+                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Visninger</p>
+                <p className="text-lg font-bold text-stone-800">{report.overview?.totalViews?.toLocaleString() || 0}</p>
+                <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
+                  {(report.overview?.viewsChange || 0) >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+                  {Math.abs(report.overview?.viewsChange || 0)}% fra forrige
+                </p>
+              </div>
+              <div className="bg-stone-50 rounded-lg p-3">
+                <p className="text-[10px] text-stone-400 uppercase tracking-wide">AI-trafikk</p>
+                <p className="text-lg font-bold text-stone-800">{report.overview?.aiViews?.toLocaleString() || 0}</p>
+                <p className="text-xs text-stone-500">{report.overview?.aiTrafficShare || 0}% av total</p>
+              </div>
+              <div className="bg-stone-50 rounded-lg p-3">
+                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Nye artikler</p>
+                <p className="text-lg font-bold text-stone-800">{report.overview?.publishedCount || 0}</p>
+                <p className="text-xs text-stone-500">{report.overview?.totalPublished || 0} totalt</p>
+              </div>
+              <div className="bg-stone-50 rounded-lg p-3">
+                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Snitt-score</p>
+                <div className="flex gap-2 mt-1">
+                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgSeo || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                    SEO {report.scores?.avgSeo || 0}
+                  </span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgLlm || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                    LLM {report.scores?.avgLlm || 0}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {report.topArticles && report.topArticles.length > 0 && (
+              <div>
+                <h4 className="text-xs font-medium text-stone-500 mb-2">Topp artikler denne måneden</h4>
+                <div className="space-y-1">
+                  {report.topArticles.slice(0, 5).map((a: any, i: number) => (
+                    <div key={a.slug} className="flex items-center justify-between text-xs py-1.5 px-2 rounded hover:bg-stone-50">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-stone-400 w-4 text-right">{i + 1}.</span>
+                        <span className="text-stone-700 truncate">{a.title}</span>
+                      </div>
+                      <span className="text-stone-500 tabular-nums shrink-0 ml-2">{a.views} vis.</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-stone-100 pt-3">
+              {summaryMutation.isPending ? (
+                <div className="flex items-center justify-center py-6">
+                  <Loader2 size={16} className="animate-spin text-blue-500 mr-2" />
+                  <span className="text-sm text-stone-500">Genererer AI-oppsummering...</span>
+                </div>
+              ) : summaryMutation.isSuccess && summaryMutation.data ? (
+                <div className="space-y-3">
+                  <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <Sparkles size={12} className="text-blue-600" />
+                      <span className="text-xs font-medium text-blue-800">AI-oppsummering</span>
+                    </div>
+                    <p className="text-xs text-blue-700 leading-relaxed">{summaryMutation.data.summary}</p>
+                  </div>
+
+                  {summaryMutation.data.positives?.length > 0 && (
+                    <div>
+                      <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
+                        <ThumbsUp size={11} className="text-emerald-500" /> Positive trender
+                      </h5>
+                      <div className="space-y-1">
+                        {summaryMutation.data.positives.map((p: string, i: number) => (
+                          <div key={i} className="flex items-start gap-1.5 text-xs text-stone-600">
+                            <Trophy size={10} className="text-emerald-500 mt-0.5 shrink-0" />
+                            <span>{p}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {summaryMutation.data.improvements?.length > 0 && (
+                    <div>
+                      <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
+                        <Wrench size={11} className="text-amber-500" /> Forbedringsområder
+                      </h5>
+                      <div className="space-y-1.5">
+                        {summaryMutation.data.improvements.map((imp: any, i: number) => (
+                          <div key={i} className="bg-amber-50/50 border border-amber-100 rounded p-2">
+                            <p className="text-xs font-medium text-amber-800">{imp.area}</p>
+                            <p className="text-[11px] text-amber-700 mt-0.5">{imp.action}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {summaryMutation.data.goals?.length > 0 && (
+                    <div>
+                      <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
+                        <Flag size={11} className="text-blue-500" /> Mål for neste måned
+                      </h5>
+                      <div className="space-y-1">
+                        {summaryMutation.data.goals.map((g: string, i: number) => (
+                          <div key={i} className="flex items-start gap-1.5 text-xs text-stone-600">
+                            <ArrowRight size={10} className="text-blue-500 mt-0.5 shrink-0" />
+                            <span>{g}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-center">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => summaryMutation.mutate()}
+                    disabled={!report}
+                    className="text-xs"
+                    data-testid="button-ai-summary"
+                  >
+                    <Sparkles size={12} className="mr-1.5" />
+                    Generer AI-oppsummering
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -678,6 +1021,9 @@ export default function ContentAnalyticsTab() {
           </div>
         </CardContent>
       </Card>
+
+      <ImprovementCandidatesSection />
+      <MonthlyReportSection />
     </div>
   );
 }
