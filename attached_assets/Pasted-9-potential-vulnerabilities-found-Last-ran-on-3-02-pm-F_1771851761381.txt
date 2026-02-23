@@ -1,0 +1,35 @@
+9 potential vulnerabilities found.
+Last ran on
+ 
+3:02 pm, Feb 23, 2026
+Security
+Outdated dependencies have known vulnerabilities
+There are dependencies that have vulnerabilities and may need to be updated.
+These dependencies can be updated automatically.
+qs@6.13.0 -> 6.14.1
+These dependencies may cause issues if updated without making additional changes. You can have the Agent update them for you and make any necessary changes.
+fast-xml-parser@4.5.3 -> 5.3.6
+fast-xml-parser@4.5.3 -> 5.3.5
+minimatch@3.1.2 -> 10.2.1
+minimatch@9.0.1 -> 10.2.1
+minimatch@9.0.5 -> 10.2.1
+Security
+A gitleaks Hashicorp Tf Password detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+A gitleaks Hashicorp Tf Password detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+.replit
+ADMIN_PASSWORD = "royaltan2025"
+WOOCOMMERCE_PRODUCT_ID = "33"
+Security
+Bcrypt Hash detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+Bcrypt Hash detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+server/auth.ts
+      await bcrypt.compare(password, "$2b$12$QrIdoDJlNFCcziK3G8Hju.z/1Iz80vaHQl4SKAuBeWYlLBllgHGsu");
+Privacy
+Auth Token exposed to Twilio Twilio
+Auth Token exposed to Twilio Twilio
+Associated Compliance Framework
+GDPR-A5-28, CCPA, NIST-800-53
+Remediation Strategy:
+Verify that shared data aligns with the sensitive data types defined in your privacy notice and data processing agreement. Adjust or restrict sharing as necessary to maintain compliance and minimize privacy risks.
+server/sms.ts
+twilio(apiKey, apiKeySecret, { accountSid })
