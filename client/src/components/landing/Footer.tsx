@@ -48,6 +48,7 @@ export function Footer() {
               <li><a href="/slik-fungerer-det" className="hover:text-[#D4AF37] transition-colors">Slik fungerer det</a></li>
               <li><a href="/virkestoffer" className="hover:text-[#D4AF37] transition-colors">Virkestoffer</a></li>
               <li><a href="/teknologi" className="hover:text-[#D4AF37] transition-colors">Teknologi</a></li>
+              <li><a href="/blogg" className="hover:text-[#D4AF37] transition-colors">Magasin</a></li>
               <li><a href="/historier" className="hover:text-[#D4AF37] transition-colors">Historier</a></li>
               <li><a href="#order-form" className="hover:text-[#D4AF37] transition-colors">Bestill nå</a></li>
             </ul>
@@ -110,9 +111,9 @@ export function Footer() {
               © {new Date().getFullYear()} Vita Pura AS. Alle rettigheter reservert.
             </p>
             <div className="flex flex-wrap justify-center gap-6 text-xs text-gray-500">
-              <a href="#" className="hover:text-[#D4AF37] transition-colors">Personvern</a>
-              <a href="#" className="hover:text-[#D4AF37] transition-colors">Vilkår</a>
-              <a href="#" className="hover:text-[#D4AF37] transition-colors">Cookies</a>
+              <a href="/integritetspolicy" className="hover:text-[#D4AF37] transition-colors">Personvern</a>
+              <a href="/vilkar" className="hover:text-[#D4AF37] transition-colors">Vilkår</a>
+              <a href="/angrerett-retur" className="hover:text-[#D4AF37] transition-colors">Angrerett & retur</a>
             </div>
           </div>
         </div>
