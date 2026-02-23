@@ -166,6 +166,7 @@ export function registerAdminRoutes(app: Express) {
 
   app.get("/api/page-content/:path", async (req, res) => {
     try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       const pagePath = "/" + req.params.path;
       const seo = await storage.getPageSeo(pagePath);
       if (!seo) {
@@ -180,6 +181,7 @@ export function registerAdminRoutes(app: Express) {
 
   app.get("/api/page-content", async (req, res) => {
     try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       const pagePath = "/";
       const seo = await storage.getPageSeo(pagePath);
       if (!seo) {

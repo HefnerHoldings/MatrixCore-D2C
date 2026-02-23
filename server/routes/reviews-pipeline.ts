@@ -12,6 +12,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
   // Get approved reviews for public display
   app.get("/api/reviews", async (req, res) => {
     try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       const limit = clampInt(req.query.limit as string | undefined, 10, 1, 1000);
       const reviews = await storage.getProductReviews({ status: "approved", limit });
       const publicReviews = reviews.map(r => ({
@@ -51,6 +52,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
   // Get approved video reviews for public display
   app.get("/api/video-reviews", async (req, res) => {
     try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
       const reviews = await storage.getVideoReviews({ status: "approved" });
       const publicReviews = reviews.map(r => ({
         id: r.id,
