@@ -8,7 +8,16 @@ interface SEOHeadProps {
   ogImage?: string;
   ogType?: 'website' | 'article';
   articlePublishedTime?: string;
+  articleModifiedTime?: string;
   articleAuthor?: string;
+  articleSection?: string;
+  articleTags?: string[];
+  twitterTitle?: string;
+  twitterDescription?: string;
+  twitterImage?: string;
+  noIndex?: boolean;
+  noFollow?: boolean;
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
 export function SEOHead({
@@ -19,7 +28,16 @@ export function SEOHead({
   ogImage = '/og-image.png',
   ogType = 'website',
   articlePublishedTime,
-  articleAuthor
+  articleModifiedTime,
+  articleAuthor,
+  articleSection,
+  articleTags,
+  twitterTitle,
+  twitterDescription,
+  twitterImage,
+  noIndex,
+  noFollow,
+  jsonLd,
 }: SEOHeadProps) {
   const baseUrl = 'https://betakaroten.plus';
   const fullUrl = `${baseUrl}${canonicalPath}`;
@@ -39,11 +57,13 @@ export function SEOHead({
       meta.content = content;
     };
     
-    const updateLink = (rel: string, href: string) => {
-      let link = document.querySelector(`link[rel="${rel}"]`) as HTMLLinkElement;
+    const updateLink = (rel: string, href: string, hreflang?: string) => {
+      const selector = hreflang ? `link[rel="${rel}"][hreflang="${hreflang}"]` : `link[rel="${rel}"]`;
+      let link = document.querySelector(selector) as HTMLLinkElement;
       if (!link) {
         link = document.createElement('link');
         link.rel = rel;
+        if (hreflang) link.setAttribute('hreflang', hreflang);
         document.head.appendChild(link);
       }
       link.href = href;
@@ -53,25 +73,64 @@ export function SEOHead({
     updateMeta('keywords', keywords);
     
     updateLink('canonical', fullUrl);
+    updateLink('alternate', fullUrl, 'nb-NO');
+    updateLink('alternate', fullUrl, 'x-default');
     
     updateMeta('og:title', fullTitle, true);
     updateMeta('og:description', description, true);
     updateMeta('og:url', fullUrl, true);
     updateMeta('og:type', ogType, true);
-    updateMeta('og:image', `${baseUrl}${ogImage}`, true);
+    updateMeta('og:image', ogImage.startsWith('http') ? ogImage : `${baseUrl}${ogImage}`, true);
+    updateMeta('og:site_name', 'Betakaroten.plus', true);
+    updateMeta('og:locale', 'nb_NO', true);
     
-    updateMeta('twitter:title', fullTitle);
-    updateMeta('twitter:description', description);
-    updateMeta('twitter:image', `${baseUrl}${ogImage}`);
+    updateMeta('twitter:card', 'summary_large_image');
+    updateMeta('twitter:title', twitterTitle || fullTitle);
+    updateMeta('twitter:description', twitterDescription || description);
+    updateMeta('twitter:image', (twitterImage || ogImage).startsWith('http') ? (twitterImage || ogImage) : `${baseUrl}${twitterImage || ogImage}`);
     
-    if (ogType === 'article' && articlePublishedTime) {
-      updateMeta('article:published_time', articlePublishedTime, true);
-      if (articleAuthor) {
-        updateMeta('article:author', articleAuthor, true);
+    if (ogType === 'article') {
+      if (articlePublishedTime) updateMeta('article:published_time', articlePublishedTime, true);
+      if (articleModifiedTime) updateMeta('article:modified_time', articleModifiedTime, true);
+      if (articleAuthor) updateMeta('article:author', articleAuthor, true);
+      if (articleSection) updateMeta('article:section', articleSection, true);
+      if (articleTags) {
+        articleTags.forEach(tag => {
+          const meta = document.createElement('meta');
+          meta.setAttribute('property', 'article:tag');
+          meta.content = tag;
+          document.head.appendChild(meta);
+        });
       }
     }
+
+    if (noIndex || noFollow) {
+      const robotsContent = [noIndex ? 'noindex' : 'index', noFollow ? 'nofollow' : 'follow'].join(', ');
+      updateMeta('robots', robotsContent);
+    }
+
+    if (jsonLd) {
+      const schemas = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+      const existingScripts = document.querySelectorAll('script[data-seo-jsonld]');
+      existingScripts.forEach(s => s.remove());
+      
+      schemas.forEach(schema => {
+        const script = document.createElement('script');
+        script.type = 'application/ld+json';
+        script.setAttribute('data-seo-jsonld', 'true');
+        script.textContent = JSON.stringify(schema);
+        document.head.appendChild(script);
+      });
+    }
+
+    return () => {
+      const jsonLdScripts = document.querySelectorAll('script[data-seo-jsonld]');
+      jsonLdScripts.forEach(s => s.remove());
+      const articleTagMetas = document.querySelectorAll('meta[property="article:tag"]');
+      articleTagMetas.forEach(m => m.remove());
+    };
     
-  }, [fullTitle, description, keywords, fullUrl, ogImage, ogType, articlePublishedTime, articleAuthor]);
+  }, [fullTitle, description, keywords, fullUrl, ogImage, ogType, articlePublishedTime, articleModifiedTime, articleAuthor, articleSection, twitterTitle, twitterDescription, twitterImage, noIndex, noFollow, jsonLd]);
   
   return null;
 }

@@ -19,6 +19,7 @@ import { registerMarketingRoutes } from "./routes/marketing";
 import { registerContentPlanRoutes } from "./routes/content-plans";
 import { registerContentReviewRoutes } from "./routes/content-review";
 import { registerContentBudgetRoutes } from "./routes/content-budget";
+import { registerContentAnalyticsRoutes } from "./routes/content-analytics";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -73,6 +74,7 @@ export async function registerRoutes(
   registerContentPlanRoutes(app);
   registerContentReviewRoutes(app);
   registerContentBudgetRoutes(app);
+  registerContentAnalyticsRoutes(app);
 
   const { startScheduler } = await import("./scheduler");
   startScheduler(1);

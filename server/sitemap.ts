@@ -27,6 +27,7 @@ export async function generateSitemap(baseUrl: string): Promise<string> {
   // Static pages with high priority
   const staticPages = [
     { path: '/', priority: 1.0, changefreq: 'daily' as const },
+    { path: '/blogg', priority: 0.9, changefreq: 'daily' as const },
     { path: '/slik-fungerer-det', priority: 0.8, changefreq: 'weekly' as const },
     { path: '/virkestoffer', priority: 0.8, changefreq: 'weekly' as const },
     { path: '/teknologi', priority: 0.7, changefreq: 'monthly' as const },
@@ -99,6 +100,43 @@ export async function generateRobotsTxt(baseUrl: string): Promise<string> {
 Allow: /
 
 # Disallow admin and API routes
+Disallow: /admin
+Disallow: /api/
+
+# Allow AI crawlers to index content
+User-agent: GPTBot
+Allow: /
+Allow: /blogg/
+Disallow: /admin
+Disallow: /api/
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /blogg/
+Disallow: /admin
+Disallow: /api/
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /blogg/
+Disallow: /admin
+Disallow: /api/
+
+User-agent: Google-Extended
+Allow: /
+Allow: /blogg/
+Disallow: /admin
+Disallow: /api/
+
+User-agent: Anthropic-ai
+Allow: /
+Allow: /blogg/
+Disallow: /admin
+Disallow: /api/
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /blogg/
 Disallow: /admin
 Disallow: /api/
 

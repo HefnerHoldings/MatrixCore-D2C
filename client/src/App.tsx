@@ -26,6 +26,7 @@ import SlikFungererDetPage from "@/pages/slik-fungerer-det";
 import BestillPage from "@/pages/bestill";
 import MaksimalOpptakPage from "@/pages/maksimal-opptak";
 import TakkPage from "@/pages/takk";
+import BlogPage from "@/pages/blogg";
 
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 
@@ -57,6 +58,7 @@ const STATIC_ROUTES = [
   "/vilkar",
   "/integritetspolicy",
   "/angrerett-retur",
+  "/blogg",
 ];
 
 function Router() {
@@ -91,6 +93,10 @@ function Router() {
       <Route path="/vilkar" component={VilkarPage} />
       <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
       <Route path="/angrerett-retur" component={AngrerettReturPage} />
+      <Route path="/blogg" component={BlogPage} />
+      <Route path="/blogg/:slug">
+        {(params) => <ArticleBlogRoute slug={params.slug} />}
+      </Route>
       <Route path="/:slug">
         {(params) => {
           if (STATIC_ROUTES.includes(`/${params.slug}`)) {
@@ -111,6 +117,10 @@ function AdminReviewRoute({ articleId }: { articleId: string }) {
       <AdminDashboardComponent initialReviewArticleId={articleId} />
     </Suspense>
   );
+}
+
+function ArticleBlogRoute({ slug }: { slug: string }) {
+  return <ArticlePage />;
 }
 
 function DynamicRoute({ slug }: { slug: string }) {

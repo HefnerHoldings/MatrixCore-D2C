@@ -97,13 +97,19 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Unngå medisinske påstander - følg EFSA-godkjente helsepåstander
 - Gjør innholdet engasjerende og verdifullt for leseren
 - Nevn Royal Tan naturlig der det passer, men ikke for salgspreget
+- Mål for LIX 30-40: korte setninger (12-18 ord), begrens lange ord (>6 bokstaver)
+- Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
+- Inkluder minst ett tall/statistikk per 150-200 ord
+- Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
+- Lag en sammenligningstabell (<table>) der relevant
+- Bruk <strong> for nøkkelfakta
 
 Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
 {
   "title": "Fengslende tittel med hovedsøkeord",
   "slug": "seo-vennlig-url-slug",
   "excerpt": "Kort sammendrag på 150-200 tegn",
-  "content": "Full artikkel med HTML-formatering (h2, h3, p, ul, li, strong, em)",
+  "content": "Full artikkel med HTML-formatering (h2, h3, p, ul, li, strong, em, table)",
   "metaTitle": "SEO-tittel maks 60 tegn",
   "metaDescription": "Meta-beskrivelse maks 160 tegn med hovedsøkeord",
   "keywords": "kommaseparerte søkeord",
@@ -443,17 +449,61 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 
 **Retningslinjer:**
 - Skriv naturlig, engasjerende norsk (bokmål)
-- Bruk HTML-formatering: h2, h3, p, ul, li, strong, em, a (for lenker)
+- Bruk HTML-formatering: h2, h3, p, ul, li, strong, em, a (for lenker), table, thead, tbody, tr, th, td
 - Inkluder interne lenker naturlig i teksten som <a href="/slug">ankertekst</a>
 - Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
 - Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
 - Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
 - Følg EFSA-regler for helsepåstander
 - Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
-- Lag en 'shortAnswer' — en kort faktaboks-oppsummering (2-3 setninger) som besvarer hovedspørsmålet direkte. Denne brukes for AI-utdrag og featured snippets.
-- Inkluder 'definitions' — nøkkeldefinisjoner av viktige begreper i artikkelen (3-5 definisjoner)
-- Hvis artikkelen er en guide/veiledning, inkluder 'howToSteps' med steg-for-steg instruksjoner. Sett null hvis ikke relevant.
-- Inkluder 'citations' — kildehenvisninger med tittel, URL og utgiver for vitenskapelige studier og autoritetskilder
+
+**LESERVENNLIGHET (LIX-mål: 30-40 for blogg):**
+- Bruk korte setninger (snitt 12-18 ord per setning)
+- Begrens lange ord (>6 bokstaver) til maks 30% av totale ord
+- Varier setningslengde for naturlig flyt
+- Bruk aktive verb og hverdagslig norsk
+- Unngå fagsjargong uten forklaring
+
+**GEO/LLM-OPTIMALISERING (for AI-søkemotorer som ChatGPT, Perplexity, Gemini):**
+- Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
+- Inkluder minst ett konkret tall/statistikk per 150-200 ord
+- Bruk mønsteret "X er/betyr Y" for definisjoner — AI trekker ut disse
+- Nevn studier og kilder inline: "Ifølge [kilde], ..."
+- Lag minst én sammenligningstabell (<table>) per artikkel
+- Bruk <strong> for nøkkelfakta som AI-systemer kan trekke ut
+
+**EDITOR-WIDGETS (bruk disse HTML-formater i content for rik visning):**
+
+1. Callout-boks (for viktige tips, advarsler, info):
+<div data-widget="callout" data-type="info|success|warning|error" data-title="Tittel her">
+<p>Innhold her</p>
+</div>
+
+2. Accordion (for utdypende informasjon, sammenligninger):
+<div data-widget="accordion">
+<details><summary>Spørsmål eller tittel</summary><div><p>Utdypende svar</p></div></details>
+<details><summary>Neste spørsmål</summary><div><p>Svar</p></div></details>
+</div>
+
+3. CTA-blokk (for konvertering, maks 2 per artikkel):
+<div data-widget="cta" data-title="Overskrift" data-description="Kort tekst" data-button-text="Bestill nå" data-button-url="/bestill" data-style="primary"></div>
+
+4. Relatert innhold (for internlinking, plasser 1-2 steder):
+<div data-widget="related-content" data-title="Les også">
+<div data-slug="/artikkel-slug" data-label="Relatert artikkel-tittel"></div>
+</div>
+
+**WIDGET-REGLER:**
+- Bruk minst 1 callout (info eller success type) per artikkel
+- Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
+- Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
+- Bruk related-content der internlenker passer naturlig
+
+**STRUKTURERT DATA-FELT:**
+- 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.
+- 'definitions': 3-5 definisjoner av nøkkelbegreper. Format: term + klar definisjon på norsk.
+- 'howToSteps': Steg-for-steg instruksjoner hvis artikkelen er en guide/veiledning. Sett null hvis ikke relevant.
+- 'citations': 5+ kildehenvisninger med tittel, URL og utgiver. Prioriter norske kilder (FHI, Helsedirektoratet, Mattilsynet), deretter internasjonale (EFSA, PubMed, WHO).
 
 Returner kun JSON (ingen markdown):
 {
