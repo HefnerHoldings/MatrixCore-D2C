@@ -31,6 +31,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }));
       res.json(publicReviews);
     } catch (error) {
+      console.error("Kunne ikke hente anmeldelser:", error);
       res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
     }
   });
@@ -42,6 +43,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const stats = await storage.getReviewStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
@@ -58,6 +60,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }));
       res.json(publicReviews);
     } catch (error) {
+      console.error("Kunne ikke hente videoanmeldelser:", error);
       res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
     }
   });
@@ -72,6 +75,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const reviews = await storage.getProductReviews(options);
       res.json(reviews);
     } catch (error) {
+      console.error("Kunne ikke hente anmeldelser:", error);
       res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
     }
   });
@@ -82,6 +86,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const stats = await storage.getReviewStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
@@ -95,6 +100,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke hente anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke hente anmeldelse" });
     }
   });
@@ -113,6 +119,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       });
       res.status(201).json(review);
     } catch (error) {
+      console.error("Kunne ikke opprette anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
     }
   });
@@ -126,6 +133,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke oppdatere anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere anmeldelse" });
     }
   });
@@ -141,6 +149,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke godkjenne anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke godkjenne anmeldelse" });
     }
   });
@@ -155,6 +164,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke avvise anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke avvise anmeldelse" });
     }
   });
@@ -165,6 +175,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       await storage.deleteProductReview(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette anmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke slette anmeldelse" });
     }
   });
@@ -178,6 +189,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       await storage.voteReviewHelpful(req.params.id, visitorId, isHelpful === true);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke registrere stemme:", error);
       res.status(500).json({ error: "Kunne ikke registrere stemme" });
     }
   });
@@ -194,6 +206,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const reviews = await storage.getVideoReviews(options);
       res.json(reviews);
     } catch (error) {
+      console.error("Kunne ikke hente videoanmeldelser:", error);
       res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
     }
   });
@@ -207,6 +220,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke hente videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke hente videoanmeldelse" });
     }
   });
@@ -227,6 +241,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       });
       res.status(201).json(review);
     } catch (error) {
+      console.error("Kunne ikke opprette videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke opprette videoanmeldelse" });
     }
   });
@@ -240,6 +255,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke oppdatere videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere videoanmeldelse" });
     }
   });
@@ -255,6 +271,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke godkjenne videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke godkjenne videoanmeldelse" });
     }
   });
@@ -269,6 +286,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke avvise videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke avvise videoanmeldelse" });
     }
   });
@@ -279,6 +297,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       await storage.deleteVideoReview(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette videoanmeldelse:", error);
       res.status(500).json({ error: "Kunne ikke slette videoanmeldelse" });
     }
   });
@@ -292,6 +311,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke oppdatere belønningsstatus:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere belønningsstatus" });
     }
   });
@@ -305,6 +325,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(review);
     } catch (error) {
+      console.error("Kunne ikke oppdatere gavekort-status:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
     }
   });
@@ -317,6 +338,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const proposals = await storage.getContentProposals({ status });
       res.json(proposals);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -327,6 +349,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
       res.json(proposal);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -372,6 +395,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
 
       res.json(saved);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -390,6 +414,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       });
       res.json(updated);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -423,6 +448,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       });
       res.json({ proposal: updated, outline });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -458,6 +484,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       });
       res.json({ proposal: updated, article });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -570,6 +597,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
 
       res.json({ article: newArticle });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -579,6 +607,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       await storage.updateContentProposal(req.params.id, { status: "rejected" });
       res.json({ success: true });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -588,6 +617,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       await storage.deleteContentProposal(req.params.id);
       res.json({ success: true });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -597,6 +627,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const updated = await storage.updateContentProposal(req.params.id, req.body);
       res.json(updated);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -625,6 +656,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
 
       res.json({ keywords: enriched });
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -641,6 +673,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       }
       res.json(settings);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -650,6 +683,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       const settings = await storage.upsertPipelineSettings(req.body);
       res.json(settings);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
@@ -664,6 +698,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       );
       res.json(proposals);
     } catch (error: any) {
+      console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });

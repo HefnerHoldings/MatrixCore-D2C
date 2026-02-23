@@ -4,7 +4,7 @@ import { requireAdmin } from "../auth";
 import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
 import { pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
-import { eq, gte, and, sql, desc, count, lte } from "drizzle-orm";
+import { eq, gte, and, sql, desc, count, lte, inArray } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML } from "../export";
 import { dashboardSettings } from "@shared/schema";
 
@@ -570,7 +570,7 @@ export function registerAnalyticsRoutes(app: Express) {
         .from(funnelEvents)
         .where(and(
           gte(funnelEvents.createdAt, startDate),
-          sql`${funnelEvents.step} = ANY(${conversionSteps})`
+          inArray(funnelEvents.step, conversionSteps)
         ))
         .groupBy(sql`COALESCE(NULLIF(${funnelEvents.utmSource}, ''), 'direct')`, funnelEvents.step);
 

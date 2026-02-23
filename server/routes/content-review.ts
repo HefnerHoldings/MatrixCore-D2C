@@ -133,6 +133,7 @@ export function registerContentReviewRoutes(app: Express) {
 
       res.redirect(`/admin/review/${magicLink.articleId}`);
     } catch (error) {
+      console.error("Kunne ikke autentisere:", error);
       res.status(500).json({ error: "Kunne ikke autentisere" });
     }
   });
@@ -169,6 +170,7 @@ export function registerContentReviewRoutes(app: Express) {
         qualityScore: article.aiQualityScore,
       });
     } catch (error) {
+      console.error("Kunne ikke hente anmeldelsesdata:", error);
       res.status(500).json({ error: "Kunne ikke hente anmeldelsesdata" });
     }
   });
@@ -212,6 +214,7 @@ export function registerContentReviewRoutes(app: Express) {
 
       res.json({ success: true, commentCount: feedbackComments.length });
     } catch (error) {
+      console.error("Kunne ikke lagre tilbakemelding:", error);
       res.status(500).json({ error: "Kunne ikke lagre tilbakemelding" });
     }
   });
@@ -261,6 +264,7 @@ export function registerContentReviewRoutes(app: Express) {
 
       res.json({ success: true, published });
     } catch (error) {
+      console.error("Kunne ikke godkjenne artikkel:", error);
       res.status(500).json({ error: "Kunne ikke godkjenne artikkel" });
     }
   });
@@ -292,6 +296,7 @@ export function registerContentReviewRoutes(app: Express) {
 
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke avvise artikkel:", error);
       res.status(500).json({ error: "Kunne ikke avvise artikkel" });
     }
   });
@@ -367,6 +372,7 @@ export function registerContentReviewRoutes(app: Express) {
 
       res.json(updated);
     } catch (error) {
+      console.error("Kunne ikke oppdatere artikkel:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere artikkel" });
     }
   });
@@ -445,6 +451,7 @@ export function registerContentReviewRoutes(app: Express) {
         expiresAt,
       });
     } catch (error) {
+      console.error("Kunne ikke opprette anmeldelseslenke:", error);
       res.status(500).json({ error: "Kunne ikke opprette anmeldelseslenke" });
     }
   });

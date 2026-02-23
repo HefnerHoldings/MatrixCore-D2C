@@ -287,7 +287,7 @@ export function TrackingTab() {
     },
   });
 
-  const { data: emqStats = [] } = useQuery<EmqStat[]>({
+  const { data: emqStats = [], error: emqError } = useQuery<EmqStat[]>({
     queryKey: ["admin-fb-emq", days],
     queryFn: () => apiRequest<EmqStat[]>(`/api/admin/fb/emq?days=${days}`),
   });
@@ -301,6 +301,10 @@ export function TrackingTab() {
       return apiRequest<FbEventLog[]>(`/api/admin/fb/events?${params}`);
     },
   });
+
+  if (emqError) {
+    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+  }
 
   const totalSent = useMemo(() => emqStats.reduce((s, e) => s + e.count, 0), [emqStats]);
   const overallSuccessRate = useMemo(() => {

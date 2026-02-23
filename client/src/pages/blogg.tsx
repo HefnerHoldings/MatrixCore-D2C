@@ -58,7 +58,7 @@ export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
 
-  const { data: allArticles = [], isLoading: articlesLoading } = useQuery<Article[]>({
+  const { data: allArticles = [], isLoading: articlesLoading, error: articlesError } = useQuery<Article[]>({
     queryKey: ["/api/articles", { status: "published", limit: 200 }],
     queryFn: async () => {
       const res = await fetch("/api/articles?status=published&limit=200");
@@ -108,6 +108,11 @@ export default function BlogPage() {
         {articlesLoading ? (
           <div className="flex items-center justify-center py-40" data-testid="loading-articles">
             <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
+          </div>
+        ) : articlesError ? (
+          <div className="flex flex-col items-center justify-center py-40 text-center" data-testid="error-articles">
+            <p className="text-gray-400 text-lg mb-2">Kunne ikke laste artikler</p>
+            <p className="text-gray-500 text-sm">Prøv å laste siden på nytt.</p>
           </div>
         ) : (
           <>

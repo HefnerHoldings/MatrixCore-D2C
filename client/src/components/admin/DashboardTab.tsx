@@ -209,7 +209,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     }
   };
 
-  const { data: overview, isLoading } = useQuery<AnalyticsOverview>({
+  const { data: overview, isLoading, error } = useQuery<AnalyticsOverview>({
     queryKey: ["dashboard-overview", queryParams],
     queryFn: () => apiRequest<AnalyticsOverview>(`/api/analytics/overview?${queryParams}`),
   });
@@ -322,6 +322,10 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         <SectionSkeleton />
       </div>
     );
+  }
+
+  if (error) {
+    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
   }
 
   return (

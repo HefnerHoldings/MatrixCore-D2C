@@ -36,6 +36,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const stats = await storage.getCustomerStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente kundestatistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente kundestatistikk" });
     }
   });
@@ -48,6 +49,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const customerOrders = await storage.getOrdersByCustomerId(customer.id);
       res.json({ customer, addresses, orders: customerOrders });
     } catch (error) {
+      console.error("Kunne ikke hente kunde:", error);
       res.status(500).json({ error: "Kunne ikke hente kunde" });
     }
   });
@@ -59,6 +61,7 @@ export function registerIntelligenceRoutes(app: Express) {
       if (!updated) return res.status(404).json({ error: "Kunde ikke funnet" });
       res.json(updated);
     } catch (error) {
+      console.error("Kunne ikke oppdatere kunde:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere kunde" });
     }
   });
@@ -73,6 +76,7 @@ export function registerIntelligenceRoutes(app: Express) {
       });
       res.json(profiles);
     } catch (error) {
+      console.error("Kunne ikke hente svindelprofiler:", error);
       res.status(500).json({ error: "Kunne ikke hente svindelprofiler" });
     }
   });
@@ -83,6 +87,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const highRisk = await storage.getHighRiskOrders(minScore);
       res.json(highRisk);
     } catch (error) {
+      console.error("Kunne ikke hente høyrisiko-ordrer:", error);
       res.status(500).json({ error: "Kunne ikke hente høyrisiko-ordrer" });
     }
   });
@@ -163,6 +168,7 @@ export function registerIntelligenceRoutes(app: Express) {
       await storage.deactivateFraudProfile(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke deaktivere profil:", error);
       res.status(500).json({ error: "Kunne ikke deaktivere profil" });
     }
   });
@@ -276,6 +282,7 @@ export function registerIntelligenceRoutes(app: Express) {
       });
       res.json(events);
     } catch (error) {
+      console.error("Kunne ikke hente FB-hendelser:", error);
       res.status(500).json({ error: "Kunne ikke hente FB-hendelser" });
     }
   });
@@ -286,6 +293,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const stats = await storage.getFbEmqStats(days);
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente EMQ-statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente EMQ-statistikk" });
     }
   });
@@ -306,6 +314,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const stats = await storage.getVpnStats();
       res.json(stats);
     } catch (error) {
+      console.error("Failed to get VPN stats:", error);
       res.status(500).json({ error: "Failed to get VPN stats" });
     }
   });
@@ -317,6 +326,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const pending = await storage.getPendingConversions(status);
       res.json(pending);
     } catch (error) {
+      console.error("Kunne ikke hente ventende konverteringer:", error);
       res.status(500).json({ error: "Kunne ikke hente ventende konverteringer" });
     }
   });
@@ -328,6 +338,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const logs = await storage.getWooSyncLogs(limit);
       res.json(logs);
     } catch (error) {
+      console.error("Kunne ikke hente synkroniseringslogg:", error);
       res.status(500).json({ error: "Kunne ikke hente synkroniseringslogg" });
     }
   });
@@ -338,6 +349,7 @@ export function registerIntelligenceRoutes(app: Express) {
       const result = await recomputeAllRFM();
       res.json(result);
     } catch (error) {
+      console.error("Kunne ikke beregne RFM:", error);
       res.status(500).json({ error: "Kunne ikke beregne RFM" });
     }
   });

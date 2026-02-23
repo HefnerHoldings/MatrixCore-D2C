@@ -374,7 +374,7 @@ export function OrdersTab() {
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 20;
 
-  const { data: orderStats } = useQuery<OrderStats>({
+  const { data: orderStats, error } = useQuery<OrderStats>({
     queryKey: ["order-stats", days],
     queryFn: async () => {
       return apiRequest<OrderStats>(`/api/orders/stats?days=${days}`);
@@ -402,6 +402,7 @@ export function OrdersTab() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-orders-tab">
+      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
       <div className="flex items-center justify-between mb-8">
         <h2 className="text-2xl font-serif text-[#1C1C1C]">Ordreadministrasjon</h2>
         <div className="flex items-center gap-2">
