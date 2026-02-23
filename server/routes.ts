@@ -25,7 +25,7 @@ function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
-  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/')) {
+  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/webhooks/') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/')) {
     return next();
   }
   const origin = req.headers.origin;
