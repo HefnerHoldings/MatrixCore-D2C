@@ -102,12 +102,6 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
       articleId: article.id,
     });
 
-    const completedAt = new Date();
-    await storage.updateScheduleRun(runRecord.id, { 
-      status: 'completed',
-      articleId: article.id,
-    });
-
     console.log(`[Scheduler] Successfully created article "${article.title}" for schedule "${schedule.name}"`);
 
   } catch (error) {
@@ -241,13 +235,16 @@ async function processContentPlanAutoGeneration(): Promise<void> {
             ? `https://${process.env.REPL_SLUG}.replit.app`
             : "http://localhost:5000";
 
+          const articleContent = fullArticle.content || "";
+          const sectionCount = (articleContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
+
           sendReviewEmail({
             adminEmail: reviewEmail,
             articleTitle: article.title,
             articleExcerpt: article.excerpt || "",
             publishDate: item.publishDate ? new Date(item.publishDate).toLocaleDateString("nb-NO") : "Ikke satt",
             magicLinkUrl: `${baseUrl}/api/auth/magic/${token}`,
-            sectionCount: 0,
+            sectionCount,
           }).catch(err => console.error("[Scheduler] Review email failed:", err));
         }
 

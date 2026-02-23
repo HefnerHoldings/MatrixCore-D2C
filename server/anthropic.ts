@@ -24,15 +24,15 @@ async function getAiMemoryContext(): Promise<string> {
     
     if (styleRules.length > 0) {
       context += "\nStil-regler:\n";
-      styleRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+      styleRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
     }
     if (contentRules.length > 0) {
       context += "\nInnholdsregler:\n";
-      contentRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+      contentRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
     }
     if (toneRules.length > 0) {
       context += "\nTone-regler:\n";
-      toneRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+      toneRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
     }
 
     return context;

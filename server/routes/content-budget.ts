@@ -244,51 +244,65 @@ export function registerContentBudgetRoutes(app: Express) {
       );
       const sortBy = (req.query.sort as string) || "roi";
 
-      const publishedArticles = await db.select({
-        id: articles.id,
-        title: articles.title,
-        slug: articles.slug,
-        categoryId: articles.categoryId,
-        publishedAt: articles.publishedAt,
-      }).from(articles)
-        .where(and(
-          eq(articles.status, "published"),
-          gte(articles.publishedAt, startDate),
-          lte(articles.publishedAt, endDate),
-        ));
-
-      const categoryMap = new Map<string, string>();
-      const allCategories = await db.select({ id: categories.id, name: categories.name }).from(categories);
-      for (const c of allCategories) {
-        categoryMap.set(c.id, c.name);
-      }
-
-      const results = [];
-      for (const article of publishedArticles) {
-        const [costData] = await db.select({
+      const [publishedArticles, allCategories, costsByArticle, viewsBySlug, ordersBySlug] = await Promise.all([
+        db.select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          categoryId: articles.categoryId,
+          publishedAt: articles.publishedAt,
+        }).from(articles)
+          .where(and(
+            eq(articles.status, "published"),
+            gte(articles.publishedAt, startDate),
+            lte(articles.publishedAt, endDate),
+          )),
+        db.select({ id: categories.id, name: categories.name }).from(categories),
+        db.select({
+          articleId: contentCosts.articleId,
           totalCost: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
-        }).from(contentCosts).where(eq(contentCosts.articleId, article.id));
-
-        const [viewData] = await db.select({
+        }).from(contentCosts).groupBy(contentCosts.articleId),
+        db.select({
+          url: pageViews.url,
           viewCount: count(),
-        }).from(pageViews).where(
-          sql`${pageViews.url} LIKE ${`%/blogg/${article.slug}%`}`
-        );
-
-        const [orderData] = await db.select({
+        }).from(pageViews)
+          .where(sql`${pageViews.url} LIKE '%/blogg/%'`)
+          .groupBy(pageViews.url),
+        db.select({
+          landingPage: orders.landingPage,
           convCount: count(),
           revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
-        }).from(orders).where(
-          sql`${orders.landingPage} LIKE ${`%/blogg/${article.slug}%`}`
-        );
+        }).from(orders)
+          .where(sql`${orders.landingPage} LIKE '%/blogg/%'`)
+          .groupBy(orders.landingPage),
+      ]);
 
-        const cost = Number(costData.totalCost);
-        const views = Number(viewData.viewCount);
-        const convCount = Number(orderData.convCount);
-        const revenue = Number(orderData.revenue);
-        const roi = cost > 0 ? Math.round((revenue - cost) / cost * 100) : 0;
+      const categoryMap = new Map<string, string>();
+      for (const c of allCategories) categoryMap.set(c.id, c.name);
 
-        results.push({
+      const costMap = new Map<string, number>();
+      for (const c of costsByArticle) costMap.set(c.articleId, Number(c.totalCost));
+
+      const viewMap = new Map<string, number>();
+      for (const v of viewsBySlug) {
+        const slug = v.url.replace(/^.*\/blogg\//, "").replace(/[?#].*$/, "");
+        viewMap.set(slug, (viewMap.get(slug) || 0) + Number(v.viewCount));
+      }
+
+      const orderMap = new Map<string, { conv: number; rev: number }>();
+      for (const o of ordersBySlug) {
+        const slug = (o.landingPage || "").replace(/^.*\/blogg\//, "").replace(/[?#].*$/, "");
+        const existing = orderMap.get(slug) || { conv: 0, rev: 0 };
+        orderMap.set(slug, { conv: existing.conv + Number(o.convCount), rev: existing.rev + Number(o.revenue) });
+      }
+
+      const results = publishedArticles.map(article => {
+        const cost = costMap.get(article.id) || 0;
+        const views = viewMap.get(article.slug) || 0;
+        const orderInfo = orderMap.get(article.slug) || { conv: 0, rev: 0 };
+        const roi = cost > 0 ? Math.round((orderInfo.rev - cost) / cost * 100) : 0;
+
+        return {
           articleId: article.id,
           title: article.title,
           slug: article.slug,
@@ -296,11 +310,11 @@ export function registerContentBudgetRoutes(app: Express) {
           publishedAt: article.publishedAt,
           cost,
           views,
-          conversions: convCount,
-          revenue,
+          conversions: orderInfo.conv,
+          revenue: orderInfo.rev,
           roi,
-        });
-      }
+        };
+      });
 
       const sortFns: Record<string, (a: any, b: any) => number> = {
         roi: (a, b) => b.roi - a.roi,
@@ -326,55 +340,71 @@ export function registerContentBudgetRoutes(app: Express) {
         90
       );
 
-      const publishedArticles = await db.select({
-        id: articles.id,
-        title: articles.title,
-        slug: articles.slug,
-        categoryId: articles.categoryId,
-        publishedAt: articles.publishedAt,
-      }).from(articles)
-        .where(eq(articles.status, "published"));
-
-      const categoryMap = new Map<string, string>();
-      const allCategories = await db.select({ id: categories.id, name: categories.name }).from(categories);
-      for (const c of allCategories) {
-        categoryMap.set(c.id, c.name);
-      }
-
-      const results = [];
-      for (const article of publishedArticles) {
-        const [costData] = await db.select({
+      const [publishedArticles, allCategories, costsByArticle, viewsBySlug, ordersBySlug] = await Promise.all([
+        db.select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          categoryId: articles.categoryId,
+          publishedAt: articles.publishedAt,
+        }).from(articles)
+          .where(eq(articles.status, "published")),
+        db.select({ id: categories.id, name: categories.name }).from(categories),
+        db.select({
+          articleId: contentCosts.articleId,
           totalCost: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
-        }).from(contentCosts).where(and(
-          eq(contentCosts.articleId, article.id),
-          gte(contentCosts.createdAt, startDate),
-          lte(contentCosts.createdAt, endDate),
-        ));
-
-        const [viewData] = await db.select({
+        }).from(contentCosts)
+          .where(and(gte(contentCosts.createdAt, startDate), lte(contentCosts.createdAt, endDate)))
+          .groupBy(contentCosts.articleId),
+        db.select({
+          url: pageViews.url,
           viewCount: count(),
-        }).from(pageViews).where(and(
-          sql`${pageViews.url} LIKE ${`%/blogg/${article.slug}%`}`,
-          gte(pageViews.createdAt, startDate),
-          lte(pageViews.createdAt, endDate),
-        ));
-
-        const [orderData] = await db.select({
+        }).from(pageViews)
+          .where(and(
+            sql`${pageViews.url} LIKE '%/blogg/%'`,
+            gte(pageViews.createdAt, startDate),
+            lte(pageViews.createdAt, endDate),
+          ))
+          .groupBy(pageViews.url),
+        db.select({
+          landingPage: orders.landingPage,
           convCount: count(),
           revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
-        }).from(orders).where(and(
-          sql`${orders.landingPage} LIKE ${`%/blogg/${article.slug}%`}`,
-          gte(orders.createdAt, startDate),
-          lte(orders.createdAt, endDate),
-        ));
+        }).from(orders)
+          .where(and(
+            sql`${orders.landingPage} LIKE '%/blogg/%'`,
+            gte(orders.createdAt, startDate),
+            lte(orders.createdAt, endDate),
+          ))
+          .groupBy(orders.landingPage),
+      ]);
 
-        const cost = Number(costData.totalCost);
-        const views = Number(viewData.viewCount);
-        const convCount = Number(orderData.convCount);
-        const revenue = Number(orderData.revenue);
-        const roi = cost > 0 ? Math.round((revenue - cost) / cost * 100) : 0;
+      const categoryMap = new Map<string, string>();
+      for (const c of allCategories) categoryMap.set(c.id, c.name);
 
-        results.push({
+      const costMap = new Map<string, number>();
+      for (const c of costsByArticle) costMap.set(c.articleId, Number(c.totalCost));
+
+      const viewMap = new Map<string, number>();
+      for (const v of viewsBySlug) {
+        const slug = v.url.replace(/^.*\/blogg\//, "").replace(/[?#].*$/, "");
+        viewMap.set(slug, (viewMap.get(slug) || 0) + Number(v.viewCount));
+      }
+
+      const orderMap = new Map<string, { conv: number; rev: number }>();
+      for (const o of ordersBySlug) {
+        const slug = (o.landingPage || "").replace(/^.*\/blogg\//, "").replace(/[?#].*$/, "");
+        const existing = orderMap.get(slug) || { conv: 0, rev: 0 };
+        orderMap.set(slug, { conv: existing.conv + Number(o.convCount), rev: existing.rev + Number(o.revenue) });
+      }
+
+      const results = publishedArticles.map(article => {
+        const cost = costMap.get(article.id) || 0;
+        const views = viewMap.get(article.slug) || 0;
+        const orderInfo = orderMap.get(article.slug) || { conv: 0, rev: 0 };
+        const roi = cost > 0 ? Math.round((orderInfo.rev - cost) / cost * 100) : 0;
+
+        return {
           articleId: article.id,
           title: article.title,
           slug: article.slug,
@@ -382,11 +412,11 @@ export function registerContentBudgetRoutes(app: Express) {
           publishedAt: article.publishedAt,
           cost,
           views,
-          conversions: convCount,
-          revenue,
+          conversions: orderInfo.conv,
+          revenue: orderInfo.rev,
           roi,
-        });
-      }
+        };
+      });
 
       const sortFns: Record<string, (a: any, b: any) => number> = {
         views: (a, b) => b.views - a.views,
@@ -410,75 +440,73 @@ export function registerContentBudgetRoutes(app: Express) {
         90
       );
 
-      const [investmentData] = await db.select({
-        totalInvestment: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
-      }).from(contentCosts)
-        .where(and(gte(contentCosts.createdAt, startDate), lte(contentCosts.createdAt, endDate)));
-
-      const blogSlugs = await db.select({ slug: articles.slug }).from(articles)
-        .where(eq(articles.status, "published"));
-      const slugPatterns = blogSlugs.map(a => `/blogg/${a.slug}`);
-
-      let totalTraffic = 0;
-      let totalConversions = 0;
-      let totalRevenue = 0;
-
-      if (slugPatterns.length > 0) {
-        const [trafficData] = await db.select({
+      const [investmentResult, trafficResult, convResult, publishedArticles, allCats, costsByArticle, ordersBySlug] = await Promise.all([
+        db.select({
+          totalInvestment: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
+        }).from(contentCosts)
+          .where(and(gte(contentCosts.createdAt, startDate), lte(contentCosts.createdAt, endDate))),
+        db.select({
           viewCount: count(),
         }).from(pageViews).where(and(
           gte(pageViews.createdAt, startDate),
           lte(pageViews.createdAt, endDate),
-          sql`${pageViews.url} LIKE '/blogg/%'`,
-        ));
-        totalTraffic = Number(trafficData.viewCount);
-
-        const [convData] = await db.select({
+          sql`${pageViews.url} LIKE '%/blogg/%'`,
+        )),
+        db.select({
           convCount: count(),
           revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
         }).from(orders).where(and(
           gte(orders.createdAt, startDate),
           lte(orders.createdAt, endDate),
-          sql`${orders.landingPage} LIKE '/blogg/%'`,
-        ));
-        totalConversions = Number(convData.convCount);
-        totalRevenue = Number(convData.revenue);
-      }
+          sql`${orders.landingPage} LIKE '%/blogg/%'`,
+        )),
+        db.select({
+          id: articles.id,
+          slug: articles.slug,
+          categoryId: articles.categoryId,
+        }).from(articles).where(eq(articles.status, "published")),
+        db.select({ id: categories.id, name: categories.name }).from(categories),
+        db.select({
+          articleId: contentCosts.articleId,
+          totalCost: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
+        }).from(contentCosts)
+          .where(and(gte(contentCosts.createdAt, startDate), lte(contentCosts.createdAt, endDate)))
+          .groupBy(contentCosts.articleId),
+        db.select({
+          landingPage: orders.landingPage,
+          revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
+        }).from(orders)
+          .where(and(
+            gte(orders.createdAt, startDate),
+            lte(orders.createdAt, endDate),
+            sql`${orders.landingPage} LIKE '%/blogg/%'`,
+          ))
+          .groupBy(orders.landingPage),
+      ]);
 
-      const totalInvestment = Number(investmentData.totalInvestment);
+      const totalInvestment = Number(investmentResult[0].totalInvestment);
+      const totalTraffic = Number(trafficResult[0].viewCount);
+      const totalConversions = Number(convResult[0].convCount);
+      const totalRevenue = Number(convResult[0].revenue);
       const overallRoi = totalInvestment > 0 ? Math.round((totalRevenue - totalInvestment) / totalInvestment * 100) : 0;
       const costPerVisitor = totalTraffic > 0 ? Math.round(totalInvestment / totalTraffic) : 0;
       const costPerConversion = totalConversions > 0 ? Math.round(totalInvestment / totalConversions) : 0;
 
-      const articleRois = [];
-      const publishedArticles = await db.select({
-        id: articles.id,
-        slug: articles.slug,
-        categoryId: articles.categoryId,
-      }).from(articles).where(eq(articles.status, "published"));
+      const costMap = new Map<string, number>();
+      for (const c of costsByArticle) costMap.set(c.articleId, Number(c.totalCost));
 
-      for (const article of publishedArticles) {
-        const [costData] = await db.select({
-          totalCost: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
-        }).from(contentCosts).where(and(
-          eq(contentCosts.articleId, article.id),
-          gte(contentCosts.createdAt, startDate),
-          lte(contentCosts.createdAt, endDate),
-        ));
-
-        const [revData] = await db.select({
-          revenue: sql<number>`COALESCE(SUM(${orders.orderValue}), 0)`,
-        }).from(orders).where(and(
-          sql`${orders.landingPage} LIKE ${`%/blogg/${article.slug}%`}`,
-          gte(orders.createdAt, startDate),
-          lte(orders.createdAt, endDate),
-        ));
-
-        const cost = Number(costData.totalCost);
-        const rev = Number(revData.revenue);
-        const roi = cost > 0 ? Math.round((rev - cost) / cost * 100) : 0;
-        articleRois.push({ categoryId: article.categoryId, roi });
+      const orderRevMap = new Map<string, number>();
+      for (const o of ordersBySlug) {
+        const slug = (o.landingPage || "").replace(/^.*\/blogg\//, "").replace(/[?#].*$/, "");
+        orderRevMap.set(slug, (orderRevMap.get(slug) || 0) + Number(o.revenue));
       }
+
+      const articleRois = publishedArticles.map(article => {
+        const cost = costMap.get(article.id) || 0;
+        const rev = orderRevMap.get(article.slug) || 0;
+        const roi = cost > 0 ? Math.round((rev - cost) / cost * 100) : 0;
+        return { categoryId: article.categoryId, roi };
+      });
 
       const avgArticleRoi = articleRois.length > 0
         ? Math.round(articleRois.reduce((s, a) => s + a.roi, 0) / articleRois.length)
@@ -494,7 +522,6 @@ export function registerContentBudgetRoutes(app: Express) {
       }
 
       const categoryMap = new Map<string, string>();
-      const allCats = await db.select({ id: categories.id, name: categories.name }).from(categories);
       for (const c of allCats) categoryMap.set(c.id, c.name);
 
       let bestCategory: { name: string; avgRoi: number } | null = null;

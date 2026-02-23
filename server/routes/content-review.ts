@@ -388,13 +388,17 @@ export function registerContentReviewRoutes(app: Express) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
 
+      if (!req.session.userId) {
+        return res.status(403).json({ error: "Ingen bruker-ID i sesjonen" });
+      }
+
       const token = crypto.randomBytes(32).toString("hex");
       const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
       const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
       await db.insert(magicLinks).values({
         token: hashedToken,
-        userId: req.session.userId || null,
+        userId: req.session.userId,
         articleId,
         expiresAt,
       });
@@ -494,54 +498,6 @@ export function registerContentReviewRoutes(app: Express) {
     } catch (error) {
       console.error("Revision error:", error);
       res.status(500).json({ error: "Kunne ikke revidere seksjon" });
-    }
-  });
-
-  app.post("/api/admin/review/:articleId/approve", requireAdmin, async (req, res) => {
-    try {
-      const { articleId } = req.params;
-      if (!isValidId(articleId)) {
-        return res.status(400).json({ error: "Ugyldig artikkel-ID" });
-      }
-
-      await db.update(articles).set({
-        reviewStatus: "approved",
-        status: "published",
-        publishedAt: new Date(),
-        updatedAt: new Date(),
-      }).where(eq(articles.id, articleId));
-
-      res.json({ success: true });
-    } catch (error) {
-      res.status(500).json({ error: "Kunne ikke godkjenne artikkel" });
-    }
-  });
-
-  app.post("/api/admin/review/:articleId/reject", requireAdmin, async (req, res) => {
-    try {
-      const { articleId } = req.params;
-      if (!isValidId(articleId)) {
-        return res.status(400).json({ error: "Ugyldig artikkel-ID" });
-      }
-
-      const { reason } = req.body;
-
-      await db.update(articles).set({
-        reviewStatus: "needs_revision",
-        updatedAt: new Date(),
-      }).where(eq(articles.id, articleId));
-
-      if (reason) {
-        await db.insert(reviewComments).values({
-          articleId,
-          sectionIndex: -1,
-          comment: `[Avvist] ${reason}`,
-        });
-      }
-
-      res.json({ success: true });
-    } catch (error) {
-      res.status(500).json({ error: "Kunne ikke avvise artikkel" });
     }
   });
 }

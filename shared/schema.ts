@@ -1573,10 +1573,12 @@ export type ReviewComment = typeof reviewComments.$inferSelect;
 export const aiFeedbackRules = pgTable("ai_feedback_rules", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   rule: text("rule").notNull(),
+  ruleType: text("rule_type").default("style"),
   sourceType: text("source_type"),
   sourceId: varchar("source_id"),
   category: text("category"),
   weight: integer("weight").default(5),
+  timesApplied: integer("times_applied").default(0).notNull(),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
