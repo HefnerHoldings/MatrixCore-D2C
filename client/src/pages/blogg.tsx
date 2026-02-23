@@ -4,9 +4,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Calendar, Clock, Eye, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { Link } from "wouter";
 
 interface Article {
@@ -46,11 +44,11 @@ function readTime(content: string) {
 }
 
 const fadeUp = {
-  hidden: { opacity: 0, y: 30 },
+  hidden: { opacity: 0, y: 20 },
   visible: (i: number) => ({
     opacity: 1,
     y: 0,
-    transition: { delay: i * 0.06, duration: 0.5, ease: "easeOut" as const },
+    transition: { delay: i * 0.05, duration: 0.4, ease: "easeOut" as const },
   }),
 };
 
@@ -90,83 +88,117 @@ export default function BlogPage() {
     return categories.find((c) => c.id === categoryId)?.name || null;
   };
 
-  const getCategorySlug = (categoryId: string | null) => {
-    if (!categoryId) return null;
-    return categories.find((c) => c.id === categoryId)?.slug || null;
-  };
-
   return (
-    <div className="min-h-screen bg-[#0a0a0a] font-sans">
+    <div className="min-h-screen bg-[#FAFAF8] font-sans">
       <SEOHead
-        title="Blogg – Artikler om hud, skjønnhet og betakaroten"
+        title="Magasin – Artikler om hud, skjønnhet og betakaroten"
         description="Les våre artikler om betakaroten, hudpleie, skjønnhetstips og naturlig glød. Ekspertråd fra Royal Tan."
         canonicalPath="/blogg"
       />
       <Header />
 
-      <main className="pt-32 pb-20">
+      <main className="pt-28 pb-24">
         {articlesLoading ? (
           <div className="flex items-center justify-center py-40" data-testid="loading-articles">
-            <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
+            <Loader2 className="w-7 h-7 text-[#B8965A] animate-spin" />
           </div>
         ) : articlesError ? (
           <div className="flex flex-col items-center justify-center py-40 text-center" data-testid="error-articles">
-            <p className="text-gray-400 text-lg mb-2">Kunne ikke laste artikler</p>
-            <p className="text-gray-500 text-sm">Prøv å laste siden på nytt.</p>
+            <p className="text-stone-500 text-lg mb-2">Kunne ikke laste artikler</p>
+            <p className="text-stone-400 text-sm">Prøv å laste siden på nytt.</p>
           </div>
         ) : (
           <>
-            {featuredArticle && (
+            <section className="container mx-auto px-4 max-w-7xl mb-6" data-testid="section-header">
+              <div className="pt-8 pb-10 border-b border-stone-200">
+                <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl text-stone-900 tracking-tight">
+                  Magasin
+                </h1>
+                <p className="mt-3 text-stone-500 text-lg max-w-xl">
+                  Skjønnhet, hudpleie og vitenskap — alt du trenger å vite om naturlig glød.
+                </p>
+              </div>
+            </section>
+
+            <section className="container mx-auto px-4 max-w-7xl mb-12" data-testid="section-categories">
+              <nav className="flex items-center gap-6 md:gap-8 overflow-x-auto py-5 scrollbar-hide">
+                <button
+                  onClick={() => setSelectedCategory(null)}
+                  className={`shrink-0 text-sm tracking-wide transition-colors duration-200 pb-1 ${
+                    selectedCategory === null
+                      ? "text-stone-900 font-semibold border-b-2 border-stone-900"
+                      : "text-stone-400 hover:text-stone-700"
+                  }`}
+                  data-testid="button-category-all"
+                >
+                  Alle artikler
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    onClick={() =>
+                      setSelectedCategory(selectedCategory === cat.id ? null : cat.id)
+                    }
+                    className={`shrink-0 text-sm tracking-wide transition-colors duration-200 pb-1 ${
+                      selectedCategory === cat.id
+                        ? "text-stone-900 font-semibold border-b-2 border-stone-900"
+                        : "text-stone-400 hover:text-stone-700"
+                    }`}
+                    data-testid={`button-category-${cat.slug}`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </nav>
+            </section>
+
+            {featuredArticle && !selectedCategory && (
               <section className="container mx-auto px-4 max-w-7xl mb-16" data-testid="section-featured">
                 <motion.div
-                  initial={{ opacity: 0, y: 40 }}
+                  initial={{ opacity: 0, y: 30 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.7 }}
+                  transition={{ duration: 0.6 }}
                 >
                   <Link href={`/${featuredArticle.slug}`}>
-                    <div className="group relative rounded-2xl overflow-hidden cursor-pointer bg-[#141414] border border-white/5 hover:border-[#D4AF37]/30 transition-all duration-500" data-testid={`card-featured-${featuredArticle.id}`}>
+                    <div className="group cursor-pointer" data-testid={`card-featured-${featuredArticle.id}`}>
                       <div className="grid md:grid-cols-2 gap-0">
-                        <div className="relative aspect-[16/10] md:aspect-auto overflow-hidden">
+                        <div className="relative aspect-[4/3] md:aspect-auto overflow-hidden bg-stone-100">
                           {featuredArticle.featuredImageUrl ? (
                             <img
                               src={featuredArticle.featuredImageUrl}
                               alt={featuredArticle.featuredImageAlt || featuredArticle.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700"
                               loading="eager"
                             />
                           ) : (
-                            <div className="w-full h-full min-h-[300px] bg-gradient-to-br from-[#D4AF37]/20 to-[#0a0a0a] flex items-center justify-center">
-                              <span className="text-[#D4AF37]/30 text-6xl font-serif">RT</span>
+                            <div className="w-full h-full min-h-[400px] bg-gradient-to-br from-stone-100 to-stone-200 flex items-center justify-center">
+                              <span className="text-stone-300 text-7xl font-serif italic">RT</span>
                             </div>
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent md:hidden" />
                         </div>
-                        <div className="p-8 md:p-12 flex flex-col justify-center">
-                          <Badge className="w-fit mb-4 bg-[#D4AF37]/10 text-[#D4AF37] border-[#D4AF37]/20 hover:bg-[#D4AF37]/20 uppercase tracking-widest text-[10px]">
-                            {getCategoryName(featuredArticle.categoryId) || "Nyeste"}
-                          </Badge>
-                          <h2 className="text-2xl md:text-3xl lg:text-4xl font-serif text-white leading-tight mb-4 group-hover:text-[#D4AF37] transition-colors duration-300" data-testid="text-featured-title">
+                        <div className="flex flex-col justify-center p-8 md:p-12 lg:p-16">
+                          {getCategoryName(featuredArticle.categoryId) && (
+                            <span className="text-[11px] uppercase tracking-[0.2em] text-[#B8965A] font-medium mb-4">
+                              {getCategoryName(featuredArticle.categoryId)}
+                            </span>
+                          )}
+                          <h2 className="text-2xl md:text-3xl lg:text-[2.5rem] font-serif text-stone-900 leading-[1.15] mb-5 group-hover:text-[#8B7340] transition-colors duration-300" data-testid="text-featured-title">
                             {featuredArticle.title}
                           </h2>
                           {featuredArticle.excerpt && (
-                            <p className="text-gray-400 leading-relaxed mb-6 line-clamp-3 text-sm md:text-base">
+                            <p className="text-stone-500 leading-relaxed mb-6 line-clamp-3 text-[15px]">
                               {featuredArticle.excerpt}
                             </p>
                           )}
-                          <div className="flex items-center gap-5 text-xs text-gray-500">
+                          <div className="flex items-center gap-4 text-xs text-stone-400 uppercase tracking-wider">
                             {featuredArticle.publishedAt && (
-                              <span className="flex items-center gap-1.5">
-                                <Calendar size={13} />
-                                {formatDate(featuredArticle.publishedAt)}
-                              </span>
+                              <span>{formatDate(featuredArticle.publishedAt)}</span>
                             )}
-                            <span className="flex items-center gap-1.5">
-                              <Clock size={13} />
-                              {readTime(featuredArticle.content)} min lesetid
-                            </span>
+                            <span className="w-1 h-1 rounded-full bg-stone-300" />
+                            <span>{readTime(featuredArticle.content)} min lesetid</span>
                           </div>
-                          <div className="mt-6 flex items-center gap-2 text-[#D4AF37] text-sm font-medium group-hover:gap-3 transition-all">
-                            Les artikkelen <ArrowRight size={16} />
+                          <div className="mt-8 inline-flex items-center gap-2 text-stone-900 text-sm font-medium group-hover:gap-3 transition-all duration-300">
+                            Les artikkelen <ArrowRight size={15} />
                           </div>
                         </div>
                       </div>
@@ -176,45 +208,13 @@ export default function BlogPage() {
               </section>
             )}
 
-            <section className="container mx-auto px-4 max-w-7xl mb-12" data-testid="section-categories">
-              <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-hide">
-                <button
-                  onClick={() => setSelectedCategory(null)}
-                  className={`shrink-0 px-5 py-2 rounded-full text-sm font-medium transition-all duration-300 ${
-                    selectedCategory === null
-                      ? "bg-[#D4AF37] text-black"
-                      : "bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white border border-white/10"
-                  }`}
-                  data-testid="button-category-all"
-                >
-                  Alle
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() =>
-                      setSelectedCategory(selectedCategory === cat.id ? null : cat.id)
-                    }
-                    className={`shrink-0 px-5 py-2 rounded-full text-sm font-medium transition-all duration-300 ${
-                      selectedCategory === cat.id
-                        ? "bg-[#D4AF37] text-black"
-                        : "bg-white/5 text-gray-400 hover:bg-white/10 hover:text-white border border-white/10"
-                    }`}
-                    data-testid={`button-category-${cat.slug}`}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            </section>
-
             <section className="container mx-auto px-4 max-w-7xl" data-testid="section-articles-grid">
               {visibleArticles.length === 0 ? (
-                <div className="text-center py-20 text-gray-500" data-testid="text-no-articles">
-                  <p className="text-lg">Ingen artikler funnet i denne kategorien.</p>
+                <div className="text-center py-20 text-stone-400" data-testid="text-no-articles">
+                  <p className="text-lg font-serif">Ingen artikler funnet i denne kategorien.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-12">
                   {visibleArticles.map((article, i) => (
                     <motion.div
                       key={article.id}
@@ -225,63 +225,52 @@ export default function BlogPage() {
                       variants={fadeUp}
                     >
                       <Link href={`/${article.slug}`}>
-                        <div
-                          className="group bg-[#141414] rounded-xl overflow-hidden border border-white/5 hover:border-[#D4AF37]/20 transition-all duration-500 cursor-pointer h-full flex flex-col"
+                        <article
+                          className="group cursor-pointer h-full flex flex-col"
                           data-testid={`card-article-${article.id}`}
                         >
-                          <div className="relative aspect-[16/10] overflow-hidden">
+                          <div className="relative aspect-[3/2] overflow-hidden bg-stone-100 mb-4">
                             {article.featuredImageUrl ? (
                               <img
                                 src={article.featuredImageUrl}
                                 alt={article.featuredImageAlt || article.title}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700"
                                 loading="lazy"
                               />
                             ) : (
-                              <div className="w-full h-full bg-gradient-to-br from-[#D4AF37]/10 to-[#0a0a0a] flex items-center justify-center">
-                                <span className="text-[#D4AF37]/20 text-4xl font-serif">
+                              <div className="w-full h-full bg-gradient-to-br from-stone-100 to-stone-200 flex items-center justify-center">
+                                <span className="text-stone-300 text-3xl font-serif italic">
                                   RT
                                 </span>
                               </div>
                             )}
-                            {getCategoryName(article.categoryId) && (
-                              <Badge className="absolute top-3 left-3 bg-black/70 backdrop-blur-sm text-[#D4AF37] border-0 text-[10px] uppercase tracking-wider">
-                                {getCategoryName(article.categoryId)}
-                              </Badge>
-                            )}
                           </div>
-                          <div className="p-5 flex flex-col flex-1">
+                          <div className="flex flex-col flex-1">
+                            {getCategoryName(article.categoryId) && (
+                              <span className="text-[11px] uppercase tracking-[0.2em] text-[#B8965A] font-medium mb-2">
+                                {getCategoryName(article.categoryId)}
+                              </span>
+                            )}
                             <h3
-                              className="text-white font-serif text-lg leading-snug mb-2 group-hover:text-[#D4AF37] transition-colors duration-300 line-clamp-2"
+                              className="text-stone-900 font-serif text-xl leading-snug mb-2 group-hover:text-[#8B7340] transition-colors duration-300 line-clamp-2"
                               data-testid={`text-title-${article.id}`}
                             >
                               {article.title}
                             </h3>
                             {article.excerpt && (
-                              <p className="text-gray-500 text-sm leading-relaxed mb-4 line-clamp-2 flex-1">
+                              <p className="text-stone-500 text-sm leading-relaxed mb-4 line-clamp-2 flex-1">
                                 {article.excerpt}
                               </p>
                             )}
-                            <div className="flex items-center justify-between text-xs text-gray-600 mt-auto pt-3 border-t border-white/5">
-                              <div className="flex items-center gap-4">
-                                {article.publishedAt && (
-                                  <span className="flex items-center gap-1">
-                                    <Calendar size={12} />
-                                    {formatDate(article.publishedAt)}
-                                  </span>
-                                )}
-                                <span className="flex items-center gap-1">
-                                  <Clock size={12} />
-                                  {readTime(article.content)} min
-                                </span>
-                              </div>
-                              <span className="flex items-center gap-1" data-testid={`text-views-${article.id}`}>
-                                <Eye size={12} />
-                                {article.views}
-                              </span>
+                            <div className="flex items-center gap-3 text-xs text-stone-400 mt-auto pt-3 border-t border-stone-100">
+                              {article.publishedAt && (
+                                <span>{formatDate(article.publishedAt)}</span>
+                              )}
+                              <span className="w-1 h-1 rounded-full bg-stone-300" />
+                              <span>{readTime(article.content)} min</span>
                             </div>
                           </div>
-                        </div>
+                        </article>
                       </Link>
                     </motion.div>
                   ))}
@@ -289,15 +278,14 @@ export default function BlogPage() {
               )}
 
               {hasMore && (
-                <div className="flex justify-center mt-12">
-                  <Button
+                <div className="flex justify-center mt-16">
+                  <button
                     onClick={() => setVisibleCount((prev) => prev + 12)}
-                    variant="outline"
-                    className="rounded-full px-8 py-3 border-[#D4AF37]/30 text-[#D4AF37] hover:bg-[#D4AF37]/10 hover:border-[#D4AF37] transition-all duration-300"
+                    className="px-8 py-3 text-sm font-medium text-stone-900 border border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 tracking-wide uppercase"
                     data-testid="button-load-more"
                   >
                     Last inn flere artikler
-                  </Button>
+                  </button>
                 </div>
               )}
             </section>
