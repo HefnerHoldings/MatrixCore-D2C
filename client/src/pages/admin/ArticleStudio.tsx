@@ -1378,7 +1378,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                     keywords={keywords}
                     featuredImageUrl={featuredImageUrl}
                     featuredImageAlt={featuredImageAlt}
-                    articleId={articleId || undefined}
+                    articleId={article?.id || undefined}
                   />
                 )}
               </div>
