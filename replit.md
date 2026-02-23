@@ -69,8 +69,9 @@ Preferred communication style: Simple, everyday language.
 - **Live SEO Score Panel**: Real-time SEO/LIX/LLM scoring in ArticleStudio sidebar (Score tab). Debounced preview scoring, SERP preview, internal link suggestions. Component: `client/src/components/admin/SEOScorePanel.tsx`.
 - **AI Improvement Engine**: Identifies articles with declining traffic/low scores. Claude generates 5-8 prioritized improvement suggestions per article. Endpoints: `/api/content-analytics/improvement-candidates`, `/api/content-analytics/ai-improve`.
 - **Monthly Content Report**: Period reports with traffic trends, AI traffic share, score averages, top articles. AI-generated summary with positives, improvements, and goals. Endpoints: `/api/content-analytics/monthly-report`, `/api/content-analytics/monthly-report/ai-summary`.
-- **Blog Magazine Page**: `/blogg` with hero featured article, category navigation, 3-column responsive grid, pagination. Component: `client/src/pages/blogg.tsx`.
-- **Article Page**: Reading progress bar, TOC sidebar, breadcrumbs, share buttons, shortAnswer box, definitions, citations, related articles, JSON-LD structured data. Component: `client/src/pages/article.tsx`.
+- **Blog Magazine Page**: `/blogg` with light editorial magazine-style layout (white background, serif typography, sharp corners). Hero featured article, text-based category navigation, 3-column responsive grid, stone/gold color palette. Component: `client/src/pages/blogg.tsx`.
+- **Article Page**: Light editorial layout (white background, stone tones). Reading progress bar, TOC sidebar, breadcrumbs, share buttons, shortAnswer box, definitions, FAQ accordion, citations, related articles grid, JSON-LD structured data. Component: `client/src/pages/article.tsx`.
+- **Public Object Storage Route**: `/public/:filePath(*)` serves files from object storage public directory with 24h cache. Used for article featured images stored in `public/article-images/`.
 - **Enhanced SEOHead**: JSON-LD Article/FAQ/HowTo structured data, hreflang nb-NO, article OpenGraph tags, Twitter cards. Component: `client/src/components/SEOHead.tsx`.
 - **Sitemap & Robots.txt**: Dynamic sitemap with /blogg, articles, categories. Robots.txt allows AI crawlers (GPTBot, ChatGPT-User, PerplexityBot, Google-Extended, Anthropic-ai, ClaudeBot). Server-side: `server/sitemap.ts`.
 
