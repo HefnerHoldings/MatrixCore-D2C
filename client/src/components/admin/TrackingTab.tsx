@@ -532,9 +532,9 @@ export function TrackingTab() {
             <Activity size={18} className="text-[#D4AF37]" />
             Facebook-hendelser
           </h3>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Select value={eventFilter} onValueChange={(v) => { setEventFilter(v); setEventsPage(1); }}>
-              <SelectTrigger className="w-[160px]" data-testid="select-event-name">
+              <SelectTrigger className="w-[160px] h-9 border-stone-300 bg-stone-50 text-stone-700" data-testid="select-event-name">
                 <SelectValue placeholder="Hendelse" />
               </SelectTrigger>
               <SelectContent>
@@ -545,7 +545,7 @@ export function TrackingTab() {
               </SelectContent>
             </Select>
             <Select value={successFilter} onValueChange={(v) => { setSuccessFilter(v); setEventsPage(1); }}>
-              <SelectTrigger className="w-[130px]" data-testid="select-success-filter">
+              <SelectTrigger className="w-[130px] h-9 border-stone-300 bg-stone-50 text-stone-700" data-testid="select-success-filter">
                 <SelectValue placeholder="Resultat" />
               </SelectTrigger>
               <SelectContent>
@@ -555,7 +555,7 @@ export function TrackingTab() {
               </SelectContent>
             </Select>
             <Select value={days} onValueChange={setDays}>
-              <SelectTrigger className="w-[100px]" data-testid="select-days-filter">
+              <SelectTrigger className="w-[100px] h-9 border-stone-300 bg-stone-50 text-stone-700" data-testid="select-days-filter">
                 <SelectValue placeholder="Dager" />
               </SelectTrigger>
               <SelectContent>

@@ -136,7 +136,7 @@ export function AdvancedAnalyticsTab() {
           <p className="text-sm text-stone-500">Kohorter, geografi, attribusjon, atferd, retensjon og kundeintelligens</p>
         </div>
         <Select value={days} onValueChange={setDays}>
-          <SelectTrigger className="w-36 h-8 text-xs" data-testid="select-days-advanced">
+          <SelectTrigger className="w-36 h-9 text-xs border-stone-300 bg-stone-50 text-stone-700" data-testid="select-days-advanced">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
