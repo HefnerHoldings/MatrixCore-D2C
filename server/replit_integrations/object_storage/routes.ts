@@ -61,14 +61,23 @@ export function registerObjectStorageRoutes(app: Express): void {
     }
   });
 
-  /**
-   * Serve uploaded objects.
-   *
-   * GET /objects/:objectPath(*)
-   *
-   * This serves files from object storage. For public files, no auth needed.
-   * For protected files, add authentication middleware and ACL checks.
-   */
+  app.get("/public/:filePath(*)", async (req, res) => {
+    try {
+      const filePath = req.params.filePath;
+      if (filePath.includes('..') || filePath.includes('\0')) {
+        return res.status(400).json({ error: "Invalid path" });
+      }
+      const objectFile = await objectStorageService.searchPublicObject(filePath);
+      if (!objectFile) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      await objectStorageService.downloadObject(objectFile, res, 86400);
+    } catch (error) {
+      console.error("Error serving public file:", error);
+      return res.status(500).json({ error: "Failed to serve file" });
+    }
+  });
+
   app.get("/objects/:objectPath(*)", async (req, res) => {
     try {
       const requestedPath = req.params.objectPath;
