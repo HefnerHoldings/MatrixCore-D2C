@@ -63,6 +63,11 @@ import { UsersTab } from "@/components/admin/UsersTab";
 import { CategoriesTab } from "@/components/admin/CategoriesTab";
 import { AdvancedAnalyticsTab } from "@/components/admin/AdvancedAnalyticsTab";
 import { AudiencesTab } from "@/components/admin/AudiencesTab";
+import { ContentSettingsTab } from "@/components/admin/ContentSettingsTab";
+import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
+import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
+import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
+import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -97,12 +102,13 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review";
 
-export default function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("dashboard");
+export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialReviewArticleId ? "content-review" : "dashboard");
   const [showArticleStudio, setShowArticleStudio] = useState(false);
   const [studioArticle, setStudioArticle] = useState<Article | null>(null);
+  const [reviewArticleId, setReviewArticleId] = useState<string | null>(initialReviewArticleId || null);
   const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
@@ -239,6 +245,10 @@ export default function AdminDashboard() {
       label: "Produksjon",
       items: [
         { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
+        { id: "content-plans", label: "Planer & Søkeord", icon: Target },
+        { id: "content-budget", label: "Budget & ROI", icon: TrendingUp },
+        { id: "ai-memory", label: "AI-minne", icon: Sparkles },
+        { id: "content-settings", label: "Innstillinger", icon: FileStack },
       ]
     },
     {
@@ -563,6 +573,17 @@ export default function AdminDashboard() {
                             >
                               <Edit size={16} />
                             </button>
+                            <button
+                              onClick={() => {
+                                setReviewArticleId(article.id);
+                                setActiveTab("content-review");
+                              }}
+                              className="p-2 text-stone-400 hover:text-green-600 transition-colors"
+                              title="Gjennomgang"
+                              data-testid={`button-review-${article.id}`}
+                            >
+                              <CheckCircle size={16} />
+                            </button>
                             <a 
                               href={`/${article.slug}`} 
                               target="_blank"
@@ -659,6 +680,16 @@ export default function AdminDashboard() {
           {activeTab === "integrations" && <IntegrationsTab />}
           {activeTab === "reviews" && <ReviewsTab />}
           {activeTab === "users" && isSuperAdmin && <UsersTab />}
+          {activeTab === "content-settings" && <ContentSettingsTab />}
+          {activeTab === "content-plans" && <ContentPlanTab />}
+          {activeTab === "content-budget" && <ContentBudgetTab />}
+          {activeTab === "ai-memory" && <AiMemoryTab />}
+          {activeTab === "content-review" && reviewArticleId && (
+            <ContentReviewPage
+              articleId={reviewArticleId}
+              onBack={() => { setReviewArticleId(null); setActiveTab("articles"); }}
+            />
+          )}
         </main>
       </div>
     </div>

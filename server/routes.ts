@@ -16,12 +16,15 @@ import { registerAdminRoutes } from "./routes/admin";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
 import { registerReviewsPipelineRoutes } from "./routes/reviews-pipeline";
 import { registerMarketingRoutes } from "./routes/marketing";
+import { registerContentPlanRoutes } from "./routes/content-plans";
+import { registerContentReviewRoutes } from "./routes/content-review";
+import { registerContentBudgetRoutes } from "./routes/content-budget";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
-  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/v1/')) {
+  if (req.path.startsWith('/api/woo/webhook') || req.path.startsWith('/api/v1/') || req.path.startsWith('/api/auth/magic/')) {
     return next();
   }
   const origin = req.headers.origin;
@@ -67,6 +70,9 @@ export async function registerRoutes(
   registerMediaSeoRoutes(app);
   registerReviewsPipelineRoutes(app);
   registerMarketingRoutes(app);
+  registerContentPlanRoutes(app);
+  registerContentReviewRoutes(app);
+  registerContentBudgetRoutes(app);
 
   const { startScheduler } = await import("./scheduler");
   startScheduler(1);

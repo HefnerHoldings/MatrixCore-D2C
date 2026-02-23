@@ -1,10 +1,55 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { db } from './db';
+import { aiFeedbackRules, pipelineSettings } from '@shared/schema';
+import { eq, and } from 'drizzle-orm';
 
 const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
+
+async function getAiMemoryContext(): Promise<string> {
+  try {
+    const [styleRules, contentRules, toneRules] = await Promise.all([
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "style"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "content"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "tone"), eq(aiFeedbackRules.isActive, true))),
+    ]);
+
+    const allRules = [...styleRules, ...contentRules, ...toneRules];
+    if (allRules.length === 0) return "";
+
+    let context = "\n\n**AI-MINNE — Lærte regler fra tidligere tilbakemeldinger (FØLG DISSE):**\n";
+    
+    if (styleRules.length > 0) {
+      context += "\nStil-regler:\n";
+      styleRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (contentRules.length > 0) {
+      context += "\nInnholdsregler:\n";
+      contentRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (toneRules.length > 0) {
+      context += "\nTone-regler:\n";
+      toneRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.source}, brukt ${r.timesApplied}x)\n`; });
+    }
+
+    return context;
+  } catch {
+    return "";
+  }
+}
+
+async function getStyleGuide(): Promise<string> {
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    if (!settings?.styleGuide) return "";
+    return `\n\n**REDAKSJONELL STILGUIDE (FØLG ALLTID):**\n${settings.styleGuide}\n`;
+  } catch {
+    return "";
+  }
+}
 
 export interface ArticleGenerationRequest {
   keyword: string;
@@ -32,6 +77,8 @@ export async function generateArticle(request: ArticleGenerationRequest): Promis
     long: "2500-3500 ord"
   };
 
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
   const prompt = `Du er en ekspert SEO-innholdsskribent for et norsk kosttilskuddselskap som selger betakaroten-produkter under merket "Royal Tan". 
 
 Skriv en høykvalitets, SEO-optimalisert artikkel på norsk basert på følgende:
@@ -40,7 +87,7 @@ Skriv en høykvalitets, SEO-optimalisert artikkel på norsk basert på følgende
 **Målgruppe:** ${request.targetAudience || "Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet"}
 **Tone:** ${request.tone || "Informativ, profesjonell men vennlig, vitenskapelig troverdig"}
 **Lengde:** ${lengthGuide[request.length || "medium"]}
-${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}` : ""}
+${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}` : ""}${styleGuide}${memoryContext}
 
 **Viktige retningslinjer:**
 - Skriv for norsk marked og bruk naturlig norsk språk (bokmål)
@@ -275,13 +322,15 @@ export async function generateArticleOutline(
     ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
     : "";
 
+  const memoryContext = await getAiMemoryContext();
+
   const prompt = `Du er en SEO-innholdsarkitekt for Royal Tan (norsk betakaroten-kosttilskudd).
 
 Lag en detaljert artikkelstruktur for:
 **Søkeord:** ${keyword}
 **Tittel:** ${title}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
-**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${memoryContext}
 
 **Eksisterende artikler å lenke til internt:**
 ${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n")}
@@ -353,6 +402,8 @@ export async function generateFullArticleFromOutline(
 ): Promise<FullArticleGeneration> {
   const lengthGuide = { short: "800-1200 ord", medium: "1500-2000 ord", long: "2500-3500 ord" };
 
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
   const goalsText = contentGoals && contentGoals.length > 0
     ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
     : "";
@@ -376,7 +427,7 @@ Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 **Tittel:** ${title}
 **Lengde:** ${lengthGuide[length]}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
-**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${styleGuide}${memoryContext}
 
 **Artikkelstruktur:**
 ${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
@@ -516,4 +567,42 @@ Hvis du bare svarer på spørsmål uten et konkret forslag, inkluder ikke JSON.`
     response: cleanResponse,
     suggestion,
   };
+}
+
+export async function reviseArticleSection(
+  originalContent: string,
+  sectionHtml: string,
+  feedback: string,
+  articleTitle: string
+): Promise<string> {
+  const memoryContext = await getAiMemoryContext();
+
+  const prompt = `Du er en ekspert innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+
+En seksjon i artikkelen "${articleTitle}" har fått tilbakemelding fra redaktøren og trenger revisjon.
+
+**Tilbakemelding:** ${feedback}
+
+**Seksjonen som skal revideres:**
+${sectionHtml}
+
+**Full artikkelkontekst (for referanse):**
+${originalContent.substring(0, 3000)}${originalContent.length > 3000 ? "..." : ""}${memoryContext}
+
+**Retningslinjer:**
+- Behold samme HTML-format og struktur
+- Følg tilbakemeldingen nøyaktig
+- Skriv naturlig norsk (bokmål)
+- Unngå medisinske påstander - følg EFSA-regler
+- Behold interne og eksterne lenker
+
+Returner kun den reviderte seksjonen som HTML, ingen ekstra kommentarer.`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  return message.content[0].type === 'text' ? message.content[0].text : '';
 }
