@@ -1642,3 +1642,33 @@ export const insertContentCostSchema = createInsertSchema(contentCosts).omit({
 
 export type InsertContentCost = z.infer<typeof insertContentCostSchema>;
 export type ContentCost = typeof contentCosts.$inferSelect;
+
+export const marketingWebhookKeys = pgTable("marketing_webhook_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  label: text("label").notNull(),
+  keyHash: text("key_hash").notNull(),
+  keyPrefix: text("key_prefix").notNull(),
+  platform: text("platform").default("all"),
+  isActive: boolean("is_active").default(true).notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+  requestCount: integer("request_count").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type MarketingWebhookKey = typeof marketingWebhookKeys.$inferSelect;
+
+export const webhookSyncLog = pgTable("webhook_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyId: varchar("key_id"),
+  platform: text("platform").notNull(),
+  entriesImported: integer("entries_imported").default(0).notNull(),
+  entriesUpdated: integer("entries_updated").default(0).notNull(),
+  entriesErrored: integer("entries_errored").default(0).notNull(),
+  errorDetails: jsonb("error_details"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("webhook_sync_log_created_idx").on(table.createdAt),
+]);
+
+export type WebhookSyncLog = typeof webhookSyncLog.$inferSelect;

@@ -74,6 +74,7 @@ Preferred communication style: Simple, everyday language.
 - **Public Object Storage Route**: `/public/:filePath(*)` serves files from object storage public directory with 24h cache. Used for article featured images stored in `public/article-images/`.
 - **Enhanced SEOHead**: JSON-LD Article/FAQ/HowTo structured data, hreflang nb-NO, article OpenGraph tags, Twitter cards. Component: `client/src/components/SEOHead.tsx`.
 - **Sitemap & Robots.txt**: Dynamic sitemap with /blogg, articles, categories. Robots.txt allows AI crawlers (GPTBot, ChatGPT-User, PerplexityBot, Google-Extended, Anthropic-ai, ClaudeBot). Server-side: `server/sitemap.ts`.
+- **Webhook Ad Spend Import**: Secure webhook endpoint (`POST /api/webhooks/ad-spend`) for receiving ad spend data from Make.com/Zapier/n8n. Bearer token authentication via `marketing_webhook_keys` table (SHA256 hashed, timing-safe comparison). Supports single and batch (up to 100) entries with upsert deduplication (platform + campaignId + date). Auto-creates/updates `ad_platform_connections` with sync status. Sync history in `webhook_sync_log` table. Rate limited (100/min). CSRF-exempt. Platforms: meta, google, tiktok, snapchat, pinterest, linkedin, twitter. Admin UI in MarketingTab with API key management, platform status cards, per-platform Make.com setup guides (Norwegian), test webhook button, and sync log viewer. Server-side: `server/routes/marketing.ts`.
 
 ## External Dependencies
 
