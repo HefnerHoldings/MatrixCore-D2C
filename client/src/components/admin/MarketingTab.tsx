@@ -156,20 +156,20 @@ export function MarketingTab() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-0">
-      <div className="flex items-center justify-between pb-6" data-testid="marketing-period-selector">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6" data-testid="marketing-period-selector">
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Markedsføring</h2>
           <p className="text-xs text-stone-400 mt-0.5">{periodLabel}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setShowAddSpend(!showAddSpend)} data-testid="button-add-spend">
-            <Plus className="w-3.5 h-3.5 mr-1" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setShowAddSpend(!showAddSpend)} className="border-stone-300 text-stone-700 hover:bg-stone-100 h-9 px-4" data-testid="button-add-spend">
+            <Plus className="w-4 h-4 mr-1.5" />
             Legg til kostnad
           </Button>
           <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className={`text-xs ${dateRange.from ? "text-stone-900" : "text-stone-500"}`} data-testid="button-marketing-date-picker">
-                <CalendarIcon className="w-3.5 h-3.5 mr-1.5" />
+              <Button variant="outline" size="sm" className={`h-9 px-3 border-stone-300 text-xs ${dateRange.from ? "text-stone-900" : "text-stone-500"}`} data-testid="button-marketing-date-picker">
+                <CalendarIcon className="w-4 h-4 mr-1.5" />
                 {dateRange.from && dateRange.to
                   ? `${format(dateRange.from, "d. MMM", { locale: nb })} – ${format(dateRange.to, "d. MMM", { locale: nb })}`
                   : "Velg periode"}
@@ -185,7 +185,7 @@ export function MarketingTab() {
               />
             </PopoverContent>
           </Popover>
-          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
+          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200 h-9">
             {[
               { value: 7, label: "7d" },
               { value: 30, label: "30d" },
