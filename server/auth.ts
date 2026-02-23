@@ -7,6 +7,7 @@ import { users } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
+const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_value", 12);
 
 declare module "express-session" {
   interface SessionData {
@@ -96,7 +97,7 @@ export async function adminLogin(req: Request, res: Response) {
     ).limit(1);
     
     if (!user) {
-      await bcrypt.compare(password, "$2b$12$QrIdoDJlNFCcziK3G8Hju.z/1Iz80vaHQl4SKAuBeWYlLBllgHGsu");
+      await bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH);
       return res.status(401).json({ error: "Feil brukernavn eller passord" });
     }
     

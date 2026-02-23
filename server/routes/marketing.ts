@@ -4,7 +4,7 @@ import { parseDateRange } from "./shared";
 import { db } from "../db";
 import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog } from "@shared/schema";
 import { eq, gte, and, sql, desc } from "drizzle-orm";
-import crypto from "crypto";
+import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 
@@ -81,6 +81,8 @@ const adSpendEntrySchema = z.object({
   reach: z.number().int().min(0).optional().default(0),
   currency: z.string().optional().default("NOK"),
 });
+
+type AdSpendEntry = z.infer<typeof adSpendEntrySchema>;
 
 const webhookPayloadSchema = z.union([
   adSpendEntrySchema,
@@ -330,7 +332,7 @@ export function registerMarketingRoutes(app: Express) {
         });
       }
 
-      const entries = "entries" in parsed.data ? parsed.data.entries : [parsed.data];
+      const entries: AdSpendEntry[] = "entries" in parsed.data ? parsed.data.entries : [parsed.data as AdSpendEntry];
       const keyPlatform = (req as any).webhookKeyPlatform;
 
       if (keyPlatform && keyPlatform !== "all") {
@@ -406,7 +408,7 @@ export function registerMarketingRoutes(app: Express) {
         }
       }
 
-      for (const platform of platformsSynced) {
+      for (const platform of Array.from(platformsSynced)) {
         const existingConn = await db.select().from(adPlatformConnections)
           .where(eq(adPlatformConnections.platform, platform))
           .limit(1);
@@ -432,7 +434,7 @@ export function registerMarketingRoutes(app: Express) {
 
       await db.insert(webhookSyncLog).values({
         keyId,
-        platform: [...platformsSynced].join(",") || "unknown",
+        platform: Array.from(platformsSynced).join(",") || "unknown",
         entriesImported: imported,
         entriesUpdated: updated,
         entriesErrored: errored,
