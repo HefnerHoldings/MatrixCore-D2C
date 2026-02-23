@@ -50,6 +50,7 @@ const STATIC_ROUTES = [
   "/historier/lene",
   "/logos",
   "/admin",
+  "/admin/review",
   "/maksimal-opptak",
   "/bestill",
   "/takk",
@@ -77,6 +78,13 @@ function Router() {
           <AdminDashboard />
         </Suspense>
       </Route>
+      <Route path="/admin/review/:articleId">
+        {(params) => (
+          <Suspense fallback={<div className="min-h-screen bg-stone-100 flex items-center justify-center"><div className="animate-pulse text-stone-400">Laster admin...</div></div>}>
+            <AdminReviewRoute articleId={params.articleId} />
+          </Suspense>
+        )}
+      </Route>
       <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
       <Route path="/bestill" component={BestillPage} />
       <Route path="/takk" component={TakkPage} />
@@ -93,6 +101,15 @@ function Router() {
       </Route>
       <Route component={NotFound} />
     </Switch>
+  );
+}
+
+function AdminReviewRoute({ articleId }: { articleId: string }) {
+  const AdminDashboardComponent = lazy(() => import("@/pages/admin/index"));
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-stone-100 flex items-center justify-center"><div className="animate-pulse text-stone-400">Laster...</div></div>}>
+      <AdminDashboardComponent initialReviewArticleId={articleId} />
+    </Suspense>
   );
 }
 

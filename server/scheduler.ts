@@ -1,7 +1,12 @@
 import { storage } from "./storage";
-import { generateArticle, generateArticleCTA } from "./anthropic";
+import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline } from "./anthropic";
 import { processAbandonedCarts } from "./abandoned-cart-scheduler";
+import { sendReviewEmail } from "./email";
 import type { ContentSchedule } from "@shared/schema";
+import { db } from "./db";
+import { eq, and, lte, isNull, sql } from "drizzle-orm";
+import { contentPlanItems, contentPlans, articles, magicLinks, pipelineSettings, users } from "@shared/schema";
+import crypto from "crypto";
 
 function calculateNextRunTime(schedule: ContentSchedule): Date {
   const now = new Date();
@@ -119,6 +124,144 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
   await storage.updateScheduleNextRun(schedule.id, nextRunAt, new Date());
 }
 
+async function processContentPlanAutoGeneration(): Promise<void> {
+  try {
+    const threeDaysFromNow = new Date();
+    threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
+    threeDaysFromNow.setHours(23, 59, 59, 999);
+
+    const dueItems = await db
+      .select()
+      .from(contentPlanItems)
+      .where(
+        and(
+          eq(contentPlanItems.status, "approved"),
+          isNull(contentPlanItems.articleId),
+          lte(contentPlanItems.publishDate, threeDaysFromNow)
+        )
+      )
+      .limit(3);
+
+    if (dueItems.length === 0) return;
+
+    console.log(`[Scheduler] Found ${dueItems.length} content plan items to auto-generate`);
+
+    const existingArticles = await storage.getArticles();
+    const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+
+    for (const item of dueItems) {
+      try {
+        await db.update(contentPlanItems).set({ status: "generating" }).where(eq(contentPlanItems.id, item.id));
+
+        const keyword = item.searchPhrase;
+        const title = item.searchPhrase;
+        const targetAudience = settings?.defaultAudience || undefined;
+        const tone = settings?.defaultTone || undefined;
+        const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
+
+        const outline = await generateArticleOutline(
+          keyword,
+          title,
+          existingTitles,
+          targetAudience,
+          tone,
+          item.notes || undefined,
+        );
+
+        const fullArticle = await generateFullArticleFromOutline(
+          keyword,
+          title,
+          outline,
+          articleLength,
+          targetAudience,
+          tone,
+          item.notes || undefined,
+        );
+
+        const article = await storage.createArticle({
+          title: fullArticle.title,
+          slug: fullArticle.slug,
+          excerpt: fullArticle.excerpt,
+          content: fullArticle.content,
+          metaTitle: fullArticle.metaTitle,
+          metaDescription: fullArticle.metaDescription,
+          keywords: fullArticle.keywords,
+          categoryId: item.categoryId || null,
+          status: "draft",
+          publishedAt: item.publishDate,
+          reviewStatus: "pending_review",
+        });
+
+        try {
+          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, fullArticle.content);
+          await storage.updateArticle(article.id, {
+            ctaHeadline: cta.headline,
+            ctaSubheadline: cta.subheadline,
+            ctaCallToAction: cta.callToAction,
+          });
+        } catch (ctaErr) {
+          console.error("[Scheduler] CTA generation failed:", ctaErr);
+        }
+
+        await db.update(contentPlanItems).set({
+          status: "generated",
+          articleId: article.id,
+        }).where(eq(contentPlanItems.id, item.id));
+
+        const reviewEmail = settings?.reviewerEmail || null;
+
+        if (reviewEmail) {
+          const [adminUser] = await db.select().from(users).where(eq(users.role, "admin")).limit(1);
+          if (!adminUser) {
+            console.warn("[Scheduler] No admin user found for magic link");
+            continue;
+          }
+
+          const token = crypto.randomBytes(32).toString("hex");
+          const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+          const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+          await db.insert(magicLinks).values({
+            token: hashedToken,
+            userId: adminUser.id,
+            articleId: article.id,
+            expiresAt,
+          });
+
+          await storage.updateArticle(article.id, {
+            reviewToken: token,
+            reviewTokenExpires: expiresAt,
+          });
+
+          const baseUrl = process.env.REPLIT_DEV_DOMAIN
+            ? `https://${process.env.REPLIT_DEV_DOMAIN}`
+            : process.env.REPL_SLUG
+            ? `https://${process.env.REPL_SLUG}.replit.app`
+            : "http://localhost:5000";
+
+          sendReviewEmail({
+            adminEmail: reviewEmail,
+            articleTitle: article.title,
+            articleExcerpt: article.excerpt || "",
+            publishDate: item.publishDate ? new Date(item.publishDate).toLocaleDateString("nb-NO") : "Ikke satt",
+            magicLinkUrl: `${baseUrl}/api/auth/magic/${token}`,
+            sectionCount: 0,
+          }).catch(err => console.error("[Scheduler] Review email failed:", err));
+        }
+
+        console.log(`[Scheduler] Auto-generated article "${article.title}" for content plan item`);
+      } catch (err) {
+        console.error(`[Scheduler] Failed to auto-generate for item ${item.id}:`, err);
+        await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+      }
+    }
+  } catch (error) {
+    console.error("[Scheduler] Content plan auto-generation error:", error);
+  }
+}
+
 export async function runScheduler(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -132,6 +275,7 @@ export async function runScheduler(): Promise<void> {
     }
 
     await processAbandonedCarts();
+    await processContentPlanAutoGeneration();
 
     const dueSchedules = await storage.getDueSchedules();
     

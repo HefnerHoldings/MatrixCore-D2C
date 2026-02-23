@@ -82,6 +82,13 @@ export const articles = pgTable("articles", {
   twitterTitle: text("twitter_title"),
   twitterDescription: text("twitter_description"),
   twitterImage: text("twitter_image"),
+  reviewStatus: text("review_status"),
+  reviewToken: text("review_token"),
+  reviewTokenExpires: timestamp("review_token_expires"),
+  aiQualityScore: integer("ai_quality_score"),
+  contentCostTokens: integer("content_cost_tokens").default(0),
+  planItemId: varchar("plan_item_id"),
+  searchPhrase: text("search_phrase"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
@@ -107,6 +114,13 @@ export const keywordSuggestions = pgTable("keyword_suggestions", {
   trend: text("trend"),
   suggested: boolean("suggested").default(true),
   used: boolean("used").default(false),
+  relevanceScore: integer("relevance_score"),
+  categoryId: varchar("category_id").references(() => categories.id),
+  searchIntent: text("search_intent"),
+  estimatedTraffic: integer("estimated_traffic"),
+  isLongTail: boolean("is_long_tail").default(false),
+  source: text("source").default("ai_generated"),
+  approved: boolean("approved").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -678,6 +692,16 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   defaultLength: text("default_length").default("medium"),
   autoGenerateProposals: boolean("auto_generate_proposals").default(true),
   lastProposalGeneratedAt: timestamp("last_proposal_generated_at"),
+  styleGuide: text("style_guide"),
+  publishDays: text("publish_days"),
+  categoryDistribution: text("category_distribution"),
+  reviewerEmail: text("reviewer_email"),
+  reviewerName: text("reviewer_name"),
+  brandMentionLevel: text("brand_mention_level").default("subtle"),
+  imagePreference: text("image_preference").default("stock"),
+  maxRevisionRounds: integer("max_revision_rounds").default(3),
+  generationHour: integer("generation_hour").default(6),
+  daysBeforePublish: integer("days_before_publish").default(3),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -1472,3 +1496,130 @@ export const audiencePlatformConnections = pgTable("audience_platform_connection
 });
 
 export type AudiencePlatformConnection = typeof audiencePlatformConnections.$inferSelect;
+
+export const contentPlans = pgTable("content_plans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  month: integer("month").notNull(),
+  year: integer("year").notNull(),
+  status: text("status").notNull().default("draft"),
+  totalArticles: integer("total_articles").default(0),
+  approvedBy: varchar("approved_by").references(() => users.id),
+  approvedAt: timestamp("approved_at"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("content_plans_month_year_idx").on(table.month, table.year),
+]);
+
+export const insertContentPlanSchema = createInsertSchema(contentPlans).omit({
+  id: true,
+  approvedAt: true,
+  createdAt: true,
+});
+
+export type InsertContentPlan = z.infer<typeof insertContentPlanSchema>;
+export type ContentPlan = typeof contentPlans.$inferSelect;
+
+export const contentPlanItems = pgTable("content_plan_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").references(() => contentPlans.id).notNull(),
+  keywordId: varchar("keyword_id").references(() => keywordSuggestions.id),
+  searchPhrase: text("search_phrase").notNull(),
+  categoryId: varchar("category_id").references(() => categories.id),
+  publishDate: timestamp("publish_date").notNull(),
+  dayOfWeek: text("day_of_week"),
+  status: text("status").notNull().default("planned"),
+  articleId: varchar("article_id").references(() => articles.id),
+  estimatedVolume: integer("estimated_volume"),
+  estimatedTraffic: integer("estimated_traffic"),
+  competition: text("competition"),
+  relevanceScore: integer("relevance_score"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("content_plan_items_plan_idx").on(table.planId),
+  index("content_plan_items_status_idx").on(table.status),
+  index("content_plan_items_publish_date_idx").on(table.publishDate),
+]);
+
+export const insertContentPlanItemSchema = createInsertSchema(contentPlanItems).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertContentPlanItem = z.infer<typeof insertContentPlanItemSchema>;
+export type ContentPlanItem = typeof contentPlanItems.$inferSelect;
+
+export const reviewComments = pgTable("review_comments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id).notNull(),
+  sectionIndex: integer("section_index").notNull(),
+  sectionType: text("section_type"),
+  sectionPreview: text("section_preview"),
+  comment: text("comment").notNull(),
+  actionTaken: text("action_taken"),
+  reviewerEmail: text("reviewer_email"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertReviewCommentSchema = createInsertSchema(reviewComments).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertReviewComment = z.infer<typeof insertReviewCommentSchema>;
+export type ReviewComment = typeof reviewComments.$inferSelect;
+
+export const aiFeedbackRules = pgTable("ai_feedback_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  rule: text("rule").notNull(),
+  sourceType: text("source_type"),
+  sourceId: varchar("source_id"),
+  category: text("category"),
+  weight: integer("weight").default(5),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiFeedbackRuleSchema = createInsertSchema(aiFeedbackRules).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAiFeedbackRule = z.infer<typeof insertAiFeedbackRuleSchema>;
+export type AiFeedbackRule = typeof aiFeedbackRules.$inferSelect;
+
+export const magicLinks = pgTable("magic_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  token: text("token").notNull().unique(),
+  userId: varchar("user_id").references(() => users.id),
+  articleId: varchar("article_id").references(() => articles.id).notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("magic_links_token_idx").on(table.token),
+  index("magic_links_article_idx").on(table.articleId),
+]);
+
+export type MagicLink = typeof magicLinks.$inferSelect;
+
+export const contentCosts = pgTable("content_costs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id).notNull(),
+  costType: text("cost_type").notNull(),
+  amountTokens: integer("amount_tokens"),
+  amountNok: integer("amount_nok"),
+  description: text("description"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("content_costs_article_idx").on(table.articleId),
+]);
+
+export const insertContentCostSchema = createInsertSchema(contentCosts).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertContentCost = z.infer<typeof insertContentCostSchema>;
+export type ContentCost = typeof contentCosts.$inferSelect;

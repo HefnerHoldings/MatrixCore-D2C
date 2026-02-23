@@ -23,13 +23,13 @@ Preferred communication style: Simple, everyday language.
 - **Runtime**: Node.js with Express
 - **API Pattern**: RESTful, modular route architecture
 - **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
-- **Routes**: Split into 8 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator (106 lines).
+- **Routes**: Split into 11 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
 - **Frontend Fetch**: Public pages use default queryFn from `client/src/lib/queryClient.ts`; admin pages use `apiRequest()` from `client/src/lib/admin-utils.ts`.
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema**: Defined in `shared/schema.ts`
-- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, and more for comprehensive tracking, content management, and audience sync.
+- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, and more for comprehensive tracking, content management, AI memory, and audience sync.
 
 ### Design System
 - **Theme**: Dark background with gold (#D4AF37) accents.
@@ -43,7 +43,11 @@ Preferred communication style: Simple, everyday language.
 - **E-Commerce Intelligence**: Implements a fraud engine, CLV/RFM analysis, and enhanced behavioral tracking (scroll depth, CTA clicks, exit intent).
 - **WooCommerce Integration**: Webhook-based synchronization for orders and delayed Facebook conversions.
 - **Admin Panel**: Secure, feature-rich panel with dashboards, content management (articles, media, pages), analytics, order management, and dedicated tabs for customers, fraud, and WooCommerce sync.
-- **Scheduled Content Production**: System for automating article generation daily, weekly, or monthly based on target keywords and settings.
+- **Scheduled Content Production**: System for automating article generation daily, weekly, or monthly based on target keywords and settings. Content plan auto-generation creates articles 3 days before publish date with outline + full article + CTA.
+- **AI Content Production System v2**: Monthly publishing plan approval workflow, email-based review with magic links, section-level editorial feedback, three-layer AI memory (permanent style guide + episodic feedback rules + performance memory), and budget/ROI tracking per article. Documented in CONTENT_SYSTEM.md.
+- **AI Memory System**: Feedback rules stored in ai_feedback_rules table (style/content/tone types). All Claude generation functions inject learned rules into prompts for continuous improvement.
+- **Magic Link Review**: Secure email-based article review with magic links (crypto.randomBytes(32), SHA256 hashing, 72hr expiry, single-use, rate-limited). Routes in content-review.ts.
+- **Content Budget/ROI**: Track API costs + image costs per article via content_costs table. ROI per category/period matching orders.landing_page to article slugs. Admin UI in ContentBudgetTab.
 - **A/B Testing System**: Active useABTest hook wired to Hero component for headline/CTA variants, localStorage-sticky variant assignment, impression tracking, and conversion tracking on order submit. Full admin UI for creating/managing tests.
 - **Fraud Email Alerts**: Resend integration sends admin email when fraud score >60. Order held (no FB/WooCommerce) until admin approves/rejects.
 - **Abandoned Cart Recovery**: Tracks partial form submissions, sends email after 30 min and SMS after 2 hrs via scheduler. Unique recovery token URL pre-fills form. Cart marked recovered on order completion.

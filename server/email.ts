@@ -94,6 +94,57 @@ export async function sendFraudAlert(order: {
   }
 }
 
+export async function sendReviewEmail(params: {
+  adminEmail: string;
+  articleTitle: string;
+  articleExcerpt: string;
+  publishDate: string;
+  magicLinkUrl: string;
+  sectionCount: number;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: params.adminEmail,
+      subject: `Ny artikkel klar for gjennomgang: ${params.articleTitle}`,
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
+            <p style="color:#999;margin:8px 0">Innholdsproduksjon</p>
+          </div>
+          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Ny artikkel klar for gjennomgang</h2>
+            <table style="width:100%;color:#ccc">
+              <tr><td style="padding:6px 0;color:#999;width:120px">Tittel:</td><td style="padding:6px 0;font-weight:bold;color:#D4AF37">${escapeHtml(params.articleTitle)}</td></tr>
+              <tr><td style="padding:6px 0;color:#999">Publiseres:</td><td style="padding:6px 0">${escapeHtml(params.publishDate)}</td></tr>
+              <tr><td style="padding:6px 0;color:#999">Seksjoner:</td><td style="padding:6px 0">${params.sectionCount} seksjoner</td></tr>
+            </table>
+            <p style="color:#ccc;line-height:1.6;margin-top:16px">${escapeHtml(params.articleExcerpt)}</p>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;margin-bottom:16px;border-left:4px solid #D4AF37">
+            <p style="color:#ccc;margin:0 0 8px">Du kan gi tilbakemelding per seksjon - kommentere direkte på overskrifter, avsnitt og bilder.</p>
+            <p style="color:#999;font-size:13px;margin:0">Artikkelen publiseres automatisk kl 07:00 dersom den er godkjent.</p>
+          </div>
+          <div style="text-align:center;margin:24px 0">
+            <a href="${params.magicLinkUrl}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Gjennomgang artikkel</a>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#666;font-size:12px">Denne lenken utloper om 72 timer. Ikke del den med andre.</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Review email sent for article: ${params.articleTitle}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send review email:', error);
+    return false;
+  }
+}
+
 export async function sendAbandonedCartEmail(cart: {
   email: string;
   firstName: string;
