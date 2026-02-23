@@ -115,7 +115,7 @@ export function FraudTab() {
     onSuccess: (data) => setAiAnalysis(data.analysis),
   });
 
-  const { data: highRiskOrders = [] } = useQuery<HighRiskOrder[]>({
+  const { data: highRiskOrders = [], error } = useQuery<HighRiskOrder[]>({
     queryKey: ["admin-fraud-high-risk"],
     queryFn: () => apiRequest<HighRiskOrder[]>("/api/admin/fraud/high-risk-orders?minScore=31"),
   });
@@ -141,6 +141,10 @@ export function FraudTab() {
       queryClient.invalidateQueries({ queryKey: ["admin-fraud-profiles"] });
     },
   });
+
+  if (error) {
+    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+  }
 
   const filteredOrders = useMemo(() => {
     if (filterView === "pending") return highRiskOrders.filter(o => !o.fraudReviewed);

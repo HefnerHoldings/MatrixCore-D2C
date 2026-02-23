@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, desc, and, gte, lte, sql, count, ilike, or } from "drizzle-orm";
+import { eq, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
 import { 
   type User, type InsertUser, users,
   type Category, type InsertCategory, categories,
@@ -1112,7 +1112,7 @@ export class DatabaseStorage implements IStorage {
     const assetIds = usages.map(u => u.mediaAssetId);
     return db.select()
       .from(mediaAssets)
-      .where(sql`${mediaAssets.id} = ANY(${assetIds})`);
+      .where(inArray(mediaAssets.id, assetIds));
   }
 
   // Media Renditions

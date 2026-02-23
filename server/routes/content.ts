@@ -22,6 +22,7 @@ export function registerContentRoutes(app: Express) {
       const categories = await storage.getCategories();
       res.json(categories);
     } catch (error) {
+      console.error("Kunne ikke hente kategorier:", error);
       res.status(500).json({ error: "Kunne ikke hente kategorier" });
     }
   });
@@ -44,6 +45,7 @@ export function registerContentRoutes(app: Express) {
       };
       res.json(buildTree(null));
     } catch (error) {
+      console.error("Kunne ikke hente kategorihierarki:", error);
       res.status(500).json({ error: "Kunne ikke hente kategorihierarki" });
     }
   });
@@ -56,6 +58,7 @@ export function registerContentRoutes(app: Express) {
       }
       res.json(category);
     } catch (error) {
+      console.error("Kunne ikke hente kategori:", error);
       res.status(500).json({ error: "Kunne ikke hente kategori" });
     }
   });
@@ -65,6 +68,7 @@ export function registerContentRoutes(app: Express) {
       const children = await storage.getChildCategories(req.params.id);
       res.json(children);
     } catch (error) {
+      console.error("Kunne ikke hente underkategorier:", error);
       res.status(500).json({ error: "Kunne ikke hente underkategorier" });
     }
   });
@@ -77,6 +81,7 @@ export function registerContentRoutes(app: Express) {
       }
       res.json(category);
     } catch (error) {
+      console.error("Kunne ikke hente kategori:", error);
       res.status(500).json({ error: "Kunne ikke hente kategori" });
     }
   });
@@ -90,6 +95,7 @@ export function registerContentRoutes(app: Express) {
       const category = await storage.createCategory(parsed.data);
       res.status(201).json(category);
     } catch (error) {
+      console.error("Kunne ikke opprette kategori:", error);
       res.status(500).json({ error: "Kunne ikke opprette kategori" });
     }
   });
@@ -153,6 +159,7 @@ export function registerContentRoutes(app: Express) {
       }
       res.json(category);
     } catch (error) {
+      console.error("Kunne ikke oppdatere kategori:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere kategori" });
     }
   });
@@ -162,6 +169,7 @@ export function registerContentRoutes(app: Express) {
       await storage.deleteCategory(req.params.id);
       res.status(204).send();
     } catch (error) {
+      console.error("Kunne ikke slette kategori:", error);
       res.status(500).json({ error: "Kunne ikke slette kategori" });
     }
   });
@@ -179,6 +187,7 @@ export function registerContentRoutes(app: Express) {
       });
       res.json(articles);
     } catch (error) {
+      console.error("Kunne ikke hente artikler:", error);
       res.status(500).json({ error: "Kunne ikke hente artikler" });
     }
   });
@@ -188,6 +197,7 @@ export function registerContentRoutes(app: Express) {
       const article = await storage.getArticleBySlug(req.params.slug);
       res.json({ exists: !!article });
     } catch (error) {
+      console.error("Kunne ikke sjekke artikkel:", error);
       res.status(500).json({ error: "Kunne ikke sjekke artikkel" });
     }
   });
@@ -197,6 +207,7 @@ export function registerContentRoutes(app: Express) {
       const category = await storage.getCategoryBySlug(req.params.slug);
       res.json({ exists: !!category });
     } catch (error) {
+      console.error("Kunne ikke sjekke kategori:", error);
       res.status(500).json({ error: "Kunne ikke sjekke kategori" });
     }
   });
@@ -210,6 +221,7 @@ export function registerContentRoutes(app: Express) {
       const updatedViews = await storage.incrementArticleViews(article.id);
       res.json({ ...article, views: updatedViews });
     } catch (error) {
+      console.error("Kunne ikke hente artikkel:", error);
       res.status(500).json({ error: "Kunne ikke hente artikkel" });
     }
   });
@@ -219,6 +231,7 @@ export function registerContentRoutes(app: Express) {
       const articles = await storage.getArticlesByCategory(req.params.categorySlug);
       res.json(articles);
     } catch (error) {
+      console.error("Kunne ikke hente artikler:", error);
       res.status(500).json({ error: "Kunne ikke hente artikler" });
     }
   });
@@ -231,6 +244,7 @@ export function registerContentRoutes(app: Express) {
       }
       res.json(article);
     } catch (error) {
+      console.error("Kunne ikke hente artikkel:", error);
       res.status(500).json({ error: "Kunne ikke hente artikkel" });
     }
   });
@@ -244,6 +258,7 @@ export function registerContentRoutes(app: Express) {
       const article = await storage.createArticle(parsed.data);
       res.status(201).json(article);
     } catch (error) {
+      console.error("Kunne ikke opprette artikkel:", error);
       res.status(500).json({ error: "Kunne ikke opprette artikkel" });
     }
   });
@@ -315,6 +330,7 @@ export function registerContentRoutes(app: Express) {
       
       res.json(article);
     } catch (error) {
+      console.error("Kunne ikke oppdatere artikkel:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere artikkel" });
     }
   });
@@ -324,6 +340,7 @@ export function registerContentRoutes(app: Express) {
       await storage.deleteArticle(req.params.id);
       res.status(204).send();
     } catch (error) {
+      console.error("Kunne ikke slette artikkel:", error);
       res.status(500).json({ error: "Kunne ikke slette artikkel" });
     }
   });
@@ -347,6 +364,7 @@ export function registerContentRoutes(app: Express) {
       
       res.json({ success: true, updated });
     } catch (error) {
+      console.error("Kunne ikke publisere artikler:", error);
       res.status(500).json({ error: "Kunne ikke publisere artikler" });
     }
   });
@@ -366,6 +384,7 @@ export function registerContentRoutes(app: Express) {
       
       res.json({ success: true, updated });
     } catch (error) {
+      console.error("Kunne ikke arkivere artikler:", error);
       res.status(500).json({ error: "Kunne ikke arkivere artikler" });
     }
   });
@@ -385,6 +404,7 @@ export function registerContentRoutes(app: Express) {
       
       res.json({ success: true, deleted });
     } catch (error) {
+      console.error("Kunne ikke slette artikler:", error);
       res.status(500).json({ error: "Kunne ikke slette artikler" });
     }
   });
@@ -395,6 +415,7 @@ export function registerContentRoutes(app: Express) {
       const versions = await storage.getArticleVersions(req.params.id);
       res.json(versions);
     } catch (error) {
+      console.error("Kunne ikke hente versjoner:", error);
       res.status(500).json({ error: "Kunne ikke hente versjoner" });
     }
   });
@@ -415,6 +436,7 @@ export function registerContentRoutes(app: Express) {
       });
       res.status(201).json(version);
     } catch (error) {
+      console.error("Kunne ikke opprette versjon:", error);
       res.status(500).json({ error: "Kunne ikke opprette versjon" });
     }
   });
@@ -432,6 +454,7 @@ export function registerContentRoutes(app: Express) {
       });
       res.json(article);
     } catch (error) {
+      console.error("Kunne ikke gjenopprette versjon:", error);
       res.status(500).json({ error: "Kunne ikke gjenopprette versjon" });
     }
   });
@@ -513,6 +536,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       });
       res.json(article);
     } catch (error) {
+      console.error("Kunne ikke publisere artikkel:", error);
       res.status(500).json({ error: "Kunne ikke publisere artikkel" });
     }
   });
@@ -526,6 +550,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       });
       res.json(article);
     } catch (error) {
+      console.error("Kunne ikke planlegge artikkel:", error);
       res.status(500).json({ error: "Kunne ikke planlegge artikkel" });
     }
   });
@@ -657,6 +682,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       });
       res.json(keywords);
     } catch (error) {
+      console.error("Kunne ikke hente søkeord:", error);
       res.status(500).json({ error: "Kunne ikke hente søkeord" });
     }
   });
@@ -670,6 +696,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const keyword = await storage.createKeywordSuggestion(parsed.data);
       res.status(201).json(keyword);
     } catch (error) {
+      console.error("Kunne ikke opprette søkeord:", error);
       res.status(500).json({ error: "Kunne ikke opprette søkeord" });
     }
   });
@@ -679,6 +706,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       await storage.markKeywordAsUsed(req.params.id);
       res.status(204).send();
     } catch (error) {
+      console.error("Kunne ikke markere søkeord som brukt:", error);
       res.status(500).json({ error: "Kunne ikke markere søkeord som brukt" });
     }
   });
@@ -688,6 +716,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       await storage.deleteKeywordSuggestion(req.params.id);
       res.status(204).send();
     } catch (error) {
+      console.error("Kunne ikke slette søkeord:", error);
       res.status(500).json({ error: "Kunne ikke slette søkeord" });
     }
   });
@@ -697,6 +726,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const stats = await storage.getArticleStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
@@ -706,6 +736,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const count = await storage.publishScheduledArticles();
       res.json({ published: count });
     } catch (error) {
+      console.error("Kunne ikke publisere planlagte artikler:", error);
       res.status(500).json({ error: "Kunne ikke publisere planlagte artikler" });
     }
   });

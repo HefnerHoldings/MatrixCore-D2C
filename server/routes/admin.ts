@@ -26,6 +26,7 @@ export function registerAdminRoutes(app: Express) {
       }).from(users).orderBy(users.createdAt);
       res.json(allUsers);
     } catch (error) {
+      console.error("Kunne ikke hente brukere:", error);
       res.status(500).json({ error: "Kunne ikke hente brukere" });
     }
   });
@@ -110,6 +111,7 @@ export function registerAdminRoutes(app: Express) {
       await db.delete(users).where(eq(users.id, id));
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette bruker:", error);
       res.status(500).json({ error: "Kunne ikke slette bruker" });
     }
   });
@@ -136,6 +138,7 @@ export function registerAdminRoutes(app: Express) {
       await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke endre passord:", error);
       res.status(500).json({ error: "Kunne ikke endre passord" });
     }
   });
@@ -170,6 +173,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json({ content: seo.content, title: seo.title });
     } catch (error) {
+      console.error("Could not get page content:", error);
       res.status(500).json({ error: "Could not get page content" });
     }
   });
@@ -183,6 +187,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json({ content: seo.content, title: seo.title });
     } catch (error) {
+      console.error("Could not get page content:", error);
       res.status(500).json({ error: "Could not get page content" });
     }
   });
@@ -193,6 +198,7 @@ export function registerAdminRoutes(app: Express) {
       const subscribers = await storage.getNewsletterSubscribers({ limit: 500 });
       res.json(subscribers);
     } catch (error) {
+      console.error("Kunne ikke hente abonnenter:", error);
       res.status(500).json({ error: "Kunne ikke hente abonnenter" });
     }
   });
@@ -202,6 +208,7 @@ export function registerAdminRoutes(app: Express) {
       const stats = await storage.getNewsletterStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });
@@ -284,6 +291,7 @@ export function registerAdminRoutes(app: Express) {
       });
       res.json({ success: true, subscriber });
     } catch (error) {
+      console.error("Kunne ikke registrere abonnement:", error);
       res.status(500).json({ error: "Kunne ikke registrere abonnement" });
     }
   });
@@ -304,6 +312,7 @@ export function registerAdminRoutes(app: Express) {
       });
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke avslutte abonnement:", error);
       res.status(500).json({ error: "Kunne ikke avslutte abonnement" });
     }
   });
@@ -313,6 +322,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.deleteNewsletterSubscriber(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette abonnent:", error);
       res.status(500).json({ error: "Kunne ikke slette abonnent" });
     }
   });
@@ -331,6 +341,7 @@ export function registerAdminRoutes(app: Express) {
       res.setHeader('Content-Disposition', 'attachment; filename=newsletter-subscribers.csv');
       res.send(csv);
     } catch (error) {
+      console.error("Kunne ikke eksportere abonnenter:", error);
       res.status(500).json({ error: "Kunne ikke eksportere abonnenter" });
     }
   });
@@ -341,6 +352,7 @@ export function registerAdminRoutes(app: Express) {
       const templates = await storage.getArticleTemplates();
       res.json(templates);
     } catch (error) {
+      console.error("Kunne ikke hente maler:", error);
       res.status(500).json({ error: "Kunne ikke hente maler" });
     }
   });
@@ -353,6 +365,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json(template);
     } catch (error) {
+      console.error("Kunne ikke hente mal:", error);
       res.status(500).json({ error: "Kunne ikke hente mal" });
     }
   });
@@ -362,6 +375,7 @@ export function registerAdminRoutes(app: Express) {
       const template = await storage.createArticleTemplate(req.body);
       res.json(template);
     } catch (error) {
+      console.error("Kunne ikke opprette mal:", error);
       res.status(500).json({ error: "Kunne ikke opprette mal" });
     }
   });
@@ -374,6 +388,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json(template);
     } catch (error) {
+      console.error("Kunne ikke oppdatere mal:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere mal" });
     }
   });
@@ -383,6 +398,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.deleteArticleTemplate(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette mal:", error);
       res.status(500).json({ error: "Kunne ikke slette mal" });
     }
   });
@@ -396,6 +412,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.incrementTemplateUsage(req.params.id);
       res.json({ content: template.content });
     } catch (error) {
+      console.error("Kunne ikke bruke mal:", error);
       res.status(500).json({ error: "Kunne ikke bruke mal" });
     }
   });
@@ -420,6 +437,7 @@ export function registerAdminRoutes(app: Express) {
       }));
       res.json(safeKeys);
     } catch (error) {
+      console.error("Kunne ikke hente API-nøkler:", error);
       res.status(500).json({ error: "Kunne ikke hente API-nøkler" });
     }
   });
@@ -442,6 +460,7 @@ export function registerAdminRoutes(app: Express) {
         message: 'Lagre denne API-nøkkelen - den vises ikke igjen'
       });
     } catch (error) {
+      console.error("Kunne ikke opprette API-nøkkel:", error);
       res.status(500).json({ error: "Kunne ikke opprette API-nøkkel" });
     }
   });
@@ -460,6 +479,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json(apiKeyRecord);
     } catch (error) {
+      console.error("Kunne ikke oppdatere API-nøkkel:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere API-nøkkel" });
     }
   });
@@ -469,6 +489,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.deleteApiKey(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette API-nøkkel:", error);
       res.status(500).json({ error: "Kunne ikke slette API-nøkkel" });
     }
   });
@@ -486,6 +507,7 @@ export function registerAdminRoutes(app: Express) {
       }));
       res.json(safeWebhooks);
     } catch (error) {
+      console.error("Kunne ikke hente webhooks:", error);
       res.status(500).json({ error: "Kunne ikke hente webhooks" });
     }
   });
@@ -497,6 +519,7 @@ export function registerAdminRoutes(app: Express) {
       const webhook = await storage.createWebhook({ ...req.body, secret });
       res.status(201).json(webhook);
     } catch (error) {
+      console.error("Kunne ikke opprette webhook:", error);
       res.status(500).json({ error: "Kunne ikke opprette webhook" });
     }
   });
@@ -510,6 +533,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json({ ...webhook, secret: '••••••••' });
     } catch (error) {
+      console.error("Kunne ikke oppdatere webhook:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere webhook" });
     }
   });
@@ -519,6 +543,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.deleteWebhook(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette webhook:", error);
       res.status(500).json({ error: "Kunne ikke slette webhook" });
     }
   });
@@ -528,6 +553,7 @@ export function registerAdminRoutes(app: Express) {
       const deliveries = await storage.getWebhookDeliveries(req.params.id, 50);
       res.json(deliveries);
     } catch (error) {
+      console.error("Kunne ikke hente leveranser:", error);
       res.status(500).json({ error: "Kunne ikke hente leveranser" });
     }
   });
@@ -547,6 +573,7 @@ export function registerAdminRoutes(app: Express) {
       }));
       res.json(safeSites);
     } catch (error) {
+      console.error("Kunne ikke hente sider:", error);
       res.status(500).json({ error: "Kunne ikke hente sider" });
     }
   });
@@ -565,6 +592,7 @@ export function registerAdminRoutes(app: Express) {
       };
       res.json(safeSite);
     } catch (error) {
+      console.error("Kunne ikke hente side:", error);
       res.status(500).json({ error: "Kunne ikke hente side" });
     }
   });
@@ -574,6 +602,7 @@ export function registerAdminRoutes(app: Express) {
       const site = await storage.createSite(req.body);
       res.status(201).json(site);
     } catch (error) {
+      console.error("Kunne ikke opprette side:", error);
       res.status(500).json({ error: "Kunne ikke opprette side" });
     }
   });
@@ -586,6 +615,7 @@ export function registerAdminRoutes(app: Express) {
       }
       res.json(site);
     } catch (error) {
+      console.error("Kunne ikke oppdatere side:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere side" });
     }
   });
@@ -595,6 +625,7 @@ export function registerAdminRoutes(app: Express) {
       await storage.deleteSite(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette side:", error);
       res.status(500).json({ error: "Kunne ikke slette side" });
     }
   });

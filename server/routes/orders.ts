@@ -341,6 +341,7 @@ export function registerOrderRoutes(app: Express) {
         city: cart.city,
       });
     } catch (error) {
+      console.error("Kunne ikke hente handlekurv:", error);
       res.status(500).json({ error: "Kunne ikke hente handlekurv" });
     }
   });
@@ -351,6 +352,7 @@ export function registerOrderRoutes(app: Express) {
       const stats = await storage.getAbandonedCartStats();
       res.json(stats);
     } catch (error) {
+      console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
     }
   });

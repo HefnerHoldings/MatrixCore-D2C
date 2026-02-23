@@ -222,7 +222,7 @@ export function VisitorsTab() {
   const [expandedVisitorId, setExpandedVisitorId] = useState<string | null>(null);
   const [showDistributions, setShowDistributions] = useState(true);
 
-  const { data, isLoading } = useQuery<{ visitors: VisitorProfile[]; total: number }>({
+  const { data, isLoading, error } = useQuery<{ visitors: VisitorProfile[]; total: number }>({
     queryKey: ["admin-visitor-profiles", currentPage],
     queryFn: async () => {
       const offset = (currentPage - 1) * PAGE_SIZE;
@@ -239,6 +239,10 @@ export function VisitorsTab() {
     queryKey: ["admin-vpn-stats"],
     queryFn: () => apiRequest("/api/admin/vpn-stats"),
   });
+
+  if (error) {
+    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+  }
 
   const visitors = data?.visitors ?? [];
   const total = data?.total ?? 0;

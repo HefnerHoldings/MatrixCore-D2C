@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
 import { articles, categories, pageViews, sessions, conversions, orders } from "@shared/schema";
-import { eq, and, gte, lte, sql, desc, asc, count, sum, ne, isNotNull } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc, asc, count, sum, ne, isNotNull, inArray } from "drizzle-orm";
 import { scoreArticle } from "../seo-scorer";
 import { getInternalLinkSuggestions } from "../internal-linker";
 import Anthropic from '@anthropic-ai/sdk';
@@ -454,7 +454,7 @@ export function registerContentAnalyticsRoutes(app: Express) {
         viewCount: count(),
       }).from(pageViews)
         .where(and(
-          sql`${pageViews.url} = ANY(${slugs})`,
+          inArray(pageViews.url, slugs),
           gte(pageViews.createdAt, midDate)
         ))
         .groupBy(pageViews.url) : [];
@@ -464,7 +464,7 @@ export function registerContentAnalyticsRoutes(app: Express) {
         viewCount: count(),
       }).from(pageViews)
         .where(and(
-          sql`${pageViews.url} = ANY(${slugs})`,
+          inArray(pageViews.url, slugs),
           gte(pageViews.createdAt, startDate),
           lte(pageViews.createdAt, midDate)
         ))

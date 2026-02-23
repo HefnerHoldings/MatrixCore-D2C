@@ -309,6 +309,7 @@ export function registerTrackingRoutes(app: Express) {
       await storage.updatePageViewDuration(url, visitorId || null, sessionId || null, duration);
       res.json({ success: true });
     } catch (error) {
+      console.error("Could not update duration:", error);
       res.status(500).json({ error: "Could not update duration" });
     }
   });
@@ -358,6 +359,7 @@ export function registerTrackingRoutes(app: Express) {
       const touchpointList = await storage.getTouchpointsByVisitor(req.params.visitorId);
       res.json(touchpointList);
     } catch (error) {
+      console.error("Kunne ikke hente touchpoints:", error);
       res.status(500).json({ error: "Kunne ikke hente touchpoints" });
     }
   });

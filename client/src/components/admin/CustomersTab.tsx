@@ -335,7 +335,7 @@ export function CustomersTab() {
     queryFn: () => apiRequest<CustomerStats>("/api/admin/customers/stats"),
   });
 
-  const { data: customers = [] } = useQuery<Customer[]>({
+  const { data: customers = [], error } = useQuery<Customer[]>({
     queryKey: ["admin-customers", search, rfmFilter],
     queryFn: () =>
       apiRequest<Customer[]>(`/api/admin/customers?search=${encodeURIComponent(search)}&rfmSegment=${rfmFilter === "all" ? "" : rfmFilter}&limit=200`),
@@ -369,6 +369,7 @@ export function CustomersTab() {
 
   return (
     <div data-testid="panel-customers-tab">
+      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Kundeintelligens</h2>

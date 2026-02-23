@@ -88,7 +88,7 @@ export function WooCommerceTab() {
   const [expandedSync, setExpandedSync] = useState<string | null>(null);
   const PAGE_SIZE = 20;
 
-  const { data: syncLogs = [] } = useQuery<WooSyncLog[]>({
+  const { data: syncLogs = [], error } = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log"],
     queryFn: () => apiRequest<WooSyncLog[]>("/api/admin/woo/sync-log?limit=50"),
   });
@@ -142,6 +142,7 @@ export function WooCommerceTab() {
         <h2 className="text-2xl font-bold text-stone-900">WooCommerce & Konverteringer</h2>
         <p className="text-stone-500 text-sm mt-1">Synkronisering, ventende konverteringer og FB CAPI-pipeline</p>
       </div>
+      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="woo-conversion-kpis">
         {pipelineSteps.map(step => {

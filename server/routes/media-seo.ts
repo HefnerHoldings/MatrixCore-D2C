@@ -303,6 +303,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(asset);
     } catch (error) {
+      console.error("Could not fetch media asset:", error);
       res.status(500).json({ error: "Could not fetch media asset" });
     }
   });
@@ -355,6 +356,7 @@ export function registerMediaSeoRoutes(app: Express) {
       await storage.deleteMediaAsset(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Could not delete media asset:", error);
       res.status(500).json({ error: "Could not delete media asset" });
     }
   });
@@ -406,6 +408,7 @@ export function registerMediaSeoRoutes(app: Express) {
       await storage.removeMediaUsage(req.params.id, entityId, entityType);
       res.json({ success: true });
     } catch (error) {
+      console.error("Could not remove media usage:", error);
       res.status(500).json({ error: "Could not remove media usage" });
     }
   });
@@ -447,6 +450,7 @@ export function registerMediaSeoRoutes(app: Express) {
       const data = await storage.getStructuredData({ pageType, pagePath });
       res.json(data);
     } catch (error) {
+      console.error("Could not fetch structured data:", error);
       res.status(500).json({ error: "Could not fetch structured data" });
     }
   });
@@ -459,6 +463,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(data);
     } catch (error) {
+      console.error("Could not fetch structured data:", error);
       res.status(500).json({ error: "Could not fetch structured data" });
     }
   });
@@ -481,6 +486,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(data);
     } catch (error) {
+      console.error("Could not update structured data:", error);
       res.status(500).json({ error: "Could not update structured data" });
     }
   });
@@ -490,6 +496,7 @@ export function registerMediaSeoRoutes(app: Express) {
       await storage.deleteStructuredData(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Could not delete structured data:", error);
       res.status(500).json({ error: "Could not delete structured data" });
     }
   });
@@ -501,6 +508,7 @@ export function registerMediaSeoRoutes(app: Express) {
       const schedules = await storage.getContentSchedules();
       res.json(schedules);
     } catch (error) {
+      console.error("Kunne ikke hente innholdsplaner:", error);
       res.status(500).json({ error: "Kunne ikke hente innholdsplaner" });
     }
   });
@@ -513,6 +521,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(schedule);
     } catch (error) {
+      console.error("Kunne ikke hente innholdsplan:", error);
       res.status(500).json({ error: "Kunne ikke hente innholdsplan" });
     }
   });
@@ -535,6 +544,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(schedule);
     } catch (error) {
+      console.error("Kunne ikke oppdatere innholdsplan:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere innholdsplan" });
     }
   });
@@ -544,6 +554,7 @@ export function registerMediaSeoRoutes(app: Express) {
       await storage.deleteContentSchedule(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette innholdsplan:", error);
       res.status(500).json({ error: "Kunne ikke slette innholdsplan" });
     }
   });
@@ -569,6 +580,7 @@ export function registerMediaSeoRoutes(app: Express) {
       const runs = await storage.getScheduleRuns(scheduleId, limit);
       res.json(runs);
     } catch (error) {
+      console.error("Kunne ikke hente kjøringslogg:", error);
       res.status(500).json({ error: "Kunne ikke hente kjøringslogg" });
     }
   });
@@ -581,6 +593,7 @@ export function registerMediaSeoRoutes(app: Express) {
       const redirects = await storage.getRedirects({ isActive, limit });
       res.json(redirects);
     } catch (error) {
+      console.error("Kunne ikke hente redirects:", error);
       res.status(500).json({ error: "Kunne ikke hente redirects" });
     }
   });
@@ -605,6 +618,7 @@ export function registerMediaSeoRoutes(app: Express) {
       }
       res.json(redirect);
     } catch (error) {
+      console.error("Kunne ikke oppdatere redirect:", error);
       res.status(500).json({ error: "Kunne ikke oppdatere redirect" });
     }
   });
@@ -614,6 +628,7 @@ export function registerMediaSeoRoutes(app: Express) {
       await storage.deleteRedirect(req.params.id);
       res.json({ success: true });
     } catch (error) {
+      console.error("Kunne ikke slette redirect:", error);
       res.status(500).json({ error: "Kunne ikke slette redirect" });
     }
   });
@@ -633,6 +648,7 @@ export function registerMediaSeoRoutes(app: Express) {
         res.json({ redirect: null });
       }
     } catch (error) {
+      console.error("Server error:", error);
       res.json({ redirect: null });
     }
   });
@@ -659,6 +675,7 @@ export function registerMediaSeoRoutes(app: Express) {
       res.set('Cache-Control', 'public, max-age=86400');
       res.send(robots);
     } catch (error) {
+      console.error("Server error:", error);
       res.status(500).send('Error generating robots.txt');
     }
   });

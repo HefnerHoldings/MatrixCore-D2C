@@ -122,7 +122,7 @@ export function MarketingTab() {
     }
   };
 
-  const { data: adSpend, isLoading } = useQuery<AdSpendData>({
+  const { data: adSpend, isLoading, error } = useQuery<AdSpendData>({
     queryKey: ["marketing-ad-spend", queryParams],
     queryFn: () => apiRequest<AdSpendData>(`/api/marketing/ad-spend?${queryParams}`),
   });
@@ -263,6 +263,8 @@ export function MarketingTab() {
           <p className="text-[10px] text-stone-400">Snitt {formatCurrency(avgCpc)} per klikk</p>
         </motion.div>
       </div>
+
+      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-20">
