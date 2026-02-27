@@ -78,9 +78,33 @@ const statusFlow = [
 ];
 
 function getFraudScoreColor(score: number) {
-  if (score > 60) return { bar: "bg-red-500", text: "text-red-600", bg: "bg-red-50" };
-  if (score >= 30) return { bar: "bg-amber-500", text: "text-amber-600", bg: "bg-amber-50" };
+  if (score >= 31) return { bar: "bg-red-500", text: "text-red-600", bg: "bg-red-50" };
+  if (score >= 16) return { bar: "bg-amber-500", text: "text-amber-600", bg: "bg-amber-50" };
   return { bar: "bg-green-500", text: "text-green-600", bg: "bg-green-50" };
+}
+
+function parseFraudFlagBreakdown(flags: string | null): { rule: string; points: number | null }[] {
+  if (!flags) return [];
+  try {
+    const parsed = JSON.parse(flags);
+    if (Array.isArray(parsed)) {
+      return parsed.map((f: string) => {
+        const match = f.match(/\((\d+)\s*p\)/i) || f.match(/:\s*(\d+)\s*$/);
+        return { rule: f, points: match ? parseInt(match[1], 10) : null };
+      });
+    }
+    return [];
+  } catch {
+    return flags.split(",").map(f => f.trim()).filter(Boolean).map(f => {
+      const match = f.match(/\((\d+)\s*p\)/i) || f.match(/:\s*(\d+)\s*$/);
+      return { rule: f, points: match ? parseInt(match[1], 10) : null };
+    });
+  }
+}
+
+function hasBlockedFlag(flags: string | null): boolean {
+  if (!flags) return false;
+  return flags.toLowerCase().includes("blokkert");
 }
 
 function parseFraudFlags(flags: string | null): string[] {
@@ -154,7 +178,7 @@ export function FraudTab() {
 
   const heldOrders = highRiskOrders.filter(o => !o.fraudReviewed);
   const totalHeldValue = heldOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
-  const criticalOrders = highRiskOrders.filter(o => o.fraudScore > 60);
+  const criticalOrders = highRiskOrders.filter(o => o.fraudScore >= 31);
   const activeProfiles = fraudProfiles.filter(p => p.isActive).length;
   const avgScore = highRiskOrders.length > 0
     ? Math.round(highRiskOrders.reduce((s, o) => s + o.fraudScore, 0) / highRiskOrders.length) : 0;
@@ -164,7 +188,7 @@ export function FraudTab() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Svindelovervåking & Godkjenningskø</h2>
-          <p className="text-stone-500 text-sm mt-1">Ordrer med svindelscore &gt;60 holdes automatisk for manuell gjennomgang</p>
+          <p className="text-stone-500 text-sm mt-1">Ordrer med svindelscore &gt;31 holdes automatisk for manuell gjennomgang</p>
         </div>
         <Button
           onClick={() => aiMutation.mutateAsync()}
@@ -192,7 +216,7 @@ export function FraudTab() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> Kritisk (&gt;60)
+            <AlertTriangle size={10} /> Kritisk (≥31)
           </div>
           <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{criticalOrders.length}</p>
         </div>
@@ -278,7 +302,7 @@ export function FraudTab() {
             return (
               <div key={order.id} className={`transition-colors ${isExpanded ? "bg-stone-50" : ""}`} data-testid={`row-high-risk-${order.id}`}>
                 <div className="px-5 py-3 flex items-center gap-4">
-                  <div className={`w-1.5 h-12 shrink-0 ${order.fraudScore > 60 ? "bg-red-500" : order.fraudScore >= 30 ? "bg-amber-500" : "bg-green-500"}`} />
+                  <div className={`w-1.5 h-12 shrink-0 ${order.fraudScore >= 31 ? "bg-red-500" : order.fraudScore >= 16 ? "bg-amber-500" : "bg-green-500"}`} />
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -296,10 +320,26 @@ export function FraudTab() {
                       ) : (
                         <span className="text-[10px] font-semibold px-2 py-0.5 bg-green-100 text-green-700">GODKJENT</span>
                       )}
+                      {hasBlockedFlag(order.fraudFlags) && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-900 text-white flex items-center gap-1" data-testid={`badge-blocked-${order.id}`}>
+                          <Ban size={10} /> BLOKKERT
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
                       <span className="flex items-center gap-1"><Phone size={10} />{order.phone}</span>
                       <span>{formatDate(order.createdAt)}</span>
+                      {(() => {
+                        const samePhoneOrders = highRiskOrders.filter(o => o.phone === order.phone);
+                        if (samePhoneOrders.length > 1) {
+                          return (
+                            <span className="flex items-center gap-1 text-amber-600" data-testid={`order-history-${order.id}`}>
+                              <ShoppingCart size={10} /> {samePhoneOrders.length} ordrer fra dette nummeret
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                     </div>
                   </div>
 
@@ -387,13 +427,22 @@ export function FraudTab() {
 
                     {flags.length > 0 && (
                       <div className="py-3 border-t border-stone-100">
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Svindelflagg ({flags.length})</p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {flags.map((flag, i) => (
-                            <span key={i} className="px-2 py-1 bg-red-50 text-red-700 text-xs border border-red-100" data-testid={`tag-flag-${order.id}-${i}`}>
-                              {flag}
-                            </span>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
+                        <div className="space-y-1.5">
+                          {parseFraudFlagBreakdown(order.fraudFlags).map((item, i) => (
+                            <div key={i} className="flex items-center gap-2" data-testid={`tag-flag-${order.id}-${i}`}>
+                              <span className="px-2 py-1 bg-red-50 text-red-700 text-xs border border-red-100 flex-1">
+                                {item.rule}
+                              </span>
+                              {item.points !== null && (
+                                <span className="text-xs font-bold text-red-600 tabular-nums shrink-0 w-10 text-right">+{item.points}p</span>
+                              )}
+                            </div>
                           ))}
+                        </div>
+                        <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between">
+                          <span className="text-[10px] text-stone-400 uppercase tracking-wider font-semibold">Total svindelscore</span>
+                          <span className={`text-sm font-bold ${scoreColors.text}`}>{order.fraudScore}p</span>
                         </div>
                       </div>
                     )}

@@ -223,6 +223,19 @@ export function registerTrackingRoutes(app: Express) {
           result = await trackSubscribe(eventUrl, userData, value || 0, subscriptionId, id);
           break;
         case 'Purchase':
+          if (orderId) {
+            const purchaseOrder = await storage.getOrderByWooOrderId(orderId.toString());
+            if (!purchaseOrder) {
+              const localPurchaseOrder = await storage.getOrderById(orderId.toString());
+              if (localPurchaseOrder?.status === 'fraud_held') {
+                console.log(`[Facebook] Blocked Purchase event for fraud-held order ${orderId}`);
+                return res.json({ success: true, eventId: id, blocked: true });
+              }
+            } else if (purchaseOrder.status === 'fraud_held') {
+              console.log(`[Facebook] Blocked Purchase event for fraud-held order ${orderId}`);
+              return res.json({ success: true, eventId: id, blocked: true });
+            }
+          }
           result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', id);
           break;
         case 'Lead':

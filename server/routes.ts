@@ -6,6 +6,8 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
+import { db, pool } from "./db";
+import { sql } from "drizzle-orm";
 
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
@@ -43,6 +45,37 @@ function csrfProtection(req: any, res: any, next: any) {
   return next();
 }
 
+async function ensurePerformanceIndexes(): Promise<void> {
+  const indexes = [
+    'CREATE INDEX IF NOT EXISTS idx_page_views_visitor_created ON page_views(visitor_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_page_views_session_created ON page_views(session_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_funnel_events_step_created ON funnel_events(step, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_conversions_visitor_created ON conversions(visitor_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_orders_phone_created ON orders(phone, created_at)',
+  ];
+
+  for (const idx of indexes) {
+    try {
+      await db.execute(sql.raw(idx));
+    } catch (err: any) {
+      if (!err.message?.includes('already exists')) {
+        console.error(`[Indexes] Failed to create index: ${err.message}`);
+      }
+    }
+  }
+  console.log('[Indexes] Performance indexes verified');
+}
+
+async function ensureRetryCountColumn(): Promise<void> {
+  try {
+    await db.execute(sql.raw('ALTER TABLE orders ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0'));
+  } catch (err: any) {
+    if (!err.message?.includes('already exists')) {
+      console.error('[Schema] Failed to add retry_count column:', err.message);
+    }
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -52,6 +85,27 @@ export async function registerRoutes(
   app.use(csrfProtection);
 
   await seedSuperAdmin();
+  await ensureRetryCountColumn();
+  await ensurePerformanceIndexes();
+
+  app.get("/api/health", async (_req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({
+        status: "ok",
+        uptime: process.uptime(),
+        dbConnected: true,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        status: "error",
+        uptime: process.uptime(),
+        dbConnected: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
 
   registerObjectStorageRoutes(app);
   registerApiV1Routes(app);
@@ -111,6 +165,20 @@ export async function registerRoutes(
       isCleanupRunning = false;
     }
   }, 24 * 60 * 60 * 1000);
+
+  const { retryFailedWooOrders } = await import("./woo-retry");
+  let isRetryRunning = false;
+  setInterval(async () => {
+    if (isRetryRunning) return;
+    isRetryRunning = true;
+    try {
+      await retryFailedWooOrders();
+    } catch (error) {
+      console.error("[WooRetry] Error in retry interval:", error);
+    } finally {
+      isRetryRunning = false;
+    }
+  }, 2 * 60 * 1000);
 
   return httpServer;
 }

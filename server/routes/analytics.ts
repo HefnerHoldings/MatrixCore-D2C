@@ -353,26 +353,42 @@ export function registerAnalyticsRoutes(app: Express) {
         lastPageBeforeCheckout: string | null;
       }> = [];
 
-      for (const conv of purchaseConversions) {
-        const vid = conv.visitorId;
-        if (!vid) continue;
+      const validConversions = purchaseConversions.filter(c => c.visitorId);
+      const uniqueVisitorIds = Array.from(new Set(validConversions.map(c => c.visitorId!)));
+      const uniqueSessionIds = Array.from(new Set(validConversions.map(c => c.sessionId).filter(Boolean))) as string[];
 
-        const pvs = await db
-          .select({ url: pageViews.url, createdAt: pageViews.createdAt })
-          .from(pageViews)
-          .where(and(
-            eq(pageViews.visitorId, vid),
-            sql`${pageViews.createdAt} <= ${conv.conversionTime}`
-          ))
-          .orderBy(pageViews.createdAt);
+      const [allPageViews, allSessions] = await Promise.all([
+        uniqueVisitorIds.length > 0
+          ? db
+              .select({ visitorId: pageViews.visitorId, url: pageViews.url, createdAt: pageViews.createdAt })
+              .from(pageViews)
+              .where(inArray(pageViews.visitorId, uniqueVisitorIds))
+              .orderBy(pageViews.createdAt)
+          : Promise.resolve([]),
+        uniqueSessionIds.length > 0
+          ? db
+              .select({ id: sessions.id, utmSource: sessions.utmSource, referrer: sessions.referrer, landingPage: sessions.landingPage, firstSeen: sessions.firstSeen })
+              .from(sessions)
+              .where(inArray(sessions.id, uniqueSessionIds))
+          : Promise.resolve([]),
+      ]);
 
-        const sess = conv.sessionId ? await db
-          .select({ utmSource: sessions.utmSource, referrer: sessions.referrer, landingPage: sessions.landingPage, firstSeen: sessions.firstSeen })
-          .from(sessions)
-          .where(eq(sessions.id, conv.sessionId))
-          .limit(1) : [];
+      const pvsByVisitor = new Map<string, Array<{ url: string; createdAt: Date | null }>>();
+      for (const pv of allPageViews) {
+        if (!pv.visitorId) continue;
+        if (!pvsByVisitor.has(pv.visitorId)) pvsByVisitor.set(pv.visitorId, []);
+        pvsByVisitor.get(pv.visitorId)!.push({ url: pv.url, createdAt: pv.createdAt });
+      }
 
-        const session = sess[0];
+      const sessionsById = new Map(allSessions.map(s => [s.id, s]));
+
+      for (const conv of validConversions) {
+        const vid = conv.visitorId!;
+
+        const visitorPvs = pvsByVisitor.get(vid) || [];
+        const pvs = visitorPvs.filter(p => !p.createdAt || !conv.conversionTime || new Date(p.createdAt) <= new Date(conv.conversionTime));
+
+        const session = conv.sessionId ? sessionsById.get(conv.sessionId) : undefined;
         const pages = pvs.map(p => p.url);
         const dedupedPages = pages.filter((p, i) => i === 0 || p !== pages[i - 1]);
 
@@ -762,15 +778,15 @@ export function registerAnalyticsRoutes(app: Express) {
 
       const geoData = await db
         .select({
-          country: sql<string>`COALESCE(vp.country, 'Ukjent')`,
-          city: sql<string>`COALESCE(vp.city, 'Ukjent')`,
-          region: sql<string>`COALESCE(vp.region, 'Ukjent')`,
+          country: sql<string>`COALESCE(vp.ip_country, 'Ukjent')`,
+          city: sql<string>`COALESCE(vp.ip_city, 'Ukjent')`,
+          region: sql<string>`COALESCE(vp.ip_region, 'Ukjent')`,
           visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
           sessions: count(),
         })
         .from(sql`visitor_profiles vp`)
         .where(sql`vp.created_at >= ${startDate}`)
-        .groupBy(sql`vp.country`, sql`vp.city`, sql`vp.region`)
+        .groupBy(sql`vp.ip_country`, sql`vp.ip_city`, sql`vp.ip_region`)
         .orderBy(desc(count()));
 
       const orderGeo = await db
@@ -895,7 +911,7 @@ export function registerAnalyticsRoutes(app: Express) {
 
       const timeOnPage = await db
         .select({
-          page: sql<string>`COALESCE(pv.page, '/')`,
+          page: sql<string>`COALESCE(pv.url, '/')`,
           avgDuration: sql<number>`AVG(pv.duration)`,
           totalViews: count(),
           converterAvgDuration: sql<number>`AVG(CASE WHEN o.id IS NOT NULL THEN pv.duration END)`,
@@ -903,7 +919,7 @@ export function registerAnalyticsRoutes(app: Express) {
         })
         .from(sql`page_views pv LEFT JOIN orders o ON pv.visitor_id = o.visitor_id`)
         .where(sql`pv.created_at >= ${startDate}`)
-        .groupBy(sql`pv.page`)
+        .groupBy(sql`pv.url`)
         .orderBy(desc(count()));
 
       const scrollDepth = await db
@@ -1053,9 +1069,9 @@ export function registerAnalyticsRoutes(app: Express) {
         .select({
           device: sql<string>`COALESCE(vp.device_type, 'ukjent')`,
           os: sql<string>`COALESCE(vp.os, 'ukjent')`,
-          browser: sql<string>`COALESCE(vp.browser, 'ukjent')`,
-          country: sql<string>`COALESCE(vp.country, 'ukjent')`,
-          city: sql<string>`COALESCE(vp.city, 'ukjent')`,
+          browser: sql<string>`COALESCE(vp.browser_name, 'ukjent')`,
+          country: sql<string>`COALESCE(vp.ip_country, 'ukjent')`,
+          city: sql<string>`COALESCE(vp.ip_city, 'ukjent')`,
           source: sql<string>`COALESCE(s.utm_source, 'direct')`,
           avgPagesBeforePurchase: sql<number>`AVG(page_counts.page_count)`,
           avgTimeOnSite: sql<number>`AVG(EXTRACT(EPOCH FROM (o.created_at - s.first_seen)))`,
@@ -1068,7 +1084,7 @@ export function registerAnalyticsRoutes(app: Express) {
             SELECT visitor_id, COUNT(*) as page_count FROM page_views GROUP BY visitor_id
           ) page_counts ON o.visitor_id = page_counts.visitor_id`)
         .where(sql`o.order_value > 0`)
-        .groupBy(sql`vp.device_type, vp.os, vp.browser, vp.country, vp.city, s.utm_source`)
+        .groupBy(sql`vp.device_type, vp.os, vp.browser_name, vp.ip_country, vp.ip_city, s.utm_source`)
         .orderBy(desc(sql`COUNT(DISTINCT o.phone)`));
 
       const rfmSegments = await db

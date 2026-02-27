@@ -4,6 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import compression from "compression";
 import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
+import { pool } from "./db";
 
 function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -93,6 +94,45 @@ app.use((req, res, next) => {
   next();
 });
 
+process.on('uncaughtException', (err) => {
+  console.error('[CRITICAL] Uncaught exception:', err.message, err.stack);
+  gracefulShutdown('uncaughtException');
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[ERROR] Unhandled promise rejection:', reason);
+});
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+let isShuttingDown = false;
+
+function gracefulShutdown(signal: string) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Shutdown] Received ${signal}, shutting down gracefully...`);
+
+  const forceTimeout = setTimeout(() => {
+    console.error('[Shutdown] Forced exit after timeout');
+    process.exit(1);
+  }, 10000);
+
+  httpServer.close(async () => {
+    console.log('[Shutdown] HTTP server closed');
+    try {
+      const { stopScheduler } = await import("./scheduler");
+      stopScheduler();
+    } catch {}
+    try {
+      await pool.end();
+      console.log('[Shutdown] Database pool closed');
+    } catch {}
+    clearTimeout(forceTimeout);
+    process.exit(0);
+  });
+}
+
 (async () => {
   await registerRoutes(httpServer, app);
 
@@ -103,9 +143,6 @@ app.use((req, res, next) => {
     res.status(status).json({ message });
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
   if (process.env.NODE_ENV === "production") {
     serveStatic(app);
   } else {
@@ -113,10 +150,6 @@ app.use((req, res, next) => {
     await setupVite(httpServer, app);
   }
 
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || "5000", 10);
   httpServer.listen(
     {

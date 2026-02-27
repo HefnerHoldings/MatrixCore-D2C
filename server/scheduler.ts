@@ -124,6 +124,10 @@ async function processContentPlanAutoGeneration(): Promise<void> {
     threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
     threeDaysFromNow.setHours(23, 59, 59, 999);
 
+    const now = new Date();
+
+    console.log(`[Scheduler] Content plan auto-generation check: window from epoch to ${threeDaysFromNow.toISOString()}`);
+
     const dueItems = await db
       .select()
       .from(contentPlanItems)
@@ -136,9 +140,18 @@ async function processContentPlanAutoGeneration(): Promise<void> {
       )
       .limit(3);
 
+    console.log(`[Scheduler] Found ${dueItems.length} approved content plan item(s) due for auto-generation`);
+
     if (dueItems.length === 0) return;
 
-    console.log(`[Scheduler] Found ${dueItems.length} content plan items to auto-generate`);
+    for (const item of dueItems) {
+      const publishDate = item.publishDate ? new Date(item.publishDate) : null;
+      const isPastDue = publishDate && publishDate < now;
+      console.log(`[Scheduler] Due item ID=${item.id}, publishDate=${publishDate?.toISOString() ?? "null"}${isPastDue ? " (PAST DUE)" : ""}`);
+      if (isPastDue) {
+        console.log(`[Scheduler] Catch-up: processing past-due item ID=${item.id}, publishDate=${publishDate!.toISOString()}`);
+      }
+    }
 
     const existingArticles = await storage.getArticles();
     const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));

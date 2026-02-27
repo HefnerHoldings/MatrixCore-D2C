@@ -41,7 +41,7 @@ export function registerOrderRoutes(app: Express) {
 
       const visitorProfile = visitorId ? await storage.getVisitorProfileByVisitorId(visitorId) : null;
 
-      const ORDER_TOTAL_ORE = 22800;
+      const ORDER_TOTAL_ORE = parseInt(process.env.ORDER_TOTAL_ORE || '22800', 10);
 
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,
@@ -223,6 +223,25 @@ export function registerOrderRoutes(app: Express) {
 
       if (fraudResult.shouldHold) {
         console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
+
+        try {
+          if (parsed.data.email) {
+            const { sendOrderPendingEmail } = await import('../email');
+            await sendOrderPendingEmail(parsed.data.email, parsed.data.firstName);
+          }
+        } catch (pendingEmailErr) {
+          console.error('[Email] Failed to send order pending email:', pendingEmailErr);
+        }
+
+        res.json({
+          success: true,
+          fraudHeld: true,
+          localOrderId: localOrder.id,
+          message: "Ordre mottatt! Vi behandler bestillingen din og sender bekreftelse på e-post.",
+        });
+      } else if (!wooResult.success) {
+        const failedOrder = await storage.updateOrderStatus(localOrder.id, 'woo_failed');
+        console.error(`[Order] WooCommerce failed for order ${localOrder.id}: ${wooResult.error}`);
         res.json({
           success: true,
           localOrderId: localOrder.id,
@@ -234,11 +253,6 @@ export function registerOrderRoutes(app: Express) {
           orderId: wooResult.orderId,
           localOrderId: localOrder.id,
           message: "Ordre opprettet! Du vil motta en bekreftelse på e-post fra royaltan.no.",
-        });
-      } else {
-        res.status(500).json({ 
-          error: wooResult.error || "Kunne ikke opprette ordre",
-          localOrderId: localOrder.id,
         });
       }
     } catch (error) {
