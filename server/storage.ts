@@ -43,6 +43,10 @@ import {
   type WooSyncLog, type InsertWooSyncLog, wooSyncLog,
   type VisitorProfile, type InsertVisitorProfile, visitorProfiles,
   type AbandonedCart, type InsertAbandonedCart, abandonedCarts,
+  type AdCampaign, type InsertAdCampaign, adCampaigns,
+  type AdCreative, type InsertAdCreative, adCreatives,
+  type AdCreativeVariant, type InsertAdCreativeVariant, adCreativeVariants,
+  type AdPerformanceSnapshot, type InsertAdPerformanceSnapshot, adPerformanceSnapshots,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -345,6 +349,50 @@ export interface IStorage {
 
   // Data Retention / Cleanup
   cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
+
+  // Ad Campaigns
+  createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign>;
+  getAdCampaigns(): Promise<AdCampaign[]>;
+  getAdCampaign(id: string): Promise<AdCampaign | undefined>;
+  updateAdCampaign(id: string, data: Partial<InsertAdCampaign>): Promise<AdCampaign | undefined>;
+  deleteAdCampaign(id: string): Promise<boolean>;
+
+  // Ad Creatives
+  createAdCreative(data: InsertAdCreative): Promise<AdCreative>;
+  getAdCreatives(): Promise<AdCreative[]>;
+  getAdCreative(id: string): Promise<AdCreative | undefined>;
+  updateAdCreative(id: string, data: Partial<InsertAdCreative>): Promise<AdCreative | undefined>;
+  deleteAdCreative(id: string): Promise<boolean>;
+  getAdCreativesByCampaign(campaignId: string): Promise<AdCreative[]>;
+
+  // Ad Creative Variants
+  createAdVariant(data: InsertAdCreativeVariant): Promise<AdCreativeVariant>;
+  getAdVariants(): Promise<AdCreativeVariant[]>;
+  getAdVariant(id: string): Promise<AdCreativeVariant | undefined>;
+  updateAdVariant(id: string, data: Partial<InsertAdCreativeVariant>): Promise<AdCreativeVariant | undefined>;
+  deleteAdVariant(id: string): Promise<boolean>;
+  getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]>;
+  getAdVariantByUtmContent(utmContent: string): Promise<AdCreativeVariant | undefined>;
+
+  // Ad Performance Snapshots
+  createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot>;
+  getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]>;
+  getVariantPerformanceHistory(variantId: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+
+  // Ad Analytics
+  getTopPerformingVariants(limit: number, metric: string): Promise<AdCreativeVariant[]>;
+  getAdKnowledgeBase(): Promise<{
+    totalCampaigns: number;
+    totalCreatives: number;
+    totalVariants: number;
+    totalSpend: number;
+    totalConversions: number;
+    totalRevenue: number;
+    avgCpa: number;
+    avgRoas: number;
+    topVariants: AdCreativeVariant[];
+    frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
+  }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2374,6 +2422,236 @@ export class DatabaseStorage implements IStorage {
       smsSent: smsResult?.count || 0,
       recovered,
       recoveryRate: total > 0 ? Math.round((recovered / total) * 100) : 0,
+    };
+  }
+
+  async createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign> {
+    const [campaign] = await db.insert(adCampaigns).values(data).returning();
+    return campaign;
+  }
+
+  async getAdCampaigns(): Promise<AdCampaign[]> {
+    return db.select().from(adCampaigns).orderBy(desc(adCampaigns.createdAt));
+  }
+
+  async getAdCampaign(id: string): Promise<AdCampaign | undefined> {
+    const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, id));
+    return campaign;
+  }
+
+  async updateAdCampaign(id: string, data: Partial<InsertAdCampaign>): Promise<AdCampaign | undefined> {
+    const [updated] = await db.update(adCampaigns)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(adCampaigns.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteAdCampaign(id: string): Promise<boolean> {
+    await db.delete(adPerformanceSnapshots).where(
+      inArray(adPerformanceSnapshots.variantId,
+        db.select({ id: adCreativeVariants.id }).from(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id))
+      )
+    );
+    await db.delete(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id));
+    await db.delete(adCreatives).where(eq(adCreatives.campaignId, id));
+    await db.delete(adCampaigns).where(eq(adCampaigns.id, id));
+    return true;
+  }
+
+  async createAdCreative(data: InsertAdCreative): Promise<AdCreative> {
+    const [creative] = await db.insert(adCreatives).values(data).returning();
+    return creative;
+  }
+
+  async getAdCreatives(): Promise<AdCreative[]> {
+    return db.select().from(adCreatives).orderBy(desc(adCreatives.createdAt));
+  }
+
+  async getAdCreative(id: string): Promise<AdCreative | undefined> {
+    const [creative] = await db.select().from(adCreatives).where(eq(adCreatives.id, id));
+    return creative;
+  }
+
+  async updateAdCreative(id: string, data: Partial<InsertAdCreative>): Promise<AdCreative | undefined> {
+    const [updated] = await db.update(adCreatives)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(adCreatives.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteAdCreative(id: string): Promise<boolean> {
+    await db.delete(adPerformanceSnapshots).where(
+      inArray(adPerformanceSnapshots.variantId,
+        db.select({ id: adCreativeVariants.id }).from(adCreativeVariants).where(eq(adCreativeVariants.creativeId, id))
+      )
+    );
+    await db.delete(adCreativeVariants).where(eq(adCreativeVariants.creativeId, id));
+    await db.delete(adCreatives).where(eq(adCreatives.id, id));
+    return true;
+  }
+
+  async getAdCreativesByCampaign(campaignId: string): Promise<AdCreative[]> {
+    return db.select().from(adCreatives)
+      .where(eq(adCreatives.campaignId, campaignId))
+      .orderBy(desc(adCreatives.createdAt));
+  }
+
+  async createAdVariant(data: InsertAdCreativeVariant): Promise<AdCreativeVariant> {
+    const [variant] = await db.insert(adCreativeVariants).values(data).returning();
+    return variant;
+  }
+
+  async getAdVariants(): Promise<AdCreativeVariant[]> {
+    return db.select().from(adCreativeVariants).orderBy(desc(adCreativeVariants.createdAt));
+  }
+
+  async getAdVariant(id: string): Promise<AdCreativeVariant | undefined> {
+    const [variant] = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.id, id));
+    return variant;
+  }
+
+  async updateAdVariant(id: string, data: Partial<InsertAdCreativeVariant>): Promise<AdCreativeVariant | undefined> {
+    const [updated] = await db.update(adCreativeVariants)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(adCreativeVariants.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteAdVariant(id: string): Promise<boolean> {
+    await db.delete(adPerformanceSnapshots).where(eq(adPerformanceSnapshots.variantId, id));
+    await db.delete(adCreativeVariants).where(eq(adCreativeVariants.id, id));
+    return true;
+  }
+
+  async getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]> {
+    return db.select().from(adCreativeVariants)
+      .where(eq(adCreativeVariants.creativeId, creativeId))
+      .orderBy(adCreativeVariants.variantLabel);
+  }
+
+  async getAdVariantByUtmContent(utmContent: string): Promise<AdCreativeVariant | undefined> {
+    const [variant] = await db.select().from(adCreativeVariants)
+      .where(eq(adCreativeVariants.utmContent, utmContent));
+    return variant;
+  }
+
+  async createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot> {
+    const [snapshot] = await db.insert(adPerformanceSnapshots).values(data).returning();
+    return snapshot;
+  }
+
+  async getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]> {
+    return db.select().from(adPerformanceSnapshots)
+      .where(eq(adPerformanceSnapshots.variantId, variantId))
+      .orderBy(desc(adPerformanceSnapshots.date));
+  }
+
+  async getVariantPerformanceHistory(variantId: string, days: number = 30): Promise<AdPerformanceSnapshot[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    return db.select().from(adPerformanceSnapshots)
+      .where(and(
+        eq(adPerformanceSnapshots.variantId, variantId),
+        gte(adPerformanceSnapshots.date, startDate)
+      ))
+      .orderBy(adPerformanceSnapshots.date);
+  }
+
+  async getTopPerformingVariants(limit: number = 10, metric: string = 'conversions'): Promise<AdCreativeVariant[]> {
+    let orderByCol;
+    switch (metric) {
+      case 'cpa':
+        orderByCol = adCreativeVariants.cpa;
+        break;
+      case 'ctr':
+        orderByCol = adCreativeVariants.ctr;
+        break;
+      case 'roas':
+        orderByCol = adCreativeVariants.roas;
+        break;
+      case 'revenue':
+        orderByCol = adCreativeVariants.revenue;
+        break;
+      case 'clicks':
+        orderByCol = adCreativeVariants.clicks;
+        break;
+      default:
+        orderByCol = adCreativeVariants.conversions;
+    }
+
+    if (metric === 'cpa') {
+      return db.select().from(adCreativeVariants)
+        .where(sql`${adCreativeVariants.conversions} > 0`)
+        .orderBy(adCreativeVariants.cpa)
+        .limit(limit);
+    }
+
+    return db.select().from(adCreativeVariants)
+      .orderBy(desc(orderByCol))
+      .limit(limit);
+  }
+
+  async getAdKnowledgeBase(): Promise<{
+    totalCampaigns: number;
+    totalCreatives: number;
+    totalVariants: number;
+    totalSpend: number;
+    totalConversions: number;
+    totalRevenue: number;
+    avgCpa: number;
+    avgRoas: number;
+    topVariants: AdCreativeVariant[];
+    frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
+  }> {
+    const [campaignCount] = await db.select({ count: count() }).from(adCampaigns);
+    const [creativeCount] = await db.select({ count: count() }).from(adCreatives);
+    const [variantCount] = await db.select({ count: count() }).from(adCreativeVariants);
+
+    const [aggregates] = await db.select({
+      totalSpend: sql<number>`COALESCE(SUM(${adCreativeVariants.spend}), 0)`,
+      totalConversions: sql<number>`COALESCE(SUM(${adCreativeVariants.conversions}), 0)`,
+      totalRevenue: sql<number>`COALESCE(SUM(${adCreativeVariants.revenue}), 0)`,
+    }).from(adCreativeVariants);
+
+    const totalSpend = Number(aggregates?.totalSpend || 0);
+    const totalConversions = Number(aggregates?.totalConversions || 0);
+    const totalRevenue = Number(aggregates?.totalRevenue || 0);
+    const avgCpa = totalConversions > 0 ? Math.round(totalSpend / totalConversions) : 0;
+    const avgRoas = totalSpend > 0 ? Number((totalRevenue / totalSpend).toFixed(2)) : 0;
+
+    const topVariants = await db.select().from(adCreativeVariants)
+      .where(sql`${adCreativeVariants.conversions} > 0`)
+      .orderBy(desc(adCreativeVariants.conversions))
+      .limit(10);
+
+    const frameworkRows = await db.select({
+      framework: adCreatives.copyFramework,
+      avgCpa: sql<number>`CASE WHEN SUM(${adCreativeVariants.conversions}) > 0 THEN ROUND(SUM(${adCreativeVariants.spend})::numeric / SUM(${adCreativeVariants.conversions})) ELSE 0 END`,
+      avgCtr: sql<string>`CASE WHEN SUM(${adCreativeVariants.impressions}) > 0 THEN ROUND((SUM(${adCreativeVariants.clicks})::numeric / SUM(${adCreativeVariants.impressions})) * 100, 2)::text ELSE '0' END`,
+      count: count(),
+    }).from(adCreativeVariants)
+      .innerJoin(adCreatives, eq(adCreativeVariants.creativeId, adCreatives.id))
+      .groupBy(adCreatives.copyFramework);
+
+    return {
+      totalCampaigns: Number(campaignCount?.count || 0),
+      totalCreatives: Number(creativeCount?.count || 0),
+      totalVariants: Number(variantCount?.count || 0),
+      totalSpend,
+      totalConversions,
+      totalRevenue,
+      avgCpa,
+      avgRoas,
+      topVariants,
+      frameworkPerformance: frameworkRows.map(r => ({
+        framework: r.framework || 'unknown',
+        avgCpa: Number(r.avgCpa || 0),
+        avgCtr: String(r.avgCtr || '0'),
+        count: Number(r.count),
+      })),
     };
   }
 }
