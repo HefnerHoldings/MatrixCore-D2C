@@ -4,10 +4,10 @@ import type { TokenUsage } from "./anthropic";
 import { processAbandonedCarts } from "./abandoned-cart-scheduler";
 import { sendReviewEmail } from "./email";
 import { generateArticleFeaturedImage } from "./image-pipeline";
-import type { ContentSchedule } from "@shared/schema";
+import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, lte, isNull, sql, gte, inArray } from "drizzle-orm";
-import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users } from "@shared/schema";
+import { eq, and, lte, isNull, sql, gte, inArray, lt } from "drizzle-orm";
+import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories } from "@shared/schema";
 import crypto from "crypto";
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
@@ -102,18 +102,83 @@ function getUpcomingPublishDates(publishDays: string[], daysAhead: number): Date
   return dates;
 }
 
-let lastAutoPipelineRunDate: string | null = null;
+function formatDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function selectCategoryByDistribution(settings: PipelineSettings): Promise<string | null> {
+  if (!settings.categoryDistribution) return null;
+  try {
+    const dist: Record<string, number> = JSON.parse(settings.categoryDistribution);
+    const entries = Object.entries(dist).filter(([, pct]) => pct > 0);
+    if (entries.length === 0) return null;
+
+    const allCats = await db.select({ id: categories.id, slug: categories.slug }).from(categories);
+    const catMap = new Map(allCats.map(c => [c.slug, c.id]));
+
+    const total = entries.reduce((s, [, v]) => s + v, 0);
+    const rand = Math.random() * total;
+    let cumulative = 0;
+    for (const [slug, pct] of entries) {
+      cumulative += pct;
+      if (rand <= cumulative) {
+        return catMap.get(slug) ?? null;
+      }
+    }
+    return catMap.get(entries[entries.length - 1][0]) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function recoverStuckItems(): Promise<void> {
+  try {
+    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
+    const stuckItems = await db
+      .select({ id: contentPlanItems.id, searchPhrase: contentPlanItems.searchPhrase })
+      .from(contentPlanItems)
+      .where(
+        and(
+          eq(contentPlanItems.status, "generating"),
+          lt(contentPlanItems.createdAt, thirtyMinAgo)
+        )
+      );
+    if (stuckItems.length > 0) {
+      for (const item of stuckItems) {
+        await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+      }
+      console.log(`[Scheduler] Recovered ${stuckItems.length} stuck item(s): ${stuckItems.map(i => i.searchPhrase).join(", ")}`);
+    }
+  } catch (err) {
+    console.error("[Scheduler] Stuck item recovery error:", err);
+  }
+}
+
+async function getOrCreatePlan(month: number, year: number) {
+  let [plan] = await db
+    .select()
+    .from(contentPlans)
+    .where(and(eq(contentPlans.month, month), eq(contentPlans.year, year)))
+    .limit(1);
+
+  if (!plan) {
+    [plan] = await db.insert(contentPlans).values({
+      month,
+      year,
+      status: "approved",
+      totalArticles: 0,
+    }).returning();
+    console.log(`[Scheduler] Auto-pipeline: opprettet plan for ${month}/${year}`);
+  }
+  return plan;
+}
 
 async function processAutoPipeline(forceRun = false): Promise<void> {
   try {
     const [settings] = await db.select().from(pipelineSettings).limit(1);
-    if (!settings) {
-      return;
-    }
+    if (!settings) return;
 
-    if (!forceRun && !settings.autoGenerateProposals) {
-      return;
-    }
+    if (!forceRun && !settings.autoGenerateProposals) return;
 
     const focusKeywords = settings.focusKeywords
       ? settings.focusKeywords.split(",").map(k => k.trim()).filter(k => k.length > 0)
@@ -127,27 +192,22 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
     const currentHour = now.getHours();
     const todayStr = now.toISOString().split("T")[0];
 
+    const lastRunStr = settings.lastProposalGeneratedAt
+      ? new Date(settings.lastProposalGeneratedAt).toISOString().split("T")[0]
+      : null;
+
     if (!forceRun) {
       const generationHour = settings.generationHour ?? 6;
-
-      if (Math.abs(currentHour - generationHour) > 1 && Math.abs(currentHour - generationHour) < 23) {
-        return;
-      }
-
-      if (lastAutoPipelineRunDate === todayStr) {
-        return;
-      }
+      if (Math.abs(currentHour - generationHour) > 1 && Math.abs(currentHour - generationHour) < 23) return;
+      if (lastRunStr === todayStr) return;
     }
 
     console.log(`[Scheduler] Auto-pipeline: kjører for ${todayStr}, kl ${currentHour}:00`);
 
-    let publishDays: string[];
-    try {
-      publishDays = settings.publishDays ? JSON.parse(settings.publishDays) : [];
-    } catch {
-      publishDays = [];
-    }
+    await recoverStuckItems();
 
+    let publishDays: string[];
+    try { publishDays = settings.publishDays ? JSON.parse(settings.publishDays) : []; } catch { publishDays = []; }
     if (publishDays.length === 0) {
       console.log("[Scheduler] Auto-pipeline: ingen publiseringsdager valgt, hopper over");
       return;
@@ -156,14 +216,15 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
     const daysBeforePublish = settings.daysBeforePublish ?? 3;
     const lookAheadDays = daysBeforePublish + 7;
     const upcomingDates = getUpcomingPublishDates(publishDays, lookAheadDays);
-
     if (upcomingDates.length === 0) {
       console.log("[Scheduler] Auto-pipeline: ingen kommende publiseringsdatoer funnet");
       return;
     }
 
-    const articlesPerWeek = settings.articlesPerWeek ?? 3;
-    const maxItems = Math.min(upcomingDates.length, articlesPerWeek * 2);
+    const pillarFreq = settings.pillarFrequency ?? settings.articlesPerWeek ?? 2;
+    const researchFreq = settings.researchEnabled ? (settings.researchFrequency ?? 1) : 0;
+    const totalPerWeek = pillarFreq + researchFreq;
+    const maxItems = Math.min(upcomingDates.length, totalPerWeek * 2);
     const datesToCheck = upcomingDates.slice(0, maxItems);
 
     const startOfRange = datesToCheck[0];
@@ -171,7 +232,7 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
     endOfRange.setHours(23, 59, 59, 999);
 
     const existingItems = await db
-      .select({ publishDate: contentPlanItems.publishDate })
+      .select({ publishDate: contentPlanItems.publishDate, track: contentPlanItems.track })
       .from(contentPlanItems)
       .where(
         and(
@@ -181,73 +242,100 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
         )
       );
 
-    const coveredDates = new Set(
-      existingItems.map(item => {
-        const d = new Date(item.publishDate);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      })
-    );
-
-    const uncoveredDates = datesToCheck.filter(d => {
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      return !coveredDates.has(key);
-    });
+    const coveredDates = new Set(existingItems.map(item => formatDateKey(new Date(item.publishDate))));
+    const uncoveredDates = datesToCheck.filter(d => !coveredDates.has(formatDateKey(d)));
 
     if (uncoveredDates.length === 0) {
       console.log("[Scheduler] Auto-pipeline: alle kommende datoer er dekket");
-      lastAutoPipelineRunDate = todayStr;
+      await db.update(pipelineSettings).set({ lastProposalGeneratedAt: now }).where(eq(pipelineSettings.id, settings.id));
       return;
     }
 
     console.log(`[Scheduler] Auto-pipeline: ${uncoveredDates.length} udekket dato(er), oppretter plan-elementer`);
 
-    let keywordIndex = 0;
-    let createdCount = 0;
+    let keywordIdx = settings.lastKeywordIndex ?? 0;
+    let pillarCreated = 0;
+    let researchCreated = 0;
+    const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-    for (const pubDate of uncoveredDates) {
+    let researchKeywords: string[] = [];
+    if (researchFreq > 0) {
+      try {
+        const { discoverOpportunityKeywords } = await import("./keyword-research");
+        const weekSinceLastResearch = !settings.lastResearchRunAt ||
+          (now.getTime() - new Date(settings.lastResearchRunAt).getTime()) > 6 * 24 * 60 * 60 * 1000;
+
+        if (weekSinceLastResearch || forceRun) {
+          console.log("[Scheduler] Running keyword research...");
+          const opportunities = await discoverOpportunityKeywords(focusKeywords);
+          researchKeywords = opportunities.map(o => o.keyword);
+          if (opportunities.length > 0) {
+            const { saveDiscoveredKeywords } = await import("./keyword-research");
+            await saveDiscoveredKeywords(opportunities);
+            await db.update(pipelineSettings).set({ lastResearchRunAt: now }).where(eq(pipelineSettings.id, settings.id));
+            console.log(`[Scheduler] Research: fant og lagret ${opportunities.length} muligheter`);
+          } else {
+            console.log("[Scheduler] Research: ingen nye muligheter funnet");
+          }
+        } else {
+          const { getRecentResearchKeywords } = await import("./keyword-research");
+          researchKeywords = await getRecentResearchKeywords(researchFreq * 2);
+        }
+      } catch (err) {
+        console.error("[Scheduler] Keyword research failed, continuing with pillar only:", err);
+      }
+    }
+
+    let researchIdx = 0;
+    for (let i = 0; i < uncoveredDates.length; i++) {
+      const pubDate = uncoveredDates[i];
       const month = pubDate.getMonth() + 1;
       const year = pubDate.getFullYear();
+      const plan = await getOrCreatePlan(month, year);
 
-      let [plan] = await db
-        .select()
-        .from(contentPlans)
-        .where(and(eq(contentPlans.month, month), eq(contentPlans.year, year)))
-        .limit(1);
+      const useResearch = researchFreq > 0 &&
+        researchKeywords.length > 0 &&
+        researchCreated < researchFreq &&
+        (pillarCreated >= pillarFreq || (i % Math.max(1, Math.ceil(totalPerWeek / researchFreq))) === 0);
 
-      if (!plan) {
-        [plan] = await db.insert(contentPlans).values({
-          month,
-          year,
-          status: "approved",
-          totalArticles: 0,
-        }).returning();
-        console.log(`[Scheduler] Auto-pipeline: opprettet plan for ${month}/${year}`);
+      let keyword: string;
+      let track: "pillar" | "research";
+
+      if (useResearch && researchIdx < researchKeywords.length) {
+        keyword = researchKeywords[researchIdx];
+        researchIdx++;
+        track = "research";
+        researchCreated++;
+      } else {
+        keyword = focusKeywords[keywordIdx % focusKeywords.length];
+        keywordIdx++;
+        track = "pillar";
+        pillarCreated++;
       }
 
-      const keyword = focusKeywords[keywordIndex % focusKeywords.length];
-      keywordIndex++;
-
-      const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-      const dayOfWeek = dayNames[pubDate.getDay()];
+      const categoryId = await selectCategoryByDistribution(settings);
 
       await db.insert(contentPlanItems).values({
         planId: plan.id,
         searchPhrase: keyword,
-        categoryId: null,
+        categoryId,
         publishDate: pubDate,
-        dayOfWeek,
+        dayOfWeek: dayNames[pubDate.getDay()],
         status: "approved",
+        track,
       });
 
       await db.update(contentPlans)
         .set({ totalArticles: sql`COALESCE(${contentPlans.totalArticles}, 0) + 1` })
         .where(eq(contentPlans.id, plan.id));
-
-      createdCount++;
     }
 
-    console.log(`[Scheduler] Auto-pipeline: opprettet ${createdCount} nye godkjente plan-elementer`);
-    lastAutoPipelineRunDate = todayStr;
+    await db.update(pipelineSettings).set({
+      lastProposalGeneratedAt: now,
+      lastKeywordIndex: keywordIdx,
+    }).where(eq(pipelineSettings.id, settings.id));
+
+    console.log(`[Scheduler] Auto-pipeline: opprettet ${pillarCreated} kjerneord + ${researchCreated} research plan-elementer`);
 
   } catch (error) {
     console.error("[Scheduler] Auto-pipeline error:", error);
