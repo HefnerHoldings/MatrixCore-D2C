@@ -200,14 +200,16 @@ export function OrderSection() {
       if (data.success) {
         trackConversion("subscription", { orderId: data.orderId }, data.orderId, 179);
         
-        fbTrackPurchase(228, data.orderId?.toString() || '', {
-          phone: phoneNumber,
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          email: formData.email,
-          city: formData.city,
-          zipCode: formData.zipCode,
-        });
+        if (!data.fraudHeld) {
+          fbTrackPurchase(228, data.orderId?.toString() || '', {
+            phone: phoneNumber,
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            email: formData.email,
+            city: formData.city,
+            zipCode: formData.zipCode,
+          });
+        }
 
         try {
           const utmInfo = getUtmData();

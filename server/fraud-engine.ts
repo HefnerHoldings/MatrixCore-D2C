@@ -23,7 +23,7 @@ export interface FraudCheckResult {
   details: Record<string, number>;
 }
 
-const FRAUD_THRESHOLD = 60;
+const FRAUD_THRESHOLD = 31;
 
 export function computeAddressHash(address: string, zipCode: string, city: string): string {
   const normalized = `${address.toLowerCase().trim()}|${zipCode.trim()}|${city.toLowerCase().trim()}`;
@@ -34,6 +34,14 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
   const flags: string[] = [];
   const details: Record<string, number> = {};
   let score = 0;
+
+  const customer = await storage.getCustomerByPhone(input.phone);
+  if (customer?.isBlocked) {
+    const pts = 100;
+    score += pts;
+    details['customer_blocked'] = pts;
+    flags.push('Kunden er blokkert av administrator');
+  }
 
   const addressHash = computeAddressHash(input.address, input.zipCode, input.city);
 
@@ -90,6 +98,37 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
     score += pts;
     details['velocity_24h'] = pts;
     flags.push(`${recentOrders.length} ordrer siste 24 timer`);
+  }
+
+  const [orders30d, orders60d, orders90d] = await Promise.all([
+    storage.getRecentOrdersByPhone(input.phone, 720),
+    storage.getRecentOrdersByPhone(input.phone, 1440),
+    storage.getRecentOrdersByPhone(input.phone, 2160),
+  ]);
+
+  const activeOrders30d = orders30d.filter(o => o.status !== 'cancelled' && o.status !== 'failed' && o.wooStatus !== 'cancelled');
+  const activeOrders60d = orders60d.filter(o => o.status !== 'cancelled' && o.status !== 'failed' && o.wooStatus !== 'cancelled');
+  const activeOrders90d = orders90d.filter(o => o.status !== 'cancelled' && o.status !== 'failed' && o.wooStatus !== 'cancelled');
+
+  const active30 = activeOrders30d.length - recentOrders.filter(o => o.status !== 'cancelled' && o.status !== 'failed').length;
+  const active60 = activeOrders60d.length - activeOrders30d.length;
+  const active90 = activeOrders90d.length - activeOrders60d.length;
+
+  if (active30 > 0) {
+    const pts = 20;
+    score += pts;
+    details['subscription_30d'] = pts;
+    flags.push(`Aktiv abonnent — ${activeOrders30d.length} bestilling(er) siste 30 dager`);
+  } else if (active60 > 0) {
+    const pts = 15;
+    score += pts;
+    details['subscription_60d'] = pts;
+    flags.push(`Aktiv abonnent — ${activeOrders60d.length} bestilling(er) siste 60 dager`);
+  } else if (active90 > 0) {
+    const pts = 10;
+    score += pts;
+    details['subscription_90d'] = pts;
+    flags.push(`Aktiv abonnent — ${activeOrders90d.length} bestilling(er) siste 90 dager`);
   }
 
   if (addressMatches.length > 0) {

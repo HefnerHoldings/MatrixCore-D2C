@@ -320,6 +320,9 @@ export interface IStorage {
   getHighRiskOrders(minScore?: number): Promise<Order[]>;
   getOrdersByCustomerId(customerId: string): Promise<Order[]>;
   getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]>;
+  getOrdersByStatus(status: string): Promise<Order[]>;
+  updateOrderWooId(id: string, wooOrderId: string): Promise<Order | undefined>;
+  incrementOrderRetryCount(id: string): Promise<void>;
 
   // Visitor Profiles
   upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void>;
@@ -2214,6 +2217,19 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(orders)
       .where(and(eq(orders.phone, phone), gte(orders.createdAt, since)))
       .orderBy(desc(orders.createdAt));
+  }
+
+  async getOrdersByStatus(status: string): Promise<Order[]> {
+    return db.select().from(orders).where(eq(orders.status, status)).orderBy(desc(orders.createdAt));
+  }
+
+  async updateOrderWooId(id: string, wooOrderId: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ wooOrderId }).where(eq(orders.id, id)).returning();
+    return updated;
+  }
+
+  async incrementOrderRetryCount(id: string): Promise<void> {
+    await db.execute(sql`UPDATE orders SET retry_count = COALESCE(retry_count, 0) + 1 WHERE id = ${id}`);
   }
   async upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void> {
     const existing = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);

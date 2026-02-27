@@ -162,6 +162,17 @@ export function ContentPipeline() {
     queryFn: () => apiRequest<PipelineSettings>("/api/admin/pipeline/settings"),
   });
 
+  const { data: articles = [] } = useQuery<{ id: string; slug: string }[]>({
+    queryKey: ["articles"],
+    queryFn: () => apiRequest<{ id: string; slug: string }[]>("/api/articles"),
+  });
+
+  const articleSlugMap = useMemo(() => {
+    const map = new Map<string, string>();
+    articles.forEach(a => map.set(a.id, a.slug));
+    return map;
+  }, [articles]);
+
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["categories"],
     queryFn: () => apiRequest<Category[]>("/api/categories"),
@@ -391,6 +402,7 @@ export function ContentPipeline() {
           rejectMutation={rejectMutation}
           deleteMutation={deleteMutation}
           publishMutation={publishMutation}
+          articleSlugMap={articleSlugMap}
         />
       )}
 
@@ -417,6 +429,7 @@ export function ContentPipeline() {
           categories={categories}
           getNextAction={getNextAction}
           publishMutation={publishMutation}
+          articleSlugMap={articleSlugMap}
         />
       )}
     </div>
@@ -487,6 +500,7 @@ function InboxView({
   rejectMutation,
   deleteMutation,
   publishMutation,
+  articleSlugMap,
 }: {
   proposals: ContentProposal[];
   categories: Category[];
@@ -501,6 +515,7 @@ function InboxView({
   rejectMutation: any;
   deleteMutation: any;
   publishMutation: any;
+  articleSlugMap: Map<string, string>;
 }) {
   return (
     <div className="space-y-0">
@@ -662,7 +677,7 @@ function InboxView({
                     )}
 
                     {proposal.generatedContent && (
-                      <ArticlePreview content={proposal.generatedContent} />
+                      <ArticlePreview content={proposal.generatedContent} status={proposal.status} slug={proposal.articleId ? articleSlugMap.get(proposal.articleId) : null} />
                     )}
 
                     <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
@@ -943,19 +958,72 @@ function OutlinePreview({ outline }: { outline: string }) {
   );
 }
 
-function ArticlePreview({ content }: { content: string }) {
+function ArticlePreviewModal({ content, onClose }: { content: string; onClose: () => void }) {
+  let parsed;
+  try { parsed = JSON.parse(content); } catch { return null; }
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-3xl max-h-[90vh] p-0 gap-0 overflow-hidden rounded-none">
+        <div className="bg-white border-b border-stone-200 px-8 pt-6 pb-4">
+          <DialogHeader className="p-0">
+            <DialogTitle className="text-2xl font-bold text-stone-900 leading-snug">{parsed.title}</DialogTitle>
+          </DialogHeader>
+          {parsed.metaDescription && (
+            <p className="text-stone-500 mt-2 text-sm leading-relaxed">{parsed.metaDescription}</p>
+          )}
+        </div>
+        <div className="overflow-y-auto bg-white px-8 py-6" style={{ maxHeight: "calc(90vh - 140px)" }}>
+          <div
+            className="prose prose-lg prose-stone max-w-none prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-7 prose-li:text-stone-700"
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(parsed.content) }}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ArticlePreview({ content, slug, status }: { content: string; slug?: string | null; status?: string }) {
   let parsed;
   try { parsed = JSON.parse(content); } catch { return null; }
   const [showFull, setShowFull] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
 
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Generert artikkel</p>
-        <button onClick={() => setShowFull(!showFull)} className="text-xs text-stone-500 hover:text-stone-700 transition-colors">
-          {showFull ? "Skjul" : "Vis innhold"}
-        </button>
+        <div className="flex items-center gap-2">
+          {status === "published" && slug ? (
+            <a
+              href={`/${slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1"
+              data-testid="button-preview-published"
+            >
+              <ExternalLink size={11} />
+              Forhåndsvis på nettside
+            </a>
+          ) : (status === "written" || status === "published") ? (
+            <button
+              onClick={() => setShowPreviewModal(true)}
+              className="text-xs text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1"
+              data-testid="button-preview-article"
+            >
+              <Eye size={11} />
+              Forhåndsvis på nettside
+            </button>
+          ) : null}
+          <button onClick={() => setShowFull(!showFull)} className="text-xs text-stone-500 hover:text-stone-700 transition-colors">
+            {showFull ? "Skjul" : "Vis innhold"}
+          </button>
+        </div>
       </div>
+      {showPreviewModal && (
+        <ArticlePreviewModal content={content} onClose={() => setShowPreviewModal(false)} />
+      )}
       <div className="border border-stone-200 p-3">
         <p className="text-sm font-medium text-stone-800">{parsed.title}</p>
         <p className="text-xs text-stone-500 mt-1">{parsed.metaDescription}</p>
@@ -1001,7 +1069,7 @@ function ArticlePreview({ content }: { content: string }) {
         )}
         {showFull && (
           <div
-            className="mt-3 pt-3 border-t border-stone-200 prose prose-sm max-w-none text-stone-700"
+            className="mt-3 pt-3 border-t border-stone-200 prose prose-lg max-w-none text-stone-700"
             dangerouslySetInnerHTML={{ __html: sanitizeHtml(parsed.content) }}
           />
         )}
@@ -1208,21 +1276,26 @@ function ProposalDetailDialog({
   categories,
   getNextAction,
   publishMutation,
+  articleSlugMap,
 }: {
   proposal: ContentProposal;
   onClose: () => void;
   categories: Category[];
   getNextAction: (p: ContentProposal) => any;
   publishMutation: any;
+  articleSlugMap: Map<string, string>;
 }) {
   const queryClient = useQueryClient();
   const nextAction = getNextAction(proposal);
   const matchedCategory = categories.find(c => c.id === proposal.categoryId);
   const [editorialNote, setEditorialNote] = useState(proposal.editorialNotes || "");
   const [showNoteInput, setShowNoteInput] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [selectedGoals, setSelectedGoals] = useState<string[]>(() => {
     try { return proposal.contentGoals ? JSON.parse(proposal.contentGoals) : []; } catch { return []; }
   });
+
+  const articleSlug = proposal.articleId ? articleSlugMap.get(proposal.articleId) : null;
 
   let outline: any = null;
   let article: any = null;
@@ -1641,7 +1714,7 @@ function ProposalDetailDialog({
                   </div>
                   <div className="px-6 py-5">
                     <div
-                      className="prose prose-stone max-w-none prose-sm prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-7 prose-li:text-stone-700"
+                      className="prose prose-stone max-w-none prose-lg prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-7 prose-li:text-stone-700"
                       dangerouslySetInnerHTML={{ __html: sanitizeHtml(article.content) }}
                     />
                   </div>
@@ -1677,10 +1750,36 @@ function ProposalDetailDialog({
               <Edit size={12} className="mr-1.5" /> Lagre som utkast
             </Button>
           )}
+          {(proposal.status === "written" || proposal.status === "published") && proposal.generatedContent && (
+            proposal.status === "published" && articleSlug ? (
+              <a
+                href={`/${articleSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-none h-8 px-4 text-xs font-medium border border-stone-200 bg-white text-blue-600 hover:bg-blue-50 transition-colors"
+                data-testid="button-detail-preview-published"
+              >
+                <ExternalLink size={12} />
+                Forhåndsvis på nettside
+              </a>
+            ) : (
+              <Button
+                variant="outline"
+                className="rounded-none h-8 px-4 text-xs border-stone-200 text-blue-600 hover:bg-blue-50"
+                onClick={() => setShowPreviewModal(true)}
+                data-testid="button-detail-preview-article"
+              >
+                <Eye size={12} className="mr-1.5" /> Forhåndsvis på nettside
+              </Button>
+            )
+          )}
           <Button variant="ghost" onClick={onClose} className="ml-auto rounded-none h-8 px-4 text-xs text-stone-500">
             Lukk
           </Button>
         </div>
+        {showPreviewModal && proposal.generatedContent && (
+          <ArticlePreviewModal content={proposal.generatedContent} onClose={() => setShowPreviewModal(false)} />
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -94,6 +94,42 @@ export async function sendFraudAlert(order: {
   }
 }
 
+export async function sendOrderPendingEmail(customerEmail: string, firstName: string): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: customerEmail,
+      subject: 'Vi har mottatt bestillingen din — Royal Tan',
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
+            <p style="color:#999;margin:8px 0">Gylden hud fra innsiden</p>
+          </div>
+          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Hei ${escapeHtml(firstName)}!</h2>
+            <p style="color:#ccc;line-height:1.6">Takk for din bestilling! Vi har mottatt den og behandler den nå.</p>
+            <p style="color:#ccc;line-height:1.6">Du vil motta en bekreftelse på e-post så snart bestillingen er klargjort for sending.</p>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;border-left:4px solid #D4AF37">
+            <p style="color:#ccc;margin:0">Har du spørsmål? Kontakt oss på <a href="mailto:kontakt@royaltan.no" style="color:#D4AF37">kontakt@royaltan.no</a></p>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#666;font-size:12px">Royal Tan — Betakaroten for en naturlig, gylden glød</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Order pending email sent to ${customerEmail}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send order pending email:', error);
+    return false;
+  }
+}
+
 export async function sendReviewEmail(params: {
   adminEmail: string;
   articleTitle: string;

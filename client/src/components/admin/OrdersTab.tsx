@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
+import { useToast } from "@/hooks/use-toast";
 import {
   ShoppingCart,
   CheckCircle,
@@ -80,6 +81,11 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
   shipped: { label: "Sendt", color: "text-indigo-700", bgColor: "bg-indigo-100" },
   completed: { label: "Fullført", color: "text-green-700", bgColor: "bg-green-100" },
   failed: { label: "Feilet", color: "text-red-700", bgColor: "bg-red-100" },
+  woo_created: { label: "WooCommerce opprettet", color: "text-green-700", bgColor: "bg-green-100" },
+  woo_failed: { label: "WooCommerce feilet", color: "text-orange-700", bgColor: "bg-orange-100" },
+  woo_failed_permanent: { label: "WooCommerce permanent feil", color: "text-red-700", bgColor: "bg-red-100" },
+  fraud_held: { label: "Svindelsjekk", color: "text-yellow-700", bgColor: "bg-yellow-100" },
+  cancelled: { label: "Kansellert", color: "text-stone-700", bgColor: "bg-stone-100" },
 };
 
 const pipelineSteps = [
@@ -373,6 +379,28 @@ export function OrdersTab() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 20;
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const retryWooMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      return apiRequest(`/api/admin/orders/${orderId}/retry-woo`, {
+        method: "POST",
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "WooCommerce-ordre opprettet på nytt" });
+      queryClient.invalidateQueries({ queryKey: ["orders-list"] });
+      queryClient.invalidateQueries({ queryKey: ["order-stats"] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Kunne ikke prøve på nytt",
+        description: error?.message || "Noe gikk galt",
+        variant: "destructive",
+      });
+    },
+  });
 
   const { data: orderStats, error } = useQuery<OrderStats>({
     queryKey: ["order-stats", days],
@@ -397,8 +425,21 @@ export function OrdersTab() {
   }
 
   const pendingOrFailedOrders = orders.filter(
-    (o) => o.status === "pending" || o.status === "failed"
+    (o) => o.status === "pending" || o.status === "failed" || o.status === "woo_failed" || o.status === "woo_failed_permanent"
   );
+
+  const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+  const strandedOrders = pendingOrFailedOrders.filter(
+    (o) => new Date(o.createdAt) < fiveMinutesAgo
+  );
+
+  const getOrderAge = (createdAt: string) => {
+    const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000);
+    if (mins < 60) return `${mins} min siden`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}t ${mins % 60}m siden`;
+    return `${Math.floor(hours / 24)}d ${hours % 24}t siden`;
+  };
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-orders-tab">
@@ -535,6 +576,14 @@ export function OrdersTab() {
         </div>
 
         <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-orders-followup">
+          {strandedOrders.length > 0 && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg" data-testid="banner-stranded-orders">
+              <p className="text-sm font-medium text-red-700 flex items-center gap-2">
+                <AlertTriangle size={16} />
+                {strandedOrders.length} bestilling(er) venter behandling i mer enn 5 minutter
+              </p>
+            </div>
+          )}
           <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2 text-sm">
             <AlertTriangle size={18} className="text-red-500" />
             Ordre som trenger oppfølging
@@ -553,11 +602,34 @@ export function OrdersTab() {
                       <p className="text-sm font-medium text-stone-800">
                         {order.firstName} {order.lastName}
                       </p>
-                      <p className="text-xs text-stone-500">{formatDate(order.createdAt)}</p>
+                      <p className="text-xs text-stone-500">
+                        {formatDate(order.createdAt)}
+                        {new Date(order.createdAt) < fiveMinutesAgo && (
+                          <span className="ml-2 text-red-500 font-medium">({getOrderAge(order.createdAt)})</span>
+                        )}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {getStatusBadge(order.status)}
+                    {(order.status === "woo_failed" || order.status === "woo_failed_permanent") && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs h-7 px-2"
+                        disabled={retryWooMutation.isPending}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          retryWooMutation.mutate(order.id);
+                        }}
+                        data-testid={`button-retry-woo-${order.id}`}
+                      >
+                        {retryWooMutation.isPending ? (
+                          <Loader2 size={12} className="animate-spin mr-1" />
+                        ) : null}
+                        Prøv igjen
+                      </Button>
+                    )}
                     <span className="text-sm font-medium text-stone-700">
                       {order.orderValue ? formatCurrency(order.orderValue) : "-"}
                     </span>
@@ -611,7 +683,27 @@ export function OrdersTab() {
                       {order.utmCampaign || "-"}
                     </td>
                     <td className="px-6 py-3" data-testid={`text-order-status-${idx}`}>
-                      {getStatusBadge(order.status)}
+                      <div className="flex items-center gap-2">
+                        {getStatusBadge(order.status)}
+                        {(order.status === "woo_failed" || order.status === "woo_failed_permanent") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs h-6 px-2"
+                            disabled={retryWooMutation.isPending}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              retryWooMutation.mutate(order.id);
+                            }}
+                            data-testid={`button-retry-woo-table-${order.id}`}
+                          >
+                            {retryWooMutation.isPending ? (
+                              <Loader2 size={10} className="animate-spin mr-1" />
+                            ) : null}
+                            Prøv igjen
+                          </Button>
+                        )}
+                      </div>
                     </td>
                     <td className="px-6 py-3 text-sm text-stone-800 font-medium text-right" data-testid={`text-order-value-${idx}`}>
                       {order.orderValue ? formatCurrency(order.orderValue) : "-"}

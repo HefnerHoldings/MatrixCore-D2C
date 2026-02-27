@@ -376,6 +376,7 @@ export const orders = pgTable("orders", {
   fbPurchaseFired: boolean("fb_purchase_fired").default(false),
   fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
   customerId: varchar("customer_id"),
+  retryCount: integer("retry_count").default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -387,6 +388,7 @@ export const orders = pgTable("orders", {
   index("orders_phone_idx").on(table.phone),
   index("orders_woo_order_id_idx").on(table.wooOrderId),
   index("orders_visitor_id_idx").on(table.visitorId),
+  index("orders_phone_created_idx").on(table.phone, table.createdAt),
 ]);
 
 export const insertOrderSchema = createInsertSchema(orders).omit({

@@ -122,15 +122,16 @@ export default function Bestill() {
       if (data.success) {
         setStep("success");
         
-        // Track Purchase (includes both client pixel and server-side Conversions API with deduplication)
-        fbTrackPurchase(228, data.orderId?.toString() || '', {
-          phone: phoneNumber,
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          email: formData.email,
-          city: formData.city,
-          zipCode: formData.zipCode,
-        });
+        if (!data.fraudHeld) {
+          fbTrackPurchase(228, data.orderId?.toString() || '', {
+            phone: phoneNumber,
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            email: formData.email,
+            city: formData.city,
+            zipCode: formData.zipCode,
+          });
+        }
       } else {
         toast({
           title: "Noe gikk galt",

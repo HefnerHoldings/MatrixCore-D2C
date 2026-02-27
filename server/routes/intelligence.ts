@@ -570,6 +570,68 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
     }
   });
 
+  app.post("/api/admin/orders/:id/retry-woo", requireAdmin, async (req, res) => {
+    try {
+      const order = await storage.getOrderById(req.params.id);
+      if (!order) return res.status(404).json({ error: "Ordre ikke funnet" });
+
+      if (order.status !== "woo_failed" && order.status !== "woo_failed_permanent") {
+        return res.status(400).json({ error: "Ordre har ikke feilet WooCommerce-status" });
+      }
+
+      const orderData = {
+        firstName: order.firstName,
+        lastName: order.lastName,
+        address: order.address || "",
+        zipCode: order.zipCode || "",
+        city: order.city || "",
+        email: order.email,
+        phone: order.phone,
+        utmSource: order.utmSource,
+        utmMedium: order.utmMedium,
+        utmCampaign: order.utmCampaign,
+        utmTerm: order.utmTerm,
+        utmContent: order.utmContent,
+        referrer: order.referrer,
+        landingPage: order.landingPage,
+        gclid: order.gclid,
+        fbclid: order.fbclid,
+      };
+
+      const wooResult = await createSubscriptionOrder(orderData);
+
+      if (wooResult.success && wooResult.orderId) {
+        await storage.updateOrderStatus(order.id, "woo_created");
+        await storage.updateOrderWooId(order.id, wooResult.orderId.toString());
+
+        const baseUrl = `https://${req.headers.host}`;
+        await createPendingConversionFn({
+          orderId: order.id,
+          wooOrderId: wooResult.orderId.toString(),
+          eventSourceUrl: `${baseUrl}/bestill`,
+          email: order.email,
+          phone: order.phone,
+          firstName: order.firstName,
+          lastName: order.lastName,
+          city: order.city || undefined,
+          zipCode: order.zipCode || undefined,
+          clientIpAddress: order.ipAddress || undefined,
+          clientUserAgent: order.userAgent || undefined,
+          orderValue: order.orderValue || 22800,
+          fraudScore: order.fraudScore || 0,
+          fraudBlocked: false,
+        });
+
+        res.json({ success: true, wooOrderId: wooResult.orderId });
+      } else {
+        res.status(500).json({ error: wooResult.error || "WooCommerce-opprettelse feilet" });
+      }
+    } catch (error) {
+      console.error("Retry WooCommerce order error:", error);
+      res.status(500).json({ error: "Kunne ikke prøve på nytt" });
+    }
+  });
+
   app.get("/api/admin/sync-runs", requireAdmin, async (req, res) => {
     try {
       const runs = await db.select().from(audienceSyncRuns).orderBy(desc(audienceSyncRuns.startedAt)).limit(50);

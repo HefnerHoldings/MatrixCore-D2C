@@ -49,7 +49,15 @@ Preferred communication style: Simple, everyday language.
 - **Magic Link Review**: Secure email-based article review with magic links (crypto.randomBytes(32), SHA256 hashing, 72hr expiry, single-use, rate-limited). Routes in content-review.ts.
 - **Content Budget/ROI**: Track API costs + image costs per article via content_costs table. ROI per category/period matching orders.landing_page to article slugs. Admin UI in ContentBudgetTab.
 - **A/B Testing System**: Active useABTest hook wired to Hero component for headline/CTA variants, localStorage-sticky variant assignment, impression tracking, and conversion tracking on order submit. Full admin UI for creating/managing tests.
-- **Fraud Email Alerts**: Resend integration sends admin email when fraud score >60. Order held (no FB/WooCommerce) until admin approves/rejects.
+- **Fraud Engine v2**: Threshold lowered to 31 (from 60). Customer blocking enforcement (+100pts for blocked customers). Subscription velocity checks (30d/60d/90d, non-stacking highest-only). FB Purchase events blocked for fraud-held orders (both client-side and server-side CAPI). Fraud-held orders receive customer-friendly "processing" email (no mention of fraud). Admin FraudTab shows per-rule point breakdown, blocking badges, and updated threshold UI.
+- **WooCommerce Retry System**: Failed WooCommerce orders saved as `woo_failed` status instead of returning 500. Auto-retry every 2 minutes (max 3 attempts). After 3 fails → `woo_failed_permanent`. Manual retry via admin endpoint `POST /api/admin/orders/:id/retry-woo`. Admin OrdersTab shows `woo_failed`/`woo_failed_permanent` badges with "Prøv igjen" retry button. Stranded order warning banner for orders stuck >5 minutes.
+- **Configurable Order Total**: `ORDER_TOTAL_ORE` reads from env var (default 22800).
+- **Health Endpoint**: `GET /api/health` (no auth) returns `{status, uptime, dbConnected, timestamp}`. Returns 503 if DB unreachable.
+- **Graceful Shutdown**: SIGTERM/SIGINT handlers stop scheduler, close HTTP server, close DB pool with 10s force timeout.
+- **Database Performance Indexes**: Composite indexes on `page_views(visitor_id, created_at)`, `page_views(session_id, created_at)`, `funnel_events(step, created_at)`, `conversions(visitor_id, created_at)`, `orders(phone, created_at)`. Created idempotently at startup.
+- **N+1 Fix**: Purchase journeys endpoint batch-fetches page views and sessions using `inArray` queries instead of per-conversion loops (3 queries total regardless of conversion count).
+- **Content Scheduler Catch-up**: Past-due content plan items are processed on startup. Verbose logging of auto-generation window and item counts.
+- **Article Preview**: `prose-lg` for readability in ContentPipeline. "Forhåndsvis på nettside" button for published (opens slug) and written (preview modal) articles.
 - **Abandoned Cart Recovery**: Tracks partial form submissions, sends email after 30 min and SMS after 2 hrs via scheduler. Unique recovery token URL pre-fills form. Cart marked recovered on order completion.
 - **Dashboard Export**: CSV export for orders and analytics, HTML report with KPIs. Export dropdown in dashboard header.
 - **Security**: Session-based authentication, environment variable usage for sensitive data, input validation, HMAC signature enforcement for webhooks, rate limiting, and security headers.
@@ -96,7 +104,7 @@ Preferred communication style: Simple, everyday language.
 ### Security Measures (Deep Audit - Feb 2025, Updated Feb 2026)
 - **Authentication**: Session-based admin auth, bcrypt password hashing with timing-safe comparison (runtime-generated dummy hash for timing protection), session regeneration on login, `__Host-` cookie prefix in production.
 - **CSRF Protection**: Origin-based CSRF middleware for all mutating requests; exempts webhooks and API v1 (Bearer token auth).
-- **Rate Limiting**: Login (5/15min), orders (3/min), tracking (60/min), public endpoints (30/min), API v1 (100/min per key).
+- **Rate Limiting**: Login (5/15min), orders (1/2min), tracking (60/min), public endpoints (30/min), API v1 (100/min per key).
 - **Input Validation**: Zod schemas on all public-facing endpoints, abandoned cart schema with email/phone format checks.
 - **Error Handling**: Generic error messages returned to clients (no `error.message` leak), full details logged server-side only.
 - **Upload Security**: Object storage uploads require admin authentication; path traversal prevention on object serving.
