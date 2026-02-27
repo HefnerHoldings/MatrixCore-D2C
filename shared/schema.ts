@@ -1674,3 +1674,128 @@ export const webhookSyncLog = pgTable("webhook_sync_log", {
 ]);
 
 export type WebhookSyncLog = typeof webhookSyncLog.$inferSelect;
+
+export const adCampaigns = pgTable("ad_campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  objective: text("objective").notNull().default("conversions"),
+  status: text("status").notNull().default("draft"),
+  targetAudience: jsonb("target_audience"),
+  budget: integer("budget"),
+  budgetType: text("budget_type").default("daily"),
+  startDate: timestamp("start_date"),
+  endDate: timestamp("end_date"),
+  notes: text("notes"),
+  totalSpend: integer("total_spend").default(0),
+  totalConversions: integer("total_conversions").default(0),
+  totalRevenue: integer("total_revenue").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCampaign = z.infer<typeof insertAdCampaignSchema>;
+export type AdCampaign = typeof adCampaigns.$inferSelect;
+
+export const adCreatives = pgTable("ad_creatives", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  name: text("name").notNull(),
+  copyFramework: text("copy_framework").default("benefit_focused"),
+  primaryText: text("primary_text"),
+  headline: text("headline"),
+  description: text("description"),
+  callToAction: text("call_to_action").default("SHOP_NOW"),
+  imageUrl: text("image_url"),
+  imagePath: text("image_path"),
+  landingPageUrl: text("landing_page_url").default("https://betakaroten.plus"),
+  status: text("status").notNull().default("draft"),
+  aiGenerated: boolean("ai_generated").default(false),
+  generationPrompt: text("generation_prompt"),
+  generationContext: jsonb("generation_context"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_creatives_campaign_idx").on(table.campaignId),
+]);
+
+export const insertAdCreativeSchema = createInsertSchema(adCreatives).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCreative = z.infer<typeof insertAdCreativeSchema>;
+export type AdCreative = typeof adCreatives.$inferSelect;
+
+export const adCreativeVariants = pgTable("ad_creative_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  creativeId: varchar("creative_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  variantLabel: text("variant_label").notNull().default("A"),
+  utmContent: text("utm_content").notNull().unique(),
+  primaryText: text("primary_text"),
+  headline: text("headline"),
+  description: text("description"),
+  callToAction: text("call_to_action").default("SHOP_NOW"),
+  imageUrl: text("image_url"),
+  imagePath: text("image_path"),
+  trackingUrl: text("tracking_url"),
+  status: text("status").notNull().default("active"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  spend: integer("spend").default(0),
+  conversions: integer("conversions").default(0),
+  revenue: integer("revenue").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  ctr: text("ctr").default("0"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_variants_creative_idx").on(table.creativeId),
+  index("ad_variants_campaign_idx").on(table.campaignId),
+  index("ad_variants_utm_idx").on(table.utmContent),
+]);
+
+export const insertAdCreativeVariantSchema = createInsertSchema(adCreativeVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCreativeVariant = z.infer<typeof insertAdCreativeVariantSchema>;
+export type AdCreativeVariant = typeof adCreativeVariants.$inferSelect;
+
+export const adPerformanceSnapshots = pgTable("ad_performance_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  date: timestamp("date").notNull(),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  spend: integer("spend").default(0),
+  conversions: integer("conversions").default(0),
+  revenue: integer("revenue").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  ctr: text("ctr").default("0"),
+  frequency: text("frequency").default("0"),
+  cpm: integer("cpm").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_perf_variant_date_idx").on(table.variantId, table.date),
+]);
+
+export const insertAdPerformanceSnapshotSchema = createInsertSchema(adPerformanceSnapshots).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdPerformanceSnapshot = z.infer<typeof insertAdPerformanceSnapshotSchema>;
+export type AdPerformanceSnapshot = typeof adPerformanceSnapshots.$inferSelect;

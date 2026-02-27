@@ -670,11 +670,223 @@ ${originalContent.substring(0, 3000)}${originalContent.length > 3000 ? "..." : "
 
 Returner kun den reviderte seksjonen som HTML, ingen ekstra kommentarer.`;
 
-  const message = await anthropic.messages.create({
+  const reviseMsg = await anthropic.messages.create({
     model: DEFAULT_MODEL_STR,
     max_tokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  return message.content[0].type === 'text' ? message.content[0].text : '';
+  return reviseMsg.content[0].type === 'text' ? reviseMsg.content[0].text : '';
+}
+
+export interface AdCopyGenerationParams {
+  campaignObjective: string;
+  productInfo?: string;
+  targetAudience?: string;
+  copyFramework: string;
+  numVariants: number;
+  tone?: string;
+  knowledgeBaseContext?: string;
+  articleContext?: string;
+}
+
+export interface GeneratedAdVariant {
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: string;
+}
+
+export async function generateAdCopy(params: AdCopyGenerationParams): Promise<GeneratedAdVariant[]> {
+  const frameworkInstructions: Record<string, string> = {
+    PAS: "Problem-Agitate-Solution: Start med et problem målgruppen kjenner seg igjen i, forsterk smertepunktet, og presenter Royal Tan som løsningen.",
+    AIDA: "Attention-Interest-Desire-Action: Fang oppmerksomhet med en hook, bygg interesse med fordeler, skap ønske med sosial bevis/resultater, og avslutt med en klar handling.",
+    before_after: "Before/After/Bridge: Beskriv situasjonen FØR (blek, sliten hud), ETTER (naturlig glød, stråle), og BROEN (Royal Tan som gjør transformasjonen mulig).",
+    social_proof: "Social Proof: Bygg annonsen rundt kundeanmeldelser, antall fornøyde kunder, og resultater andre har oppnådd med Royal Tan.",
+    ugc: "UGC-stil: Skriv som en ekte kunde som deler sin opplevelse. Bruk hverdagsspråk, personlige detaljer, og autentisk entusiasme.",
+    benefit_focused: "Benefit-Focused: Led med den viktigste fordelen (naturlig brunfarge innenfra), støtt med tilleggsfordeler (hudpleie, kollagen, vitaminer), og avslutt med CTA.",
+  };
+
+  const frameworkGuide = frameworkInstructions[params.copyFramework] || frameworkInstructions["benefit_focused"];
+
+  const adCopyPrompt = `Du er en ekspert Facebook-annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${params.campaignObjective}
+**Produktinfo:** ${params.productInfo || "Royal Tan er et norsk premium betakarotentilskudd som gir en naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). Tablettform, 60 tabletter per flaske, 1 daglig dose."}
+**Målgruppe:** ${params.targetAudience || "Norske kvinner 25-55 år som ønsker en naturlig solbrun glød uten sol/solarium"}
+**Tone:** ${params.tone || "Casual men troverdig, premium men tilgjengelig"}
+
+**Copy-framework:** ${params.copyFramework}
+${frameworkGuide}
+
+**STRENGE TEKSTGRENSER (Facebook Ads Manager):**
+- Headline (overskrift): MAKS 40 tegn (inkl. mellomrom)
+- Primary text (primærtekst): Maks 125 tegn synlig, kan være lengre men de første 125 tegnene MÅ være fengslende
+- Description (beskrivelse): MAKS 30 tegn (inkl. mellomrom)
+- Call to action: Velg fra SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW
+
+**EFSA-COMPLIANCE (KRITISK):**
+- ALDRI bruk medisinske påstander
+- ALDRI lov resultater ("du VIL bli brun")
+- Bruk godkjente formuleringer: "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress"
+- Bruk formulering som "naturlig glød", "stråle innenfra", "hudens naturlige farge"
+
+**SPRÅK:** Norsk bokmål, naturlig og engasjerende
+
+${params.knowledgeBaseContext ? `**LÆRINGSDATA FRA TIDLIGERE ANNONSER:**\n${params.knowledgeBaseContext}\n` : ""}
+${params.articleContext ? `**ARTIKKELKONTEKST (bruk som innholdskilde):**\n${params.articleContext}\n` : ""}
+
+Generer ${params.numVariants} unike varianter. Hver variant skal ha ulik vinkling/hook.
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "primaryText": "Primærtekst for Facebook-annonsen",
+  "headline": "Overskrift maks 40 tegn",
+  "description": "Beskrivelse maks 30 tegn",
+  "callToAction": "SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW"
+}]`;
+
+  const adCopyMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: adCopyPrompt }],
+  });
+
+  const adCopyText = adCopyMessage.content[0].type === 'text' ? adCopyMessage.content[0].text : '';
+  const adCopyJson = adCopyText.match(/\[[\s\S]*\]/);
+  if (!adCopyJson) {
+    throw new Error("Kunne ikke parse genererte annonsetekster fra AI");
+  }
+  return JSON.parse(adCopyJson[0]) as GeneratedAdVariant[];
+}
+
+export interface TargetingSuggestion {
+  name: string;
+  type: string;
+  interests: string[];
+  demographics: { ageMin: number; ageMax: number; gender: string };
+  locations: string[];
+  reasoning: string;
+  estimatedReach?: string;
+  lookalikeSeed?: string;
+}
+
+export async function generateTargetingSuggestions(
+  campaignObjective: string,
+  productInfo?: string,
+  existingAudiences?: string[]
+): Promise<TargetingSuggestion[]> {
+  const targetingPrompt = `Du er en ekspert Facebook Ads-strateg for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${campaignObjective}
+**Produkt:** ${productInfo || "Royal Tan — premium betakarotentilskudd for naturlig brunfarge innenfra. Norsk marked. Pris 299,- (intro 179,-). Målgruppe: kvinner 25-55 år."}
+${existingAudiences && existingAudiences.length > 0 ? `**Eksisterende målgrupper (lag NYE, ikke kopier):**\n${existingAudiences.join("\n")}` : ""}
+
+Generer 4-6 unike målgruppeforslag for Facebook Ads Manager. Inkluder:
+1. Bred interesse-basert målgruppe
+2. Nisje-målgruppe med spesifikke interesser
+3. Lookalike-basert forslag
+4. Retargeting-forslag
+5. Sesongbasert målgruppe (om relevant)
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "name": "Kort navn på målgruppen",
+  "type": "interest|lookalike|retargeting|broad|custom",
+  "interests": ["Facebook-interesse 1", "Facebook-interesse 2"],
+  "demographics": {"ageMin": 25, "ageMax": 55, "gender": "female"},
+  "locations": ["Norway"],
+  "reasoning": "Hvorfor denne målgruppen passer",
+  "estimatedReach": "50,000 - 150,000",
+  "lookalikeSeed": "Kilde for lookalike (om relevant)"
+}]`;
+
+  const targetingMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: targetingPrompt }],
+  });
+
+  const targetingText = targetingMessage.content[0].type === 'text' ? targetingMessage.content[0].text : '';
+  const targetingJson = targetingText.match(/\[[\s\S]*\]/);
+  if (!targetingJson) {
+    throw new Error("Kunne ikke parse målgruppeforslag fra AI");
+  }
+  return JSON.parse(targetingJson[0]) as TargetingSuggestion[];
+}
+
+export interface AdVariantPerformanceData {
+  variantId: string;
+  variantLabel: string;
+  copyFramework?: string;
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: string;
+  impressions: number;
+  clicks: number;
+  spend: number;
+  conversions: number;
+  revenue: number;
+  cpa: number;
+  roas: number;
+  ctr: number;
+}
+
+export interface AdPerformanceAnalysis {
+  summary: string;
+  winners: string[];
+  losers: string[];
+  recommendations: string[];
+  nextSteps: string[];
+  patternInsights: string[];
+}
+
+export async function analyzeAdPerformance(
+  variants: AdVariantPerformanceData[]
+): Promise<AdPerformanceAnalysis> {
+  const variantSummaries = variants.map(v =>
+    `Variant ${v.variantLabel} (${v.copyFramework || "ukjent framework"}):
+    - Headline: "${v.headline}"
+    - Primary: "${v.primaryText.substring(0, 100)}..."
+    - CTA: ${v.callToAction}
+    - Impressions: ${v.impressions}, Clicks: ${v.clicks}, CTR: ${(v.ctr * 100).toFixed(2)}%
+    - Spend: ${(v.spend / 100).toFixed(0)} kr, Conversions: ${v.conversions}, Revenue: ${(v.revenue / 100).toFixed(0)} kr
+    - CPA: ${(v.cpa / 100).toFixed(0)} kr, ROAS: ${v.roas.toFixed(2)}x`
+  ).join("\n\n");
+
+  const analysisPrompt = `Du er en ekspert Facebook Ads-analytiker for Royal Tan (norsk betakarotentilskudd).
+
+Analyser følgende annonsevarianters ytelse og gi konkrete anbefalinger:
+
+${variantSummaries}
+
+**Analyser basert på:**
+1. Hvilke varianter er vinnere og tapere? (basert på CPA og ROAS primært)
+2. Finnes det mønstre i hva som fungerer? (headline-stil, copy framework, CTA-type)
+3. Hva bør vi gjøre videre? (skaler vinnere, pause tapere, lag nye varianter av vinnere)
+4. Hvilke innsikter kan vi ta med til fremtidige kampanjer?
+
+Returner kun JSON (ingen markdown):
+{
+  "summary": "Kort oppsummering av resultatene (2-3 setninger)",
+  "winners": ["Variant X — grunn", "Variant Y — grunn"],
+  "losers": ["Variant Z — grunn"],
+  "recommendations": ["Konkret anbefaling 1", "Konkret anbefaling 2"],
+  "nextSteps": ["Steg 1: ...", "Steg 2: ..."],
+  "patternInsights": ["Mønster 1: ...", "Mønster 2: ..."]
+}`;
+
+  const analysisMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    messages: [{ role: 'user', content: analysisPrompt }],
+  });
+
+  const analysisText = analysisMessage.content[0].type === 'text' ? analysisMessage.content[0].text : '';
+  const analysisJson = analysisText.match(/\{[\s\S]*\}/);
+  if (!analysisJson) {
+    throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
+  }
+  return JSON.parse(analysisJson[0]) as AdPerformanceAnalysis;
 }
