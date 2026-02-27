@@ -209,7 +209,7 @@ export function KeywordsTab() {
                   <p className="font-medium text-[#1C1C1C]">{item.topic}</p>
                   <p className="text-xs text-stone-500">{item.description}</p>
                 </div>
-                <Search size={16} className="text-stone-400" />
+                <Search size={16} className="text-stone-500" />
               </button>
             ))}
           </div>
@@ -247,13 +247,13 @@ export function KeywordsTab() {
                       </span>
                     )}
                     {kw.searchVolume && (
-                      <span className="text-xs text-stone-400">{kw.searchVolume} søk/mnd</span>
+                      <span className="text-xs text-stone-500">{kw.searchVolume} søk/mnd</span>
                     )}
                   </div>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => markAsUsedMutation.mutate(kw.id)}
-                      className="p-1.5 text-stone-400 hover:text-green-600 transition-colors"
+                      className="p-1.5 text-stone-500 hover:text-green-600 transition-colors"
                       title="Marker som brukt"
                       data-testid={`button-use-keyword-${kw.id}`}
                     >
@@ -261,7 +261,7 @@ export function KeywordsTab() {
                     </button>
                     <button
                       onClick={() => deleteKeywordMutation.mutate(kw.id)}
-                      className="p-1.5 text-stone-400 hover:text-red-600 transition-colors"
+                      className="p-1.5 text-stone-500 hover:text-red-600 transition-colors"
                       title="Slett"
                       data-testid={`button-delete-keyword-${kw.id}`}
                     >
@@ -303,7 +303,7 @@ export function KeywordsTab() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs text-stone-400">
+                  <span className="text-xs text-stone-500">
                     {new Date(kw.createdAt).toLocaleDateString("nb-NO")}
                   </span>
                 </div>

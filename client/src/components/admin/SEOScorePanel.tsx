@@ -95,7 +95,7 @@ function DetailRow({ detail }: { detail: ScoreDetail }) {
       <div className="flex items-center gap-1.5 mb-0.5">
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStatusDotColor(detail.status)}`} />
         <span className="text-xs text-stone-700 flex-1 truncate">{detail.name}</span>
-        <span className="text-[10px] text-stone-400 tabular-nums">{detail.score}/{detail.maxScore}</span>
+        <span className="text-[10px] text-stone-500 tabular-nums">{detail.score}/{detail.maxScore}</span>
       </div>
       <div className="w-full h-1 bg-stone-100 rounded-full overflow-hidden ml-3">
         <div
@@ -104,7 +104,7 @@ function DetailRow({ detail }: { detail: ScoreDetail }) {
         />
       </div>
       {detail.suggestion && detail.score < detail.maxScore && (
-        <p className="text-[10px] text-stone-400 mt-0.5 ml-3 leading-tight">{detail.suggestion}</p>
+        <p className="text-[10px] text-stone-500 mt-0.5 ml-3 leading-tight">{detail.suggestion}</p>
       )}
     </div>
   );
@@ -194,11 +194,11 @@ export function SEOScorePanel({
       </div>
 
       {!result && !loading && (
-        <p className="text-xs text-stone-400 text-center py-6">Begynn å skrive for å se score...</p>
+        <p className="text-xs text-stone-500 text-center py-6">Begynn å skrive for å se score...</p>
       )}
 
       {loading && !result && (
-        <div className="flex items-center justify-center py-6 gap-2 text-stone-400">
+        <div className="flex items-center justify-center py-6 gap-2 text-stone-500">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span className="text-xs">Beregner score...</span>
         </div>
@@ -256,7 +256,7 @@ export function SEOScorePanel({
               </div>
             </div>
             <div className="pl-5 mt-1 mb-1">
-              <div className="flex items-center gap-1 text-[10px] text-stone-400 mb-0.5">
+              <div className="flex items-center gap-1 text-[10px] text-stone-500 mb-0.5">
                 <span>20</span>
                 <div className="flex-1 h-2 bg-stone-100 rounded-full relative overflow-hidden">
                   <div className="absolute h-full bg-green-200 rounded-full" style={{ left: "16.7%", width: "16.7%" }} />
@@ -267,10 +267,10 @@ export function SEOScorePanel({
                 </div>
                 <span>80</span>
               </div>
-              <p className="text-[10px] text-stone-400">Målsone: 30-40</p>
+              <p className="text-[10px] text-stone-500">Målsone: 30-40</p>
             </div>
             {result.readabilitySuggestion && (
-              <p className="text-[10px] text-stone-400 pl-5 leading-tight">{result.readabilitySuggestion}</p>
+              <p className="text-[10px] text-stone-500 pl-5 leading-tight">{result.readabilitySuggestion}</p>
             )}
           </div>
 
@@ -314,7 +314,7 @@ export function SEOScorePanel({
                 {serpDesc || "Legg til en meta-beskrivelse..."}
               </p>
             </div>
-            <div className="flex gap-2 mt-1.5 text-[10px] text-stone-400">
+            <div className="flex gap-2 mt-1.5 text-[10px] text-stone-500">
               <span>Tittel: {serpTitle.length}/60</span>
               <span>Beskrivelse: {serpDesc.length}/160</span>
             </div>
@@ -333,13 +333,13 @@ export function SEOScorePanel({
             </Button>
           </div>
           {linksLoading && linkSuggestions.length === 0 && (
-            <div className="flex items-center justify-center py-3 text-stone-400">
+            <div className="flex items-center justify-center py-3 text-stone-500">
               <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
               <span className="text-xs">Henter forslag...</span>
             </div>
           )}
           {!linksLoading && linkSuggestions.length === 0 && (
-            <p className="text-[10px] text-stone-400 text-center py-2">Ingen forslag tilgjengelig.</p>
+            <p className="text-[10px] text-stone-500 text-center py-2">Ingen forslag tilgjengelig.</p>
           )}
           <div className="space-y-1.5" data-testid="link-suggestions-list">
             {linkSuggestions.map((s) => (
@@ -352,7 +352,7 @@ export function SEOScorePanel({
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-stone-700 font-medium truncate">{s.title}</p>
                   {s.anchorText && (
-                    <p className="text-[10px] text-stone-400 truncate">Ankertekst: {s.anchorText}</p>
+                    <p className="text-[10px] text-stone-500 truncate">Ankertekst: {s.anchorText}</p>
                   )}
                   <Badge variant="outline" className="mt-0.5 text-[9px] h-4 px-1">{s.relevance}</Badge>
                 </div>
@@ -360,7 +360,7 @@ export function SEOScorePanel({
                   {copiedLink === s.slug ? (
                     <Check className="w-3.5 h-3.5 text-green-500" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-stone-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    <Copy className="w-3.5 h-3.5 text-stone-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                   )}
                 </div>
               </div>

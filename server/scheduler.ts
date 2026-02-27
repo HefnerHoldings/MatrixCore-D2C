@@ -1,12 +1,42 @@
 import { storage } from "./storage";
 import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline } from "./anthropic";
+import type { TokenUsage } from "./anthropic";
 import { processAbandonedCarts } from "./abandoned-cart-scheduler";
 import { sendReviewEmail } from "./email";
 import type { ContentSchedule } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, lte, isNull, sql } from "drizzle-orm";
-import { contentPlanItems, contentPlans, articles, magicLinks, pipelineSettings, users } from "@shared/schema";
+import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users } from "@shared/schema";
 import crypto from "crypto";
+
+const SONNET_INPUT_PRICE_PER_MTK = 3.0;
+const SONNET_OUTPUT_PRICE_PER_MTK = 15.0;
+const USD_TO_NOK = 11.0;
+
+function estimateCostNok(usage: TokenUsage): number {
+  const inputCostUsd = (usage.inputTokens / 1_000_000) * SONNET_INPUT_PRICE_PER_MTK;
+  const outputCostUsd = (usage.outputTokens / 1_000_000) * SONNET_OUTPUT_PRICE_PER_MTK;
+  return Math.round((inputCostUsd + outputCostUsd) * USD_TO_NOK * 100);
+}
+
+async function recordContentCost(articleId: string, costType: string, usage: TokenUsage, description?: string): Promise<void> {
+  try {
+    const totalTokens = usage.inputTokens + usage.outputTokens;
+    const amountNok = estimateCostNok(usage);
+    await db.insert(contentCosts).values({
+      articleId,
+      costType,
+      amountTokens: totalTokens,
+      amountNok,
+      description: description || `${usage.inputTokens} inn / ${usage.outputTokens} ut tokens`,
+    });
+    await db.update(articles)
+      .set({ contentCostTokens: sql`COALESCE(${articles.contentCostTokens}, 0) + ${totalTokens}` })
+      .where(eq(articles.id, articleId));
+  } catch (err) {
+    console.error("[Scheduler] Failed to record content cost:", err);
+  }
+}
 
 function calculateNextRunTime(schedule: ContentSchedule): Date {
   const now = new Date();
@@ -81,6 +111,10 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
       status: schedule.publishImmediately ? 'published' : 'draft',
       publishedAt: schedule.publishImmediately ? new Date() : null,
     });
+
+    if (generatedArticle.usage) {
+      await recordContentCost(article.id, "ai_generation", generatedArticle.usage, "Automatisk artikkelgenerering (scheduler)");
+    }
 
     try {
       const cta = await generateArticleCTA(
@@ -200,6 +234,10 @@ async function processContentPlanAutoGeneration(): Promise<void> {
           publishedAt: item.publishDate,
           reviewStatus: "pending_review",
         });
+
+        if (fullArticle.usage) {
+          await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Innholdsplan auto-generering (outline + artikkel)");
+        }
 
         try {
           const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, fullArticle.content);
@@ -348,6 +386,10 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       status: schedule.publishImmediately ? 'published' : 'draft',
       publishedAt: schedule.publishImmediately ? new Date() : null,
     });
+
+    if (generatedArticle.usage) {
+      await recordContentCost(article.id, "ai_generation", generatedArticle.usage, "Manuell kjøring (Kjør nå)");
+    }
 
     try {
       const cta = await generateArticleCTA(

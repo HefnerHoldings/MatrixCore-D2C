@@ -82,7 +82,7 @@ function SourceIcon({ type }: { type: string | null }) {
     case "performance":
       return <TrendingUp size={13} className="text-green-500" />;
     default:
-      return <BookOpen size={13} className="text-stone-400" />;
+      return <BookOpen size={13} className="text-stone-500" />;
   }
 }
 
@@ -247,7 +247,7 @@ export function AiMemoryTab() {
             onClick={() => setShowHelp(!showHelp)}
             data-testid="button-help"
           >
-            <HelpCircle size={16} className="text-stone-400" />
+            <HelpCircle size={16} className="text-stone-500" />
           </Button>
           <Button
             onClick={openAddDialog}
@@ -309,9 +309,9 @@ export function AiMemoryTab() {
           </div>
         ) : !rules || rules.length === 0 ? (
           <div className="text-center py-16" data-testid="empty-state">
-            <Brain size={36} className="mx-auto text-stone-300 mb-3" />
+            <Brain size={36} className="mx-auto text-stone-500 mb-3" />
             <p className="text-sm text-stone-500">Ingen regler opprettet ennå</p>
-            <p className="text-[11px] text-stone-400 mt-1">
+            <p className="text-[11px] text-stone-500 mt-1">
               Legg til regler manuelt eller la systemet lære fra tilbakemeldinger
             </p>
           </div>
@@ -360,7 +360,7 @@ export function AiMemoryTab() {
                             data-testid={`input-inline-rule-${rule.id}`}
                           />
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-stone-400">Vekt:</span>
+                            <span className="text-[10px] text-stone-500">Vekt:</span>
                             <Input
                               type="number"
                               min={1}
@@ -453,7 +453,7 @@ export function AiMemoryTab() {
                           onClick={() => openEditDialog(rule)}
                           data-testid={`button-edit-${rule.id}`}
                         >
-                          <Pencil size={13} className="text-stone-400" />
+                          <Pencil size={13} className="text-stone-500" />
                         </Button>
                         <Button
                           variant="ghost"
@@ -470,14 +470,14 @@ export function AiMemoryTab() {
                           <Power
                             size={13}
                             className={
-                              rule.isActive ? "text-emerald-500" : "text-stone-300"
+                              rule.isActive ? "text-emerald-500" : "text-stone-500"
                             }
                           />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 w-7 p-0 text-stone-400 hover:text-red-500"
+                          className="h-7 w-7 p-0 text-stone-500 hover:text-red-500"
                           onClick={() => setDeleteConfirmId(rule.id)}
                           data-testid={`button-delete-${rule.id}`}
                         >
@@ -548,7 +548,7 @@ export function AiMemoryTab() {
                 className="mt-2"
                 data-testid="slider-weight"
               />
-              <div className="flex justify-between text-[10px] text-stone-400 mt-1">
+              <div className="flex justify-between text-[10px] text-stone-500 mt-1">
                 <span>1 (lav)</span>
                 <span>10 (høy)</span>
               </div>

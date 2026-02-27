@@ -37,6 +37,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { InfoTooltip } from "@/components/ui/info-tooltip";
 import {
   fmt,
   fmtCurrency,
@@ -142,7 +143,7 @@ function ChangeIndicator({ current, previous, invert = false }: { current: numbe
   const neutral = change === 0;
   return (
     <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
-      neutral ? "text-stone-400" : positive ? "text-emerald-600" : "text-red-500"
+      neutral ? "text-stone-500" : positive ? "text-emerald-600" : "text-red-500"
     }`} data-testid="indicator-change">
       {!neutral && (change > 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />)}
       {change > 0 ? "+" : ""}{change}%
@@ -334,7 +335,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       <div className="flex items-center justify-between pb-6" data-testid="panel-period-selector">
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Oversikt</h2>
-          <p className="text-xs text-stone-400 mt-0.5">{periodLabel}</p>
+          <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
         </div>
         <div className="flex items-center gap-2">
           <DropdownMenu>
@@ -408,14 +409,17 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-kpi-cards">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-revenue">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
-              <DollarSign size={15} className="text-[#D4AF37]" />
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
+                <DollarSign size={15} className="text-[#D4AF37]" />
+              </div>
+              <InfoTooltip text="Total omsetning fra fullførte ordrer i valgt periode, inkludert alle betalingsmetoder." />
             </div>
             <Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />
           </div>
           <div className="flex items-center gap-2">
             <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-revenue">
-              {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-400">kr</span>
+              {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-500">kr</span>
             </p>
             {comparison && <ChangeIndicator current={comparison.current.revenue} previous={comparison.previous.revenue} />}
           </div>
@@ -426,8 +430,11 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white p-5" data-testid="card-kpi-visitors">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
-              <Users size={15} className="text-stone-500" />
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
+                <Users size={15} className="text-stone-500" />
+              </div>
+              <InfoTooltip text="Unike besøkende basert på visitor-ID. Én person som besøker flere ganger telles kun én gang." />
             </div>
             <Sparkline data={sessionTrend} color="#78716c" height={28} width={64} />
           </div>
@@ -447,14 +454,17 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="bg-white p-5" data-testid="card-kpi-conversions">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-emerald-50 flex items-center justify-center">
-              <TrendingUp size={15} className="text-emerald-600" />
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-emerald-50 flex items-center justify-center">
+                <TrendingUp size={15} className="text-emerald-600" />
+              </div>
+              <InfoTooltip text="Andel besøkende som fullfører et kjøp. Beregnes som (konverteringer / unike besøkende) × 100." />
             </div>
             <Sparkline data={convTrend} color="#16a34a" height={28} width={64} />
           </div>
           <div className="flex items-center gap-2">
             <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-conversions">
-              {overview?.conversionRate || 0}<span className="text-sm font-medium text-stone-400">%</span>
+              {overview?.conversionRate || 0}<span className="text-sm font-medium text-stone-500">%</span>
             </p>
             {comparison && <ChangeIndicator current={comparison.current.conversionRate} previous={comparison.previous.conversionRate} />}
           </div>
@@ -468,8 +478,11 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white p-5" data-testid="card-kpi-content">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-blue-50 flex items-center justify-center">
-              <FileText size={15} className="text-blue-600" />
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-blue-50 flex items-center justify-center">
+                <FileText size={15} className="text-blue-600" />
+              </div>
+              <InfoTooltip text="Totalt antall artikler i systemet, inkludert publiserte, utkast og planlagte." />
             </div>
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 bg-emerald-500 animate-pulse" />
@@ -486,16 +499,19 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="bg-white p-5" data-testid="card-kpi-adblocker">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-red-50 flex items-center justify-center">
-              {(vpnStats?.vpnSuspected || 0) > 0 ? (
-                <ShieldAlert size={15} className="text-red-500" />
-              ) : (
-                <Shield size={15} className="text-red-500" />
-              )}
+            <div className="flex items-center gap-1.5">
+              <div className="w-8 h-8 bg-red-50 flex items-center justify-center">
+                {(vpnStats?.vpnSuspected || 0) > 0 ? (
+                  <ShieldAlert size={15} className="text-red-500" />
+                ) : (
+                  <Shield size={15} className="text-red-500" />
+                )}
+              </div>
+              <InfoTooltip text="Andel besøkende som bruker adblocker. Høy andel kan påvirke sporingsdata og annonseattribusjon." />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-adblocker">
-            {adBlockerStats?.percentage || 0}<span className="text-sm font-medium text-stone-400">%</span>
+            {adBlockerStats?.percentage || 0}<span className="text-sm font-medium text-stone-500">%</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">
             {adBlockerStats?.blocked || 0} med adblocker
@@ -505,7 +521,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
               <Wifi size={10} /> {vpnStats?.vpnSuspected} VPN-mistenkt
             </p>
           ) : (
-            <p className="text-[11px] text-stone-400 mt-1" data-testid="text-kpi-vpn">
+            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-kpi-vpn">
               0 VPN-mistenkt
             </p>
           )}
@@ -517,14 +533,14 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         <div className="flex items-center justify-between mb-5">
           <div>
             <h3 className="text-sm font-semibold text-stone-900">Trafikkilder</h3>
-            <p className="text-[11px] text-stone-400 mt-0.5">Kilde &rarr; sesjoner &rarr; konverteringer &rarr; omsetning</p>
+            <p className="text-[11px] text-stone-500 mt-0.5">Kilde &rarr; sesjoner &rarr; konverteringer &rarr; omsetning</p>
           </div>
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setConvSettingsOpen(true)}
-              className="h-7 w-7 p-0 text-stone-400 hover:text-stone-600"
+              className="h-7 w-7 p-0 text-stone-500 hover:text-stone-600"
               data-testid="button-conv-settings"
             >
               <Settings2 size={14} />
@@ -571,7 +587,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-sm font-semibold text-stone-900">Kjøpsbaner & kundejourney</h3>
           {onNavigate && (
-            <button onClick={() => nav("orders")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders">
+            <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders">
               Se ordre <ExternalLink size={10} />
             </button>
           )}
@@ -586,7 +602,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-sm font-semibold text-stone-900">Sideytelse</h3>
           {onNavigate && (
-            <button onClick={() => nav("pages")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-pages">
+            <button onClick={() => nav("pages")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-pages">
               Administrer <ExternalLink size={10} />
             </button>
           )}
@@ -602,7 +618,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-stone-900">Siste innhold</h3>
             {onNavigate && (
-              <button onClick={() => nav("articles")} className="text-[11px] text-stone-400 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-articles">
+              <button onClick={() => nav("articles")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-articles">
                 Alle artikler <ExternalLink size={10} />
               </button>
             )}
@@ -613,7 +629,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 <div key={article.id} className={`flex items-center justify-between py-3.5 ${idx < Math.min(articles.length, 5) - 1 ? "border-b border-stone-100" : ""}`}>
                   <div className="min-w-0 flex-1 mr-4">
                     <p className="text-[13px] text-stone-800 truncate font-medium">{article.title}</p>
-                    <p className="text-[11px] text-stone-400 mt-0.5">
+                    <p className="text-[11px] text-stone-500 mt-0.5">
                       {article.publishedAt
                         ? new Date(article.publishedAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" })
                         : "Ikke publisert"
@@ -621,7 +637,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                     </p>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="text-xs text-stone-400 tabular-nums">{fmt(article.views)}</span>
+                    <span className="text-xs text-stone-500 tabular-nums">{fmt(article.views)}</span>
                     <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 border ${
                       article.status === "published"
                         ? "bg-emerald-50 text-emerald-600 border-emerald-100"
@@ -665,9 +681,9 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-[13px] font-medium text-stone-700">{action.label}</p>
-                    <p className="text-[11px] text-stone-400">{action.desc}</p>
+                    <p className="text-[11px] text-stone-500">{action.desc}</p>
                   </div>
-                  <ArrowUpRight size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors flex-shrink-0" />
+                  <ArrowUpRight size={12} className="text-stone-500 group-hover:text-stone-500 transition-colors flex-shrink-0" />
                 </button>
               );
             })}
@@ -690,7 +706,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
               size="sm"
               onClick={() => generateRecsMutation.mutate()}
               disabled={generateRecsMutation.isPending}
-              className="text-xs text-stone-400 hover:text-stone-700 h-7"
+              className="text-xs text-stone-500 hover:text-stone-700 h-7"
               data-testid="button-generate-recommendations"
             >
               <RefreshCw size={11} className={`mr-1 ${generateRecsMutation.isPending ? "animate-spin" : ""}`} />
@@ -705,11 +721,11 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 }`} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] text-stone-700 font-medium">{rec.title}</p>
-                  <p className="text-[11px] text-stone-400 mt-0.5 line-clamp-2">{rec.description}</p>
+                  <p className="text-[11px] text-stone-500 mt-0.5 line-clamp-2">{rec.description}</p>
                 </div>
                 <button
                   onClick={() => dismissRecMutation.mutate(rec.id)}
-                  className="text-stone-300 hover:text-stone-600 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity p-1"
+                  className="text-stone-500 hover:text-stone-600 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity p-1"
                   data-testid={`button-dismiss-rec-${rec.id}`}
                 >
                   <X size={12} />
@@ -729,7 +745,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
               </div>
               <div>
                 <p className="text-sm font-medium text-stone-700">AI-anbefalinger</p>
-                <p className="text-[11px] text-stone-400">Få intelligente forslag for å forbedre ytelsen</p>
+                <p className="text-[11px] text-stone-500">Få intelligente forslag for å forbedre ytelsen</p>
               </div>
             </div>
             <Button
@@ -766,7 +782,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-6 w-6 p-0 text-stone-400 hover:text-red-500"
+                  className="h-6 w-6 p-0 text-stone-500 hover:text-red-500"
                   onClick={() => {
                     const updated = convSteps.filter((_, i) => i !== idx);
                     updateConvSettings.mutate(updated);

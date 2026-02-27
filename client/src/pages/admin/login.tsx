@@ -73,7 +73,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                 Brukernavn
               </label>
               <div className="relative">
-                <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
                 <Input
                   type="text"
                   value={username}
@@ -91,7 +91,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
                 Passord
               </label>
               <div className="relative">
-                <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
                 <Input
                   type="password"
                   value={password}

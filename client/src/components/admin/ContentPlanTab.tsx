@@ -142,7 +142,7 @@ export function ContentPlanTab() {
           onClick={() => setSubTab("keywords")}
           className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
             subTab === "keywords"
-              ? "bg-[#D4AF37] text-white"
+              ? "bg-[#D4AF37] text-[#1C1C1C]"
               : "bg-stone-100 text-stone-700 hover:bg-stone-200"
           }`}
           data-testid="button-subtab-keywords"
@@ -153,7 +153,7 @@ export function ContentPlanTab() {
           onClick={() => setSubTab("plans")}
           className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
             subTab === "plans"
-              ? "bg-[#D4AF37] text-white"
+              ? "bg-[#D4AF37] text-[#1C1C1C]"
               : "bg-stone-100 text-stone-700 hover:bg-stone-200"
           }`}
           data-testid="button-subtab-plans"
@@ -256,7 +256,7 @@ function KeywordsSubTab() {
         <div className="relative">
           <button
             onClick={() => setShowGenerate(!showGenerate)}
-            className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
             data-testid="button-generate-keywords"
           >
             <Sparkles size={16} />
@@ -294,7 +294,7 @@ function KeywordsSubTab() {
                 <button
                   onClick={() => generateMutation.mutate()}
                   disabled={generateMutation.isPending}
-                  className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
+                  className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
                   data-testid="button-confirm-generate"
                 >
                   {generateMutation.isPending ? (
@@ -319,7 +319,7 @@ function KeywordsSubTab() {
 
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
           <input
             type="text"
             placeholder="Søk i søkeord..."
@@ -365,10 +365,10 @@ function KeywordsSubTab() {
       </div>
 
       {isLoading ? (
-        <div className="text-center py-12 text-stone-400">Laster søkeord...</div>
+        <div className="text-center py-12 text-stone-500">Laster søkeord...</div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-12">
-          <Search size={32} className="mx-auto text-stone-300 mb-3" />
+          <Search size={32} className="mx-auto text-stone-500 mb-3" />
           <p className="text-sm text-stone-500">Ingen søkeord funnet</p>
         </div>
       ) : (
@@ -412,7 +412,7 @@ function KeywordsSubTab() {
                           </button>
                           <button
                             onClick={() => setEditingId(null)}
-                            className="text-stone-400 hover:text-stone-600"
+                            className="text-stone-500 hover:text-stone-600"
                             data-testid={`button-cancel-edit-${kw.id}`}
                           >
                             <X size={16} />
@@ -600,7 +600,7 @@ function PlansSubTab() {
           <div className="relative">
             <button
               onClick={() => setShowGeneratePlan(!showGeneratePlan)}
-              className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+              className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
               data-testid="button-generate-plan"
             >
               <Plus size={16} />
@@ -635,7 +635,7 @@ function PlansSubTab() {
                   <button
                     onClick={() => generatePlanMutation.mutate()}
                     disabled={generatePlanMutation.isPending}
-                    className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
+                    className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
                     data-testid="button-confirm-generate-plan"
                   >
                     {generatePlanMutation.isPending ? (
@@ -659,12 +659,12 @@ function PlansSubTab() {
         </div>
 
         {isLoading ? (
-          <div className="text-center py-12 text-stone-400">Laster planer...</div>
+          <div className="text-center py-12 text-stone-500">Laster planer...</div>
         ) : plans.length === 0 ? (
           <div className="text-center py-12">
-            <Calendar size={32} className="mx-auto text-stone-300 mb-3" />
+            <Calendar size={32} className="mx-auto text-stone-500 mb-3" />
             <p className="text-sm text-stone-500">Ingen publiseringsplaner opprettet</p>
-            <p className="text-xs text-stone-400 mt-1">Generer en ny plan for å komme i gang</p>
+            <p className="text-xs text-stone-500 mt-1">Generer en ny plan for å komme i gang</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -695,7 +695,7 @@ function PlansSubTab() {
                       <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getPlanStatusBadge(plan.status)}`}>
                         {plan.status === "approved" ? "Godkjent" : plan.status === "active" ? "Aktiv" : plan.status === "completed" ? "Fullført" : plan.status}
                       </span>
-                      {isExpanded ? <ChevronUp size={16} className="text-stone-400" /> : <ChevronDown size={16} className="text-stone-400" />}
+                      {isExpanded ? <ChevronUp size={16} className="text-stone-500" /> : <ChevronDown size={16} className="text-stone-500" />}
                     </div>
                   </button>
 
@@ -746,7 +746,7 @@ function PlansSubTab() {
                                     <td className="py-3 px-3 text-stone-700">
                                       <div>{formatDateShort(item.publishDate)}</div>
                                       {item.dayOfWeek && (
-                                        <div className="text-xs text-stone-400">{dayNames[item.dayOfWeek] || item.dayOfWeek}</div>
+                                        <div className="text-xs text-stone-500">{dayNames[item.dayOfWeek] || item.dayOfWeek}</div>
                                       )}
                                     </td>
                                     <td className="py-3 px-3 font-medium text-stone-800">
@@ -803,7 +803,7 @@ function PlansSubTab() {
                           </table>
                         </div>
                       ) : (
-                        <div className="text-center py-8 text-stone-400">
+                        <div className="text-center py-8 text-stone-500">
                           <RefreshCw size={16} className="animate-spin mx-auto mb-2" />
                           Laster plandetaljer...
                         </div>
@@ -824,7 +824,7 @@ function PlansSubTab() {
               <h3 className="text-lg font-serif text-[#1C1C1C]">Rediger element</h3>
               <button
                 onClick={() => setEditingItem(null)}
-                className="text-stone-400 hover:text-stone-600"
+                className="text-stone-500 hover:text-stone-600"
                 data-testid="button-close-edit-dialog"
               >
                 <X size={20} />
@@ -890,7 +890,7 @@ function PlansSubTab() {
                   })
                 }
                 disabled={updateItemMutation.isPending}
-                className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+                className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
                 data-testid="button-save-edit-item"
               >
                 {updateItemMutation.isPending && <RefreshCw size={14} className="animate-spin" />}

@@ -146,7 +146,7 @@ export function AIGenerateTab() {
                     <div className="space-y-3">
                       {unusedKw.length > 0 && (
                         <div>
-                          <span className="text-xs text-stone-400 uppercase tracking-wide mb-1.5 block">Lagret</span>
+                          <span className="text-xs text-stone-500 uppercase tracking-wide mb-1.5 block">Lagret</span>
                           <div className="flex flex-wrap gap-1.5">
                             {unusedKw.map(kw => (
                               <button
@@ -167,7 +167,7 @@ export function AIGenerateTab() {
                       )}
                       {usedKw.length > 0 && (
                         <div>
-                          <span className="text-xs text-stone-400 uppercase tracking-wide mb-1.5 block">Brukt</span>
+                          <span className="text-xs text-stone-500 uppercase tracking-wide mb-1.5 block">Brukt</span>
                           <div className="flex flex-wrap gap-1.5">
                             {usedKw.map(kw => (
                               <button
@@ -176,7 +176,7 @@ export function AIGenerateTab() {
                                 className={`px-2.5 py-1 text-xs rounded-full border transition-all cursor-pointer ${
                                   keyword === kw.keyword
                                     ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#1C1C1C] font-medium"
-                                    : "bg-stone-100 border-stone-200 text-stone-400 hover:bg-stone-200 hover:text-stone-600"
+                                    : "bg-stone-100 border-stone-200 text-stone-500 hover:bg-stone-200 hover:text-stone-600"
                                 }`}
                                 data-testid={`chip-keyword-used-${kw.id}`}
                               >

@@ -15,6 +15,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { InfoTooltip } from "@/components/ui/info-tooltip";
 import {
   Select,
   SelectContent,
@@ -25,8 +26,8 @@ import {
 
 const dayNames = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
-function SectionCard({ title, subtitle, icon: Icon, children }: {
-  title: string; subtitle: string; icon: any; children: React.ReactNode;
+function SectionCard({ title, subtitle, icon: Icon, tooltip, children }: {
+  title: string; subtitle: string; icon: any; tooltip?: string; children: React.ReactNode;
 }) {
   return (
     <motion.div
@@ -39,8 +40,11 @@ function SectionCard({ title, subtitle, icon: Icon, children }: {
           <Icon size={14} className="text-stone-500" />
         </div>
         <div>
-          <h3 className="text-sm font-semibold text-stone-900">{title}</h3>
-          <p className="text-[11px] text-stone-400">{subtitle}</p>
+          <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
+            {title}
+            {tooltip && <InfoTooltip text={tooltip} size={12} />}
+          </h3>
+          <p className="text-[11px] text-stone-500">{subtitle}</p>
         </div>
       </div>
       {children}
@@ -76,7 +80,7 @@ function MiniTable({ headers, rows }: { headers: string[]; rows: (string | numbe
 }
 
 function EmptySection({ text }: { text: string }) {
-  return <p className="text-sm text-stone-400 text-center py-6">{text}</p>;
+  return <p className="text-sm text-stone-500 text-center py-6">{text}</p>;
 }
 
 function ErrorSection() {
@@ -151,7 +155,7 @@ export function AdvancedAnalyticsTab() {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <SectionCard title="Kohorte-analyse" subtitle="Ukentlige kohorter etter kilde" icon={BarChart3}>
+        <SectionCard title="Kohorte-analyse" subtitle="Ukentlige kohorter etter kilde" icon={BarChart3} tooltip="Grupperer besøkende etter uke og kilde for å vise konverteringsrate over tid.">
           {cohortsLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : cohortsError ? (
@@ -168,7 +172,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Geografisk fordeling" subtitle="Besøkende og ordre per region" icon={Globe}>
+        <SectionCard title="Geografisk fordeling" subtitle="Besøkende og ordre per region" icon={Globe} tooltip="Viser hvor besøkende og kunder befinner seg geografisk.">
           {geoLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : geoError ? (
@@ -198,7 +202,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Multi-touch attribusjon" subtitle="Første og siste berøringspunkt" icon={GitBranch}>
+        <SectionCard title="Multi-touch attribusjon" subtitle="Første og siste berøringspunkt" icon={GitBranch} tooltip="Sammenligner første og siste trafikkilde før kjøp for å forstå kundereisen.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : attrError ? (
@@ -233,7 +237,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Tid til kjøp" subtitle="Tid fra første besøk til ordre" icon={Clock}>
+        <SectionCard title="Tid til kjøp" subtitle="Tid fra første besøk til ordre" icon={Clock} tooltip="Hvor lang tid det tar fra første besøk til kunden gjennomfører et kjøp.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : attrError ? (
@@ -256,7 +260,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Returrate per kanal" subtitle="Besøkende som kommer tilbake" icon={Repeat}>
+        <SectionCard title="Returrate per kanal" subtitle="Besøkende som kommer tilbake" icon={Repeat} tooltip="Andel besøkende fra hver kilde som returnerer til nettstedet.">
           {attrLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : attrError ? (
@@ -273,7 +277,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Atferdsanalyse" subtitle="Tid på side, scroll og CTA-klikk" icon={TrendingUp}>
+        <SectionCard title="Atferdsanalyse" subtitle="Tid på side, scroll og CTA-klikk" icon={TrendingUp} tooltip="Analyse av brukeratferd: tid på side, CTA-klikk, og forskjeller mellom kjøpere og ikke-kjøpere.">
           {behaviorLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : behaviorError ? (
@@ -312,7 +316,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Retensjon og gjenkjøp" subtitle="Kundelojalitet og gjenkjøpsmønstre" icon={Users}>
+        <SectionCard title="Retensjon og gjenkjøp" subtitle="Kundelojalitet og gjenkjøpsmønstre" icon={Users} tooltip="Viser gjenkjøpsrate, snitt dager mellom ordrer og månedlig retensjon.">
           {retentionLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : retentionError ? (
@@ -362,7 +366,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Sesongmønstre" subtitle="Når kundene handler" icon={CalendarDays}>
+        <SectionCard title="Sesongmønstre" subtitle="Når kundene handler" icon={CalendarDays} tooltip="Viser hvilke ukedager som har flest ordrer for å optimalisere kampanjetiming.">
           {retentionLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : retentionError ? (
@@ -389,14 +393,14 @@ export function AdvancedAnalyticsTab() {
                   );
                 })}
               </div>
-              <p className="text-[10px] text-stone-400 text-center">Ordre per ukedag</p>
+              <p className="text-[10px] text-stone-500 text-center">Ordre per ukedag</p>
             </div>
           ) : (
             <EmptySection text="Ingen sesongdata ennå" />
           )}
         </SectionCard>
 
-        <SectionCard title="RFM-segmentering" subtitle="Kundesegmenter basert på RFM-analyse" icon={Brain}>
+        <SectionCard title="RFM-segmentering" subtitle="Kundesegmenter basert på RFM-analyse" icon={Brain} tooltip="Recency, Frequency, Monetary – segmenterer kunder etter kjøpshistorikk og verdi.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : intelError ? (
@@ -430,7 +434,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Prediktiv LTV" subtitle="Forventet kundeverdi basert på atferd" icon={TrendingUp}>
+        <SectionCard title="Prediktiv LTV" subtitle="Forventet kundeverdi basert på atferd" icon={TrendingUp} tooltip="Estimert kundelivstidsverdi basert på antall sider besøkt og kjøpsatferd.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : intelError ? (
@@ -447,7 +451,7 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Lookalike-profiler" subtitle="Fellesnevnere blant kjøpere" icon={Users}>
+        <SectionCard title="Lookalike-profiler" subtitle="Fellesnevnere blant kjøpere" icon={Users} tooltip="Identifiserer fellestrekk blant kjøpere for bedre målretting av annonser.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />
           ) : intelError ? (

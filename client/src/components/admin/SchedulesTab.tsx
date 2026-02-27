@@ -207,13 +207,13 @@ export function SchedulesTab() {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="schedule-run-stats">
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <BarChart3 size={10} /> Totalt kjørt
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{runStats.total}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <CheckCircle size={10} /> Suksessrate
           </div>
           <p className={`text-xl font-bold mt-0.5 ${runStats.successRate >= 80 ? "text-green-600" : runStats.successRate >= 50 ? "text-amber-600" : "text-red-600"}`}>
@@ -221,13 +221,13 @@ export function SchedulesTab() {
           </p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <XCircle size={10} /> Feilede
           </div>
           <p className={`text-xl font-bold mt-0.5 ${runStats.failed > 0 ? "text-red-600" : "text-stone-900"}`}>{runStats.failed}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <RefreshCw size={10} /> Aktive nå
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{runStats.running}</p>
@@ -258,7 +258,7 @@ export function SchedulesTab() {
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-stone-600 mb-1.5">Søkeord (kommaseparert)</label>
               <Textarea value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="betakaroten fordeler, hudpleie sol, naturlig brunfarge" rows={2} className="rounded-none border-stone-200" data-testid="input-schedule-keywords" />
-              <p className="text-[11px] text-stone-400 mt-1">Systemet velger tilfeldig fra disse søkeordene for hver artikkel</p>
+              <p className="text-[11px] text-stone-500 mt-1">Systemet velger tilfeldig fra disse søkeordene for hver artikkel</p>
             </div>
             <div>
               <label className="block text-sm font-medium text-stone-600 mb-1.5">Målgruppe</label>
@@ -306,12 +306,12 @@ export function SchedulesTab() {
       )}
 
       {isLoading ? (
-        <div className="text-center py-16 text-stone-400">Laster planer...</div>
+        <div className="text-center py-16 text-stone-500">Laster planer...</div>
       ) : schedules.length === 0 ? (
         <div className="text-center py-16 border border-stone-200 bg-white">
-          <Calendar size={40} className="mx-auto text-stone-300 mb-3" />
+          <Calendar size={40} className="mx-auto text-stone-500 mb-3" />
           <h3 className="font-medium text-stone-700 mb-1">Ingen planer opprettet</h3>
-          <p className="text-sm text-stone-400">Opprett en plan for å automatisere innholdsproduksjon</p>
+          <p className="text-sm text-stone-500">Opprett en plan for å automatisere innholdsproduksjon</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -345,9 +345,9 @@ export function SchedulesTab() {
                     </div>
                     <div className="flex items-center gap-4 text-sm text-stone-500">
                       <span>{freqLabels[schedule.frequency] || schedule.frequency}</span>
-                      <span className="text-stone-300">•</span>
+                      <span className="text-stone-500">•</span>
                       <span>{lengthLabels[schedule.articleLength || "medium"]} artikkel</span>
-                      <span className="text-stone-300">•</span>
+                      <span className="text-stone-500">•</span>
                       <span>{completedRuns.length} generert</span>
                     </div>
                     {schedule.keywords && (
@@ -356,11 +356,11 @@ export function SchedulesTab() {
                           <span key={i} className="text-[10px] bg-stone-100 text-stone-600 px-1.5 py-0.5">{kw.trim()}</span>
                         ))}
                         {schedule.keywords.split(",").length > 5 && (
-                          <span className="text-[10px] text-stone-400">+{schedule.keywords.split(",").length - 5} til</span>
+                          <span className="text-[10px] text-stone-500">+{schedule.keywords.split(",").length - 5} til</span>
                         )}
                       </div>
                     )}
-                    <div className="flex items-center gap-4 mt-2 text-xs text-stone-400">
+                    <div className="flex items-center gap-4 mt-2 text-xs text-stone-500">
                       <span className="flex items-center gap-1">
                         <Clock size={10} />
                         Neste: {schedule.nextRunAt ? formatDateTime(schedule.nextRunAt) : "—"}
@@ -407,16 +407,16 @@ export function SchedulesTab() {
                 {isExpanded && (
                   <div className="border-t border-stone-200 px-4 pb-4">
                     <div className="py-3">
-                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Kjørehistorikk</p>
+                      <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Kjørehistorikk</p>
                       {scheduleRuns.length === 0 ? (
-                        <p className="text-sm text-stone-400 italic">Ingen kjøringer ennå</p>
+                        <p className="text-sm text-stone-500 italic">Ingen kjøringer ennå</p>
                       ) : (
                         <div className="space-y-1.5">
                           {scheduleRuns.slice(0, 15).map(run => (
                             <RunItem key={run.id} run={run} />
                           ))}
                           {scheduleRuns.length > 15 && (
-                            <p className="text-xs text-stone-400 pt-1">+ {scheduleRuns.length - 15} eldre kjøringer</p>
+                            <p className="text-xs text-stone-500 pt-1">+ {scheduleRuns.length - 15} eldre kjøringer</p>
                           )}
                         </div>
                       )}
@@ -432,7 +432,7 @@ export function SchedulesTab() {
       {runs.length > 0 && (
         <div className="mt-8 border border-stone-200 bg-white p-5">
           <h3 className="text-sm font-medium text-stone-700 mb-4 flex items-center gap-2">
-            <Clock size={15} className="text-stone-400" />
+            <Clock size={15} className="text-stone-500" />
             Siste kjøringer (alle planer)
           </h3>
           <div className="space-y-1.5">
@@ -466,7 +466,7 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-medium text-stone-800">{run.keyword || "Ukjent søkeord"}</span>
-          {scheduleName && <span className="text-[10px] text-stone-400 bg-stone-100 px-1.5 py-0.5">{scheduleName}</span>}
+          {scheduleName && <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{scheduleName}</span>}
           {run.status === "completed" && run.articleId && (
             <span className="text-[10px] text-green-600 bg-green-50 px-1.5 py-0.5 flex items-center gap-0.5">
               <FileText size={9} /> Artikkel opprettet
@@ -482,7 +482,7 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
             </button>
           )}
         </div>
-        <p className="text-[11px] text-stone-400 mt-0.5">{formatDateTime(run.startedAt)}</p>
+        <p className="text-[11px] text-stone-500 mt-0.5">{formatDateTime(run.startedAt)}</p>
         {showError && run.errorMessage && (
           <div className="mt-2 p-2.5 bg-red-50 border border-red-200 text-xs text-red-700 font-mono whitespace-pre-wrap break-all" data-testid={`error-detail-${run.id}`}>
             {run.errorMessage}

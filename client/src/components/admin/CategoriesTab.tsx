@@ -315,7 +315,7 @@ export function CategoriesTab() {
                       className={`flex items-center justify-between p-3 bg-stone-50 rounded-lg ${depth > 0 ? 'ml-6 border-l-2 border-[#D4AF37]/30' : ''}`}
                     >
                       <div className="flex items-center gap-2">
-                        {depth > 0 && <ChevronRight size={14} className="text-stone-400" />}
+                        {depth > 0 && <ChevronRight size={14} className="text-stone-500" />}
                         <div>
                           <p className="font-medium text-[#1C1C1C] flex items-center gap-2">
                             {category.name}

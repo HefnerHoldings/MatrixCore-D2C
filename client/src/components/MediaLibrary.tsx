@@ -226,7 +226,7 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
     <div className="space-y-4">
       <div className="flex items-center gap-4">
         <div className="flex-1 relative">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -288,7 +288,7 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
         </div>
       ) : assets.length === 0 ? (
         <div className="text-center py-12 text-stone-500">
-          <ImageIcon size={48} className="mx-auto mb-4 text-stone-300" />
+          <ImageIcon size={48} className="mx-auto mb-4 text-stone-500" />
           <p>Ingen mediefiler ennå</p>
           <p className="text-sm">Last opp bilder eller videoer for å komme i gang</p>
         </div>
@@ -512,7 +512,7 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
                   Se hvor denne mediefilen er brukt i innholdet.
                 </div>
                 {usageData.length === 0 ? (
-                  <div className="text-center py-8 text-stone-400">
+                  <div className="text-center py-8 text-stone-500">
                     <Link2 size={32} className="mx-auto mb-2" />
                     <p>Ikke brukt noe sted ennå</p>
                   </div>

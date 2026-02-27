@@ -303,13 +303,26 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
       throw new Error("WooCommerce product ID not configured. Set WOOCOMMERCE_PRODUCT_ID environment variable.");
     }
 
+    const attributionParts: string[] = [];
+    if (orderData.utmSource) attributionParts.push(`Kilde: ${orderData.utmSource}`);
+    if (orderData.utmMedium) attributionParts.push(`Medium: ${orderData.utmMedium}`);
+    if (orderData.utmCampaign) attributionParts.push(`Kampanje: ${orderData.utmCampaign}`);
+    if (orderData.referrer) attributionParts.push(`Referrer: ${orderData.referrer}`);
+    if (orderData.landingPage) attributionParts.push(`Landingsside: ${orderData.landingPage}`);
+
+    const customerNote = attributionParts.length > 0
+      ? `Bestilling via betakaroten.plus | ${attributionParts.join(' | ')}`
+      : 'Bestilling via betakaroten.plus';
+
     const order = await wooFetch("/orders", {
       method: "POST",
       body: JSON.stringify({
         status: "processing",
+        created_via: "betakaroten.plus",
         payment_method: "invoice",
         payment_method_title: "Faktura",
         set_paid: false,
+        customer_note: customerNote,
         billing: {
           first_name: orderData.firstName,
           last_name: orderData.lastName,
@@ -331,6 +344,7 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
         line_items: [
           {
             product_id: SUBSCRIPTION_PRODUCT_ID,
+            name: "Royal Tan Betakaroten+",
             quantity: 1,
           },
         ],

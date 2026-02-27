@@ -924,25 +924,25 @@ export function registerAnalyticsRoutes(app: Express) {
 
       const scrollDepth = await db
         .select({
-          page: sql<string>`COALESCE(t.page_url, '/')`,
-          avgScrollDepth: sql<number>`AVG(CASE WHEN t.event_type = 'scroll_depth' THEN CAST(t.metadata->>'depth' AS NUMERIC) END)`,
+          page: sql<string>`COALESCE(t.page, '/')`,
+          avgScrollDepth: sql<number>`COALESCE(AVG(t.scroll_depth_max), 0)`,
           totalEvents: count(),
         })
         .from(sql`touchpoints t`)
-        .where(sql`t.created_at >= ${startDate} AND t.event_type = 'scroll_depth'`)
-        .groupBy(sql`t.page_url`)
-        .orderBy(desc(sql`AVG(CASE WHEN t.event_type = 'scroll_depth' THEN CAST(t.metadata->>'depth' AS NUMERIC) END)`));
+        .where(sql`t.created_at >= ${startDate} AND t.scroll_depth_max IS NOT NULL`)
+        .groupBy(sql`t.page`)
+        .orderBy(desc(sql`AVG(t.scroll_depth_max)`));
 
       const ctaClicks = await db
         .select({
-          ctaId: sql<string>`COALESCE(t.metadata->>'ctaId', t.metadata->>'component', 'ukjent')`,
-          page: sql<string>`COALESCE(t.page_url, '/')`,
-          clicks: count(),
+          ctaId: sql<string>`'cta'`,
+          page: sql<string>`COALESCE(t.page, '/')`,
+          clicks: sql<number>`COALESCE(SUM(t.cta_click_count), 0)`,
         })
         .from(sql`touchpoints t`)
-        .where(sql`t.created_at >= ${startDate} AND t.event_type = 'cta_click'`)
-        .groupBy(sql`t.metadata->>'ctaId', t.metadata->>'component', t.page_url`)
-        .orderBy(desc(count()));
+        .where(sql`t.created_at >= ${startDate} AND t.cta_click_count > 0`)
+        .groupBy(sql`t.page`)
+        .orderBy(desc(sql`SUM(t.cta_click_count)`));
 
       res.json({
         timeOnPage: timeOnPage.slice(0, 20).map(t => ({

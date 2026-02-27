@@ -99,38 +99,42 @@ export function registerIntelligenceRoutes(app: Express) {
       if (!order) return res.status(404).json({ error: "Ordre ikke funnet" });
 
       if (action === 'approve') {
-        await storage.updateOrderStatus(order.id, 'woo_created');
-        if (order.phone) {
-          const orderWithUtm = {
-            firstName: order.firstName,
-            lastName: order.lastName,
-            address: order.address || '',
-            zipCode: order.zipCode || '',
-            city: order.city || '',
+        if (!order.phone) {
+          return res.status(400).json({ error: "Ordre mangler telefonnummer, kan ikke godkjennes" });
+        }
+        const orderWithUtm = {
+          firstName: order.firstName,
+          lastName: order.lastName,
+          address: order.address || '',
+          zipCode: order.zipCode || '',
+          city: order.city || '',
+          email: order.email,
+          phone: order.phone,
+        };
+        const wooResult = await createSubscriptionOrder(orderWithUtm);
+        if (wooResult.success && wooResult.orderId) {
+          await storage.updateOrderStatus(order.id, 'woo_created');
+          await storage.updateOrderWooStatus(order.id, 'processing');
+          const baseUrl = `https://${req.headers.host}`;
+          await createPendingConversionFn({
+            orderId: order.id,
+            wooOrderId: wooResult.orderId.toString(),
+            eventSourceUrl: `${baseUrl}/bestill`,
             email: order.email,
             phone: order.phone,
-          };
-          const wooResult = await createSubscriptionOrder(orderWithUtm);
-          if (wooResult.success && wooResult.orderId) {
-            await storage.updateOrderWooStatus(order.id, 'processing');
-            const baseUrl = `https://${req.headers.host}`;
-            await createPendingConversionFn({
-              orderId: order.id,
-              wooOrderId: wooResult.orderId.toString(),
-              eventSourceUrl: `${baseUrl}/bestill`,
-              email: order.email,
-              phone: order.phone,
-              firstName: order.firstName,
-              lastName: order.lastName,
-              city: order.city || undefined,
-              zipCode: order.zipCode || undefined,
-              clientIpAddress: order.ipAddress || undefined,
-              clientUserAgent: order.userAgent || undefined,
-              orderValue: order.orderValue || 22800,
-              fraudScore: order.fraudScore || 0,
-              fraudBlocked: false,
-            });
-          }
+            firstName: order.firstName,
+            lastName: order.lastName,
+            city: order.city || undefined,
+            zipCode: order.zipCode || undefined,
+            clientIpAddress: order.ipAddress || undefined,
+            clientUserAgent: order.userAgent || undefined,
+            orderValue: order.orderValue || 22800,
+            fraudScore: order.fraudScore || 0,
+            fraudBlocked: false,
+          });
+        } else {
+          await storage.updateOrderStatus(order.id, 'woo_failed');
+          return res.status(500).json({ error: wooResult.error || "WooCommerce-opprettelse feilet ved godkjenning" });
         }
         res.json({ success: true, action: 'approved' });
       } else if (action === 'reject') {
@@ -539,7 +543,7 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
         emailHash: c.email ? sha256Hash(c.email) : null,
         firstNameHash: c.firstName ? sha256Hash(c.firstName) : null,
         lastNameHash: c.lastName ? sha256Hash(c.lastName) : null,
-        countryHash: c.country ? sha256Hash(c.country) : null,
+        countryHash: sha256Hash("NO"),
         cityHash: c.city ? sha256Hash(c.city) : null,
       }));
 
@@ -647,13 +651,11 @@ const ALLOWED_FIELDS: Record<string, typeof orders[keyof typeof orders]> = {
   phone: orders.phone,
   email: orders.email,
   city: orders.city,
-  country: orders.country,
   order_value: orders.orderValue,
   created_at: orders.createdAt,
   utm_source: orders.utmSource,
   utm_medium: orders.utmMedium,
   utm_campaign: orders.utmCampaign,
-  subscription_type: orders.subscriptionType,
   fraud_score: orders.fraudScore,
   status: orders.status,
 };
@@ -716,13 +718,12 @@ async function querySegmentCustomers(rules: any): Promise<any[]> {
         email: orders.email,
         firstName: orders.firstName,
         lastName: orders.lastName,
-        country: orders.country,
         city: orders.city,
         orderCount: sql<number>`COUNT(*)`,
         totalRevenue: sql<number>`SUM(${orders.orderValue})`,
       })
       .from(orders)
-      .groupBy(orders.phone, orders.email, orders.firstName, orders.lastName, orders.country, orders.city);
+      .groupBy(orders.phone, orders.email, orders.firstName, orders.lastName, orders.city);
     const result = condition
       ? await baseQuery.where(condition)
       : await baseQuery;

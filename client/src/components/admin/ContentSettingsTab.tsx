@@ -180,7 +180,7 @@ export function ContentSettingsTab() {
         <button
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
+          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
           data-testid="button-save-settings"
         >
           {saveMutation.isPending ? "Lagrer..." : "Lagre innstillinger"}
@@ -194,7 +194,7 @@ export function ContentSettingsTab() {
             onClick={() => setActiveSection(s.id)}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
               activeSection === s.id
-                ? "bg-[#D4AF37] text-white"
+                ? "bg-[#D4AF37] text-[#1C1C1C]"
                 : "bg-stone-100 text-stone-600 hover:bg-stone-200"
             }`}
             data-testid={`button-section-${s.id}`}
@@ -357,7 +357,7 @@ export function ContentSettingsTab() {
             <p className="text-sm text-stone-500 mb-4">Angi hvor stor andel av artiklene som skal fordeles til hver kategori.</p>
 
             {categories.length === 0 ? (
-              <p className="text-sm text-stone-400 italic">Ingen kategorier funnet. Opprett kategorier først.</p>
+              <p className="text-sm text-stone-500 italic">Ingen kategorier funnet. Opprett kategorier først.</p>
             ) : (
               <div className="space-y-4">
                 {categories.map((cat) => (
@@ -381,7 +381,7 @@ export function ContentSettingsTab() {
                       className="border border-stone-200 rounded-lg px-2 py-1 text-sm w-16 text-center"
                       data-testid={`input-category-${cat.slug}`}
                     />
-                    <span className="text-sm text-stone-400">%</span>
+                    <span className="text-sm text-stone-500">%</span>
                   </div>
                 ))}
 
@@ -461,7 +461,7 @@ export function ContentSettingsTab() {
               className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full resize-y"
               data-testid="textarea-style-guide"
             />
-            <p className="text-xs text-stone-400 mt-2">
+            <p className="text-xs text-stone-500 mt-2">
               Denne guiden inkluderes i alle AI-genererte artikler som kontekst
             </p>
           </div>
@@ -504,7 +504,7 @@ export function ContentSettingsTab() {
         <button
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-6 py-2.5 text-sm font-medium disabled:opacity-50 transition-colors"
+          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-6 py-2.5 text-sm font-medium disabled:opacity-50 transition-colors"
           data-testid="button-save-settings-bottom"
         >
           {saveMutation.isPending ? "Lagrer..." : "Lagre alle innstillinger"}

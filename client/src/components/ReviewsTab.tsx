@@ -97,7 +97,7 @@ function StarRating({ rating, size = 16 }: { rating: number; size?: number }) {
         <Star
           key={star}
           size={size}
-          className={star <= rating ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-300"}
+          className={star <= rating ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-500"}
         />
       ))}
     </div>
@@ -472,7 +472,7 @@ export function ReviewsTab() {
             </div>
           ) : reviews.length === 0 ? (
             <div className="bg-white rounded-xl p-12 shadow-sm text-center">
-              <Star size={48} className="mx-auto text-stone-300 mb-4" />
+              <Star size={48} className="mx-auto text-stone-500 mb-4" />
               <p className="text-stone-500">Ingen anmeldelser funnet</p>
             </div>
           ) : (
@@ -622,7 +622,7 @@ export function ReviewsTab() {
             </div>
           ) : videoReviews.length === 0 ? (
             <div className="bg-white rounded-xl p-12 shadow-sm text-center">
-              <Video size={48} className="mx-auto text-stone-300 mb-4" />
+              <Video size={48} className="mx-auto text-stone-500 mb-4" />
               <p className="text-stone-500">Ingen videoanmeldelser funnet</p>
             </div>
           ) : (

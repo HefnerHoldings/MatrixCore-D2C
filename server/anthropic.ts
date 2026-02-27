@@ -59,6 +59,11 @@ export interface ArticleGenerationRequest {
   additionalContext?: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface GeneratedArticle {
   title: string;
   slug: string;
@@ -70,7 +75,11 @@ export interface GeneratedArticle {
   suggestedCategory: string;
 }
 
-export async function generateArticle(request: ArticleGenerationRequest): Promise<GeneratedArticle> {
+export interface GeneratedArticleWithUsage extends GeneratedArticle {
+  usage: TokenUsage;
+}
+
+export async function generateArticle(request: ArticleGenerationRequest): Promise<GeneratedArticleWithUsage> {
   const lengthGuide = {
     short: "800-1200 ord",
     medium: "1500-2000 ord", 
@@ -129,7 +138,14 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
     throw new Error("Kunne ikke parse AI-respons som JSON");
   }
 
-  return JSON.parse(jsonMatch[0]) as GeneratedArticle;
+  const article = JSON.parse(jsonMatch[0]) as GeneratedArticle;
+  return {
+    ...article,
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
 }
 
 export async function generateKeywordSuggestions(topic: string, count: number = 10): Promise<string[]> {
@@ -394,6 +410,7 @@ export interface FullArticleGeneration {
   definitions: { term: string; definition: string }[];
   howToSteps: { name: string; text: string }[] | null;
   citations: { title: string; url: string; publisher: string }[];
+  usage?: TokenUsage;
 }
 
 export async function generateFullArticleFromOutline(
@@ -534,7 +551,12 @@ Returner kun JSON (ingen markdown):
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse generert artikkel fra AI");
   }
-  return JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+  const parsed = JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+  parsed.usage = {
+    inputTokens: message.usage?.input_tokens || 0,
+    outputTokens: message.usage?.output_tokens || 0,
+  };
+  return parsed;
 }
 
 export interface CopilotRequest {

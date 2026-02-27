@@ -239,7 +239,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
                 {evt.wooOrderId && <span className="text-stone-700 text-xs">WooCommerce: #{evt.wooOrderId}</span>}
               </div>
             ) : (
-              <span className="text-stone-400 text-xs">Ingen konvertering registrert</span>
+              <span className="text-stone-500 text-xs">Ingen konvertering registrert</span>
             )}
           </div>
 
@@ -252,7 +252,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
                   <div
                     key={p.key}
                     className={`flex items-center gap-2 px-2 py-1.5 rounded text-xs ${
-                      hasParam ? "bg-green-50 text-green-700" : "bg-stone-100 text-stone-400"
+                      hasParam ? "bg-green-50 text-green-700" : "bg-stone-100 text-stone-500"
                     }`}
                     data-testid={`detail-param-${p.key}-${evt.id}`}
                   >
@@ -396,7 +396,7 @@ export function TrackingTab() {
             <Sparkles size={18} className="text-[#D4AF37]" />
             <h3 className="font-medium text-[#D4AF37] text-sm">AI Sporingsanalyse</h3>
           </div>
-          <div className="max-h-[500px] overflow-y-auto [&_h3]:text-stone-200 [&_h4]:text-stone-200 [&_h5]:text-stone-300 [&_p]:text-stone-300 [&_li]:text-stone-300 [&_strong]:text-stone-100 [&_span.w-1]:bg-[#D4AF37]">
+          <div className="max-h-[500px] overflow-y-auto [&_h3]:text-stone-200 [&_h4]:text-stone-200 [&_h5]:text-stone-500 [&_p]:text-stone-500 [&_li]:text-stone-500 [&_strong]:text-stone-100 [&_span.w-1]:bg-[#D4AF37]">
             <AiMarkdown content={aiAnalysis} />
           </div>
         </motion.div>
@@ -444,7 +444,7 @@ export function TrackingTab() {
                         <div className="flex items-center gap-1.5">
                           <ChevronDown
                             size={14}
-                            className={`text-stone-400 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
+                            className={`text-stone-500 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
                           />
                           <span className="truncate">{stat.eventName}</span>
                         </div>
@@ -509,7 +509,7 @@ export function TrackingTab() {
               })}
               {emqStats.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-stone-400">
+                  <td colSpan={6} className="py-12 text-center text-stone-500">
                     Ingen EMQ-data tilgjengelig
                   </td>
                 </tr>
@@ -604,7 +604,7 @@ export function TrackingTab() {
                         <div className="flex items-center gap-1.5">
                           <ChevronDown
                             size={14}
-                            className={`text-stone-400 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
+                            className={`text-stone-500 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`}
                           />
                           <span className="truncate">{evt.eventName || "—"}</span>
                         </div>
@@ -624,7 +624,7 @@ export function TrackingTab() {
                                 key={p.key}
                                 title={p.fullName}
                                 className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center text-[7px] font-bold ${
-                                  hasParam ? "bg-green-100 text-green-600" : "bg-stone-100 text-stone-300"
+                                  hasParam ? "bg-green-100 text-green-600" : "bg-stone-100 text-stone-500"
                                 }`}
                                 data-testid={`param-${p.key}-${evt.id}`}
                               >
@@ -645,7 +645,7 @@ export function TrackingTab() {
                         {evt.isDelayed ? (
                           <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-orange-100 text-orange-700">Forsinket</span>
                         ) : (
-                          <span className="text-stone-400 text-[10px]">Sanntid</span>
+                          <span className="text-stone-500 text-[10px]">Sanntid</span>
                         )}
                       </td>
                       <td className="py-3 text-stone-500 text-xs">{formatDateTime(evt.createdAt)}</td>
@@ -662,7 +662,7 @@ export function TrackingTab() {
               })}
               {events.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-stone-400">
+                  <td colSpan={7} className="py-12 text-center text-stone-500">
                     Ingen hendelser funnet
                   </td>
                 </tr>

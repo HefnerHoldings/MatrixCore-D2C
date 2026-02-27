@@ -214,7 +214,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
   if (!reviewData) {
     return (
       <div className="text-center py-20">
-        <FileText size={40} className="mx-auto text-stone-300 mb-4" />
+        <FileText size={40} className="mx-auto text-stone-500 mb-4" />
         <p className="text-stone-500">Kunne ikke laste artikkeldata.</p>
         {onBack && (
           <button onClick={onBack} className="mt-4 text-sm text-[#D4AF37] hover:underline" data-testid="button-back-error">
@@ -328,13 +328,13 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                           className={`p-1 rounded transition-all ${
                             isOpen || existingComments.length > 0
                               ? "text-[#D4AF37] bg-amber-50"
-                              : "text-stone-300 hover:text-[#D4AF37] hover:bg-amber-50"
+                              : "text-stone-500 hover:text-[#D4AF37] hover:bg-amber-50"
                           }`}
                           data-testid={`button-comment-${section.index}`}
                         >
                           <MessageSquare size={16} />
                           {existingComments.length > 0 && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#D4AF37] text-white text-[9px] rounded-full flex items-center justify-center">
+                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#D4AF37] text-[#1C1C1C] text-[9px] rounded-full flex items-center justify-center">
                               {existingComments.length}
                             </span>
                           )}
@@ -356,7 +356,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                             data-testid={`existing-comment-${c.id}`}
                           >
                             <p className="text-stone-700">{c.comment}</p>
-                            <div className="flex items-center gap-3 mt-2 text-[11px] text-stone-400">
+                            <div className="flex items-center gap-3 mt-2 text-[11px] text-stone-500">
                               <span>{formatDateShort(c.createdAt)}</span>
                               {c.actionTaken && (
                                 <span className="text-green-600 font-medium">✓ {c.actionTaken}</span>
@@ -399,7 +399,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
             <div className="flex justify-center relative">
               <QualityScoreCircle score={article.aiQualityScore} />
             </div>
-            <p className="text-center text-[11px] text-stone-400 mt-3">
+            <p className="text-center text-[11px] text-stone-500 mt-3">
               AI-generert kvalitetsvurdering
             </p>
           </div>
@@ -458,7 +458,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={handleSendFeedback}
                 disabled={!hasComments || feedbackMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-white hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-send-feedback"
               >
                 <Send size={16} />
@@ -500,7 +500,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                         navigator.clipboard.writeText(magicLink);
                         toast({ title: "Lenke kopiert!" });
                       }}
-                      className="p-2 text-stone-400 hover:text-stone-600"
+                      className="p-2 text-stone-500 hover:text-stone-600"
                       data-testid="button-copy-link"
                     >
                       <Copy size={14} />
@@ -524,12 +524,12 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                   return (
                     <div key={c.id} className="border-l-2 border-amber-300 pl-3 py-1" data-testid={`history-comment-${c.id}`}>
                       {section && (
-                        <p className="text-[10px] text-stone-400 mb-1 truncate">
+                        <p className="text-[10px] text-stone-500 mb-1 truncate">
                           Seksjon {c.sectionIndex + 1}: {section.preview.slice(0, 60)}...
                         </p>
                       )}
                       <p className="text-sm text-stone-700">{c.comment}</p>
-                      <div className="flex items-center gap-2 mt-1 text-[10px] text-stone-400">
+                      <div className="flex items-center gap-2 mt-1 text-[10px] text-stone-500">
                         <span>{formatDateShort(c.createdAt)}</span>
                         {c.actionTaken && (
                           <span className="text-green-600">✓ {c.actionTaken}</span>

@@ -52,7 +52,7 @@ export function PaginationControls({
         </button>
         {getPageNumbers().map((page, idx) =>
           page === "ellipsis" ? (
-            <span key={`ellipsis-${idx}`} className="px-2 text-stone-400 text-sm">
+            <span key={`ellipsis-${idx}`} className="px-2 text-stone-500 text-sm">
               …
             </span>
           ) : (
