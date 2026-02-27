@@ -842,6 +842,132 @@ export interface AdPerformanceAnalysis {
   patternInsights: string[];
 }
 
+export interface AdBuilderFormState {
+  campaign?: {
+    name?: string;
+    objective?: string;
+    budget?: number;
+    budgetType?: string;
+    notes?: string;
+    startDate?: string;
+    endDate?: string;
+  };
+  targeting?: {
+    ageMin?: number;
+    ageMax?: number;
+    gender?: string;
+    locations?: string[];
+    interests?: string[];
+    customAudience?: string;
+  };
+  variants?: Array<{
+    variantLabel: string;
+    primaryText: string;
+    headline: string;
+    description: string;
+    callToAction: string;
+  }>;
+  copyFramework?: string;
+  tone?: string;
+}
+
+export interface AdBuilderChatResponse {
+  reply: string;
+  updates?: Partial<AdBuilderFormState>;
+}
+
+export async function chatWithAdBuilder(
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  formState: AdBuilderFormState,
+  knowledgeBaseContext?: string
+): Promise<AdBuilderChatResponse> {
+  const systemPrompt = `Du er en ekspert Facebook Ads-strateg og kreativ rådgiver for Royal Tan, et norsk premium betakarotentilskudd.
+
+**DIN ROLLE:**
+Du hjelper brukeren med å bygge en komplett Facebook-annonsekampanje. Du kan:
+- Foreslå kampanjenavn, mål og budsjett
+- Generere målgruppeforslag (alder, kjønn, interesser, lookalikes)
+- Skrive annonsetekster i ulike rammeverk (PAS, AIDA, before/after, social proof, UGC, fordelsfokusert)
+- Gi strategiske anbefalinger basert på tidligere resultater
+- Justere eksisterende tekster eller målgrupper etter brukerens ønske
+
+**PRODUKTINFO:**
+Royal Tan Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.plus.
+
+**EFSA-COMPLIANCE (KRITISK):**
+- ALDRI bruk medisinske påstander
+- ALDRI lov resultater ("du VIL bli brun")
+- Bruk godkjente formuleringer: "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress"
+- Bruk: "naturlig glød", "stråle innenfra", "hudens naturlige farge"
+
+**FACEBOOK-GRENSER:**
+- Headline (overskrift): MAKS 40 tegn
+- Primary text (primærtekst): 125 tegn synlig (kan være lengre)
+- Description (beskrivelse): MAKS 30 tegn
+- CTA: SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW, GET_OFFER
+
+**SPRÅK:** Norsk bokmål, naturlig og engasjerende
+
+${knowledgeBaseContext ? `**LÆRINGSDATA FRA TIDLIGERE ANNONSER:**\n${knowledgeBaseContext}\n` : ""}
+
+**NÅVÆRENDE SKJEMASTATUS:**
+${JSON.stringify(formState, null, 2)}
+
+**SVARFORMAT:**
+Du SKAL alltid svare med gyldig JSON i dette formatet (ingen markdown-blokker rundt):
+{
+  "reply": "Din melding til brukeren på norsk",
+  "updates": {
+    "campaign": { "name": "...", "objective": "conversions" },
+    "targeting": { "ageMin": 25, "ageMax": 55, "gender": "female", "locations": ["Norge"], "interests": ["hudpleie", "solarium"] },
+    "variants": [
+      { "variantLabel": "A", "primaryText": "...", "headline": "...", "description": "...", "callToAction": "SHOP_NOW" }
+    ],
+    "copyFramework": "PAS",
+    "tone": "casual"
+  }
+}
+
+**REGLER FOR updates:**
+- Inkluder BARE felter du faktisk vil oppdatere/foreslå. Utelat felter du ikke endrer.
+- Hvis brukeren bare stiller et spørsmål uten å be om endringer, returner "updates": null eller utelat det
+- Hvis brukeren ber om annonsetekster, generer variants-arrayen med 3-4 varianter
+- Hvis brukeren ber om målgruppeforslag, fyll ut targeting-objektet
+- Hvis brukeren ber om å endre en spesifikk variant (f.eks. "endre overskrift på B"), returner hele variants-arrayen med endringen
+- Husk tegngrenser! Tell tegn nøye.
+
+Vær hjelpsom, konkret og effektiv. Snakk norsk.`;
+
+  const apiMessages = messages.map(m => ({
+    role: m.role as "user" | "assistant",
+    content: m.content,
+  }));
+
+  const response = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    system: systemPrompt,
+    messages: apiMessages,
+  });
+
+  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+
+  try {
+    const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        reply: parsed.reply || responseText,
+        updates: parsed.updates || undefined,
+      };
+    }
+  } catch (e) {
+    // Fall through to plain text
+  }
+
+  return { reply: responseText };
+}
+
 export async function analyzeAdPerformance(
   variants: AdVariantPerformanceData[]
 ): Promise<AdPerformanceAnalysis> {

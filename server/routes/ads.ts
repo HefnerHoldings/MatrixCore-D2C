@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
-import { generateAdCopy, generateTargetingSuggestions, analyzeAdPerformance } from "../anthropic";
+import { generateAdCopy, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
 import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema } from "@shared/schema";
 import { z } from "zod";
 import crypto from "crypto";
@@ -153,7 +153,11 @@ export function registerAdsRoutes(app: Express) {
 
   app.get("/api/admin/ads/variants", requireAdmin, async (req, res) => {
     try {
-      const { creativeId } = req.query;
+      const { creativeId, campaignId } = req.query;
+      if (campaignId && typeof campaignId === "string") {
+        const variants = await storage.getAdVariantsByCampaign(campaignId);
+        return res.json(variants);
+      }
       if (creativeId && typeof creativeId === "string") {
         const variants = await storage.getAdVariantsByCreative(creativeId);
         return res.json(variants);
@@ -437,6 +441,145 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to sync ad performance:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere ytelsesdata" });
+    }
+  });
+
+  app.post("/api/admin/ads/chat", requireAdmin, async (req, res) => {
+    try {
+      const { messages, formState } = req.body;
+      if (!messages || !Array.isArray(messages)) {
+        return res.status(400).json({ error: "messages array required" });
+      }
+
+      let knowledgeBaseContext = "";
+      try {
+        const kb = await storage.getAdKnowledgeBase();
+        if (kb && kb.topVariants && kb.topVariants.length > 0) {
+          knowledgeBaseContext = kb.topVariants.map((v: any) =>
+            `Variant "${v.headline}" (${v.copyFramework || "ukjent"}): CPA ${v.cpa ? (v.cpa / 100).toFixed(0) + "kr" : "–"}, ROAS ${v.roas || "–"}x, CTR ${v.ctr || "–"}%`
+          ).join("\n");
+          if (kb.frameworkPerformance && kb.frameworkPerformance.length > 0) {
+            knowledgeBaseContext += "\n\nRammeverk-ytelse:\n" + kb.frameworkPerformance.map((f: any) =>
+              `${f.framework}: snitt CPA ${f.avgCpa ? (f.avgCpa / 100).toFixed(0) + "kr" : "–"}, ${f.variantCount} varianter`
+            ).join("\n");
+          }
+        }
+      } catch (e) {
+        // Knowledge base may be empty, that's fine
+      }
+
+      const result = await chatWithAdBuilder(messages, formState || {}, knowledgeBaseContext || undefined);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to chat with ad builder:", error);
+      res.status(500).json({ error: "AI-chat feilet" });
+    }
+  });
+
+  app.post("/api/admin/ads/builder/save", requireAdmin, async (req, res) => {
+    try {
+      const { editingCampaignId, campaign: campaignData, targeting, variants, copyFramework, tone } = req.body;
+
+      if (!campaignData?.name) {
+        return res.status(400).json({ error: "Kampanjenavn er påkrevd" });
+      }
+      if (!variants || variants.length === 0) {
+        return res.status(400).json({ error: "Minst én variant er påkrevd" });
+      }
+
+      let campaign;
+      if (editingCampaignId) {
+        campaign = await storage.updateAdCampaign(editingCampaignId, {
+          name: campaignData.name,
+          objective: campaignData.objective || "conversions",
+          budget: campaignData.budget || null,
+          budgetType: campaignData.budgetType || "daily",
+          startDate: campaignData.startDate ? new Date(campaignData.startDate) : null,
+          endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
+          notes: campaignData.notes || null,
+          targetAudience: targeting || null,
+        });
+        if (!campaign) {
+          return res.status(404).json({ error: "Kampanje ikke funnet" });
+        }
+
+        const existingVariants = await storage.getAdVariantsByCampaign(editingCampaignId);
+        for (const ev of existingVariants) {
+          await storage.deleteAdVariant(ev.id);
+        }
+      } else {
+        campaign = await storage.createAdCampaign({
+          name: campaignData.name,
+          objective: campaignData.objective || "conversions",
+          status: campaignData.status || "draft",
+          budget: campaignData.budget || null,
+          budgetType: campaignData.budgetType || "daily",
+          startDate: campaignData.startDate ? new Date(campaignData.startDate) : null,
+          endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
+          notes: campaignData.notes || null,
+          targetAudience: targeting || null,
+        });
+      }
+
+      const existingCreatives = await storage.getAdCreativesByCampaign(campaign.id);
+      let creative;
+      if (existingCreatives.length > 0) {
+        creative = await storage.updateAdCreative(existingCreatives[0].id, {
+          name: `${campaignData.name} — Annonser`,
+          copyFramework: copyFramework || "benefit_focused",
+          primaryText: variants[0]?.primaryText || "",
+          headline: variants[0]?.headline || "",
+          description: variants[0]?.description || "",
+          callToAction: variants[0]?.callToAction || "SHOP_NOW",
+          generationContext: { tone, targeting, copyFramework },
+        });
+      } else {
+        creative = await storage.createAdCreative({
+          campaignId: campaign.id,
+          name: `${campaignData.name} — Annonser`,
+          copyFramework: copyFramework || "benefit_focused",
+          primaryText: variants[0]?.primaryText || "",
+          headline: variants[0]?.headline || "",
+          description: variants[0]?.description || "",
+          callToAction: variants[0]?.callToAction || "SHOP_NOW",
+          aiGenerated: true,
+          generationContext: { tone, targeting, copyFramework },
+        });
+      }
+
+      const campaignSlug = campaignData.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 40);
+      const savedVariants = [];
+
+      for (const v of variants) {
+        const utmContent = generateUtmContent(crypto.randomBytes(4).toString("hex"));
+        const trackingUrl = buildTrackingUrl(
+          "https://betakaroten.plus",
+          campaignSlug,
+          utmContent
+        );
+
+        const variant = await storage.createAdVariant({
+          creativeId: creative!.id,
+          campaignId: campaign.id,
+          variantLabel: v.variantLabel || "A",
+          primaryText: v.primaryText || "",
+          headline: v.headline || "",
+          description: v.description || "",
+          callToAction: v.callToAction || "SHOP_NOW",
+          utmContent,
+          trackingUrl,
+        });
+        savedVariants.push(variant);
+      }
+
+      res.status(201).json({
+        campaign,
+        creative,
+        variants: savedVariants,
+      });
+    } catch (error: any) {
+      console.error("Failed to save ad builder:", error);
+      res.status(500).json({ error: "Kunne ikke lagre kampanje" });
     }
   });
 }
