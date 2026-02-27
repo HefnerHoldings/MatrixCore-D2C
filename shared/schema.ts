@@ -721,6 +721,11 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   maxRevisionRounds: integer("max_revision_rounds").default(3),
   generationHour: integer("generation_hour").default(6),
   daysBeforePublish: integer("days_before_publish").default(3),
+  researchEnabled: boolean("research_enabled").default(false),
+  researchFrequency: integer("research_frequency").default(1),
+  pillarFrequency: integer("pillar_frequency").default(2),
+  lastResearchRunAt: timestamp("last_research_run_at"),
+  lastKeywordIndex: integer("last_keyword_index").default(0),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -1548,6 +1553,7 @@ export const contentPlanItems = pgTable("content_plan_items", {
   publishDate: timestamp("publish_date").notNull(),
   dayOfWeek: text("day_of_week"),
   status: text("status").notNull().default("planned"),
+  track: text("track").default("pillar"),
   articleId: varchar("article_id").references(() => articles.id),
   estimatedVolume: integer("estimated_volume"),
   estimatedTraffic: integer("estimated_traffic"),

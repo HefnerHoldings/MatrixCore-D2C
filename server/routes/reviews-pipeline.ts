@@ -5,8 +5,8 @@ import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clam
 import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "../anthropic";
 import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
 import { db } from "../db";
-import { contentPlanItems, pipelineSettings } from "@shared/schema";
-import { eq, and, gte, lte, inArray, sql } from "drizzle-orm";
+import { contentPlanItems, pipelineSettings, keywordSuggestions } from "@shared/schema";
+import { eq, and, gte, lte, inArray, sql, desc } from "drizzle-orm";
 
 export function registerReviewsPipelineRoutes(app: Express) {
 
@@ -739,7 +739,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       weekEnd.setDate(weekStart.getDate() + 7);
 
       const thisWeekItems = await db
-        .select({ id: contentPlanItems.id })
+        .select({ id: contentPlanItems.id, track: contentPlanItems.track })
         .from(contentPlanItems)
         .where(
           and(
@@ -749,7 +749,17 @@ export function registerReviewsPipelineRoutes(app: Express) {
           )
         );
 
-      const targetPerWeek = settings?.articlesPerWeek ?? 3;
+      const pillarThisWeek = thisWeekItems.filter(i => i.track !== "research").length;
+      const researchThisWeek = thisWeekItems.filter(i => i.track === "research").length;
+
+      const pillarTargetPerWeek = settings?.pillarFrequency ?? settings?.articlesPerWeek ?? 2;
+      const researchTargetPerWeek = settings?.researchFrequency ?? 1;
+      const targetPerWeek = pillarTargetPerWeek + (settings?.researchEnabled ? researchTargetPerWeek : 0);
+
+      const [discoveredCount] = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(keywordSuggestions)
+        .where(eq(keywordSuggestions.source, "auto_research"));
 
       let nextPublishDate: string | null = null;
       if (publishDays.length > 0) {
@@ -772,6 +782,13 @@ export function registerReviewsPipelineRoutes(app: Express) {
         active,
         articlesThisWeek: thisWeekItems.length,
         targetPerWeek,
+        pillarArticlesThisWeek: pillarThisWeek,
+        pillarTargetPerWeek,
+        researchEnabled: settings?.researchEnabled ?? false,
+        researchArticlesThisWeek: researchThisWeek,
+        researchTargetPerWeek,
+        lastResearchRunAt: settings?.lastResearchRunAt?.toISOString() ?? null,
+        discoveredKeywordsCount: Number(discoveredCount?.count ?? 0),
         nextPublishDate,
         publishDays,
         generationHour: settings?.generationHour ?? 6,
@@ -803,6 +820,49 @@ export function registerReviewsPipelineRoutes(app: Express) {
       res.json({ success: true, message: "Auto-pipeline kjørt manuelt" });
     } catch (error: any) {
       console.error("Autopilot run-now error:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/research/discover", requireAdmin, async (_req, res) => {
+    try {
+      const [settings] = await db.select().from(pipelineSettings).limit(1);
+      const focusKeywords = settings?.focusKeywords
+        ? settings.focusKeywords.split(",").map((k: string) => k.trim()).filter((k: string) => k.length > 0)
+        : [];
+      if (focusKeywords.length === 0) {
+        return res.status(400).json({ error: "Ingen kjerneord konfigurert. Sett fokus-nøkkelord først." });
+      }
+
+      const { discoverOpportunityKeywords, saveDiscoveredKeywords } = await import("../keyword-research");
+      const opportunities = await discoverOpportunityKeywords(focusKeywords);
+
+      if (opportunities.length > 0) {
+        await saveDiscoveredKeywords(opportunities);
+      }
+
+      if (settings) {
+        await db.update(pipelineSettings).set({ lastResearchRunAt: new Date() }).where(eq(pipelineSettings.id, settings.id));
+      }
+
+      res.json({ opportunities, count: opportunities.length });
+    } catch (error: any) {
+      console.error("Research discover error:", error);
+      res.status(500).json({ error: "Feil ved nøkkelord-research" });
+    }
+  });
+
+  app.get("/api/admin/pipeline/research/latest", requireAdmin, async (_req, res) => {
+    try {
+      const keywords = await db
+        .select()
+        .from(keywordSuggestions)
+        .where(eq(keywordSuggestions.source, "auto_research"))
+        .orderBy(desc(keywordSuggestions.createdAt))
+        .limit(20);
+      res.json(keywords);
+    } catch (error: any) {
+      console.error("Research latest error:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });

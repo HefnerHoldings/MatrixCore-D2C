@@ -12,6 +12,13 @@ interface AutopilotStatus {
   generationHour: number;
   missingRequirements: string[];
   hasImageKey: boolean;
+  researchEnabled?: boolean;
+  researchArticlesThisWeek?: number;
+  researchTargetPerWeek?: number;
+  lastResearchRunAt?: string | null;
+  discoveredKeywordsCount?: number;
+  pillarArticlesThisWeek?: number;
+  pillarTargetPerWeek?: number;
 }
 
 interface PipelineSettings {
@@ -33,6 +40,10 @@ interface PipelineSettings {
   maxRevisionRounds: number;
   generationHour: number;
   daysBeforePublish: number;
+  researchEnabled: boolean;
+  researchFrequency: number;
+  pillarFrequency: number;
+  lastResearchRunAt: string | null;
 }
 
 interface Category {
@@ -78,6 +89,10 @@ export function ContentSettingsTab() {
   const [focusKeywords, setFocusKeywords] = useState("");
   const [focusTopics, setFocusTopics] = useState("");
 
+  const [researchEnabled, setResearchEnabled] = useState(false);
+  const [researchFrequency, setResearchFrequency] = useState(1);
+  const [pillarFrequency, setPillarFrequency] = useState(2);
+
   const { data: settings, isLoading } = useQuery<PipelineSettings>({
     queryKey: ["pipeline-settings"],
     queryFn: () => apiRequest<PipelineSettings>("/api/admin/pipeline-settings"),
@@ -106,6 +121,9 @@ export function ContentSettingsTab() {
       setStyleGuide(settings.styleGuide || "");
       setFocusKeywords(settings.focusKeywords || "");
       setFocusTopics(settings.focusTopics || "");
+      setResearchEnabled(settings.researchEnabled ?? false);
+      setResearchFrequency(settings.researchFrequency ?? 1);
+      setPillarFrequency(settings.pillarFrequency ?? 2);
     }
   }, [settings]);
 
@@ -134,6 +152,18 @@ export function ContentSettingsTab() {
     },
     onError: (err: Error) => {
       toast({ title: "Feil", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const runResearchMutation = useMutation({
+    mutationFn: () =>
+      apiRequest("/api/admin/pipeline/research/discover", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["autopilot-status"] });
+      toast({ title: "Research fullført", description: "Nye nøkkelord-muligheter er oppdaget." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Research feilet", description: err.message, variant: "destructive" });
     },
   });
 
@@ -170,6 +200,9 @@ export function ContentSettingsTab() {
       styleGuide: styleGuide || null,
       focusKeywords: focusKeywords || null,
       focusTopics: focusTopics || null,
+      researchEnabled,
+      researchFrequency,
+      pillarFrequency,
     });
   };
 
@@ -195,6 +228,7 @@ export function ContentSettingsTab() {
     { id: "review", label: "Gjennomgang" },
     { id: "styleguide", label: "Stilguide" },
     { id: "focus", label: "Fokusområder" },
+    { id: "research", label: "Research & Strategi" },
   ];
 
   if (isLoading) {
@@ -241,10 +275,14 @@ export function ContentSettingsTab() {
                     ? "Automatikken er på, men ikke klar"
                     : "Automatisk produksjon er deaktivert"}
                 </p>
-                <p className="text-xs text-stone-500 mt-0.5">
+                <p className="text-xs text-stone-500 mt-0.5" data-testid="text-autopilot-track-info">
                   {isReady && (
                     <>
-                      {autopilotStatus.articlesThisWeek} av {autopilotStatus.targetPerWeek} artikler denne uken
+                      Kjerneord: {autopilotStatus.pillarArticlesThisWeek ?? autopilotStatus.articlesThisWeek}/{autopilotStatus.pillarTargetPerWeek ?? autopilotStatus.targetPerWeek}/uke
+                      {autopilotStatus.researchEnabled
+                        ? <> · Research: {autopilotStatus.researchArticlesThisWeek ?? 0}/{autopilotStatus.researchTargetPerWeek ?? 0}/uke</>
+                        : <> · Research deaktivert</>
+                      }
                       {autopilotStatus.nextPublishDate && (
                         <> · Neste: {new Date(autopilotStatus.nextPublishDate).toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" })}</>
                       )}
@@ -591,7 +629,8 @@ export function ContentSettingsTab() {
 
             <div className="space-y-6">
               <div>
-                <label className="text-sm font-medium text-stone-700 block mb-1.5">Fokus-nøkkelord (kommaseparert)</label>
+                <label className="text-sm font-medium text-stone-700 block mb-1.5">Kjerneord (Pillar) — kommaseparert</label>
+                <p className="text-xs text-stone-500 mb-2">Disse er dine viktigste søkeord som systemet kontinuerlig produserer innhold for</p>
                 <input
                   type="text"
                   value={focusKeywords}
@@ -612,6 +651,95 @@ export function ContentSettingsTab() {
                   className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
                   data-testid="input-focus-topics"
                 />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeSection === "research" && (
+          <div data-testid="section-research">
+            <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">Research & Nøkkelord-strategi</h3>
+            <p className="text-sm text-stone-500 mb-6">
+              Systemet har to spor for innholdsproduksjon: <strong>Kjerneord (Pillar)</strong> produserer artikler for dine viktigste søkeord, mens <strong>Research</strong> automatisk oppdager nye muligheter med høyt potensial og lav konkurranse.
+            </p>
+
+            <div className="space-y-6">
+              <div className="flex items-center justify-between p-4 bg-stone-50 rounded-lg border border-stone-200">
+                <div>
+                  <label className="text-sm font-medium text-stone-700 block">Aktiver automatisk nøkkelord-research</label>
+                  <p className="text-xs text-stone-500 mt-0.5">Systemet vil automatisk oppdage nye søkeord-muligheter og lage artikler basert på dem</p>
+                </div>
+                <button
+                  onClick={() => setResearchEnabled(!researchEnabled)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                    researchEnabled ? "bg-emerald-500" : "bg-stone-300"
+                  }`}
+                  data-testid="toggle-research-enabled"
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      researchEnabled ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <label className="text-sm font-medium text-stone-700 block mb-1.5">Kjerneord-artikler per uke</label>
+                  <p className="text-xs text-stone-500 mb-2">Antall artikler basert på dine kjerneord (pillar-søkeord)</p>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={pillarFrequency}
+                    onChange={(e) => setPillarFrequency(Math.max(0, Math.min(10, parseInt(e.target.value) || 0)))}
+                    className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+                    data-testid="input-pillar-frequency"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-stone-700 block mb-1.5">Research-artikler per uke</label>
+                  <p className="text-xs text-stone-500 mb-2">Antall artikler basert på automatisk oppdagede søkeord</p>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={researchFrequency}
+                    onChange={(e) => setResearchFrequency(Math.max(0, Math.min(10, parseInt(e.target.value) || 0)))}
+                    disabled={!researchEnabled}
+                    className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full disabled:opacity-50 disabled:bg-stone-50"
+                    data-testid="input-research-frequency"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-stone-100 pt-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-medium text-stone-700">Manuell research</h4>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {settings?.lastResearchRunAt
+                        ? `Siste research: ${new Date(settings.lastResearchRunAt).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`
+                        : "Ingen research kjørt ennå"}
+                      {autopilotStatus?.discoveredKeywordsCount != null && (
+                        <> · {autopilotStatus.discoveredKeywordsCount} oppdagede nøkkelord</>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => runResearchMutation.mutate()}
+                    disabled={runResearchMutation.isPending || !focusKeywords}
+                    className="px-4 py-2 text-sm font-medium bg-[#1C1C1C] text-white rounded-lg hover:bg-stone-800 disabled:opacity-50 transition-colors"
+                    data-testid="button-run-research"
+                  >
+                    {runResearchMutation.isPending ? "Søker..." : "Kjør research nå"}
+                  </button>
+                </div>
+                {!focusKeywords && (
+                  <p className="text-xs text-amber-600 mt-2">Legg inn kjerneord under «Fokusområder» for å kunne kjøre research</p>
+                )}
               </div>
             </div>
           </div>
