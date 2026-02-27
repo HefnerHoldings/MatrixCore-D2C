@@ -149,7 +149,7 @@ export function WooCommerceTab() {
           const Icon = step.icon;
           return (
             <div key={step.label} className="px-4 py-3">
-              <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
+              <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
                 <Icon size={10} /> {step.label}
               </div>
               <p className="text-xl font-bold text-stone-900 mt-0.5">{step.count}</p>
@@ -159,7 +159,7 @@ export function WooCommerceTab() {
       </div>
 
       <div className="border border-stone-200 bg-stone-50 p-3 mb-6" data-testid="panel-conversion-pipeline">
-        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Konverteringspipeline</p>
+        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Konverteringspipeline</p>
         <div className="flex items-center gap-0">
           {[
             { label: "Ordre mottatt", color: "bg-stone-500" },
@@ -171,10 +171,10 @@ export function WooCommerceTab() {
                 <div className={`w-2 h-2 rounded-full ${step.color}`} />
                 <span className="text-xs font-medium text-stone-700">{step.label}</span>
               </div>
-              {i < 2 && <ArrowRight size={12} className="text-stone-300 mx-1" />}
+              {i < 2 && <ArrowRight size={12} className="text-stone-500 mx-1" />}
             </div>
           ))}
-          <div className="ml-3 text-[10px] text-stone-400 leading-tight max-w-xs">
+          <div className="ml-3 text-[10px] text-stone-500 leading-tight max-w-xs">
             FB Purchase sendes kun etter WooCommerce-godkjenning (forsinket konvertering). Sendingsrate: <span className={`font-bold ${conversionStats.fireRate >= 70 ? "text-green-600" : conversionStats.fireRate >= 40 ? "text-amber-600" : "text-red-600"}`}>{conversionStats.fireRate}%</span>
           </div>
         </div>
@@ -204,12 +204,12 @@ export function WooCommerceTab() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">WooOrdre</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Status</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Svindelscore</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Opprettet</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Fyrte/Kansellert</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Grunn</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">WooOrdre</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Status</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelscore</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Opprettet</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Fyrte/Kansellert</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Grunn</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -229,7 +229,7 @@ export function WooCommerceTab() {
                           conv.fraudScore > 60 ? "text-red-600" : conv.fraudScore >= 30 ? "text-amber-600" : "text-green-600"
                         }`}>{conv.fraudScore}</span>
                       ) : (
-                        <span className="text-stone-400 text-xs">—</span>
+                        <span className="text-stone-500 text-xs">—</span>
                       )}
                     </td>
                     <td className="py-2.5 px-4 text-stone-600 text-xs">{formatDateTime(conv.createdAt)}</td>
@@ -242,7 +242,7 @@ export function WooCommerceTab() {
               })}
               {filteredConversions.slice((conversionsPage - 1) * PAGE_SIZE, conversionsPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-stone-400">Ingen konverteringer funnet</td>
+                  <td colSpan={6} className="py-12 text-center text-stone-500">Ingen konverteringer funnet</td>
                 </tr>
               )}
             </tbody>
@@ -289,10 +289,10 @@ export function WooCommerceTab() {
                       <span className="font-medium text-stone-800 text-sm">{log.syncType || "Webhook"}</span>
                       <span className={`px-2 py-0.5 text-[10px] font-semibold ${statusCfg.bg} ${statusCfg.color}`}>{statusCfg.label}</span>
                       {log.duration !== null && (
-                        <span className="text-[10px] text-stone-400 bg-stone-100 px-1.5 py-0.5">{formatDuration(log.duration)}</span>
+                        <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{formatDuration(log.duration)}</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
+                    <div className="flex items-center gap-3 mt-1 text-xs text-stone-500">
                       <span>{formatDateTime(log.startedAt)}</span>
                       <span>Behandlet: {log.recordsProcessed ?? 0}</span>
                       <span>Opprettet: {log.recordsCreated ?? 0}</span>
@@ -303,7 +303,7 @@ export function WooCommerceTab() {
                   {errors.length > 0 && (
                     <button
                       onClick={() => setExpandedSync(isExpanded ? null : log.id)}
-                      className="p-1 text-stone-400 hover:text-stone-700"
+                      className="p-1 text-stone-500 hover:text-stone-700"
                       data-testid={`button-expand-sync-${log.id}`}
                     >
                       {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -326,7 +326,7 @@ export function WooCommerceTab() {
             );
           })}
           {syncLogs.slice((syncPage - 1) * PAGE_SIZE, syncPage * PAGE_SIZE).length === 0 && (
-            <div className="py-12 text-center text-stone-400">Ingen synkroniseringslogg</div>
+            <div className="py-12 text-center text-stone-500">Ingen synkroniseringslogg</div>
           )}
         </div>
         <div className="border-t border-stone-200 px-5 py-2">

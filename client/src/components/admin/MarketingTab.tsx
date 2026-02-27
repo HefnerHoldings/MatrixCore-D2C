@@ -220,7 +220,7 @@ export function MarketingTab() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6" data-testid="marketing-period-selector">
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Markedsføring</h2>
-          <p className="text-xs text-stone-400 mt-0.5">{periodLabel}</p>
+          <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setShowIntegration(!showIntegration)} className="border-stone-300 text-stone-700 hover:bg-stone-100 h-9 px-4" data-testid="button-toggle-integration">
@@ -296,10 +296,10 @@ export function MarketingTab() {
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
-            {roas}<span className="text-sm font-medium text-stone-400">x</span>
+            {roas}<span className="text-sm font-medium text-stone-500">x</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">ROAS</p>
-          <p className="text-[10px] text-stone-400">{fmtCurrency(revenue)} omsetning / {fmtCurrency(totalSpend)} kostnad</p>
+          <p className="text-[10px] text-stone-500">{fmtCurrency(revenue)} omsetning / {fmtCurrency(totalSpend)} kostnad</p>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white p-5" data-testid="card-kpi-cpa">
@@ -309,10 +309,10 @@ export function MarketingTab() {
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
-            {fmtCurrency(cpa)} <span className="text-sm font-medium text-stone-400">kr</span>
+            {fmtCurrency(cpa)} <span className="text-sm font-medium text-stone-500">kr</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">CPA (kostnad per konvertering)</p>
-          <p className="text-[10px] text-stone-400">{totalAdConversions} konverteringer</p>
+          <p className="text-[10px] text-stone-500">{totalAdConversions} konverteringer</p>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="bg-white p-5" data-testid="card-kpi-total-spend">
@@ -322,10 +322,10 @@ export function MarketingTab() {
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
-            {fmtCurrency(totalSpend)} <span className="text-sm font-medium text-stone-400">kr</span>
+            {fmtCurrency(totalSpend)} <span className="text-sm font-medium text-stone-500">kr</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">Total annonsekostnad</p>
-          <p className="text-[10px] text-stone-400">{fmt(totalImpressions)} visninger</p>
+          <p className="text-[10px] text-stone-500">{fmt(totalImpressions)} visninger</p>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white p-5" data-testid="card-kpi-clicks">
@@ -338,7 +338,7 @@ export function MarketingTab() {
             {fmt(totalClicks)}
           </p>
           <p className="text-[11px] text-stone-500 mt-2">Klikk &middot; {avgCtr}% CTR</p>
-          <p className="text-[10px] text-stone-400">Snitt {formatCurrency(avgCpc)} per klikk</p>
+          <p className="text-[10px] text-stone-500">Snitt {formatCurrency(avgCpc)} per klikk</p>
         </motion.div>
       </div>
 
@@ -346,7 +346,7 @@ export function MarketingTab() {
 
       {isLoading ? (
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-6 h-6 animate-spin text-stone-400" />
+          <Loader2 className="w-6 h-6 animate-spin text-stone-500" />
         </div>
       ) : (
         <>
@@ -370,7 +370,7 @@ export function MarketingTab() {
                             {fmtCurrency(p.spend)} kr &middot; {fmt(p.clicks)} klikk &middot; {p.ctr}% CTR &middot; ROAS {pRoas}x
                           </span>
                         </div>
-                        <span className="text-[11px] text-stone-400 w-12 text-right tabular-nums">{Math.round(pctOfTotal)}%</span>
+                        <span className="text-[11px] text-stone-500 w-12 text-right tabular-nums">{Math.round(pctOfTotal)}%</span>
                       </div>
                     );
                   })}
@@ -383,7 +383,7 @@ export function MarketingTab() {
                   <div className="overflow-x-auto">
                     <table className="w-full text-[12px]">
                       <thead>
-                        <tr className="text-stone-400 border-b border-stone-100">
+                        <tr className="text-stone-500 border-b border-stone-100">
                           <th className="text-left py-2 font-medium">Kampanje</th>
                           <th className="text-left py-2 font-medium">Plattform</th>
                           <th className="text-right py-2 font-medium">Kostnad</th>
@@ -426,10 +426,10 @@ export function MarketingTab() {
           ) : (
             <div className="py-16 text-center" data-testid="empty-marketing">
               <div className="w-12 h-12 bg-stone-100 flex items-center justify-center mx-auto mb-4">
-                <Megaphone size={20} className="text-stone-400" />
+                <Megaphone size={20} className="text-stone-500" />
               </div>
               <h3 className="text-sm font-semibold text-stone-700 mb-1">Ingen annonsedata</h3>
-              <p className="text-[12px] text-stone-400 max-w-sm mx-auto mb-4">
+              <p className="text-[12px] text-stone-500 max-w-sm mx-auto mb-4">
                 Legg til annonsekostnader manuelt eller koble til Meta/Google Ads via automatisk import.
               </p>
               <div className="flex items-center justify-center gap-2">
@@ -684,18 +684,18 @@ function WebhookIntegrationPanel() {
             )}
 
             {activeKeys.length === 0 && !showNewKeyForm && (
-              <p className="text-xs text-stone-400 py-4 text-center">Ingen aktive API-nøkler. Opprett en for å starte automatisk import.</p>
+              <p className="text-xs text-stone-500 py-4 text-center">Ingen aktive API-nøkler. Opprett en for å starte automatisk import.</p>
             )}
 
             {activeKeys.map(k => (
               <div key={k.id} className="flex items-center gap-3 p-3 border border-stone-200 bg-white" data-testid={`row-key-${k.id}`}>
-                <Key className="w-4 h-4 text-stone-400 flex-shrink-0" />
+                <Key className="w-4 h-4 text-stone-500 flex-shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-stone-700">{k.label}</span>
-                    <code className="text-[10px] text-stone-400 font-mono">{k.keyPrefix}</code>
+                    <code className="text-[10px] text-stone-500 font-mono">{k.keyPrefix}</code>
                   </div>
-                  <div className="flex items-center gap-3 mt-0.5 text-[10px] text-stone-400">
+                  <div className="flex items-center gap-3 mt-0.5 text-[10px] text-stone-500">
                     <span>{k.requestCount} forespørsler</span>
                     {k.lastUsedAt && <span>Sist brukt: {format(new Date(k.lastUsedAt), "d. MMM HH:mm", { locale: nb })}</span>}
                     <span>Opprettet: {format(new Date(k.createdAt), "d. MMM yyyy", { locale: nb })}</span>
@@ -772,7 +772,7 @@ function PlatformStatusSection({ connections }: { connections: PlatformConnectio
                   )}
                 </>
               ) : (
-                <div className="flex items-center gap-1 text-stone-400">
+                <div className="flex items-center gap-1 text-stone-500">
                   <Clock className="w-3 h-3" />
                   <span>Ikke tilkoblet</span>
                 </div>
@@ -923,7 +923,7 @@ function SetupGuideSection({
               <span className="text-xs font-medium text-stone-700 flex-1 text-left">
                 {platformLabel(guide.platform)} — Oppsettguide for Make.com
               </span>
-              {isExpanded ? <ChevronDown className="w-4 h-4 text-stone-400" /> : <ChevronRight className="w-4 h-4 text-stone-400" />}
+              {isExpanded ? <ChevronDown className="w-4 h-4 text-stone-500" /> : <ChevronRight className="w-4 h-4 text-stone-500" />}
             </button>
 
             <AnimatePresence>
@@ -1007,9 +1007,9 @@ function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
   if (logs.length === 0) {
     return (
       <div className="text-center py-8">
-        <Clock className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-        <p className="text-xs text-stone-400">Ingen sync-hendelser ennå</p>
-        <p className="text-[10px] text-stone-400 mt-1">Data vises her når du begynner å importere fra Make.com</p>
+        <Clock className="w-8 h-8 text-stone-500 mx-auto mb-2" />
+        <p className="text-xs text-stone-500">Ingen sync-hendelser ennå</p>
+        <p className="text-[10px] text-stone-500 mt-1">Data vises her når du begynner å importere fra Make.com</p>
       </div>
     );
   }
@@ -1019,7 +1019,7 @@ function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
       <div className="overflow-x-auto">
         <table className="w-full text-[11px]">
           <thead>
-            <tr className="text-stone-400 border-b border-stone-100">
+            <tr className="text-stone-500 border-b border-stone-100">
               <th className="text-left py-2 font-medium">Tidspunkt</th>
               <th className="text-left py-2 font-medium">Plattform</th>
               <th className="text-right py-2 font-medium">Importert</th>
@@ -1050,7 +1050,7 @@ function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
                   <td className="py-2 text-right text-stone-700 tabular-nums">{log.entriesImported}</td>
                   <td className="py-2 text-right text-stone-700 tabular-nums">{log.entriesUpdated}</td>
                   <td className="py-2 text-right tabular-nums">
-                    <span className={hasErrors ? "text-red-600 font-medium" : "text-stone-400"}>
+                    <span className={hasErrors ? "text-red-600 font-medium" : "text-stone-500"}>
                       {log.entriesErrored}
                     </span>
                   </td>
@@ -1066,7 +1066,7 @@ function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
                         OK
                       </span>
                     ) : (
-                      <span className="text-stone-400">Tom</span>
+                      <span className="text-stone-500">Tom</span>
                     )}
                   </td>
                 </tr>
@@ -1174,7 +1174,7 @@ function DailySpendChart({ data }: { data: DailySpend[] }) {
                 );
               })}
             </div>
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[8px] text-stone-400 hidden group-hover:block whitespace-nowrap">
+            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[8px] text-stone-500 hidden group-hover:block whitespace-nowrap">
               {format(new Date(date), "d/M")}
             </div>
           </div>

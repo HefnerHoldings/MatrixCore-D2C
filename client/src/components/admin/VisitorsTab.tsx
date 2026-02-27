@@ -95,7 +95,7 @@ function DetailField({ label, value }: { label: string; value: string | number |
 
   return (
     <div>
-      <span className="text-stone-400 text-[10px] uppercase tracking-wider block mb-0.5">{label}</span>
+      <span className="text-stone-500 text-[10px] uppercase tracking-wider block mb-0.5">{label}</span>
       <span className="text-stone-800 text-xs break-all">{display}</span>
     </div>
   );
@@ -192,7 +192,7 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
             const Icon = section.icon;
             return (
               <div key={section.title} className="border border-stone-200 p-3">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2 flex items-center gap-1">
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
                   <Icon size={10} /> {section.title}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
@@ -206,7 +206,7 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
         </div>
         {visitor.userAgent && (
           <div className="border border-stone-200 p-3 mt-3">
-            <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+            <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1.5 flex items-center gap-1">
               <Shield size={10} /> Brukeragent
             </p>
             <p className="text-[10px] text-stone-600 font-mono break-all bg-stone-50 p-2">{visitor.userAgent}</p>
@@ -298,29 +298,29 @@ export function VisitorsTab() {
 
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="visitor-kpis">
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Fingerprint size={10} /> Totalt</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Fingerprint size={10} /> Totalt</div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{total.toLocaleString("nb-NO")}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Smartphone size={10} /> Mobil</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Smartphone size={10} /> Mobil</div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.mobileCount}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Monitor size={10} /> Desktop</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Monitor size={10} /> Desktop</div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.desktopCount}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Tablet size={10} /> Tablet</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Tablet size={10} /> Tablet</div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.tabletCount}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><ShieldAlert size={10} /> Annonseblokkerer</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><ShieldAlert size={10} /> Annonseblokkerer</div>
           <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-amber-600" : "text-stone-900"}`}>
             {adBlockerStats?.percentage ?? 0}%
           </p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1"><Wifi size={10} /> VPN mistenkt</div>
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Wifi size={10} /> VPN mistenkt</div>
           <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-amber-600" : "text-stone-900"}`}>
             {vpnStats?.vpnSuspected ?? 0}
           </p>
@@ -337,25 +337,25 @@ export function VisitorsTab() {
             <BarChart3 size={15} className="text-stone-500" />
             Enhets- og nettleserfordeling
           </h3>
-          {showDistributions ? <ChevronUp size={15} className="text-stone-400" /> : <ChevronDown size={15} className="text-stone-400" />}
+          {showDistributions ? <ChevronUp size={15} className="text-stone-500" /> : <ChevronDown size={15} className="text-stone-500" />}
         </button>
 
         {showDistributions && (
           <div className="p-5 grid lg:grid-cols-4 gap-5">
             <div>
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Nettlesere</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Nettlesere</p>
               <DistributionBar items={distributions.browsers} total={visitors.length} />
             </div>
             <div>
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Operativsystem</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Operativsystem</p>
               <DistributionBar items={distributions.os} total={visitors.length} />
             </div>
             <div>
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Land</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Land</p>
               <DistributionBar items={distributions.countries} total={visitors.length} />
             </div>
             <div>
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Tilkobling</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Tilkobling</p>
               <DistributionBar items={distributions.connections} total={visitors.length} />
             </div>
           </div>
@@ -373,15 +373,15 @@ export function VisitorsTab() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 bg-stone-50">
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Besøker-ID</th>
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Enhet</th>
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">OS</th>
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Nettleser</th>
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Lokasjon</th>
-                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Tilkobling</th>
-                    <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Privatliv</th>
-                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Besøk</th>
-                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Sist sett</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Besøker-ID</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Enhet</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">OS</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Nettleser</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Lokasjon</th>
+                    <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Tilkobling</th>
+                    <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Privatliv</th>
+                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Besøk</th>
+                    <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Sist sett</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
@@ -397,11 +397,11 @@ export function VisitorsTab() {
                             data-testid={`button-expand-visitor-${visitor.visitorId}`}
                           >
                             <div className="py-2.5 px-4 font-mono text-xs text-stone-700 flex items-center gap-1">
-                              {isExpanded ? <ChevronDown size={12} className="text-stone-400" /> : <Eye size={12} className="text-stone-400" />}
+                              {isExpanded ? <ChevronDown size={12} className="text-stone-500" /> : <Eye size={12} className="text-stone-500" />}
                               {truncateId(visitor.visitorId)}
                             </div>
                             <div className="py-2.5 px-4 flex items-center gap-1.5">
-                              <DeviceIcon size={13} className="text-stone-400" />
+                              <DeviceIcon size={13} className="text-stone-500" />
                               <span className="text-stone-700 text-xs">{visitor.deviceType || "—"}</span>
                             </div>
                             <div className="py-2.5 px-4 text-stone-700 text-xs">{visitor.osName || "—"}</div>
@@ -411,7 +411,7 @@ export function VisitorsTab() {
                             </div>
                             <div className="py-2.5 px-4 text-stone-700 text-xs flex items-center gap-1">
                               {visitor.connectionType ? (
-                                <><Signal size={10} className="text-stone-400" /> {visitor.connectionType}</>
+                                <><Signal size={10} className="text-stone-500" /> {visitor.connectionType}</>
                               ) : "—"}
                             </div>
                             <div className="py-2.5 px-4 text-center flex items-center gap-1.5 justify-center">
@@ -422,7 +422,7 @@ export function VisitorsTab() {
                                 <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-100 text-red-600">AdBlock</span>
                               )}
                               {!visitor.vpnSuspected && !visitor.adBlocker && (
-                                <span className="text-[10px] text-stone-300">—</span>
+                                <span className="text-[10px] text-stone-500">—</span>
                               )}
                             </div>
                             <div className="py-2.5 px-4 text-right text-stone-700 tabular-nums text-xs">{visitor.visitCount ?? "—"}</div>
@@ -437,7 +437,7 @@ export function VisitorsTab() {
                   })}
                   {visitors.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-stone-400">Ingen besøkerprofiler funnet</td>
+                      <td colSpan={9} className="py-12 text-center text-stone-500">Ingen besøkerprofiler funnet</td>
                     </tr>
                   )}
                 </tbody>

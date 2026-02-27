@@ -172,3 +172,91 @@
   font-weight: 600;
   color: #1c1c1c;
 }
+
+.admin-panel {
+  color: #1C1C1C;
+}
+
+.admin-panel aside {
+  color: #e7e5e4;
+}
+
+.admin-panel aside input,
+.admin-panel aside textarea,
+.admin-panel aside select {
+  color: #e7e5e4 !important;
+  background-color: transparent;
+  border-color: rgba(255,255,255,0.1);
+}
+
+.admin-panel main h1,
+.admin-panel main h2,
+.admin-panel main h3,
+.admin-panel main h4,
+.admin-panel main h5,
+.admin-panel main h6 {
+  color: #1C1C1C;
+}
+
+.admin-panel label {
+  color: #44403c;
+}
+
+.admin-panel input,
+.admin-panel textarea,
+.admin-panel select {
+  color: #1C1C1C !important;
+  background-color: white;
+  border-color: #d6d3d1;
+}
+
+.admin-panel option {
+  color: #1C1C1C;
+  background: white;
+}
+
+.admin-panel input::placeholder,
+.admin-panel textarea::placeholder {
+  color: #a8a29e !important;
+}
+
+.admin-panel input[type="checkbox"],
+.admin-panel input[type="radio"] {
+  background-color: white;
+  border-color: #a8a29e;
+}
+
+.admin-panel input[type="checkbox"]:checked,
+.admin-panel input[type="radio"]:checked {
+  background-color: #D4AF37;
+  border-color: #D4AF37;
+}
+
+.admin-panel p,
+.admin-panel span,
+.admin-panel td,
+.admin-panel th,
+.admin-panel li,
+.admin-panel div {
+  color: inherit;
+}
+
+[data-radix-portal] input,
+[data-radix-portal] textarea,
+[data-radix-portal] select {
+  color: #1C1C1C !important;
+}
+
+[data-radix-portal] option {
+  color: #1C1C1C;
+  background: white;
+}
+
+[data-radix-portal] input::placeholder,
+[data-radix-portal] textarea::placeholder {
+  color: #a8a29e !important;
+}
+
+[data-radix-portal] label {
+  color: #44403c;
+}

@@ -156,7 +156,7 @@ export function RedirectsTab() {
                 placeholder="/gammel-url"
                 data-testid="input-redirect-from"
               />
-              <p className="text-xs text-stone-400 mt-1">Gammel URL som skal videresendes</p>
+              <p className="text-xs text-stone-500 mt-1">Gammel URL som skal videresendes</p>
             </div>
 
             <div>
@@ -167,7 +167,7 @@ export function RedirectsTab() {
                 placeholder="/ny-url"
                 data-testid="input-redirect-to"
               />
-              <p className="text-xs text-stone-400 mt-1">Ny URL brukeren sendes til</p>
+              <p className="text-xs text-stone-500 mt-1">Ny URL brukeren sendes til</p>
             </div>
 
             <div>
@@ -181,7 +181,7 @@ export function RedirectsTab() {
                   <SelectItem value="302">302 - Midlertidig redirect</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-stone-400 mt-1">301 er anbefalt for SEO</p>
+              <p className="text-xs text-stone-500 mt-1">301 er anbefalt for SEO</p>
             </div>
 
             <div className="flex items-center gap-4 pt-6">
@@ -258,7 +258,7 @@ export function RedirectsTab() {
                             <CheckCircle size={14} /> Aktiv
                           </span>
                         ) : (
-                          <span className="text-stone-400 flex items-center gap-1">
+                          <span className="text-stone-500 flex items-center gap-1">
                             <X size={14} /> Inaktiv
                           </span>
                         )}
@@ -268,7 +268,7 @@ export function RedirectsTab() {
                         <div className="flex justify-end gap-2">
                           <button
                             onClick={() => startEditing(redirect)}
-                            className="text-stone-400 hover:text-[#D4AF37]"
+                            className="text-stone-500 hover:text-[#D4AF37]"
                             title="Rediger"
                             data-testid={`button-edit-redirect-auto-${redirect.id}`}
                           >
@@ -280,7 +280,7 @@ export function RedirectsTab() {
                                 deleteMutation.mutate(redirect.id);
                               }
                             }}
-                            className="text-stone-400 hover:text-red-500"
+                            className="text-stone-500 hover:text-red-500"
                             title="Slett"
                             data-testid={`button-delete-redirect-auto-${redirect.id}`}
                           >
@@ -306,9 +306,9 @@ export function RedirectsTab() {
           </div>
           
           {isLoading ? (
-            <div className="text-center py-8 text-stone-400">Laster...</div>
+            <div className="text-center py-8 text-stone-500">Laster...</div>
           ) : manualRedirects.length === 0 ? (
-            <div className="text-center py-8 text-stone-400">
+            <div className="text-center py-8 text-stone-500">
               <ExternalLink size={32} className="mx-auto mb-2 opacity-50" />
               <p>Ingen manuelle redirects opprettet</p>
               <p className="text-sm mt-1">Klikk "Ny redirect" for å opprette en</p>
@@ -344,7 +344,7 @@ export function RedirectsTab() {
                             <CheckCircle size={14} /> Aktiv
                           </span>
                         ) : (
-                          <span className="text-stone-400 flex items-center gap-1">
+                          <span className="text-stone-500 flex items-center gap-1">
                             <X size={14} /> Inaktiv
                           </span>
                         )}
@@ -354,7 +354,7 @@ export function RedirectsTab() {
                         <div className="flex justify-end gap-2">
                           <button
                             onClick={() => startEditing(redirect)}
-                            className="text-stone-400 hover:text-[#D4AF37]"
+                            className="text-stone-500 hover:text-[#D4AF37]"
                             title="Rediger"
                             data-testid={`button-edit-redirect-${redirect.id}`}
                           >
@@ -366,7 +366,7 @@ export function RedirectsTab() {
                                 deleteMutation.mutate(redirect.id);
                               }
                             }}
-                            className="text-stone-400 hover:text-red-500"
+                            className="text-stone-500 hover:text-red-500"
                             title="Slett"
                             data-testid={`button-delete-redirect-${redirect.id}`}
                           >

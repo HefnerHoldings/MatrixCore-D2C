@@ -379,7 +379,7 @@ export function ContentPipeline() {
                   </div>
                 </button>
                 {i < PIPELINE_STEPS.length - 1 && (
-                  <ChevronRight size={14} className="text-stone-300 mx-0.5 shrink-0" />
+                  <ChevronRight size={14} className="text-stone-500 mx-0.5 shrink-0" />
                 )}
               </div>
             );
@@ -441,42 +441,42 @@ function SeoKpiRow({ kpis }: { kpis: { totalVolume: number; avgKd: number; withS
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-0 border border-stone-200 divide-x divide-y sm:divide-y-0 divide-stone-200 bg-white" data-testid="seo-kpi-row">
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <BarChart3 size={11} />
           Søkevolum
         </div>
-        <p className="text-lg font-bold text-stone-900 mt-0.5">{formatVolume(kpis.totalVolume)}<span className="text-xs font-normal text-stone-400">/mnd</span></p>
+        <p className="text-lg font-bold text-stone-900 mt-0.5">{formatVolume(kpis.totalVolume)}<span className="text-xs font-normal text-stone-500">/mnd</span></p>
       </div>
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <Target size={11} />
           Gj.snitt KD
         </div>
-        <p className={`text-lg font-bold mt-0.5 ${kdColor}`}>{kpis.avgKd}<span className="text-xs font-normal text-stone-400">/100</span></p>
+        <p className={`text-lg font-bold mt-0.5 ${kdColor}`}>{kpis.avgKd}<span className="text-xs font-normal text-stone-500">/100</span></p>
       </div>
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <FileBarChart size={11} />
           SEO-dekning
         </div>
-        <p className="text-lg font-bold text-stone-900 mt-0.5">{kpis.withSeoCount}<span className="text-xs font-normal text-stone-400">/{kpis.withSeoCount + kpis.withoutSeoCount}</span></p>
+        <p className="text-lg font-bold text-stone-900 mt-0.5">{kpis.withSeoCount}<span className="text-xs font-normal text-stone-500">/{kpis.withSeoCount + kpis.withoutSeoCount}</span></p>
       </div>
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <Brain size={11} />
           AI-genereringer
         </div>
-        <p className="text-lg font-bold text-stone-900 mt-0.5">{kpis.generationCount}<span className="text-xs font-normal text-stone-400"> artikler</span></p>
+        <p className="text-lg font-bold text-stone-900 mt-0.5">{kpis.generationCount}<span className="text-xs font-normal text-stone-500"> artikler</span></p>
       </div>
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <Hash size={11} />
           Tokens (est.)
         </div>
         <p className="text-lg font-bold text-stone-900 mt-0.5">{kpis.estimatedTokens > 1000000 ? `${(kpis.estimatedTokens / 1000000).toFixed(1)}M` : kpis.estimatedTokens > 1000 ? `${(kpis.estimatedTokens / 1000).toFixed(0)}K` : kpis.estimatedTokens}</p>
       </div>
       <div className="px-4 py-3">
-        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">
           <DollarSign size={11} />
           LLM-kostnad (est.)
         </div>
@@ -552,12 +552,12 @@ function InboxView({
       </div>
 
       {isLoading ? (
-        <div className="text-center py-16 text-stone-400 border-t border-stone-200">Laster forslag...</div>
+        <div className="text-center py-16 text-stone-500 border-t border-stone-200">Laster forslag...</div>
       ) : proposals.length === 0 ? (
         <div className="text-center py-16 border-t border-stone-200">
-          <Lightbulb size={40} className="mx-auto text-stone-300 mb-3" />
+          <Lightbulb size={40} className="mx-auto text-stone-500 mb-3" />
           <h3 className="text-base font-medium text-stone-700 mb-1">Ingen forslag ennå</h3>
-          <p className="text-sm text-stone-400">Klikk «Generer nye forslag» for å la AI foreslå artikkelideer</p>
+          <p className="text-sm text-stone-500">Klikk «Generer nye forslag» for å la AI foreslå artikkelideer</p>
         </div>
       ) : (
         <div className="divide-y divide-stone-200 border-t border-stone-200">
@@ -584,11 +584,11 @@ function InboxView({
                         <config.icon size={11} />
                         {config.label}
                       </span>
-                      <span className="text-xs text-stone-400">
+                      <span className="text-xs text-stone-500">
                         {new Date(proposal.createdAt).toLocaleDateString("nb-NO")}
                       </span>
                       {proposal.scheduledDate && (
-                        <span className="text-xs text-stone-400 flex items-center gap-1">
+                        <span className="text-xs text-stone-500 flex items-center gap-1">
                           <Clock size={10} />
                           {new Date(proposal.scheduledDate).toLocaleDateString("nb-NO")}
                         </span>
@@ -638,7 +638,7 @@ function InboxView({
                     )}
                     <button
                       onClick={() => setDetailProposal(proposal)}
-                      className="p-1.5 text-stone-400 hover:text-stone-700 transition-colors"
+                      className="p-1.5 text-stone-500 hover:text-stone-700 transition-colors"
                       data-testid={`button-detail-${proposal.id}`}
                     >
                       <Eye size={15} />
@@ -646,7 +646,7 @@ function InboxView({
                     {proposal.status !== "published" && (
                       <button
                         onClick={() => rejectMutation.mutate(proposal.id)}
-                        className="p-1.5 text-stone-300 hover:text-red-500 transition-colors"
+                        className="p-1.5 text-stone-500 hover:text-red-500 transition-colors"
                         data-testid={`button-reject-${proposal.id}`}
                       >
                         <X size={15} />
@@ -654,7 +654,7 @@ function InboxView({
                     )}
                     <button
                       onClick={() => setExpandedId(isExpanded ? null : proposal.id)}
-                      className="p-1.5 text-stone-400"
+                      className="p-1.5 text-stone-500"
                     >
                       {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                     </button>
@@ -664,11 +664,11 @@ function InboxView({
                 {isExpanded && (
                   <div className="pl-7 pr-4 pb-4 space-y-3">
                     <div className="border-t border-stone-200 pt-3">
-                      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1">Begrunnelse</p>
+                      <p className="text-xs font-medium text-stone-500 uppercase tracking-wide mb-1">Begrunnelse</p>
                       <p className="text-sm text-stone-700 leading-relaxed">{proposal.reasoning}</p>
                     </div>
                     <div>
-                      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-1">Intro-forhåndsvisning</p>
+                      <p className="text-xs font-medium text-stone-500 uppercase tracking-wide mb-1">Intro-forhåndsvisning</p>
                       <p className="text-sm text-stone-600 italic leading-relaxed">{proposal.introPreview}</p>
                     </div>
 
@@ -694,7 +694,7 @@ function InboxView({
                       )}
                       <button
                         onClick={() => deleteMutation.mutate(proposal.id)}
-                        className="text-xs text-stone-400 hover:text-red-500 transition-colors ml-auto flex items-center gap-1"
+                        className="text-xs text-stone-500 hover:text-red-500 transition-colors ml-auto flex items-center gap-1"
                         data-testid={`button-delete-${proposal.id}`}
                       >
                         <Trash2 size={13} /> Slett
@@ -806,7 +806,7 @@ function KeywordsView() {
                 data-testid="input-keyword-topic"
                 onKeyDown={(e) => e.key === "Enter" && handleGenerateKeywords()}
               />
-              <p className="text-[11px] text-stone-400 mt-1">AI genererer 15 relaterte søkeordforslag</p>
+              <p className="text-[11px] text-stone-500 mt-1">AI genererer 15 relaterte søkeordforslag</p>
             </div>
             <Button
               onClick={handleGenerateKeywords}
@@ -838,7 +838,7 @@ function KeywordsView() {
                     <span className="text-stone-800">{kw}</span>
                     <button
                       onClick={() => handleSaveKeyword(kw)}
-                      className="p-0.5 text-stone-400 hover:text-green-600 transition-colors"
+                      className="p-0.5 text-stone-500 hover:text-green-600 transition-colors"
                       data-testid={`button-save-keyword-${i}`}
                     >
                       <Plus size={13} />
@@ -850,7 +850,7 @@ function KeywordsView() {
           )}
 
           <div className="mt-5 pt-5 border-t border-stone-200">
-            <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Hurtigvalg</p>
+            <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Hurtigvalg</p>
             <div className="grid grid-cols-2 gap-1.5">
               {presetTopics.map((item, i) => (
                 <button
@@ -860,7 +860,7 @@ function KeywordsView() {
                   data-testid={`button-preset-topic-${i}`}
                 >
                   <p className="text-sm font-medium text-stone-800">{item.topic}</p>
-                  <p className="text-[10px] text-stone-400">{item.description}</p>
+                  <p className="text-[10px] text-stone-500">{item.description}</p>
                 </button>
               ))}
             </div>
@@ -873,7 +873,7 @@ function KeywordsView() {
               Ubrukte søkeord ({unusedKeywords.length})
             </h3>
             {isLoading ? (
-              <p className="text-stone-400 text-sm">Laster...</p>
+              <p className="text-stone-500 text-sm">Laster...</p>
             ) : unusedKeywords.length > 0 ? (
               <div className="space-y-1.5 max-h-[300px] overflow-y-auto">
                 {unusedKeywords.map(kw => (
@@ -886,14 +886,14 @@ function KeywordsView() {
                         </span>
                       )}
                       {kw.searchVolume && (
-                        <span className="text-[10px] text-stone-400">{kw.searchVolume}/mnd</span>
+                        <span className="text-[10px] text-stone-500">{kw.searchVolume}/mnd</span>
                       )}
                     </div>
                     <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => markAsUsedMutation.mutate(kw.id)} className="p-1 text-stone-400 hover:text-green-600" data-testid={`button-use-keyword-${kw.id}`}>
+                      <button onClick={() => markAsUsedMutation.mutate(kw.id)} className="p-1 text-stone-500 hover:text-green-600" data-testid={`button-use-keyword-${kw.id}`}>
                         <CheckCircle size={14} />
                       </button>
-                      <button onClick={() => deleteKeywordMutation.mutate(kw.id)} className="p-1 text-stone-400 hover:text-red-600" data-testid={`button-delete-keyword-${kw.id}`}>
+                      <button onClick={() => deleteKeywordMutation.mutate(kw.id)} className="p-1 text-stone-500 hover:text-red-600" data-testid={`button-delete-keyword-${kw.id}`}>
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -901,7 +901,7 @@ function KeywordsView() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-stone-400">Ingen lagrede søkeord. Bruk AI-generatoren.</p>
+              <p className="text-sm text-stone-500">Ingen lagrede søkeord. Bruk AI-generatoren.</p>
             )}
           </div>
 
@@ -917,12 +917,12 @@ function KeywordsView() {
                       <CheckCircle size={12} className="text-green-600" />
                       <span className="text-sm text-stone-600">{kw.keyword}</span>
                     </div>
-                    <span className="text-[10px] text-stone-400">{new Date(kw.createdAt).toLocaleDateString("nb-NO")}</span>
+                    <span className="text-[10px] text-stone-500">{new Date(kw.createdAt).toLocaleDateString("nb-NO")}</span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-stone-400">Ingen brukte søkeord ennå.</p>
+              <p className="text-sm text-stone-500">Ingen brukte søkeord ennå.</p>
             )}
           </div>
         </div>
@@ -938,7 +938,7 @@ function OutlinePreview({ outline }: { outline: string }) {
 
   return (
     <div>
-      <p className="text-xs font-medium text-stone-400 uppercase tracking-wide mb-2">Artikkelstruktur</p>
+      <p className="text-xs font-medium text-stone-500 uppercase tracking-wide mb-2">Artikkelstruktur</p>
       <div className="border border-stone-200 p-3 space-y-1">
         {parsed.outline.map((item: any, i: number) => (
           <div key={i} className={`text-sm ${item.type === "h3" ? "pl-4 text-stone-500" : "font-medium text-stone-700"}`}>
@@ -951,7 +951,7 @@ function OutlinePreview({ outline }: { outline: string }) {
           </div>
         )}
         {parsed.estimatedWordCount && (
-          <p className="text-xs text-stone-400 mt-1">Estimert lengde: ~{parsed.estimatedWordCount} ord</p>
+          <p className="text-xs text-stone-500 mt-1">Estimert lengde: ~{parsed.estimatedWordCount} ord</p>
         )}
       </div>
     </div>
@@ -993,7 +993,7 @@ function ArticlePreview({ content, slug, status }: { content: string; slug?: str
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-medium text-stone-400 uppercase tracking-wide">Generert artikkel</p>
+        <p className="text-xs font-medium text-stone-500 uppercase tracking-wide">Generert artikkel</p>
         <div className="flex items-center gap-2">
           {status === "published" && slug ? (
             <a
@@ -1119,7 +1119,7 @@ function CalendarView({
 
       <div className="grid grid-cols-7 border border-stone-200">
         {dayNames.map(d => (
-          <div key={d} className="text-center text-xs font-medium text-stone-400 uppercase tracking-wide py-2 border-b border-stone-200 bg-stone-50">{d}</div>
+          <div key={d} className="text-center text-xs font-medium text-stone-500 uppercase tracking-wide py-2 border-b border-stone-200 bg-stone-50">{d}</div>
         ))}
         {Array.from({ length: startPad }).map((_, i) => (
           <div key={`pad-${i}`} className="h-24 bg-stone-50/50 border-b border-r border-stone-200" />
@@ -1141,7 +1141,7 @@ function CalendarView({
                     </div>
                   );
                 })}
-                {dayProposals.length > 2 && <div className="text-[10px] text-stone-400">+{dayProposals.length - 2} til</div>}
+                {dayProposals.length > 2 && <div className="text-[10px] text-stone-500">+{dayProposals.length - 2} til</div>}
               </div>
             </div>
           );
@@ -1371,7 +1371,7 @@ function ProposalDetailDialog({
 
           <div className="border-b border-stone-200">
             <div className="px-8 py-4">
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Søkeord</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Søkeord</p>
               <div className="flex flex-wrap items-center gap-2">
                 {keywords.map((kw, i) => (
                   <span key={i} className="inline-flex items-center gap-1.5 bg-stone-100 text-stone-800 text-sm font-medium px-2.5 py-1 border border-stone-200">{kw}</span>
@@ -1382,7 +1382,7 @@ function ProposalDetailDialog({
                 <div className="flex items-center gap-6 mt-3 text-sm">
                   {proposal.keywordVolume !== null && (
                     <div className="flex items-center gap-1.5">
-                      <BarChart3 size={13} className="text-stone-400" />
+                      <BarChart3 size={13} className="text-stone-500" />
                       <span className="text-stone-500">Volum:</span>
                       <span className="font-semibold text-stone-900">{formatVolume(proposal.keywordVolume)}/mnd</span>
                     </div>
@@ -1425,30 +1425,30 @@ function ProposalDetailDialog({
           <div className="border-b border-stone-200">
             <div className="px-8 py-4 grid grid-cols-3 sm:grid-cols-6 gap-4">
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Lengde</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Lengde</p>
                 <p className="text-sm font-medium text-stone-900 mt-1">{lengthLabels[proposal.articleLength || "medium"] || "Medium"}</p>
-                <p className="text-[11px] text-stone-400">{lengthWords[proposal.articleLength || "medium"] || "1 500–2 000"} ord</p>
+                <p className="text-[11px] text-stone-500">{lengthWords[proposal.articleLength || "medium"] || "1 500–2 000"} ord</p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Bilder</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Bilder</p>
                 <p className="text-sm font-medium text-stone-900 mt-1">{imageCount ?? "—"}</p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Søkeintensjon</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Søkeintensjon</p>
                 <p className="text-sm font-medium text-stone-900 mt-1">
                   {proposal.searchIntent ? (intentLabels[proposal.searchIntent]?.label || proposal.searchIntent) : "—"}
                 </p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Målgruppe</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Målgruppe</p>
                 <p className="text-sm text-stone-700 mt-1">{proposal.targetAudience || "Standard"}</p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Tone</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Tone</p>
                 <p className="text-sm text-stone-700 mt-1 capitalize">{proposal.tone || "Informativ"}</p>
               </div>
               <div>
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kategori</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kategori</p>
                 <p className="text-sm text-stone-700 mt-1">{matchedCategory?.name || "—"}</p>
               </div>
             </div>
@@ -1457,7 +1457,7 @@ function ProposalDetailDialog({
           <div className="px-8 py-5 space-y-6">
 
             <div>
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Innholdsmål</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Innholdsmål</p>
               <div className="flex flex-wrap gap-2">
                 {GOAL_OPTIONS.map(g => {
                   const isSelected = selectedGoals.includes(g.value);
@@ -1474,7 +1474,7 @@ function ProposalDetailDialog({
                 })}
               </div>
               {selectedGoals.length > 0 && (
-                <p className="text-xs text-stone-400 mt-1.5">
+                <p className="text-xs text-stone-500 mt-1.5">
                   {selectedGoals.map(g => GOAL_OPTIONS.find(o => o.value === g)?.desc).filter(Boolean).join(" · ")}
                 </p>
               )}
@@ -1482,7 +1482,7 @@ function ProposalDetailDialog({
 
             <div className="border-t border-stone-200 pt-5">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1.5">
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
                   <MessageSquare size={11} />
                   Redaksjonelle kommentarer
                 </p>
@@ -1521,24 +1521,24 @@ function ProposalDetailDialog({
                   <p className="text-sm text-stone-700 leading-relaxed">{editorialNote}</p>
                 </div>
               ) : (
-                <p className="text-xs text-stone-400 italic">Ingen kommentarer — AI-en følger standardoppsettet</p>
+                <p className="text-xs text-stone-500 italic">Ingen kommentarer — AI-en følger standardoppsettet</p>
               )}
             </div>
 
             {proposal.contentGoal && (
               <div className="border-t border-stone-200 pt-5">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">AI-foreslått mål</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">AI-foreslått mål</p>
                 <p className="text-sm text-stone-600 leading-relaxed">{proposal.contentGoal}</p>
               </div>
             )}
 
             <div className="border-t border-stone-200 pt-5">
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Begrunnelse</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Begrunnelse</p>
               <p className="text-sm text-stone-600 leading-relaxed">{proposal.reasoning}</p>
             </div>
 
             <div className="border-t border-stone-200 pt-5">
-              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Intro-forhåndsvisning</p>
+              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Intro-forhåndsvisning</p>
               <div className="border-l-2 border-stone-300 pl-4">
                 <p className="text-sm text-stone-600 italic leading-relaxed">{proposal.introPreview}</p>
               </div>
@@ -1547,35 +1547,35 @@ function ProposalDetailDialog({
             {outline && (
               <div className="border-t border-stone-200 pt-5">
                 <div className="flex items-center justify-between mb-4">
-                  <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Artikkelstruktur</p>
-                  <span className="text-[11px] text-stone-400">
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Artikkelstruktur</p>
+                  <span className="text-[11px] text-stone-500">
                     {headingCount} seksjoner · {outline.estimatedWordCount || "—"} ord{imageCount ? ` · ${imageCount} bilder` : ""}
                   </span>
                 </div>
 
                 <div className="mb-4">
-                  <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-0.5">SEO-tittel</p>
+                  <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-0.5">SEO-tittel</p>
                   <p className="text-sm font-semibold text-stone-900">{outline.metaTitle}</p>
-                  {outline.metaTitle && <p className="text-[10px] text-stone-400">{outline.metaTitle.length}/60 tegn</p>}
+                  {outline.metaTitle && <p className="text-[10px] text-stone-500">{outline.metaTitle.length}/60 tegn</p>}
                 </div>
 
                 <div className="mb-4">
-                  <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-0.5">Meta-beskrivelse</p>
+                  <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-0.5">Meta-beskrivelse</p>
                   <p className="text-sm text-stone-600 leading-relaxed">{outline.metaDescription}</p>
-                  {outline.metaDescription && <p className="text-[10px] text-stone-400">{outline.metaDescription.length}/160 tegn</p>}
+                  {outline.metaDescription && <p className="text-[10px] text-stone-500">{outline.metaDescription.length}/160 tegn</p>}
                 </div>
 
                 <div className="border-t border-stone-100 pt-4">
-                  <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-3">Innholdsfortegnelse</p>
+                  <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-3">Innholdsfortegnelse</p>
                   <div className="space-y-1.5">
                     {outline.outline?.map((item: any, i: number) => (
                       <div key={i} className={`flex items-start gap-2 ${item.type === "h3" ? "ml-5" : ""}`}>
-                        <span className={`shrink-0 mt-0.5 text-[9px] font-bold font-mono w-6 h-4 flex items-center justify-center ${item.type === "h3" ? "bg-stone-100 text-stone-400" : "bg-stone-900 text-white"}`}>
+                        <span className={`shrink-0 mt-0.5 text-[9px] font-bold font-mono w-6 h-4 flex items-center justify-center ${item.type === "h3" ? "bg-stone-100 text-stone-500" : "bg-stone-900 text-white"}`}>
                           {item.type?.toUpperCase() || "H2"}
                         </span>
                         <div>
                           <span className={`text-sm ${item.type === "h3" ? "text-stone-500" : "font-medium text-stone-800"}`}>{item.heading}</span>
-                          {item.description && <p className="text-xs text-stone-400 mt-0.5">{item.description}</p>}
+                          {item.description && <p className="text-xs text-stone-500 mt-0.5">{item.description}</p>}
                         </div>
                       </div>
                     ))}
@@ -1584,7 +1584,7 @@ function ProposalDetailDialog({
 
                 {outline.faqItems && outline.faqItems.length > 0 && (
                   <div className="border-t border-stone-100 mt-4 pt-4">
-                    <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-3">FAQ ({outline.faqItems.length})</p>
+                    <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-3">FAQ ({outline.faqItems.length})</p>
                     <div className="space-y-3">
                       {outline.faqItems.map((faq: any, i: number) => (
                         <div key={i}>
@@ -1600,11 +1600,11 @@ function ProposalDetailDialog({
 
             {(internalLinks.length > 0 || externalLinks.length > 0) && (
               <div className="border-t border-stone-200 pt-5">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Lenkeplan</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Lenkeplan</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   {internalLinks.length > 0 && (
                     <div>
-                      <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-2 flex items-center gap-1">
+                      <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
                         <Link2 size={10} /> Interne ({internalLinks.length})
                       </p>
                       <div className="space-y-1">
@@ -1615,7 +1615,7 @@ function ProposalDetailDialog({
                             <div key={i} className="text-sm text-stone-600 flex items-center gap-1.5">
                               <Link2 size={10} className="text-blue-400 shrink-0" />
                               <span>{anchor || slug}</span>
-                              <span className="text-stone-300 text-[10px] font-mono">{slug}</span>
+                              <span className="text-stone-500 text-[10px] font-mono">{slug}</span>
                             </div>
                           );
                         })}
@@ -1624,14 +1624,14 @@ function ProposalDetailDialog({
                   )}
                   {externalLinks.length > 0 && (
                     <div>
-                      <p className="text-[10px] text-stone-400 uppercase tracking-wider mb-2 flex items-center gap-1">
+                      <p className="text-[10px] text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
                         <ExternalLink size={10} /> Eksterne ({externalLinks.length})
                       </p>
                       <div className="space-y-1">
                         {externalLinks.map((link: any, i: number) => (
                           <div key={i} className="text-sm">
                             <span className="text-stone-600">{link.anchor}</span>
-                            <p className="text-[10px] text-stone-300 truncate">{link.url}</p>
+                            <p className="text-[10px] text-stone-500 truncate">{link.url}</p>
                           </div>
                         ))}
                       </div>
@@ -1643,7 +1643,7 @@ function ProposalDetailDialog({
 
             {article && (
               <div className="border-t border-stone-200 pt-5">
-                <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-3">Generert artikkel</p>
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Generert artikkel</p>
 
                 {article.shortAnswer && (
                   <div className="mb-4 p-4 bg-amber-50 border border-amber-200">
@@ -1699,7 +1699,7 @@ function ProposalDetailDialog({
                       {article.citations.map((c: any, i: number) => (
                         <div key={i} className="text-sm">
                           <span className="text-stone-800">{c.title}</span>
-                          <span className="text-stone-400 ml-1">— {c.publisher}</span>
+                          <span className="text-stone-500 ml-1">— {c.publisher}</span>
                           {c.url && <p className="text-[10px] text-blue-500 truncate">{c.url}</p>}
                         </div>
                       ))}

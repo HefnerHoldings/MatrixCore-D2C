@@ -146,7 +146,7 @@ export function PagesTab() {
                       <h3 className="font-medium text-sm text-[#1C1C1C]" data-testid={`text-page-name-${page.path}`}>
                         {page.name}
                       </h3>
-                      <span className="text-[10px] text-stone-400 font-mono" data-testid={`text-page-path-${page.path}`}>
+                      <span className="text-[10px] text-stone-500 font-mono" data-testid={`text-page-path-${page.path}`}>
                         {page.path}
                       </span>
                     </div>
@@ -175,7 +175,7 @@ export function PagesTab() {
                       {issuesCount}
                     </span>
                   )}
-                  <span className={`text-[10px] ${hasContent ? "text-green-600" : "text-stone-400"}`}>
+                  <span className={`text-[10px] ${hasContent ? "text-green-600" : "text-stone-500"}`}>
                     {hasContent ? "Innhold" : "Tom"}
                   </span>
                 </div>
@@ -188,7 +188,7 @@ export function PagesTab() {
                     className="p-1.5 hover:bg-stone-200 transition-colors"
                     data-testid={`link-preview-${page.path}`}
                   >
-                    <ExternalLink size={14} className="text-stone-400" />
+                    <ExternalLink size={14} className="text-stone-500" />
                   </a>
                   <button
                     onClick={() => setEditingPage(page)}

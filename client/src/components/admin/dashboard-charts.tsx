@@ -173,10 +173,10 @@ export function EmptyState({ icon: Icon, title, description, action, onAction }:
   return (
     <div className="flex flex-col items-center justify-center py-10 text-center">
       <div className="w-12 h-12 bg-stone-100 flex items-center justify-center mb-3">
-        <Icon size={20} className="text-stone-400" />
+        <Icon size={20} className="text-stone-500" />
       </div>
       <p className="text-sm font-medium text-stone-600 mb-1">{title}</p>
-      <p className="text-xs text-stone-400 max-w-[240px]">{description}</p>
+      <p className="text-xs text-stone-500 max-w-[240px]">{description}</p>
       {action && onAction && (
         <button onClick={onAction} className="mt-3 text-xs font-medium text-[#D4AF37] hover:text-[#b8962f] transition-colors" data-testid="button-empty-state-action">
           {action}
@@ -400,7 +400,7 @@ export function TrendsChart({ data }: { data: DailyTrend[] }) {
             transform: hoverIdx > data.length * 0.7 ? "translateX(-100%)" : hoverIdx < data.length * 0.3 ? "translateX(0%)" : "translateX(-50%)",
           }}
         >
-          <p className="font-medium text-stone-400 mb-1.5 text-[10px] uppercase tracking-wider">{hDate}</p>
+          <p className="font-medium text-stone-500 mb-1.5 text-[10px] uppercase tracking-wider">{hDate}</p>
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-[2px] bg-stone-400 inline-block" />
@@ -443,7 +443,7 @@ export function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
           <div key={idx} data-testid={`row-funnel-${idx}`}>
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
-                <Icon size={12} className="text-stone-400" />
+                <Icon size={12} className="text-stone-500" />
                 <span className="text-xs font-medium text-stone-600">{step.label}</span>
               </div>
               <div className="flex items-center gap-2">
@@ -526,12 +526,12 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                 <td className="py-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-6 h-6 bg-stone-100 flex items-center justify-center flex-shrink-0">
-                      <Globe size={11} className="text-stone-400" />
+                      <Globe size={11} className="text-stone-500" />
                     </div>
                     <div>
                       <span className="font-medium text-stone-800 block text-[13px]">{displaySource}</span>
                       {src.medium !== "none" && (
-                        <span className="text-[10px] text-stone-400">{src.medium}</span>
+                        <span className="text-[10px] text-stone-500">{src.medium}</span>
                       )}
                     </div>
                   </div>
@@ -553,7 +553,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                         <div className="bg-stone-900 text-white text-[11px] rounded px-3 py-2 whitespace-nowrap shadow-lg">
                           {Object.entries(src.conversionBreakdown).map(([step, cnt]) => (
                             <div key={step} className="flex items-center justify-between gap-4 py-0.5">
-                              <span className="text-stone-300 capitalize">{stepLabel(step)}</span>
+                              <span className="text-stone-500 capitalize">{stepLabel(step)}</span>
                               <span className="font-semibold tabular-nums">{cnt}</span>
                             </div>
                           ))}
@@ -566,7 +566,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                   <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                     src.conversionRate > 5 ? "bg-emerald-50 text-emerald-700" :
                     src.conversionRate > 1 ? "bg-stone-100 text-stone-700" :
-                    "text-stone-400"
+                    "text-stone-500"
                   }`}>
                     {src.conversionRate.toFixed(1)}%
                   </span>
@@ -576,7 +576,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                   {src.revenue > 0 ? (
                     <span className="font-semibold text-stone-900">{formatCurrency(src.revenue)}</span>
                   ) : (
-                    <span className="text-stone-300">-</span>
+                    <span className="text-stone-500">-</span>
                   )}
                 </td>
               </tr>
@@ -630,7 +630,7 @@ export function DeviceDonut({ data }: { data: SourceAttribution }) {
           return (
             <div key={d.device} className="flex items-center gap-2">
               <span className="w-2 h-2 flex-shrink-0" style={{ backgroundColor: cfg?.color || "#d6d3d1" }} />
-              <Icon size={11} className="text-stone-400" />
+              <Icon size={11} className="text-stone-500" />
               <span className="text-[11px] text-stone-600">{cfg?.label || d.device}</span>
               <span className="text-[11px] font-bold text-stone-800 tabular-nums ml-auto">{pct}%</span>
             </div>
@@ -663,9 +663,9 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
           { label: "Totale kjøp", value: summary.totalPurchases.toString(), sub: "i perioden" },
         ].map((m, i) => (
           <div key={i} className="bg-stone-50 p-3 text-center">
-            <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1">{m.label}</p>
+            <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1">{m.label}</p>
             <p className="text-xl font-bold text-stone-900 tabular-nums">{m.value}</p>
-            <p className="text-[10px] text-stone-400 mt-0.5">{m.sub}</p>
+            <p className="text-[10px] text-stone-500 mt-0.5">{m.sub}</p>
           </div>
         ))}
       </div>
@@ -713,15 +713,15 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2 text-xs text-stone-500">
                   <div className="w-5 h-5 bg-stone-100 flex items-center justify-center">
-                    <Globe size={10} className="text-stone-400" />
+                    <Globe size={10} className="text-stone-500" />
                   </div>
                   <span className="font-medium text-stone-700">{j.source}</span>
-                  <span className="text-stone-300">&middot;</span>
+                  <span className="text-stone-500">&middot;</span>
                   <span>{j.pageCount} sider</span>
                   {j.timeToConvert && (
                     <>
-                      <span className="text-stone-300">&middot;</span>
-                      <Clock size={9} className="text-stone-400" />
+                      <span className="text-stone-500">&middot;</span>
+                      <Clock size={9} className="text-stone-500" />
                       <span>{fmtTime(j.timeToConvert)}</span>
                     </>
                   )}
@@ -740,12 +740,12 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
                       {pageName(p)}
                     </span>
                     {pi < Math.min(j.pages.length, 8) - 1 && (
-                      <ArrowRight size={7} className="text-stone-300 mx-0.5" />
+                      <ArrowRight size={7} className="text-stone-500 mx-0.5" />
                     )}
                   </span>
                 ))}
                 {j.pages.length > 8 && (
-                  <span className="text-[10px] text-stone-400 ml-1">+{j.pages.length - 8}</span>
+                  <span className="text-[10px] text-stone-500 ml-1">+{j.pages.length - 8}</span>
                 )}
               </div>
             </div>
@@ -780,7 +780,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
           { label: "Sesjoner", value: fmt(data.siteMetrics.totalSessions) },
         ].map((m, i) => (
           <div key={i} className="bg-stone-50 px-3 py-2">
-            <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider block">{m.label}</span>
+            <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">{m.label}</span>
             <span className={`text-base font-bold tabular-nums ${m.warn ? "text-amber-600" : "text-stone-800"}`}>{m.value}</span>
           </div>
         ))}
@@ -816,7 +816,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
           <div className="flex flex-wrap gap-1.5">
             {data.exitToCheckout.slice(0, 5).map((e, idx) => (
               <span key={idx} className="text-xs bg-stone-50 border border-stone-200/60 text-stone-600 px-2.5 py-1 font-medium" data-testid={`badge-exit-checkout-${idx}`}>
-                {pageName(e.page)} <span className="text-stone-400 ml-0.5">({e.count})</span>
+                {pageName(e.page)} <span className="text-stone-500 ml-0.5">({e.count})</span>
               </span>
             ))}
           </div>

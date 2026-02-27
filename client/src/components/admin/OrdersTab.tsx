@@ -21,6 +21,7 @@ import {
   Navigation,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
+import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Button } from "@/components/ui/button";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
@@ -214,16 +215,16 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Mail size={14} className="text-stone-400" />
+                  <Mail size={14} className="text-stone-500" />
                   <span className="text-stone-600" data-testid="text-customer-email">{order.email}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Phone size={14} className="text-stone-400" />
+                  <Phone size={14} className="text-stone-500" />
                   <span className="text-stone-600" data-testid="text-customer-phone">{order.phone}</span>
                 </div>
                 {order.address && (
                   <div className="flex items-start gap-2">
-                    <MapPin size={14} className="text-stone-400 mt-0.5" />
+                    <MapPin size={14} className="text-stone-500 mt-0.5" />
                     <span className="text-stone-600" data-testid="text-customer-address">
                       {order.address}
                       {order.zipCode && `, ${order.zipCode}`}
@@ -282,7 +283,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                   </div>
                 )}
                 {!order.utmSource && !order.utmMedium && !order.utmCampaign && !order.gclid && !order.fbclid && (
-                  <p className="text-stone-400 italic">Ingen attribusjonsdata</p>
+                  <p className="text-stone-500 italic">Ingen attribusjonsdata</p>
                 )}
               </div>
             </div>
@@ -339,7 +340,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs text-stone-400 whitespace-nowrap">
+                            <span className="text-xs text-stone-500 whitespace-nowrap">
                               {formatTime(item.timestamp)}
                             </span>
                             {item.type === "funnel" ? (
@@ -353,7 +354,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                               </span>
                             )}
                             {item.duration !== null && item.duration !== undefined && (
-                              <span className="text-xs text-stone-400">({item.duration}s)</span>
+                              <span className="text-xs text-stone-500">({item.duration}s)</span>
                             )}
                           </div>
                         </div>
@@ -361,11 +362,11 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                     ))}
                   </div>
                 ) : (
-                  <p className="text-stone-400 text-sm italic">Ingen kundereisedata tilgjengelig</p>
+                  <p className="text-stone-500 text-sm italic">Ingen kundereisedata tilgjengelig</p>
                 )}
               </div>
             ) : (
-              <p className="text-stone-400 text-sm italic">Kunne ikke hente kundereise</p>
+              <p className="text-stone-500 text-sm italic">Kunne ikke hente kundereise</p>
             )}
           </div>
         </div>
@@ -474,7 +475,7 @@ export function OrdersTab() {
           data-testid="card-orders-total"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-stone-500 text-sm">Totalt antall ordre</span>
+            <span className="text-stone-500 text-sm flex items-center gap-1">Totalt antall ordre <InfoTooltip text="Alle registrerte ordrer i valgt periode, uavhengig av status." /></span>
             <ShoppingCart size={20} className="text-[#D4AF37]" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-total">
@@ -490,7 +491,7 @@ export function OrdersTab() {
           data-testid="card-orders-completed"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-stone-500 text-sm">Vellykkede ordre</span>
+            <span className="text-stone-500 text-sm flex items-center gap-1">Vellykkede ordre <InfoTooltip text="Ordrer med status fullført eller godkjent i WooCommerce." /></span>
             <CheckCircle size={20} className="text-green-500" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-completed">
@@ -506,7 +507,7 @@ export function OrdersTab() {
           data-testid="card-orders-revenue"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-stone-500 text-sm">Omsetning</span>
+            <span className="text-stone-500 text-sm flex items-center gap-1">Omsetning <InfoTooltip text="Samlet omsetning fra alle ordrer i perioden. Vises i øre og konverteres til kroner." /></span>
             <TrendingUp size={20} className="text-purple-500" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-revenue">

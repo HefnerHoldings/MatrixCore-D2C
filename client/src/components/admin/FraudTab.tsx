@@ -24,6 +24,7 @@ import {
   Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { AiMarkdown } from "./AiMarkdown";
 
@@ -203,39 +204,39 @@ export function FraudTab() {
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="fraud-kpis">
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <Eye size={10} /> Venter godkjenning
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+            <Eye size={10} /> Venter godkjenning <InfoTooltip text="Ordrer med svindelscore over terskelen som venter på manuell godkjenning." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${heldOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{heldOrders.length}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <ShoppingCart size={10} /> Holdt verdi
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+            <ShoppingCart size={10} /> Holdt verdi <InfoTooltip text="Samlet ordreverdi for ordrer som er holdt tilbake for svindelsjekk." size={10} />
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{formatCurrency(totalHeldValue)}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> Kritisk (≥31)
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+            <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text="Ordrer med svindelscore 31 eller høyere. Disse holdes automatisk for manuell gjennomgang." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{criticalOrders.length}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <Activity size={10} /> Gj.snitt score
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+            <Activity size={10} /> Gj.snitt score <InfoTooltip text="Gjennomsnittlig svindelscore for alle høyrisiko-ordrer. Lavere er bedre." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${getFraudScoreColor(avgScore).text}`}>{avgScore}</p>
         </div>
         <div className="px-4 py-3">
-          <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider flex items-center gap-1">
-            <ShieldAlert size={10} /> Aktive profiler
+          <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+            <ShieldAlert size={10} /> Aktive profiler <InfoTooltip text="Antall aktive svindelprofiler som blokkerer fremtidige ordrer fra kjente svindlere." size={10} />
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{activeProfiles}</p>
         </div>
       </div>
 
       <div className="border border-stone-200 bg-stone-50 p-3 mb-6">
-        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Godkjenningsflyt</p>
+        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Godkjenningsflyt</p>
         <div className="flex items-center gap-0">
           {statusFlow.map((step, i) => (
             <div key={step.key} className="flex items-center">
@@ -243,10 +244,10 @@ export function FraudTab() {
                 <div className={`w-2 h-2 rounded-full ${step.color}`} />
                 <span className="text-xs font-medium text-stone-700">{step.label}</span>
               </div>
-              {i < statusFlow.length - 1 && <ArrowRight size={12} className="text-stone-300 mx-1" />}
+              {i < statusFlow.length - 1 && <ArrowRight size={12} className="text-stone-500 mx-1" />}
             </div>
           ))}
-          <div className="ml-3 text-[10px] text-stone-400 leading-tight">
+          <div className="ml-3 text-[10px] text-stone-500 leading-tight">
             Ordre holdes → Admin godkjenner → WooCommerce opprettet → FB Purchase fires ved WooCommerce-godkjenning
           </div>
         </div>
@@ -259,7 +260,7 @@ export function FraudTab() {
               <Sparkles size={15} className="text-amber-600" />
               <h3 className="text-sm font-medium text-stone-800">AI Svindelanalyse</h3>
             </div>
-            <button onClick={() => setAiAnalysis(null)} className="text-stone-400 hover:text-stone-600" data-testid="button-close-ai-fraud">
+            <button onClick={() => setAiAnalysis(null)} className="text-stone-500 hover:text-stone-600" data-testid="button-close-ai-fraud">
               <XCircle size={14} />
             </button>
           </div>
@@ -326,7 +327,7 @@ export function FraudTab() {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
+                    <div className="flex items-center gap-3 mt-1 text-xs text-stone-500">
                       <span className="flex items-center gap-1"><Phone size={10} />{order.phone}</span>
                       <span>{formatDate(order.createdAt)}</span>
                       {(() => {
@@ -383,7 +384,7 @@ export function FraudTab() {
                     )}
                     <button
                       onClick={() => setExpandedOrder(isExpanded ? null : order.id)}
-                      className="p-1.5 text-stone-400 hover:text-stone-700"
+                      className="p-1.5 text-stone-500 hover:text-stone-700"
                     >
                       {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                     </button>
@@ -394,7 +395,7 @@ export function FraudTab() {
                   <div className="px-5 pb-4 pl-9 border-t border-stone-100">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3">
                       <div>
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kontaktinfo</p>
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kontaktinfo</p>
                         <div className="mt-1 space-y-1">
                           <p className="text-sm text-stone-700 flex items-center gap-1"><User size={11} /> {order.firstName} {order.lastName}</p>
                           <p className="text-sm text-stone-700 flex items-center gap-1"><Phone size={11} /> {order.phone}</p>
@@ -402,21 +403,21 @@ export function FraudTab() {
                         </div>
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Adresse</p>
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Adresse</p>
                         <div className="mt-1 space-y-0.5">
                           {order.address && <p className="text-sm text-stone-700 flex items-center gap-1"><MapPin size={11} /> {order.address}</p>}
                           {order.zipCode && order.city && <p className="text-sm text-stone-700 ml-4">{order.zipCode} {order.city}</p>}
                         </div>
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Teknisk</p>
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Teknisk</p>
                         <div className="mt-1 space-y-0.5">
                           {order.ipAddress && <p className="text-xs text-stone-500 flex items-center gap-1"><Globe size={10} /> {order.ipAddress}</p>}
-                          {order.userAgent && <p className="text-xs text-stone-400 truncate max-w-xs" title={order.userAgent}>{order.userAgent.slice(0, 60)}...</p>}
+                          {order.userAgent && <p className="text-xs text-stone-500 truncate max-w-xs" title={order.userAgent}>{order.userAgent.slice(0, 60)}...</p>}
                         </div>
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Ordre</p>
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordre</p>
                         <div className="mt-1 space-y-0.5">
                           <p className="text-sm font-medium text-stone-800">{order.orderValue ? formatCurrency(order.orderValue) : "—"}</p>
                           <p className="text-xs text-stone-500">Status: {order.status || "pending"}</p>
@@ -427,7 +428,7 @@ export function FraudTab() {
 
                     {flags.length > 0 && (
                       <div className="py-3 border-t border-stone-100">
-                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
                         <div className="space-y-1.5">
                           {parseFraudFlagBreakdown(order.fraudFlags).map((item, i) => (
                             <div key={i} className="flex items-center gap-2" data-testid={`tag-flag-${order.id}-${i}`}>
@@ -441,14 +442,14 @@ export function FraudTab() {
                           ))}
                         </div>
                         <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between">
-                          <span className="text-[10px] text-stone-400 uppercase tracking-wider font-semibold">Total svindelscore</span>
+                          <span className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">Total svindelscore</span>
                           <span className={`text-sm font-bold ${scoreColors.text}`}>{order.fraudScore}p</span>
                         </div>
                       </div>
                     )}
 
                     <div className="py-3 border-t border-stone-100">
-                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Hva skjer ved godkjenning/avvisning</p>
+                      <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Hva skjer ved godkjenning/avvisning</p>
                       <div className="grid grid-cols-2 gap-4">
                         <div className="border border-green-200 bg-green-50/50 p-3">
                           <p className="text-xs font-semibold text-green-800 flex items-center gap-1 mb-1.5"><CheckCircle size={12} /> Ved godkjenning</p>
@@ -474,8 +475,8 @@ export function FraudTab() {
             );
           })}
           {filteredOrders.slice((highRiskPage - 1) * PAGE_SIZE, highRiskPage * PAGE_SIZE).length === 0 && (
-            <div className="py-16 text-center text-stone-400">
-              <Shield size={32} className="mx-auto text-stone-300 mb-2" />
+            <div className="py-16 text-center text-stone-500">
+              <Shield size={32} className="mx-auto text-stone-500 mb-2" />
               <p>Ingen ordrer i denne visningen</p>
             </div>
           )}
@@ -497,12 +498,12 @@ export function FraudTab() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Type</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Identifikator</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Kilde</th>
-                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Alvorlighet</th>
-                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Detaljer</th>
-                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Handling</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Type</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Identifikator</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kilde</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Alvorlighet</th>
+                <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Detaljer</th>
+                <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Handling</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -536,7 +537,7 @@ export function FraudTab() {
               })}
               {fraudProfiles.slice((profilesPage - 1) * PAGE_SIZE, profilesPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-stone-400">Ingen aktive svindelprofiler</td>
+                  <td colSpan={6} className="py-12 text-center text-stone-500">Ingen aktive svindelprofiler</td>
                 </tr>
               )}
             </tbody>

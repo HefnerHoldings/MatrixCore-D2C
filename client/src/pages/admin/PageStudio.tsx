@@ -317,12 +317,12 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
           <span className="text-sm font-medium text-white truncate max-w-[200px]" data-testid="text-page-name">
             {page.name}
           </span>
-          <span className="text-xs text-stone-400 font-mono" data-testid="text-page-path">
+          <span className="text-xs text-stone-500 font-mono" data-testid="text-page-path">
             {page.path}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-stone-400">
+        <div className="flex items-center gap-2 text-xs text-stone-500">
           {hasUnsavedChanges && <span className="text-yellow-400 text-xs" data-testid="text-unsaved-indicator">Ulagret</span>}
           {lastSaved && (
             <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -416,7 +416,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-stone-100">
-                  <h4 className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2 px-1">Media</h4>
+                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
                   <div className="grid grid-cols-3 gap-1">
                     {paginatedMedia.slice(0, 9).map((asset: any) => (
                       <button
@@ -461,7 +461,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                   >
                     {page.name}
                   </h1>
-                  <p className="text-sm text-stone-400 mb-8" data-testid="text-page-description">
+                  <p className="text-sm text-stone-500 mb-8" data-testid="text-page-description">
                     {page.description}
                   </p>
 
@@ -563,7 +563,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                                 <div key={i} className="flex items-center justify-between text-xs py-1" data-testid={`keyword-density-${i}`}>
                                   <span className="text-stone-700">{kw}</span>
                                   <div className="flex items-center gap-2">
-                                    <span className={passed ? "text-green-600" : "text-stone-400"}>{count}x</span>
+                                    <span className={passed ? "text-green-600" : "text-stone-500"}>{count}x</span>
                                     <span className={`${idealDensity ? "text-green-600" : "text-yellow-600"}`}>
                                       {density.toFixed(1)}%
                                     </span>
@@ -572,7 +572,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               );
                             })
                           ) : (
-                            <p className="text-xs text-stone-400">Legg til nøkkelord i Innstillinger-fanen</p>
+                            <p className="text-xs text-stone-500">Legg til nøkkelord i Innstillinger-fanen</p>
                           )}
                         </div>
                       )}
@@ -651,7 +651,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <Label className="text-xs text-stone-500">Meta-tittel</Label>
-                              <span className={`text-[10px] ${metaTitle.length > 60 ? "text-red-500" : "text-stone-400"}`} data-testid="counter-meta-title">
+                              <span className={`text-[10px] ${metaTitle.length > 60 ? "text-red-500" : "text-stone-500"}`} data-testid="counter-meta-title">
                                 {metaTitle.length}/60
                               </span>
                             </div>
@@ -666,7 +666,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
-                              <span className={`text-[10px] ${metaDescription.length > 160 ? "text-red-500" : "text-stone-400"}`} data-testid="counter-meta-description">
+                              <span className={`text-[10px] ${metaDescription.length > 160 ? "text-red-500" : "text-stone-500"}`} data-testid="counter-meta-description">
                                 {metaDescription.length}/160
                               </span>
                             </div>
@@ -688,7 +688,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                               className="text-xs h-8"
                               data-testid="input-keywords"
                             />
-                            <p className="text-[10px] text-stone-400 mt-0.5">Kommaseparerte søkeord</p>
+                            <p className="text-[10px] text-stone-500 mt-0.5">Kommaseparerte søkeord</p>
                           </div>
                         </div>
                       )}

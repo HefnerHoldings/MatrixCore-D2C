@@ -348,9 +348,9 @@ export function IntegrationsTab() {
             <div className="text-center py-8 text-gray-500">Laster...</div>
           ) : apiKeys.length === 0 ? (
             <div className="text-center py-12 bg-gray-50 rounded-xl">
-              <Key className="w-12 h-12 mx-auto text-gray-400 mb-4" />
+              <Key className="w-12 h-12 mx-auto text-gray-500 mb-4" />
               <p className="text-gray-500">Ingen API-nøkler ennå</p>
-              <p className="text-sm text-gray-400 mt-1">Opprett din første nøkkel for å komme i gang</p>
+              <p className="text-sm text-gray-500 mt-1">Opprett din første nøkkel for å komme i gang</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -489,9 +489,9 @@ export function IntegrationsTab() {
             <div className="text-center py-8 text-gray-500">Laster...</div>
           ) : webhooks.length === 0 ? (
             <div className="text-center py-12 bg-gray-50 rounded-xl">
-              <Webhook className="w-12 h-12 mx-auto text-gray-400 mb-4" />
+              <Webhook className="w-12 h-12 mx-auto text-gray-500 mb-4" />
               <p className="text-gray-500">Ingen webhooks ennå</p>
-              <p className="text-sm text-gray-400 mt-1">Opprett en webhook for å motta sanntidsvarsler</p>
+              <p className="text-sm text-gray-500 mt-1">Opprett en webhook for å motta sanntidsvarsler</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -543,7 +543,7 @@ export function IntegrationsTab() {
                     ))}
                   </div>
                   {webhook.lastTriggeredAt && (
-                    <p className="text-xs text-gray-400 mt-2 flex items-center gap-1">
+                    <p className="text-xs text-gray-500 mt-2 flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       Sist utløst: {new Date(webhook.lastTriggeredAt).toLocaleString("nb-NO")}
                     </p>

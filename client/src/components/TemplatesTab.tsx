@@ -204,13 +204,13 @@ export function TemplatesTab() {
 
       <div className="bg-white rounded-xl p-6 shadow-sm">
         <div className="flex items-center gap-3 mb-6">
-          <FileStack className="h-5 w-5 text-stone-400" />
+          <FileStack className="h-5 w-5 text-stone-500" />
           <h3 className="font-medium text-[#1C1C1C]">Dine maler</h3>
         </div>
 
         {templates.length === 0 ? (
           <div className="text-center py-12 text-stone-500">
-            <FileStack className="h-12 w-12 mx-auto mb-4 text-stone-300" />
+            <FileStack className="h-12 w-12 mx-auto mb-4 text-stone-500" />
             <p>Ingen maler opprettet ennå</p>
             <p className="text-sm">Opprett maler for å gjøre innholdsproduksjonen raskere</p>
           </div>
@@ -233,7 +233,7 @@ export function TemplatesTab() {
                     {template.description && (
                       <p className="text-sm text-stone-600 mt-1">{template.description}</p>
                     )}
-                    <p className="text-xs text-stone-400 mt-2">
+                    <p className="text-xs text-stone-500 mt-2">
                       Brukt {template.usageCount} ganger
                     </p>
                   </div>

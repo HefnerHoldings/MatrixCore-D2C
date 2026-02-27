@@ -34,7 +34,7 @@ export function AiMarkdown({ content, className }: { content: string; className?
           <ul key={key++} className="space-y-1 ml-4 mb-3">
             {listItems.map((item, i) => (
               <li key={i} className="flex items-start gap-2 text-sm text-stone-700">
-                <span className="text-stone-400 mt-0.5 shrink-0">•</span>
+                <span className="text-stone-500 mt-0.5 shrink-0">•</span>
                 <span>{renderInline(item)}</span>
               </li>
             ))}

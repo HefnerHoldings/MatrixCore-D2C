@@ -193,7 +193,7 @@ export function ABTestingTab() {
           data-testid="button-new-test"
           onClick={() => setShowNewDialog(true)}
           style={{ backgroundColor: "#D4AF37", borderColor: "#D4AF37" }}
-          className="text-white"
+          className="text-[#1C1C1C]"
         >
           <Plus className="w-4 h-4 mr-1" />
           Ny test
@@ -201,7 +201,7 @@ export function ABTestingTab() {
       </div>
 
       {isLoading ? (
-        <div className="text-center py-12 text-gray-400">Laster tester...</div>
+        <div className="text-center py-12 text-gray-500">Laster tester...</div>
       ) : tests.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -211,7 +211,7 @@ export function ABTestingTab() {
         >
           <FlaskConical className="w-12 h-12 mx-auto text-gray-300 mb-4" />
           <p className="text-gray-500 text-lg">Ingen A/B-tester ennå</p>
-          <p className="text-gray-400 mt-1">Opprett din første test for å komme i gang</p>
+          <p className="text-gray-500 mt-1">Opprett din første test for å komme i gang</p>
         </motion.div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -338,7 +338,7 @@ export function ABTestingTab() {
                 disabled={createMutation.isPending}
                 data-testid="button-create-test"
                 style={{ backgroundColor: "#D4AF37", borderColor: "#D4AF37" }}
-                className="text-white"
+                className="text-[#1C1C1C]"
               >
                 {createMutation.isPending ? "Oppretter..." : "Opprett test"}
               </Button>
@@ -399,7 +399,7 @@ function TestCard({
       </div>
 
       {variants.length > 0 && (
-        <div className="text-xs text-gray-400 mt-2 space-y-1">
+        <div className="text-xs text-gray-500 mt-2 space-y-1">
           {variants.map((v) => {
             const stat = statsData?.variants?.find((s) => s.variant === v.id);
             return (
@@ -573,7 +573,7 @@ function TestDetailView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={4} className="py-4 text-center text-gray-400">
+                    <td colSpan={4} className="py-4 text-center text-gray-500">
                       Ingen data ennå
                     </td>
                   </tr>
@@ -625,7 +625,7 @@ function TestDetailView({
               disabled={isUpdating}
               data-testid="button-detail-start"
               style={{ backgroundColor: "#D4AF37", borderColor: "#D4AF37" }}
-              className="text-white"
+              className="text-[#1C1C1C]"
             >
               <Play className="w-3 h-3 mr-1" />
               Start test
@@ -662,7 +662,7 @@ function TestDetailView({
               disabled={isUpdating}
               data-testid="button-detail-resume"
               style={{ backgroundColor: "#D4AF37", borderColor: "#D4AF37" }}
-              className="text-white"
+              className="text-[#1C1C1C]"
             >
               <Play className="w-3 h-3 mr-1" />
               Fortsett
@@ -709,7 +709,7 @@ function TestDetailView({
                 />
                 <div className="text-xs">
                   <p className="font-medium text-gray-700">{item.label}</p>
-                  <p className="text-gray-400">
+                  <p className="text-gray-500">
                     {item.date
                       ? new Date(item.date).toLocaleDateString("nb-NO", {
                           day: "numeric",

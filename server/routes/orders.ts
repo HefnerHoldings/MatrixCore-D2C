@@ -41,7 +41,8 @@ export function registerOrderRoutes(app: Express) {
 
       const visitorProfile = visitorId ? await storage.getVisitorProfileByVisitorId(visitorId) : null;
 
-      const ORDER_TOTAL_ORE = parseInt(process.env.ORDER_TOTAL_ORE || '22800', 10);
+      const parsedOre = parseInt(process.env.ORDER_TOTAL_ORE || '22800', 10);
+      const ORDER_TOTAL_ORE = Number.isFinite(parsedOre) && parsedOre > 0 ? parsedOre : 22800;
 
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,

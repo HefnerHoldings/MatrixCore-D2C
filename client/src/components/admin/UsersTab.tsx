@@ -206,7 +206,7 @@ export function UsersTab() {
                     ) : (
                       <div>
                         <div className="text-[#1C1C1C] font-medium" data-testid={`text-user-name-${u.id}`}>{u.displayName || u.email}</div>
-                        <div className="text-stone-400 text-sm">{u.email}</div>
+                        <div className="text-stone-500 text-sm">{u.email}</div>
                       </div>
                     )}
                   </td>

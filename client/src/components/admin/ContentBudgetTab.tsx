@@ -149,7 +149,7 @@ export function ContentBudgetTab() {
             {formatCurrency(summary?.totalInvestment || 0)}
           </p>
           {summary?.costPerVisitor !== undefined && (
-            <p className="text-[11px] text-stone-400 mt-1">
+            <p className="text-[11px] text-stone-500 mt-1">
               {formatCurrency(Math.round(summary.costPerVisitor))} per besøkende
             </p>
           )}
@@ -165,7 +165,7 @@ export function ContentBudgetTab() {
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-traffic">
             {(summary?.totalTraffic || 0).toLocaleString("nb-NO")}
           </p>
-          <p className="text-[11px] text-stone-400 mt-1">sidevisninger</p>
+          <p className="text-[11px] text-stone-500 mt-1">sidevisninger</p>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-conversions">
@@ -178,7 +178,7 @@ export function ContentBudgetTab() {
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-conversions">
             {(summary?.totalConversions || 0).toLocaleString("nb-NO")}
           </p>
-          <p className="text-[11px] text-stone-400 mt-1">ordre</p>
+          <p className="text-[11px] text-stone-500 mt-1">ordre</p>
         </div>
 
         <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-roi">
@@ -198,7 +198,7 @@ export function ContentBudgetTab() {
             {summary?.overallRoi || 0}%
           </p>
           {summary?.bestCategory && (
-            <p className="text-[11px] text-stone-400 mt-1">
+            <p className="text-[11px] text-stone-500 mt-1">
               Beste: {summary.bestCategory}
             </p>
           )}
@@ -216,7 +216,7 @@ export function ContentBudgetTab() {
           </div>
         ) : sortedRoi.length === 0 ? (
           <div className="text-center py-12">
-            <p className="text-sm text-stone-400">Ingen artikkeldata tilgjengelig</p>
+            <p className="text-sm text-stone-500">Ingen artikkeldata tilgjengelig</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -313,7 +313,7 @@ export function ContentBudgetTab() {
                     <span className="text-sm font-medium text-stone-900" data-testid={`text-category-name-${cat.category}`}>
                       {cat.category}
                     </span>
-                    <span className="text-[11px] text-stone-400">
+                    <span className="text-[11px] text-stone-500">
                       {cat.articleCount} artikler
                     </span>
                   </div>

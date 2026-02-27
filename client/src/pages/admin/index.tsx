@@ -306,7 +306,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
   }
 
   return (
-    <div className="min-h-screen bg-stone-100 font-sans">
+    <div className="admin-panel min-h-screen bg-stone-100 font-sans">
       <div className="flex">
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -341,7 +341,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                 <div key={group.label}>
                   <button
                     onClick={() => toggleGroup(group.label)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-300 transition-colors"
+                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-500 transition-colors"
                     data-testid={`button-group-${group.label}`}
                   >
                     <span className="flex items-center gap-2">
@@ -363,7 +363,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
                               activeTab === tab.id 
                                 ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
-                                : "text-stone-400 hover:text-white hover:bg-white/5"
+                                : "text-stone-500 hover:text-white hover:bg-white/5"
                             }`}
                             data-testid={`button-tab-${tab.id}`}
                           >
@@ -569,7 +569,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                                 setStudioArticle(article);
                                 setShowArticleStudio(true);
                               }}
-                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors"
+                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors"
                               title="Rediger artikkel"
                               data-testid={`button-edit-${article.id}`}
                             >
@@ -580,7 +580,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                                 setReviewArticleId(article.id);
                                 setActiveTab("content-review");
                               }}
-                              className="p-2 text-stone-400 hover:text-green-600 transition-colors"
+                              className="p-2 text-stone-500 hover:text-green-600 transition-colors"
                               title="Gjennomgang"
                               data-testid={`button-review-${article.id}`}
                             >
@@ -589,7 +589,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                             <a 
                               href={`/${article.slug}`} 
                               target="_blank"
-                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors"
+                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors"
                               data-testid={`button-view-${article.id}`}
                             >
                               <Eye size={16} />
@@ -597,7 +597,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                             <button
                               onClick={() => generateCtaMutation.mutate(article.id)}
                               disabled={generateCtaMutation.isPending}
-                              className="p-2 text-stone-400 hover:text-[#D4AF37] transition-colors disabled:opacity-50"
+                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors disabled:opacity-50"
                               title={article.ctaHeadline ? "Regenerer oppfordring" : "Generer oppfordring"}
                               data-testid={`button-cta-${article.id}`}
                             >
@@ -606,7 +606,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                             {article.status === "draft" && (
                               <button
                                 onClick={() => publishArticleMutation.mutate(article.id)}
-                                className="p-2 text-stone-400 hover:text-green-600 transition-colors"
+                                className="p-2 text-stone-500 hover:text-green-600 transition-colors"
                                 data-testid={`button-publish-${article.id}`}
                               >
                                 <CheckCircle size={16} />
@@ -614,7 +614,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                             )}
                             <button
                               onClick={() => deleteArticleMutation.mutate(article.id)}
-                              className="p-2 text-stone-400 hover:text-red-600 transition-colors"
+                              className="p-2 text-stone-500 hover:text-red-600 transition-colors"
                               data-testid={`button-delete-${article.id}`}
                             >
                               <Trash2 size={16} />

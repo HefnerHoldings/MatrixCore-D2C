@@ -656,7 +656,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-stone-400">
+        <div className="flex items-center gap-2 text-xs text-stone-500">
           {hasUnsavedChanges && <span className="text-yellow-400 text-xs">Ulagret</span>}
           {lastSaved && (
             <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -802,7 +802,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-stone-100">
-                  <h4 className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2 px-1">Media</h4>
+                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
                   <div className="grid grid-cols-3 gap-1">
                     {paginatedMedia.slice(0, 9).map((asset: any) => (
                       <button
@@ -850,7 +850,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                     ) : (
                       <button
                         onClick={() => { setShowRightPanel(true); setRightTab("metadata"); }}
-                        className="text-xs text-stone-400 hover:text-[#D4AF37] transition-colors"
+                        className="text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
                         data-testid="button-add-category"
                       >
                         + Velg kategori
@@ -876,13 +876,13 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-tight"
                         onClick={() => setEditingField("title")}
                       >
-                        {title || <span className="text-stone-300">Klikk for å skrive tittel...</span>}
+                        {title || <span className="text-stone-500">Klikk for å skrive tittel...</span>}
                       </h1>
                     )}
                   </div>
 
                   {/* Metadata line */}
-                  <div className="flex items-center gap-4 text-sm text-stone-400 mb-6 pb-6 border-b border-stone-100">
+                  <div className="flex items-center gap-4 text-sm text-stone-500 mb-6 pb-6 border-b border-stone-100">
                     <span className="flex items-center gap-1">
                       <Clock size={13} />
                       {new Date().toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })}
@@ -910,7 +910,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
                         onClick={() => setEditingField("excerpt")}
                       >
-                        {excerpt || <span className="text-stone-300 not-italic">Klikk for å skrive ingress...</span>}
+                        {excerpt || <span className="text-stone-500 not-italic">Klikk for å skrive ingress...</span>}
                       </p>
                     )}
                   </div>
@@ -939,8 +939,8 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         className="w-full h-52 border-2 border-dashed border-stone-200 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#D4AF37] hover:bg-stone-50 transition-all"
                         onClick={() => setShowImageModal(true)}
                       >
-                        <Image size={28} className="text-stone-300 mb-2" />
-                        <span className="text-sm text-stone-400">Klikk for å legge til hovedbilde</span>
+                        <Image size={28} className="text-stone-500 mb-2" />
+                        <span className="text-sm text-stone-500">Klikk for å legge til hovedbilde</span>
                       </div>
                     )}
                   </div>
@@ -1050,7 +1050,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                                 <div key={i} className="flex items-center justify-between text-xs py-1">
                                   <span className="text-stone-700">{kw}</span>
                                   <div className="flex items-center gap-2">
-                                    <span className={passed ? "text-green-600" : "text-stone-400"}>{count}x</span>
+                                    <span className={passed ? "text-green-600" : "text-stone-500"}>{count}x</span>
                                     <span className={`${idealDensity ? "text-green-600" : "text-yellow-600"}`}>
                                       {density.toFixed(1)}%
                                     </span>
@@ -1059,7 +1059,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                               );
                             })
                           ) : (
-                            <p className="text-xs text-stone-400">Legg til nøkkelord i Meta-fanen</p>
+                            <p className="text-xs text-stone-500">Legg til nøkkelord i Meta-fanen</p>
                           )}
                         </div>
                       )}
@@ -1093,7 +1093,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                               {linkSuggestions.map((link, i) => (
                                 <div key={i} className="flex items-center justify-between text-xs p-1.5 bg-stone-50 rounded">
                                   <span className="text-stone-700 truncate flex-1">{link.title}</span>
-                                  <button onClick={() => window.open(link.url, "_blank")} className="ml-1 text-stone-400 hover:text-stone-600">
+                                  <button onClick={() => window.open(link.url, "_blank")} className="ml-1 text-stone-500 hover:text-stone-600">
                                     <ExternalLink size={10} />
                                   </button>
                                 </div>
@@ -1130,7 +1130,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                             </Button>
                           </div>
                           {isGeneratingAi && (
-                            <div className="flex items-center gap-1 text-xs text-stone-400 mt-2">
+                            <div className="flex items-center gap-1 text-xs text-stone-500 mt-2">
                               <RefreshCw size={10} className="animate-spin" />
                               Genererer...
                             </div>
@@ -1167,7 +1167,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                               placeholder="SEO-tittel"
                               data-testid="input-meta-title"
                             />
-                            <p className="text-[10px] text-stone-400 mt-0.5">{metaTitle.length}/60</p>
+                            <p className="text-[10px] text-stone-500 mt-0.5">{metaTitle.length}/60</p>
                           </div>
                           <div>
                             <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
@@ -1178,7 +1178,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                               placeholder="Beskrivelse for søkemotorer..."
                               data-testid="input-meta-description"
                             />
-                            <p className="text-[10px] text-stone-400 mt-0.5">{metaDescription.length}/160</p>
+                            <p className="text-[10px] text-stone-500 mt-0.5">{metaDescription.length}/160</p>
                           </div>
                           <div>
                             <Label className="text-xs text-stone-500">Kategori</Label>
@@ -1258,7 +1258,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         <div className="pb-3">
                           <div className="space-y-2">
                             <div>
-                              <Label className="text-[10px] text-stone-400">Canonical URL</Label>
+                              <Label className="text-[10px] text-stone-500">Canonical URL</Label>
                               <Input
                                 value={canonicalUrl}
                                 onChange={(e) => setCanonicalUrl(e.target.value)}
@@ -1298,15 +1298,15 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         <div className="pb-3">
                           <div className="space-y-2">
                             <div>
-                              <Label className="text-[10px] text-stone-400">OG Tittel</Label>
+                              <Label className="text-[10px] text-stone-500">OG Tittel</Label>
                               <Input value={ogTitle} onChange={(e) => setOgTitle(e.target.value)} placeholder={metaTitle || title || "Tittel..."} className="h-7 text-xs mt-0.5" data-testid="input-og-title" />
                             </div>
                             <div>
-                              <Label className="text-[10px] text-stone-400">OG Beskrivelse</Label>
+                              <Label className="text-[10px] text-stone-500">OG Beskrivelse</Label>
                               <Textarea value={ogDescription} onChange={(e) => setOgDescription(e.target.value)} placeholder={metaDescription || "Beskrivelse..."} rows={2} className="text-xs mt-0.5" data-testid="input-og-description" />
                             </div>
                             <div>
-                              <Label className="text-[10px] text-stone-400">OG Bilde</Label>
+                              <Label className="text-[10px] text-stone-500">OG Bilde</Label>
                               <Input value={ogImage} onChange={(e) => setOgImage(e.target.value)} placeholder={featuredImageUrl || "https://..."} className="h-7 text-xs mt-0.5" data-testid="input-og-image" />
                             </div>
                           </div>
@@ -1314,15 +1314,15 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                           <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">Twitter</h4>
                           <div className="space-y-2">
                             <div>
-                              <Label className="text-[10px] text-stone-400">Tittel</Label>
+                              <Label className="text-[10px] text-stone-500">Tittel</Label>
                               <Input value={twitterTitle} onChange={(e) => setTwitterTitle(e.target.value)} placeholder={ogTitle || metaTitle || title || "Tittel..."} className="h-7 text-xs mt-0.5" data-testid="input-twitter-title" />
                             </div>
                             <div>
-                              <Label className="text-[10px] text-stone-400">Beskrivelse</Label>
+                              <Label className="text-[10px] text-stone-500">Beskrivelse</Label>
                               <Textarea value={twitterDescription} onChange={(e) => setTwitterDescription(e.target.value)} placeholder={ogDescription || metaDescription || "Beskrivelse..."} rows={2} className="text-xs mt-0.5" data-testid="input-twitter-description" />
                             </div>
                             <div>
-                              <Label className="text-[10px] text-stone-400">Bilde</Label>
+                              <Label className="text-[10px] text-stone-500">Bilde</Label>
                               <Input value={twitterImage} onChange={(e) => setTwitterImage(e.target.value)} placeholder={ogImage || featuredImageUrl || "https://..."} className="h-7 text-xs mt-0.5" data-testid="input-twitter-image" />
                             </div>
                           </div>
@@ -1335,7 +1335,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                             <div className="p-2">
                               <p className="font-medium text-xs text-stone-800">{ogTitle || metaTitle || title || "Tittel"}</p>
                               <p className="text-[10px] text-stone-500 line-clamp-2 mt-0.5">{ogDescription || metaDescription || excerpt || "Beskrivelse..."}</p>
-                              <p className="text-[10px] text-stone-400 mt-0.5">betakaroten.plus</p>
+                              <p className="text-[10px] text-stone-500 mt-0.5">betakaroten.plus</p>
                             </div>
                           </div>
                         </div>
@@ -1352,7 +1352,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                                 <div key={version.id} className="flex items-center justify-between text-xs p-1.5 bg-stone-50 rounded mb-1">
                                   <div>
                                     <p className="text-stone-700">v{version.versionNumber}</p>
-                                    <p className="text-[10px] text-stone-400">{new Date(version.createdAt).toLocaleDateString("nb-NO")}</p>
+                                    <p className="text-[10px] text-stone-500">{new Date(version.createdAt).toLocaleDateString("nb-NO")}</p>
                                   </div>
                                   <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleRestoreVersion(version.id)} data-testid={`button-restore-version-${version.id}`}>
                                     <Undo size={12} />
@@ -1360,7 +1360,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                                 </div>
                               ))
                             ) : (
-                              <p className="text-xs text-stone-400">Ingen versjoner ennå</p>
+                              <p className="text-xs text-stone-500">Ingen versjoner ennå</p>
                             )}
                           </div>
                         )}

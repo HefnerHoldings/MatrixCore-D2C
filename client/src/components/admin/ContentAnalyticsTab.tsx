@@ -112,7 +112,7 @@ const PLATFORM_COLORS: Record<string, string> = {
 };
 
 function scoreColor(score: number | null): string {
-  if (score === null) return "text-stone-400";
+  if (score === null) return "text-stone-500";
   if (score >= 80) return "text-emerald-600";
   if (score >= 50) return "text-amber-600";
   return "text-red-500";
@@ -150,7 +150,7 @@ function MiniBarChart({ data, color = "#8b5cf6", height = 40 }: { data: number[]
 function TrafficChart({ dailyViews, days }: { dailyViews: { date: string; views: number }[]; days: number }) {
   const filtered = dailyViews.slice(-days);
   if (!filtered.length) {
-    return <div className="text-center text-stone-400 py-8 text-sm">Ingen data for perioden</div>;
+    return <div className="text-center text-stone-500 py-8 text-sm">Ingen data for perioden</div>;
   }
   const max = Math.max(...filtered.map(d => d.views), 1);
   const barWidth = Math.max(4, Math.min(24, (100 / filtered.length)));
@@ -166,7 +166,7 @@ function TrafficChart({ dailyViews, days }: { dailyViews: { date: string; views:
             style={{ height: `${(d.views / max) * 100}%`, minHeight: d.views > 0 ? 2 : 0 }}
           />
           {filtered.length <= 31 && i % Math.ceil(filtered.length / 7) === 0 && (
-            <span className="text-[9px] text-stone-400 mt-1 truncate w-full text-center">
+            <span className="text-[9px] text-stone-500 mt-1 truncate w-full text-center">
               {d.date.slice(5)}
             </span>
           )}
@@ -182,7 +182,7 @@ function ExpandedArticleDetail({ slug, days }: { slug: string; days: number }) {
     queryFn: () => apiRequest<ArticleDetail>(`/api/content-analytics/article/${slug}?days=${days}`),
   });
 
-  if (isLoading) return <div className="p-4 text-sm text-stone-400">Laster...</div>;
+  if (isLoading) return <div className="p-4 text-sm text-stone-500">Laster...</div>;
   if (!data) return null;
 
   return (
@@ -258,12 +258,12 @@ function ImprovementCandidatesSection() {
       <CardContent>
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 size={20} className="animate-spin text-stone-400" />
+            <Loader2 size={20} className="animate-spin text-stone-500" />
           </div>
         ) : candidatesError ? (
           <p className="text-sm text-red-500 py-4 text-center" data-testid="text-improvement-error">Kunne ikke hente forbedringskandidater</p>
         ) : !candidates || candidates.length === 0 ? (
-          <p className="text-sm text-stone-400 py-4 text-center">Ingen forbedringskandidater funnet. Alle artikler scorer bra!</p>
+          <p className="text-sm text-stone-500 py-4 text-center">Ingen forbedringskandidater funnet. Alle artikler scorer bra!</p>
         ) : (
           <div className="space-y-2">
             <p className="text-xs text-stone-500 mb-3">
@@ -321,7 +321,7 @@ function ImprovementCandidatesSection() {
                                 <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${priorityColor(s.priority)}`}>
                                   {s.priority}
                                 </span>
-                                <span className="text-[10px] text-stone-400">{s.category}</span>
+                                <span className="text-[10px] text-stone-500">{s.category}</span>
                               </div>
                               <h5 className="text-xs font-medium text-stone-800">{s.title}</h5>
                               <p className="text-[11px] text-stone-500 mt-0.5">{s.description}</p>
@@ -418,17 +418,17 @@ function MonthlyReportSection() {
       <CardContent>
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 size={20} className="animate-spin text-stone-400" />
+            <Loader2 size={20} className="animate-spin text-stone-500" />
           </div>
         ) : reportError ? (
           <p className="text-sm text-red-500 text-center py-4" data-testid="text-report-error">Kunne ikke hente rapporten</p>
         ) : !report ? (
-          <p className="text-sm text-stone-400 text-center py-4">Ingen data for denne perioden</p>
+          <p className="text-sm text-stone-500 text-center py-4">Ingen data for denne perioden</p>
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-stone-50 rounded-lg p-3">
-                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Visninger</p>
+                <p className="text-[10px] text-stone-500 uppercase tracking-wide">Visninger</p>
                 <p className="text-lg font-bold text-stone-800">{report.overview?.totalViews?.toLocaleString() || 0}</p>
                 <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
                   {(report.overview?.viewsChange || 0) >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
@@ -436,17 +436,17 @@ function MonthlyReportSection() {
                 </p>
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
-                <p className="text-[10px] text-stone-400 uppercase tracking-wide">AI-trafikk</p>
+                <p className="text-[10px] text-stone-500 uppercase tracking-wide">AI-trafikk</p>
                 <p className="text-lg font-bold text-stone-800">{report.overview?.aiViews?.toLocaleString() || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.aiTrafficShare || 0}% av total</p>
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
-                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Nye artikler</p>
+                <p className="text-[10px] text-stone-500 uppercase tracking-wide">Nye artikler</p>
                 <p className="text-lg font-bold text-stone-800">{report.overview?.publishedCount || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.totalPublished || 0} totalt</p>
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
-                <p className="text-[10px] text-stone-400 uppercase tracking-wide">Snitt-score</p>
+                <p className="text-[10px] text-stone-500 uppercase tracking-wide">Snitt-score</p>
                 <div className="flex gap-2 mt-1">
                   <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgSeo || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
                     SEO {report.scores?.avgSeo || 0}
@@ -465,7 +465,7 @@ function MonthlyReportSection() {
                   {report.topArticles.slice(0, 5).map((a: any, i: number) => (
                     <div key={a.slug} className="flex items-center justify-between text-xs py-1.5 px-2 rounded hover:bg-stone-50">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-stone-400 w-4 text-right">{i + 1}.</span>
+                        <span className="text-stone-500 w-4 text-right">{i + 1}.</span>
                         <span className="text-stone-700 truncate">{a.title}</span>
                       </div>
                       <span className="text-stone-500 tabular-nums shrink-0 ml-2">{a.views} vis.</span>
@@ -658,7 +658,7 @@ export default function ContentAnalyticsTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Innholdsanalyse</h2>
-          <p className="text-xs text-stone-400 mt-0.5">Siste {days} dager</p>
+          <p className="text-xs text-stone-500 mt-0.5">Siste {days} dager</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60 rounded">
@@ -697,7 +697,7 @@ export default function ContentAnalyticsTab() {
               {overview?.published || 0}
             </p>
             <p className="text-[11px] text-stone-500 mt-1">Publiserte artikler</p>
-            <p className="text-[10px] text-stone-400 mt-0.5">{overview?.drafts || 0} utkast</p>
+            <p className="text-[10px] text-stone-500 mt-0.5">{overview?.drafts || 0} utkast</p>
           </CardContent>
         </Card>
 
@@ -727,7 +727,7 @@ export default function ContentAnalyticsTab() {
             </div>
             <p className={`text-2xl font-bold tabular-nums ${scoreColor(overview?.avgSeoScore ?? null)}`} data-testid="text-avg-seo">
               {overview?.avgSeoScore || 0}
-              <span className="text-sm font-medium text-stone-400">/100</span>
+              <span className="text-sm font-medium text-stone-500">/100</span>
             </p>
             <p className="text-[11px] text-stone-500 mt-1">Gjennomsnittlig SEO-score</p>
           </CardContent>
@@ -742,10 +742,10 @@ export default function ContentAnalyticsTab() {
             </div>
             <p className="text-2xl font-bold text-stone-900 tabular-nums" data-testid="text-ai-share">
               {aiSharePercent.toFixed(1)}
-              <span className="text-sm font-medium text-stone-400">%</span>
+              <span className="text-sm font-medium text-stone-500">%</span>
             </p>
             <p className="text-[11px] text-stone-500 mt-1">AI-trafikkandel</p>
-            <p className="text-[10px] text-stone-400 mt-0.5">
+            <p className="text-[10px] text-stone-500 mt-0.5">
               {(aiTraffic?.totalAiViews || 0).toLocaleString("nb-NO")} av {(aiTraffic?.totalViews || 0).toLocaleString("nb-NO")}
             </p>
           </CardContent>
@@ -818,7 +818,7 @@ export default function ContentAnalyticsTab() {
                   );
                 })}
                 {(!aiTraffic?.byPlatform || aiTraffic.byPlatform.length === 0) && (
-                  <p className="text-xs text-stone-400">Ingen AI-plattformdata</p>
+                  <p className="text-xs text-stone-500">Ingen AI-plattformdata</p>
                 )}
               </div>
             </div>
@@ -850,7 +850,7 @@ export default function ContentAnalyticsTab() {
                     </div>
                   ))}
                   {(!aiTraffic?.topArticles || aiTraffic.topArticles.length === 0) && (
-                    <p className="text-xs text-stone-400">Ingen data</p>
+                    <p className="text-xs text-stone-500">Ingen data</p>
                   )}
                 </div>
               </div>
@@ -918,9 +918,9 @@ export default function ContentAnalyticsTab() {
                       </td>
                       <td className="text-right px-3 py-3">
                         {expandedArticle === article.slug ? (
-                          <ChevronUp size={14} className="text-stone-400" />
+                          <ChevronUp size={14} className="text-stone-500" />
                         ) : (
-                          <ChevronDown size={14} className="text-stone-400" />
+                          <ChevronDown size={14} className="text-stone-500" />
                         )}
                       </td>
                     </tr>
@@ -935,7 +935,7 @@ export default function ContentAnalyticsTab() {
                 ))}
                 {sortedArticles.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="text-center py-8 text-stone-400 text-xs">
+                    <td colSpan={6} className="text-center py-8 text-stone-500 text-xs">
                       Ingen scorede artikler funnet
                     </td>
                   </tr>
@@ -978,7 +978,7 @@ export default function ContentAnalyticsTab() {
               );
             })}
             {(!catPerf?.categories || catPerf.categories.filter(c => c.articleCount > 0).length === 0) && (
-              <p className="text-xs text-stone-400 text-center py-4">Ingen kategorier med publiserte artikler</p>
+              <p className="text-xs text-stone-500 text-center py-4">Ingen kategorier med publiserte artikler</p>
             )}
           </div>
         </CardContent>
@@ -990,7 +990,7 @@ export default function ContentAnalyticsTab() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-semibold text-stone-900">Scor alle artikler</p>
-              <p className="text-xs text-stone-400 mt-0.5">
+              <p className="text-xs text-stone-500 mt-0.5">
                 Oppdater SEO, LIX og LLM-score for alle publiserte artikler
               </p>
             </div>

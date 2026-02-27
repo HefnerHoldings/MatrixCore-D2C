@@ -253,9 +253,9 @@ export function AudiencesTab() {
         </div>
       ) : segments?.length === 0 ? (
         <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
-          <UsersRound size={32} className="mx-auto text-stone-300 mb-3" />
+          <UsersRound size={32} className="mx-auto text-stone-500 mb-3" />
           <p className="text-sm text-stone-500">Ingen segmenter opprettet ennå</p>
-          <p className="text-[11px] text-stone-400 mt-1">Opprett et segment for å starte retargeting</p>
+          <p className="text-[11px] text-stone-500 mt-1">Opprett et segment for å starte retargeting</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -276,7 +276,7 @@ export function AudiencesTab() {
                     </span>
                   </div>
                   {seg.description && <p className="text-[11px] text-stone-500 mt-0.5">{seg.description}</p>}
-                  <div className="flex items-center gap-4 mt-2 text-[11px] text-stone-400">
+                  <div className="flex items-center gap-4 mt-2 text-[11px] text-stone-500">
                     <span>~{seg.estimatedSize} kunder</span>
                     <span>{seg.platforms?.join(", ") || "Ingen plattform"}</span>
                     <span>Frekvens: {seg.syncFrequency}</span>
@@ -292,10 +292,10 @@ export function AudiencesTab() {
                 </div>
                 <div className="flex items-center gap-1.5 ml-3 flex-shrink-0">
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setPreviewSegmentId(seg.id)} data-testid={`button-preview-${seg.id}`}>
-                    <Eye size={13} className="text-stone-400" />
+                    <Eye size={13} className="text-stone-500" />
                   </Button>
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setSyncSegmentId(seg.id)} data-testid={`button-sync-${seg.id}`}>
-                    <Play size={13} className="text-stone-400" />
+                    <Play size={13} className="text-stone-500" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -304,12 +304,12 @@ export function AudiencesTab() {
                     onClick={() => toggleMutation.mutate({ id: seg.id, isActive: !seg.isActive })}
                     data-testid={`button-toggle-${seg.id}`}
                   >
-                    <Settings2 size={13} className={seg.isActive ? "text-emerald-500" : "text-stone-300"} />
+                    <Settings2 size={13} className={seg.isActive ? "text-emerald-500" : "text-stone-500"} />
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 w-7 p-0 text-stone-400 hover:text-red-500"
+                    className="h-7 w-7 p-0 text-stone-500 hover:text-red-500"
                     onClick={() => setDeleteConfirmId(seg.id)}
                     data-testid={`button-delete-${seg.id}`}
                   >
@@ -360,7 +360,7 @@ export function AudiencesTab() {
                         {run.status}
                       </span>
                     </td>
-                    <td className="text-right py-2 text-[11px] text-stone-400">{new Date(run.startedAt).toLocaleDateString("nb-NO")}</td>
+                    <td className="text-right py-2 text-[11px] text-stone-500">{new Date(run.startedAt).toLocaleDateString("nb-NO")}</td>
                   </tr>
                 ))}
               </tbody>
@@ -429,7 +429,7 @@ export function AudiencesTab() {
                     )}
                     {newConditions.length > 1 && (
                       <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => removeCondition(idx)} data-testid={`button-remove-rule-${idx}`}>
-                        <Trash2 size={12} className="text-stone-400" />
+                        <Trash2 size={12} className="text-stone-500" />
                       </Button>
                     )}
                   </div>
@@ -517,7 +517,7 @@ export function AudiencesTab() {
                       {preview.preview.map((p: any, i: number) => (
                         <tr key={i} className="border-b border-stone-100">
                           <td className="py-1.5 text-stone-600">{p.phoneMasked || "–"}</td>
-                          <td className="py-1.5 text-stone-400 font-mono">{p.phoneHash?.slice(0, 10) || "–"}…</td>
+                          <td className="py-1.5 text-stone-500 font-mono">{p.phoneHash?.slice(0, 10) || "–"}…</td>
                           <td className="text-right py-1.5 tabular-nums text-stone-600">{p.orders}</td>
                         </tr>
                       ))}
@@ -527,7 +527,7 @@ export function AudiencesTab() {
               )}
             </div>
           ) : (
-            <p className="text-sm text-stone-400 text-center py-4">Ingen data</p>
+            <p className="text-sm text-stone-500 text-center py-4">Ingen data</p>
           )}
         </DialogContent>
       </Dialog>
