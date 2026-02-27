@@ -3,6 +3,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
 
+interface AutopilotStatus {
+  active: boolean;
+  articlesThisWeek: number;
+  targetPerWeek: number;
+  nextPublishDate: string | null;
+  publishDays: string[];
+  generationHour: number;
+  missingRequirements: string[];
+  hasImageKey: boolean;
+}
+
 interface PipelineSettings {
   id: string;
   articlesPerWeek: number;
@@ -98,6 +109,34 @@ export function ContentSettingsTab() {
     }
   }, [settings]);
 
+  const { data: autopilotStatus, isLoading: autopilotLoading } = useQuery<AutopilotStatus>({
+    queryKey: ["autopilot-status"],
+    queryFn: () => apiRequest<AutopilotStatus>("/api/admin/pipeline/autopilot-status"),
+    refetchInterval: 30000,
+  });
+
+  const toggleAutopilotMutation = useMutation({
+    mutationFn: () =>
+      apiRequest("/api/admin/pipeline/autopilot/toggle", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["autopilot-status"] });
+      queryClient.invalidateQueries({ queryKey: ["pipeline-settings"] });
+      toast({ title: "Autopilot oppdatert" });
+    },
+  });
+
+  const runNowMutation = useMutation({
+    mutationFn: () =>
+      apiRequest("/api/admin/pipeline/autopilot/run-now", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["autopilot-status"] });
+      toast({ title: "Autopilot kjørt", description: "Sjekk plan-elementer for resultater." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil", description: err.message, variant: "destructive" });
+    },
+  });
+
   const saveMutation = useMutation({
     mutationFn: (data: any) =>
       apiRequest("/api/admin/pipeline-settings", {
@@ -170,8 +209,87 @@ export function ContentSettingsTab() {
     );
   }
 
+  const autopilotActive = autopilotStatus?.active ?? false;
+  const criticalMissing = (autopilotStatus?.missingRequirements ?? []).filter(r => !r.includes("valgfritt"));
+  const isReady = autopilotActive && criticalMissing.length === 0;
+
   return (
     <div data-testid="panel-content-settings">
+      {!autopilotLoading && autopilotStatus && (
+        <div
+          className={`rounded-xl border p-4 mb-6 ${
+            isReady
+              ? "bg-emerald-50 border-emerald-200"
+              : autopilotActive
+              ? "bg-amber-50 border-amber-200"
+              : "bg-stone-50 border-stone-200"
+          }`}
+          data-testid="panel-autopilot-status"
+        >
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-3 h-3 rounded-full ${
+                  isReady ? "bg-emerald-500 animate-pulse" : autopilotActive ? "bg-amber-500" : "bg-stone-400"
+                }`}
+              />
+              <div>
+                <p className={`font-medium text-sm ${isReady ? "text-emerald-800" : autopilotActive ? "text-amber-800" : "text-stone-700"}`}>
+                  {isReady
+                    ? `Automatisk produksjon er aktiv`
+                    : autopilotActive
+                    ? "Automatikken er på, men ikke klar"
+                    : "Automatisk produksjon er deaktivert"}
+                </p>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  {isReady && (
+                    <>
+                      {autopilotStatus.articlesThisWeek} av {autopilotStatus.targetPerWeek} artikler denne uken
+                      {autopilotStatus.nextPublishDate && (
+                        <> · Neste: {new Date(autopilotStatus.nextPublishDate).toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" })}</>
+                      )}
+                      {autopilotStatus.hasImageKey && <> · Bilder aktivert</>}
+                    </>
+                  )}
+                  {autopilotActive && criticalMissing.length > 0 && (
+                    <>Mangler: {criticalMissing.join(", ")}</>
+                  )}
+                  {!autopilotActive && "Konfigurer innstillingene nedenfor og aktiver automatikken"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {autopilotActive && (
+                <button
+                  onClick={() => runNowMutation.mutate()}
+                  disabled={runNowMutation.isPending || criticalMissing.length > 0}
+                  className="px-3 py-1.5 text-xs font-medium bg-white border border-stone-200 rounded-lg hover:bg-stone-50 disabled:opacity-50 transition-colors"
+                  data-testid="button-run-now"
+                >
+                  {runNowMutation.isPending ? "Kjører..." : "Kjør nå"}
+                </button>
+              )}
+              <button
+                onClick={() => toggleAutopilotMutation.mutate()}
+                disabled={toggleAutopilotMutation.isPending}
+                className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 ${
+                  autopilotActive
+                    ? "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100"
+                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                }`}
+                data-testid="button-toggle-autopilot"
+              >
+                {toggleAutopilotMutation.isPending
+                  ? "..."
+                  : autopilotActive
+                  ? "Stopp automatikken"
+                  : "Start automatikken"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsproduksjon – Innstillinger</h2>

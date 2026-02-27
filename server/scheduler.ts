@@ -3,9 +3,10 @@ import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, ge
 import type { TokenUsage } from "./anthropic";
 import { processAbandonedCarts } from "./abandoned-cart-scheduler";
 import { sendReviewEmail } from "./email";
+import { generateArticleFeaturedImage } from "./image-pipeline";
 import type { ContentSchedule } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, lte, isNull, sql } from "drizzle-orm";
+import { eq, and, lte, isNull, sql, gte, inArray } from "drizzle-orm";
 import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users } from "@shared/schema";
 import crypto from "crypto";
 
@@ -76,6 +77,185 @@ function getRandomCategoryId(categoryIds: string): string | null {
   return ids[Math.floor(Math.random() * ids.length)];
 }
 
+const DAY_MAP: Record<string, number> = {
+  sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+  thursday: 4, friday: 5, saturday: 6,
+};
+
+function getUpcomingPublishDates(publishDays: string[], daysAhead: number): Date[] {
+  const targetDays = publishDays
+    .map(d => DAY_MAP[d.toLowerCase()])
+    .filter(d => d !== undefined);
+  if (targetDays.length === 0) return [];
+
+  const dates: Date[] = [];
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  for (let offset = 0; offset <= daysAhead; offset++) {
+    const date = new Date(today);
+    date.setDate(today.getDate() + offset);
+    if (targetDays.includes(date.getDay())) {
+      dates.push(date);
+    }
+  }
+  return dates;
+}
+
+let lastAutoPipelineRunDate: string | null = null;
+
+async function processAutoPipeline(forceRun = false): Promise<void> {
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    if (!settings) {
+      return;
+    }
+
+    if (!forceRun && !settings.autoGenerateProposals) {
+      return;
+    }
+
+    const focusKeywords = settings.focusKeywords
+      ? settings.focusKeywords.split(",").map(k => k.trim()).filter(k => k.length > 0)
+      : [];
+    if (focusKeywords.length === 0) {
+      console.log("[Scheduler] Auto-pipeline: ingen fokus-nøkkelord konfigurert, hopper over");
+      return;
+    }
+
+    const now = new Date();
+    const currentHour = now.getHours();
+    const todayStr = now.toISOString().split("T")[0];
+
+    if (!forceRun) {
+      const generationHour = settings.generationHour ?? 6;
+
+      if (Math.abs(currentHour - generationHour) > 1 && Math.abs(currentHour - generationHour) < 23) {
+        return;
+      }
+
+      if (lastAutoPipelineRunDate === todayStr) {
+        return;
+      }
+    }
+
+    console.log(`[Scheduler] Auto-pipeline: kjører for ${todayStr}, kl ${currentHour}:00`);
+
+    let publishDays: string[];
+    try {
+      publishDays = settings.publishDays ? JSON.parse(settings.publishDays) : [];
+    } catch {
+      publishDays = [];
+    }
+
+    if (publishDays.length === 0) {
+      console.log("[Scheduler] Auto-pipeline: ingen publiseringsdager valgt, hopper over");
+      return;
+    }
+
+    const daysBeforePublish = settings.daysBeforePublish ?? 3;
+    const lookAheadDays = daysBeforePublish + 7;
+    const upcomingDates = getUpcomingPublishDates(publishDays, lookAheadDays);
+
+    if (upcomingDates.length === 0) {
+      console.log("[Scheduler] Auto-pipeline: ingen kommende publiseringsdatoer funnet");
+      return;
+    }
+
+    const articlesPerWeek = settings.articlesPerWeek ?? 3;
+    const maxItems = Math.min(upcomingDates.length, articlesPerWeek * 2);
+    const datesToCheck = upcomingDates.slice(0, maxItems);
+
+    const startOfRange = datesToCheck[0];
+    const endOfRange = new Date(datesToCheck[datesToCheck.length - 1]);
+    endOfRange.setHours(23, 59, 59, 999);
+
+    const existingItems = await db
+      .select({ publishDate: contentPlanItems.publishDate })
+      .from(contentPlanItems)
+      .where(
+        and(
+          gte(contentPlanItems.publishDate, startOfRange),
+          lte(contentPlanItems.publishDate, endOfRange),
+          inArray(contentPlanItems.status, ["planned", "approved", "generating", "generated", "published", "scheduled"])
+        )
+      );
+
+    const coveredDates = new Set(
+      existingItems.map(item => {
+        const d = new Date(item.publishDate);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      })
+    );
+
+    const uncoveredDates = datesToCheck.filter(d => {
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return !coveredDates.has(key);
+    });
+
+    if (uncoveredDates.length === 0) {
+      console.log("[Scheduler] Auto-pipeline: alle kommende datoer er dekket");
+      lastAutoPipelineRunDate = todayStr;
+      return;
+    }
+
+    console.log(`[Scheduler] Auto-pipeline: ${uncoveredDates.length} udekket dato(er), oppretter plan-elementer`);
+
+    let keywordIndex = 0;
+    let createdCount = 0;
+
+    for (const pubDate of uncoveredDates) {
+      const month = pubDate.getMonth() + 1;
+      const year = pubDate.getFullYear();
+
+      let [plan] = await db
+        .select()
+        .from(contentPlans)
+        .where(and(eq(contentPlans.month, month), eq(contentPlans.year, year)))
+        .limit(1);
+
+      if (!plan) {
+        [plan] = await db.insert(contentPlans).values({
+          month,
+          year,
+          status: "approved",
+          totalArticles: 0,
+        }).returning();
+        console.log(`[Scheduler] Auto-pipeline: opprettet plan for ${month}/${year}`);
+      }
+
+      const keyword = focusKeywords[keywordIndex % focusKeywords.length];
+      keywordIndex++;
+
+      const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+      const dayOfWeek = dayNames[pubDate.getDay()];
+
+      await db.insert(contentPlanItems).values({
+        planId: plan.id,
+        searchPhrase: keyword,
+        categoryId: null,
+        publishDate: pubDate,
+        dayOfWeek,
+        status: "approved",
+      });
+
+      await db.update(contentPlans)
+        .set({ totalArticles: sql`COALESCE(${contentPlans.totalArticles}, 0) + 1` })
+        .where(eq(contentPlans.id, plan.id));
+
+      createdCount++;
+    }
+
+    console.log(`[Scheduler] Auto-pipeline: opprettet ${createdCount} nye godkjente plan-elementer`);
+    lastAutoPipelineRunDate = todayStr;
+
+  } catch (error) {
+    console.error("[Scheduler] Auto-pipeline error:", error);
+  }
+}
+
+export { processAutoPipeline };
+
 async function processSchedule(schedule: ContentSchedule): Promise<void> {
   const runRecord = await storage.createScheduleRun({
     scheduleId: schedule.id,
@@ -131,6 +311,23 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
       console.error('Failed to generate CTA for article:', ctaError);
     }
 
+    if (schedule.generateImage) {
+      try {
+        const imageResult = await generateArticleFeaturedImage(
+          article.id,
+          generatedArticle.title,
+          generatedArticle.excerpt,
+          generatedArticle.slug,
+          generatedArticle.keywords
+        );
+        if (imageResult) {
+          await storage.updateScheduleRun(runRecord.id, { imageGenerated: true });
+        }
+      } catch (imgErr) {
+        console.error("[Scheduler] Image generation failed for schedule article:", imgErr);
+      }
+    }
+
     await storage.updateScheduleRun(runRecord.id, {
       status: 'completed',
       articleId: article.id,
@@ -154,13 +351,16 @@ async function processSchedule(schedule: ContentSchedule): Promise<void> {
 
 async function processContentPlanAutoGeneration(): Promise<void> {
   try {
-    const threeDaysFromNow = new Date();
-    threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
-    threeDaysFromNow.setHours(23, 59, 59, 999);
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    const daysBeforePublish = settings?.daysBeforePublish ?? 3;
+
+    const windowEnd = new Date();
+    windowEnd.setDate(windowEnd.getDate() + daysBeforePublish);
+    windowEnd.setHours(23, 59, 59, 999);
 
     const now = new Date();
 
-    console.log(`[Scheduler] Content plan auto-generation check: window from epoch to ${threeDaysFromNow.toISOString()}`);
+    console.log(`[Scheduler] Content plan auto-generation check: window to ${windowEnd.toISOString()}`);
 
     const dueItems = await db
       .select()
@@ -169,7 +369,7 @@ async function processContentPlanAutoGeneration(): Promise<void> {
         and(
           eq(contentPlanItems.status, "approved"),
           isNull(contentPlanItems.articleId),
-          lte(contentPlanItems.publishDate, threeDaysFromNow)
+          lte(contentPlanItems.publishDate, windowEnd)
         )
       )
       .limit(3);
@@ -182,15 +382,14 @@ async function processContentPlanAutoGeneration(): Promise<void> {
       const publishDate = item.publishDate ? new Date(item.publishDate) : null;
       const isPastDue = publishDate && publishDate < now;
       console.log(`[Scheduler] Due item ID=${item.id}, publishDate=${publishDate?.toISOString() ?? "null"}${isPastDue ? " (PAST DUE)" : ""}`);
-      if (isPastDue) {
-        console.log(`[Scheduler] Catch-up: processing past-due item ID=${item.id}, publishDate=${publishDate!.toISOString()}`);
-      }
     }
 
     const existingArticles = await storage.getArticles();
     const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
 
-    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    const targetAudience = settings?.defaultAudience || undefined;
+    const tone = settings?.defaultTone || undefined;
+    const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
 
     for (const item of dueItems) {
       try {
@@ -198,9 +397,6 @@ async function processContentPlanAutoGeneration(): Promise<void> {
 
         const keyword = item.searchPhrase;
         const title = item.searchPhrase;
-        const targetAudience = settings?.defaultAudience || undefined;
-        const tone = settings?.defaultTone || undefined;
-        const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
 
         const outline = await generateArticleOutline(
           keyword,
@@ -248,6 +444,18 @@ async function processContentPlanAutoGeneration(): Promise<void> {
           });
         } catch (ctaErr) {
           console.error("[Scheduler] CTA generation failed:", ctaErr);
+        }
+
+        try {
+          await generateArticleFeaturedImage(
+            article.id,
+            fullArticle.title,
+            fullArticle.excerpt,
+            fullArticle.slug,
+            fullArticle.keywords
+          );
+        } catch (imgErr) {
+          console.error("[Scheduler] Featured image generation failed:", imgErr);
         }
 
         await db.update(contentPlanItems).set({
@@ -310,7 +518,7 @@ async function processContentPlanAutoGeneration(): Promise<void> {
   }
 }
 
-export async function runScheduler(): Promise<void> {
+async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
     if (publishedCount > 0) {
@@ -323,6 +531,15 @@ export async function runScheduler(): Promise<void> {
     }
 
     await processAbandonedCarts();
+  } catch (error) {
+    console.error("[Scheduler] Quick tasks error:", error);
+  }
+}
+
+export async function runScheduler(): Promise<void> {
+  try {
+    await runQuickTasks();
+    await processAutoPipeline();
     await processContentPlanAutoGeneration();
 
     const dueSchedules = await storage.getDueSchedules();
@@ -406,12 +623,28 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       console.error('Failed to generate CTA:', ctaError);
     }
 
+    if (schedule.generateImage) {
+      try {
+        const imageResult = await generateArticleFeaturedImage(
+          article.id,
+          generatedArticle.title,
+          generatedArticle.excerpt,
+          generatedArticle.slug,
+          generatedArticle.keywords
+        );
+        if (imageResult) {
+          await storage.updateScheduleRun(runRecord.id, { imageGenerated: true });
+        }
+      } catch (imgErr) {
+        console.error("[Scheduler] Image generation failed:", imgErr);
+      }
+    }
+
     await storage.updateScheduleRun(runRecord.id, {
       status: 'completed',
       articleId: article.id,
     });
 
-    // Update schedule timestamps (lastRunAt) - don't change nextRunAt for manual runs
     const currentNextRun = schedule.nextRunAt ? new Date(schedule.nextRunAt) : new Date();
     await storage.updateScheduleNextRun(schedule.id, currentNextRun, new Date());
 
@@ -433,20 +666,32 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
   }
 }
 
-let schedulerInterval: NodeJS.Timeout | null = null;
+let fullSchedulerInterval: NodeJS.Timeout | null = null;
+let quickTasksInterval: NodeJS.Timeout | null = null;
 let isSchedulerRunning = false;
+let isQuickTasksRunning = false;
 
-export function startScheduler(intervalMinutes: number = 1): void {
-  if (schedulerInterval) {
+export function startScheduler(intervalMinutes: number = 180): void {
+  if (fullSchedulerInterval) {
     console.log('[Scheduler] Already running');
     return;
   }
 
-  console.log(`[Scheduler] Starting with ${intervalMinutes} minute interval`);
+  console.log(`[Scheduler] Starting — full pipeline every ${intervalMinutes}min, quick tasks every 5min`);
   
   runScheduler();
+
+  quickTasksInterval = setInterval(async () => {
+    if (isQuickTasksRunning) return;
+    isQuickTasksRunning = true;
+    try {
+      await runQuickTasks();
+    } finally {
+      isQuickTasksRunning = false;
+    }
+  }, 5 * 60 * 1000);
   
-  schedulerInterval = setInterval(async () => {
+  fullSchedulerInterval = setInterval(async () => {
     if (isSchedulerRunning) return;
     isSchedulerRunning = true;
     try {
@@ -458,9 +703,13 @@ export function startScheduler(intervalMinutes: number = 1): void {
 }
 
 export function stopScheduler(): void {
-  if (schedulerInterval) {
-    clearInterval(schedulerInterval);
-    schedulerInterval = null;
-    console.log('[Scheduler] Stopped');
+  if (fullSchedulerInterval) {
+    clearInterval(fullSchedulerInterval);
+    fullSchedulerInterval = null;
   }
+  if (quickTasksInterval) {
+    clearInterval(quickTasksInterval);
+    quickTasksInterval = null;
+  }
+  console.log('[Scheduler] Stopped');
 }

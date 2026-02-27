@@ -194,7 +194,7 @@ export function registerContentRoutes(app: Express) {
 
   app.get("/api/articles/exists/:slug", async (req, res) => {
     try {
-      const article = await storage.getArticleBySlug(req.params.slug);
+      const article = await storage.getArticleBySlug(req.params.slug, false);
       res.json({ exists: !!article });
     } catch (error) {
       console.error("Kunne ikke sjekke artikkel:", error);

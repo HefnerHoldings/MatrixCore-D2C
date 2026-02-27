@@ -133,23 +133,7 @@ export async function registerRoutes(
   registerAdsRoutes(app);
 
   const { startScheduler } = await import("./scheduler");
-  startScheduler(1);
-
-  let isPublishingScheduled = false;
-  setInterval(async () => {
-    if (isPublishingScheduled) return;
-    isPublishingScheduled = true;
-    try {
-      const count = await storage.publishScheduledArticles();
-      if (count > 0) {
-        console.log(`[scheduler] Published ${count} scheduled article(s)`);
-      }
-    } catch (error) {
-      console.error("[scheduler] Error publishing scheduled articles:", error);
-    } finally {
-      isPublishingScheduled = false;
-    }
-  }, 60000);
+  startScheduler(180);
 
   let isCleanupRunning = false;
   setInterval(async () => {

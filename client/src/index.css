@@ -175,6 +175,18 @@
 
 .admin-panel {
   color: #1C1C1C;
+  --color-card: hsl(0 0% 100%);
+  --color-card-foreground: hsl(20 6% 20%);
+  --color-popover: hsl(0 0% 100%);
+  --color-popover-foreground: hsl(20 6% 20%);
+  --color-muted: hsl(33 5% 96%);
+  --color-muted-foreground: hsl(20 6% 38%);
+  --color-background: hsl(33 5% 96%);
+  --color-foreground: hsl(20 6% 11%);
+  --color-border: hsl(20 6% 85%);
+  --color-input: hsl(20 6% 85%);
+  --color-accent: hsl(33 5% 93%);
+  --color-accent-foreground: hsl(20 6% 20%);
 }
 
 .admin-panel aside {

@@ -432,12 +432,34 @@ export function registerMediaSeoRoutes(app: Express) {
     }
   });
 
-  // AI Image generation placeholder - returns error explaining the feature isn't available
   app.post("/api/media/generate-image", requireAdmin, async (req, res) => {
-    res.status(501).json({ 
-      error: "AI-bildegenerering er ikke tilgjengelig ennå. Last opp bilder manuelt.",
-      message: "AI image generation is not yet available"
-    });
+    try {
+      const { articleId } = req.body;
+      if (!articleId) {
+        return res.status(400).json({ error: "articleId påkrevd" });
+      }
+      const article = await storage.getArticleById(articleId);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+      const { generateArticleFeaturedImage } = await import("../image-pipeline");
+      const result = await generateArticleFeaturedImage(
+        article.id,
+        article.title,
+        article.excerpt,
+        article.slug,
+        article.keywords
+      );
+      if (!result) {
+        return res.status(422).json({
+          error: "Kunne ikke generere bilde. Sjekk at PEXELS_API_KEY er satt.",
+        });
+      }
+      res.json(result);
+    } catch (error) {
+      console.error("Image generation error:", error);
+      res.status(500).json({ error: "Intern feil ved bildegenerering" });
+    }
   });
 
   // ========== STRUCTURED DATA (JSON-LD) ==========
