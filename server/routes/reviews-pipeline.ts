@@ -4,6 +4,9 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "../anthropic";
 import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
+import { db } from "../db";
+import { contentPlanItems, pipelineSettings } from "@shared/schema";
+import { eq, and, gte, lte, inArray, sql } from "drizzle-orm";
 
 export function registerReviewsPipelineRoutes(app: Express) {
 
@@ -701,6 +704,105 @@ export function registerReviewsPipelineRoutes(app: Express) {
       res.json(proposals);
     } catch (error: any) {
       console.error("Intern feil:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.get("/api/admin/pipeline/autopilot-status", requireAdmin, async (_req, res) => {
+    try {
+      const [settings] = await db.select().from(pipelineSettings).limit(1);
+      const active = settings?.autoGenerateProposals === true;
+
+      const missingRequirements: string[] = [];
+      const focusKeywords = settings?.focusKeywords?.trim();
+      if (!focusKeywords) {
+        missingRequirements.push("Fokus-nøkkelord er ikke satt");
+      }
+
+      let publishDays: string[] = [];
+      try {
+        publishDays = settings?.publishDays ? JSON.parse(settings.publishDays) : [];
+      } catch { publishDays = []; }
+      if (publishDays.length === 0) {
+        missingRequirements.push("Publiseringsdager er ikke valgt");
+      }
+
+      if (!process.env.PEXELS_API_KEY) {
+        missingRequirements.push("Pexels API-nøkkel mangler for automatiske bilder (valgfritt)");
+      }
+
+      const now = new Date();
+      const weekStart = new Date(now);
+      weekStart.setDate(now.getDate() - now.getDay());
+      weekStart.setHours(0, 0, 0, 0);
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekStart.getDate() + 7);
+
+      const thisWeekItems = await db
+        .select({ id: contentPlanItems.id })
+        .from(contentPlanItems)
+        .where(
+          and(
+            gte(contentPlanItems.publishDate, weekStart),
+            lte(contentPlanItems.publishDate, weekEnd),
+            inArray(contentPlanItems.status, ["approved", "generating", "generated"])
+          )
+        );
+
+      const targetPerWeek = settings?.articlesPerWeek ?? 3;
+
+      let nextPublishDate: string | null = null;
+      if (publishDays.length > 0) {
+        const dayMap: Record<string, number> = {
+          sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+          thursday: 4, friday: 5, saturday: 6,
+        };
+        const targetDayNums = publishDays.map(d => dayMap[d.toLowerCase()]).filter(d => d !== undefined);
+        for (let offset = 0; offset <= 14; offset++) {
+          const d = new Date(now);
+          d.setDate(now.getDate() + offset);
+          if (targetDayNums.includes(d.getDay())) {
+            nextPublishDate = d.toISOString().split("T")[0];
+            break;
+          }
+        }
+      }
+
+      res.json({
+        active,
+        articlesThisWeek: thisWeekItems.length,
+        targetPerWeek,
+        nextPublishDate,
+        publishDays,
+        generationHour: settings?.generationHour ?? 6,
+        missingRequirements,
+        hasImageKey: !!process.env.PEXELS_API_KEY,
+      });
+    } catch (error: any) {
+      console.error("Autopilot status error:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/autopilot/toggle", requireAdmin, async (_req, res) => {
+    try {
+      const [settings] = await db.select().from(pipelineSettings).limit(1);
+      const newValue = !(settings?.autoGenerateProposals ?? false);
+      const updated = await storage.upsertPipelineSettings({ autoGenerateProposals: newValue });
+      res.json({ active: updated.autoGenerateProposals, message: newValue ? "Automatikken er startet" : "Automatikken er stoppet" });
+    } catch (error: any) {
+      console.error("Autopilot toggle error:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/autopilot/run-now", requireAdmin, async (_req, res) => {
+    try {
+      const { processAutoPipeline } = await import("../scheduler");
+      await processAutoPipeline(true);
+      res.json({ success: true, message: "Auto-pipeline kjørt manuelt" });
+    } catch (error: any) {
+      console.error("Autopilot run-now error:", error);
       res.status(500).json({ error: "Intern feil" });
     }
   });
