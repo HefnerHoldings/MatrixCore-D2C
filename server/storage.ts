@@ -372,6 +372,7 @@ export interface IStorage {
   updateAdVariant(id: string, data: Partial<InsertAdCreativeVariant>): Promise<AdCreativeVariant | undefined>;
   deleteAdVariant(id: string): Promise<boolean>;
   getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]>;
+  getAdVariantsByCampaign(campaignId: string): Promise<AdCreativeVariant[]>;
   getAdVariantByUtmContent(utmContent: string): Promise<AdCreativeVariant | undefined>;
 
   // Ad Performance Snapshots
@@ -2529,6 +2530,12 @@ export class DatabaseStorage implements IStorage {
   async getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]> {
     return db.select().from(adCreativeVariants)
       .where(eq(adCreativeVariants.creativeId, creativeId))
+      .orderBy(adCreativeVariants.variantLabel);
+  }
+
+  async getAdVariantsByCampaign(campaignId: string): Promise<AdCreativeVariant[]> {
+    return db.select().from(adCreativeVariants)
+      .where(eq(adCreativeVariants.campaignId, campaignId))
       .orderBy(adCreativeVariants.variantLabel);
   }
 
