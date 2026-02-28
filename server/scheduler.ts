@@ -17,7 +17,7 @@ const USD_TO_NOK = 11.0;
 function estimateCostNok(usage: TokenUsage): number {
   const inputCostUsd = (usage.inputTokens / 1_000_000) * SONNET_INPUT_PRICE_PER_MTK;
   const outputCostUsd = (usage.outputTokens / 1_000_000) * SONNET_OUTPUT_PRICE_PER_MTK;
-  return Math.round((inputCostUsd + outputCostUsd) * USD_TO_NOK * 100);
+  return Math.floor((inputCostUsd + outputCostUsd) * USD_TO_NOK);
 }
 
 async function recordContentCost(articleId: string, costType: string, usage: TokenUsage, description?: string): Promise<void> {

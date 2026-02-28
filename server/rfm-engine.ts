@@ -26,11 +26,10 @@ function scoreFrequency(totalOrders: number): number {
 }
 
 function scoreMonetary(totalRevenue: number): number {
-  const revenueNOK = totalRevenue / 100;
-  if (revenueNOK >= 5000) return 5;
-  if (revenueNOK >= 2000) return 4;
-  if (revenueNOK >= 1000) return 3;
-  if (revenueNOK >= 500) return 2;
+  if (totalRevenue >= 5000) return 5;
+  if (totalRevenue >= 2000) return 4;
+  if (totalRevenue >= 1000) return 3;
+  if (totalRevenue >= 500) return 2;
   return 1;
 }
 

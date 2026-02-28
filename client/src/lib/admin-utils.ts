@@ -18,8 +18,8 @@ export function formatDateTime(date: string | null): string {
   });
 }
 
-export function formatCurrency(valueInOre: number): string {
-  return (valueInOre / 100).toLocaleString("nb-NO") + " kr";
+export function formatCurrency(value: number): string {
+  return value.toLocaleString("nb-NO") + " kr";
 }
 
 export function getStatusBadgeClass(status: string): string {

@@ -72,7 +72,7 @@ export async function sendFraudAlert(order: {
               <tr><td style="padding:4px 0;color:#999">Kunde:</td><td style="padding:4px 0">${escapeHtml(order.firstName)} ${escapeHtml(order.lastName)}</td></tr>
               <tr><td style="padding:4px 0;color:#999">Telefon:</td><td style="padding:4px 0">${escapeHtml(order.phone)}</td></tr>
               <tr><td style="padding:4px 0;color:#999">E-post:</td><td style="padding:4px 0">${escapeHtml(order.email)}</td></tr>
-              <tr><td style="padding:4px 0;color:#999">Beløp:</td><td style="padding:4px 0;color:#D4AF37;font-weight:bold">${(order.orderValue / 100).toFixed(0)} kr</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Beløp:</td><td style="padding:4px 0;color:#D4AF37;font-weight:bold">${order.orderValue} kr</td></tr>
               <tr><td style="padding:4px 0;color:#999">Svindelscore:</td><td style="padding:4px 0;color:#dc2626;font-weight:bold;font-size:18px">${order.fraudScore}/100</td></tr>
             </table>
           </div>

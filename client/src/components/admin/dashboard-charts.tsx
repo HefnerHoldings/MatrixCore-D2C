@@ -106,11 +106,10 @@ export function fmt(n: number | null | undefined) {
 
 export function fmtCurrency(n: number | null | undefined): string {
   if (n == null || isNaN(n)) return "0";
-  const kr = n / 100;
-  if (kr >= 1000000) return `${(kr / 1000000).toFixed(1)}M`;
-  if (kr >= 10000) return `${(kr / 1000).toFixed(0)}k`;
-  if (kr >= 1000) return `${(kr / 1000).toFixed(1)}k`;
-  return fmt(Math.round(kr));
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+  if (n >= 10000) return `${(n / 1000).toFixed(0)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return fmt(Math.round(n));
 }
 
 export function fmtTime(seconds: number | null | undefined): string {

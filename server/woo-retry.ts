@@ -65,7 +65,7 @@ export async function retryFailedWooOrders(): Promise<{ retried: number; succeed
             zipCode: order.zipCode || undefined,
             clientIpAddress: order.ipAddress || undefined,
             clientUserAgent: order.userAgent || undefined,
-            orderValue: order.orderValue || 22800,
+            orderValue: order.orderValue || 228,
             currency: 'NOK',
             utmSource: order.utmSource || undefined,
             utmMedium: order.utmMedium || undefined,

@@ -15,7 +15,7 @@ export async function generateOrdersCSV(days: number = 30): Promise<string> {
     o.address || '',
     o.zipCode || '',
     o.city || '',
-    ((o.orderValue || 0) / 100).toFixed(2),
+    (o.orderValue || 0).toString(),
     o.status || '',
     o.wooStatus || '',
     o.fraudScore?.toString() || '0',
@@ -38,8 +38,8 @@ export async function generateAnalyticsCSV(days: number = 30): Promise<string> {
   csv += `Konverteringsrate,${(overview.conversionRate * 100).toFixed(1)}%\n`;
   csv += `Totale ordrer,${orderStats.totalOrders}\n`;
   csv += `Fullførte ordrer,${orderStats.completedOrders}\n`;
-  csv += `Total omsetning (NOK),${(orderStats.totalRevenue / 100).toFixed(2)}\n`;
-  csv += `Gjennomsnittlig ordreverdi (NOK),${(orderStats.averageOrderValue / 100).toFixed(2)}\n`;
+  csv += `Total omsetning (NOK),${orderStats.totalRevenue}\n`;
+  csv += `Gjennomsnittlig ordreverdi (NOK),${orderStats.averageOrderValue}\n`;
   csv += '\nTopp trafikkilder\n';
   csv += 'Kilde,Antall\n';
   overview.topSources.forEach(s => {
@@ -58,7 +58,7 @@ export async function generateAnalyticsCSV(days: number = 30): Promise<string> {
   csv += '\nOrdrer per kilde\n';
   csv += 'Kilde,Antall,Omsetning (NOK)\n';
   orderStats.ordersBySource.forEach(s => {
-    csv += `"${s.source}",${s.count},${(s.revenue / 100).toFixed(2)}\n`;
+    csv += `"${s.source}",${s.count},${s.revenue}\n`;
   });
   
   return csv;
@@ -102,13 +102,13 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
     <div class="kpi"><div class="kpi-value">${overview.totalPageViews.toLocaleString('nb-NO')}</div><div class="kpi-label">Sidevisninger</div></div>
     <div class="kpi"><div class="kpi-value">${overview.uniqueVisitors.toLocaleString('nb-NO')}</div><div class="kpi-label">Unike besøkende</div></div>
     <div class="kpi"><div class="kpi-value">${orderStats.totalOrders}</div><div class="kpi-label">Ordrer</div></div>
-    <div class="kpi"><div class="kpi-value">${(orderStats.totalRevenue / 100).toLocaleString('nb-NO', { minimumFractionDigits: 0 })} kr</div><div class="kpi-label">Omsetning</div></div>
+    <div class="kpi"><div class="kpi-value">${orderStats.totalRevenue.toLocaleString('nb-NO')} kr</div><div class="kpi-label">Omsetning</div></div>
   </div>
   
   <h2>Konvertering</h2>
   <div class="kpi-grid">
     <div class="kpi"><div class="kpi-value">${(overview.conversionRate * 100).toFixed(1)}%</div><div class="kpi-label">Konverteringsrate</div></div>
-    <div class="kpi"><div class="kpi-value">${(orderStats.averageOrderValue / 100).toFixed(0)} kr</div><div class="kpi-label">Gj.snitt ordre</div></div>
+    <div class="kpi"><div class="kpi-value">${orderStats.averageOrderValue} kr</div><div class="kpi-label">Gj.snitt ordre</div></div>
     <div class="kpi"><div class="kpi-value">${orderStats.completedOrders}</div><div class="kpi-label">Fullført</div></div>
     <div class="kpi"><div class="kpi-value">${orderStats.failedOrders}</div><div class="kpi-label">Feilet</div></div>
   </div>
@@ -128,7 +128,7 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
   <h2>Ordrer per kilde</h2>
   <table>
     <thead><tr><th>Kilde</th><th>Ordrer</th><th>Omsetning</th></tr></thead>
-    <tbody>${orderStats.ordersBySource.map(s => `<tr><td>${s.source}</td><td>${s.count}</td><td>${(s.revenue / 100).toFixed(0)} kr</td></tr>`).join('')}</tbody>
+    <tbody>${orderStats.ordersBySource.map(s => `<tr><td>${s.source}</td><td>${s.count}</td><td>${s.revenue} kr</td></tr>`).join('')}</tbody>
   </table>
   
   <h2>Populære sider</h2>
