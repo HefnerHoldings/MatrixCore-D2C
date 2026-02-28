@@ -181,6 +181,57 @@ export async function sendReviewEmail(params: {
   }
 }
 
+export async function sendContentPlanReadyEmail(params: {
+  adminEmail: string;
+  monthName: string;
+  year: number;
+  itemCount: number;
+  pillarCount: number;
+  researchCount: number;
+  adminUrl: string;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: params.adminEmail,
+      subject: `Innholdsplan ${params.monthName} ${params.year} klar for godkjenning`,
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
+            <p style="color:#999;margin:8px 0">Innholdsproduksjon</p>
+          </div>
+          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Ny innholdsplan klar</h2>
+            <p style="color:#ccc;line-height:1.6">Autopiloten har foreslatt en innholdsplan for <strong style="color:#D4AF37">${escapeHtml(params.monthName)} ${params.year}</strong>.</p>
+            <table style="width:100%;color:#ccc;margin-top:16px">
+              <tr><td style="padding:6px 0;color:#999;width:160px">Artikler totalt:</td><td style="padding:6px 0;font-weight:bold">${params.itemCount}</td></tr>
+              <tr><td style="padding:6px 0;color:#999">Kjerneord (pillar):</td><td style="padding:6px 0">${params.pillarCount}</td></tr>
+              <tr><td style="padding:6px 0;color:#999">Research-artikler:</td><td style="padding:6px 0">${params.researchCount}</td></tr>
+            </table>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;margin-bottom:16px;border-left:4px solid #D4AF37">
+            <p style="color:#ccc;margin:0">Ingen artikler genereres for du har godkjent planen. Du kan fjerne, endre, eller legge til artikler.</p>
+          </div>
+          <div style="text-align:center;margin:24px 0">
+            <a href="${params.adminUrl}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Se og godkjenn planen</a>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#666;font-size:12px">Royal Tan — Automatisk innholdsproduksjon</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Content plan ready email sent for ${params.monthName} ${params.year}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send content plan ready email:', error);
+    return false;
+  }
+}
+
 export async function sendAbandonedCartEmail(cart: {
   email: string;
   firstName: string;

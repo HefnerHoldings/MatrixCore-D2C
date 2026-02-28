@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { articles, categories, pageViews, sessions, conversions, orders } from "@shared/schema";
+import { articles, categories, pageViews, sessions, conversions, orders, keywordRankings } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc, asc, count, sum, ne, isNotNull, inArray } from "drizzle-orm";
 import { scoreArticle } from "../seo-scorer";
 import { getInternalLinkSuggestions } from "../internal-linker";
@@ -360,6 +360,8 @@ export function registerContentAnalyticsRoutes(app: Express) {
         lastScoredAt: articles.lastScoredAt,
         publishedAt: articles.publishedAt,
         views: articles.views,
+        refreshedAt: articles.refreshedAt,
+        refreshCount: articles.refreshCount,
       }).from(articles).where(
         and(eq(articles.status, 'published'), isNotNull(articles.seoScore))
       ).orderBy(desc(articles.seoScore));
@@ -792,6 +794,146 @@ Svar p\u00e5 norsk i JSON:
     } catch (error) {
       console.error("AI summary error:", error);
       res.status(500).json({ error: "Could not generate AI summary" });
+    }
+  });
+
+  app.get("/api/content-analytics/refreshed-articles", requireAdmin, async (req, res) => {
+    try {
+      const refreshedArticles = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        refreshedAt: articles.refreshedAt,
+        refreshCount: articles.refreshCount,
+        seoScore: articles.seoScore,
+        llmScore: articles.llmScore,
+        readabilityScore: articles.readabilityScore,
+        status: articles.status,
+        reviewStatus: articles.reviewStatus,
+        publishedAt: articles.publishedAt,
+      }).from(articles)
+        .where(isNotNull(articles.refreshedAt))
+        .orderBy(desc(articles.refreshedAt))
+        .limit(20);
+
+      res.json(refreshedArticles);
+    } catch (error) {
+      console.error("Refreshed articles error:", error);
+      res.status(500).json({ error: "Could not get refreshed articles" });
+    }
+  });
+
+  app.get("/api/content-analytics/keyword-revenue", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 90;
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      const rankings = await db
+        .select({
+          keyword: keywordRankings.keyword,
+          rank: keywordRankings.position,
+          url: keywordRankings.url,
+          searchVolume: keywordRankings.searchVolume,
+          checkedAt: keywordRankings.checkedAt,
+        })
+        .from(keywordRankings)
+        .orderBy(desc(keywordRankings.checkedAt));
+
+      const latestByKeyword = new Map<string, { keyword: string; rank: number | null; url: string | null; searchVolume: number | null }>();
+      for (const r of rankings) {
+        if (!latestByKeyword.has(r.keyword)) {
+          latestByKeyword.set(r.keyword, r);
+        }
+      }
+
+      const completedOrders = await db
+        .select({
+          landingPage: orders.landingPage,
+          orderValue: orders.orderValue,
+        })
+        .from(orders)
+        .where(and(
+          eq(orders.status, "completed"),
+          gte(orders.createdAt, since),
+          isNotNull(orders.landingPage)
+        ));
+
+      const allArticles = await db
+        .select({ slug: articles.slug, title: articles.title })
+        .from(articles)
+        .where(eq(articles.status, "published"));
+
+      const articleSlugs = new Set(allArticles.map(a => a.slug));
+
+      const pageViewCounts = await db
+        .select({
+          url: pageViews.url,
+          views: count(),
+        })
+        .from(pageViews)
+        .where(gte(pageViews.createdAt, since))
+        .groupBy(pageViews.url);
+
+      const viewsByUrl = new Map<string, number>();
+      for (const pv of pageViewCounts) {
+        if (pv.url) viewsByUrl.set(pv.url, Number(pv.views));
+      }
+
+      const revenueBySlug = new Map<string, { conversions: number; revenue: number }>();
+      for (const o of completedOrders) {
+        if (!o.landingPage) continue;
+        const slug = o.landingPage.replace(/^\/artikkel\//, "").replace(/^\/blogg\//, "");
+        if (!articleSlugs.has(slug) && !o.landingPage.includes("/artikkel/") && !o.landingPage.includes("/blogg/")) continue;
+        const existing = revenueBySlug.get(slug) || { conversions: 0, revenue: 0 };
+        existing.conversions++;
+        existing.revenue += o.orderValue || 0;
+        revenueBySlug.set(slug, existing);
+      }
+
+      const results: Array<{
+        keyword: string;
+        position: number | null;
+        searchVolume: number | null;
+        url: string | null;
+        articleTitle: string | null;
+        traffic: number;
+        conversions: number;
+        revenue: number;
+        roi: number | null;
+      }> = [];
+
+      for (const [keyword, rankData] of latestByKeyword) {
+        let matchedSlug: string | null = null;
+        let articleTitle: string | null = null;
+        if (rankData.url) {
+          const urlPath = rankData.url.replace(/^https?:\/\/[^/]+/, "");
+          matchedSlug = urlPath.replace(/^\/artikkel\//, "").replace(/^\/blogg\//, "").replace(/\/$/, "");
+          const art = allArticles.find(a => a.slug === matchedSlug);
+          if (art) articleTitle = art.title;
+        }
+
+        const traffic = rankData.url ? (viewsByUrl.get(rankData.url.replace(/^https?:\/\/[^/]+/, "")) || 0) : 0;
+        const convData = matchedSlug ? (revenueBySlug.get(matchedSlug) || { conversions: 0, revenue: 0 }) : { conversions: 0, revenue: 0 };
+
+        results.push({
+          keyword,
+          position: rankData.rank,
+          searchVolume: rankData.searchVolume,
+          url: rankData.url,
+          articleTitle,
+          traffic,
+          conversions: convData.conversions,
+          revenue: convData.revenue,
+          roi: traffic > 0 && convData.conversions > 0 ? Math.round((convData.conversions / traffic) * 10000) / 100 : null,
+        });
+      }
+
+      results.sort((a, b) => b.revenue - a.revenue);
+      res.json(results);
+    } catch (error) {
+      console.error("Keyword revenue error:", error);
+      res.status(500).json({ error: "Kunne ikke hente søkeord-inntekt" });
     }
   });
 }

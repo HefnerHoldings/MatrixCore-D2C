@@ -56,6 +56,7 @@ interface ContentPlanItem {
   estimatedTraffic: number | null;
   competition: string | null;
   relevanceScore: number | null;
+  estimatedValue: number | null;
   notes: string | null;
 }
 
@@ -734,6 +735,7 @@ function PlansSubTab() {
                                 <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Volum</th>
                                 <th className="text-left py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Konkurranse</th>
                                 <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Relevans</th>
+                                <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Est. verdi</th>
                                 <th className="text-center py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Status</th>
                                 <th className="text-right py-3 px-3 text-xs font-semibold text-stone-500 uppercase tracking-wider">Handlinger</th>
                               </tr>
@@ -766,6 +768,13 @@ function PlansSubTab() {
                                       {item.relevanceScore != null ? (
                                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getRelevanceBg(item.relevanceScore)}`}>
                                           {item.relevanceScore}
+                                        </span>
+                                      ) : "–"}
+                                    </td>
+                                    <td className="text-right py-3 px-3 tabular-nums text-stone-600" data-testid={`text-estimated-value-${item.id}`}>
+                                      {item.estimatedValue != null ? (
+                                        <span className={`font-medium ${item.estimatedValue >= 500 ? "text-green-700" : item.estimatedValue >= 100 ? "text-amber-700" : "text-stone-600"}`}>
+                                          {item.estimatedValue.toLocaleString("nb-NO")} kr
                                         </span>
                                       ) : "–"}
                                     </td>

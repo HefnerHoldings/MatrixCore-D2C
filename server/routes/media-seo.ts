@@ -30,6 +30,62 @@ export function registerMediaSeoRoutes(app: Express) {
     }
   });
 
+  app.get("/api/keyword-rankings/history/:keyword", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query.days as string) || 90;
+      const history = await storage.getKeywordRankingHistory(decodeURIComponent(req.params.keyword), days);
+      res.json(history);
+    } catch (error) {
+      console.error("Keyword ranking history error:", error);
+      res.status(500).json({ error: "Could not get keyword ranking history" });
+    }
+  });
+
+  app.get("/api/keyword-rankings/latest", requireAdmin, async (req, res) => {
+    try {
+      const allRankings = await storage.getKeywordRankings();
+      const latestByKeyword = new Map<string, typeof allRankings[0]>();
+      for (const r of allRankings) {
+        const key = r.keyword.toLowerCase();
+        if (!latestByKeyword.has(key)) {
+          latestByKeyword.set(key, r);
+        }
+      }
+
+      const bestByKeyword = new Map<string, number>();
+      for (const r of allRankings) {
+        const key = r.keyword.toLowerCase();
+        if (r.position !== null) {
+          const current = bestByKeyword.get(key);
+          if (current === undefined || r.position < current) {
+            bestByKeyword.set(key, r.position);
+          }
+        }
+      }
+
+      const result = Array.from(latestByKeyword.values()).map(r => ({
+        ...r,
+        bestPosition: bestByKeyword.get(r.keyword.toLowerCase()) ?? null,
+      }));
+
+      res.json(result);
+    } catch (error) {
+      console.error("Latest keyword rankings error:", error);
+      res.status(500).json({ error: "Could not get latest keyword rankings" });
+    }
+  });
+
+  app.post("/api/keyword-rankings/check-now", requireAdmin, async (req, res) => {
+    try {
+      const { processRankTracking } = await import("../scheduler");
+      processRankTracking().catch(err => console.error("Manual rank check failed:", err));
+      res.json({ message: "Rank-sjekk startet i bakgrunnen" });
+    } catch (error) {
+      console.error("Manual rank check error:", error);
+      res.status(500).json({ error: "Could not start rank check" });
+    }
+  });
+
   // AI Recommendations
   app.get("/api/ai-recommendations", requireAdmin, async (req, res) => {
     try {

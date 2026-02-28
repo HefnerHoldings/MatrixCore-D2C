@@ -102,6 +102,8 @@ export const articles = pgTable("articles", {
   seoDetails: jsonb("seo_details"),
   llmDetails: jsonb("llm_details"),
   lastScoredAt: timestamp("last_scored_at"),
+  refreshedAt: timestamp("refreshed_at"),
+  refreshCount: integer("refresh_count").default(0),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
@@ -1559,6 +1561,7 @@ export const contentPlanItems = pgTable("content_plan_items", {
   estimatedTraffic: integer("estimated_traffic"),
   competition: text("competition"),
   relevanceScore: integer("relevance_score"),
+  estimatedValue: integer("estimated_value"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [

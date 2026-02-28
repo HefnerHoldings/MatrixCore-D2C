@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
-import { keywordSuggestions, articles, contentPlanItems } from "@shared/schema";
-import { eq, sql, or, ilike, desc } from "drizzle-orm";
+import { keywordSuggestions, articles, contentPlanItems, keywordRankings, orders } from "@shared/schema";
+import { eq, and, sql, or, ilike, desc, gte } from "drizzle-orm";
 import { isDataForSEOConfigured, enrichKeywords } from "./dataforseo";
 
 const anthropic = new Anthropic({
@@ -249,11 +249,160 @@ export async function saveDiscoveredKeywords(opportunities: KeywordOpportunity[]
   console.log(`[keyword-research] Saved ${opportunities.length} keywords to keyword_suggestions`);
 }
 
+export interface KeywordWithScore {
+  keyword: string;
+  revenueOpportunityScore: number;
+  estimatedValue: number;
+  searchVolume: number;
+  reason: string;
+}
+
+export async function scoreKeywordsByRevenuePotential(
+  candidateKeywords: string[],
+): Promise<KeywordWithScore[]> {
+  if (candidateKeywords.length === 0) return [];
+
+  const rankings = await db
+    .select({
+      keyword: keywordRankings.keyword,
+      position: keywordRankings.position,
+      url: keywordRankings.url,
+      searchVolume: keywordRankings.searchVolume,
+      checkedAt: keywordRankings.checkedAt,
+    })
+    .from(keywordRankings)
+    .orderBy(desc(keywordRankings.checkedAt));
+
+  const latestRanking = new Map<string, { position: number | null; url: string | null; searchVolume: number | null }>();
+  for (const r of rankings) {
+    const key = r.keyword.toLowerCase();
+    if (!latestRanking.has(key)) {
+      latestRanking.set(key, { position: r.position, url: r.url, searchVolume: r.searchVolume });
+    }
+  }
+
+  const since90 = new Date();
+  since90.setDate(since90.getDate() - 90);
+
+  const completedOrders = await db
+    .select({
+      landingPage: orders.landingPage,
+      orderValue: orders.orderValue,
+    })
+    .from(orders)
+    .where(and(
+      eq(orders.status, "completed"),
+      gte(orders.createdAt, since90),
+      sql`${orders.landingPage} IS NOT NULL`
+    ));
+
+  const revenueBySlug = new Map<string, { conversions: number; revenue: number }>();
+  for (const o of completedOrders) {
+    if (!o.landingPage) continue;
+    const slug = o.landingPage.replace(/^\/artikkel\//, "").replace(/^\/blogg\//, "");
+    const existing = revenueBySlug.get(slug) || { conversions: 0, revenue: 0 };
+    existing.conversions++;
+    existing.revenue += o.orderValue || 0;
+    revenueBySlug.set(slug, existing);
+  }
+
+  const publishedArticles = await db
+    .select({ slug: articles.slug, keywords: articles.keywords, searchPhrase: articles.searchPhrase, categoryId: articles.categoryId })
+    .from(articles)
+    .where(eq(articles.status, "published"));
+
+  const categoryRevenue = new Map<string, { conversions: number; revenue: number; articleCount: number }>();
+  for (const art of publishedArticles) {
+    if (!art.categoryId) continue;
+    const slugRev = revenueBySlug.get(art.slug) || { conversions: 0, revenue: 0 };
+    const existing = categoryRevenue.get(art.categoryId) || { conversions: 0, revenue: 0, articleCount: 0 };
+    existing.conversions += slugRev.conversions;
+    existing.revenue += slugRev.revenue;
+    existing.articleCount++;
+    categoryRevenue.set(art.categoryId, existing);
+  }
+
+  let totalConversions = 0;
+  let totalRevenue = 0;
+  revenueBySlug.forEach((r) => {
+    totalConversions += r.conversions;
+    totalRevenue += r.revenue;
+  });
+  const avgRevenuePerConversion = totalConversions > 0 ? totalRevenue / totalConversions : 200;
+  const avgConversionRate = publishedArticles.length > 0 && totalConversions > 0
+    ? totalConversions / publishedArticles.length
+    : 0.02;
+
+  const existingKeywords = new Set(
+    publishedArticles.flatMap(a => {
+      const kws: string[] = [];
+      if (a.searchPhrase) kws.push(a.searchPhrase.toLowerCase());
+      if (a.keywords) {
+        for (const k of a.keywords.split(",")) {
+          const trimmed = k.trim().toLowerCase();
+          if (trimmed) kws.push(trimmed);
+        }
+      }
+      return kws;
+    })
+  );
+
+  const kwSuggestions = await db
+    .select({ keyword: keywordSuggestions.keyword, searchVolume: keywordSuggestions.searchVolume })
+    .from(keywordSuggestions)
+    .where(eq(keywordSuggestions.approved, true));
+
+  const suggestionVolume = new Map<string, number>();
+  for (const s of kwSuggestions) {
+    suggestionVolume.set(s.keyword.toLowerCase(), s.searchVolume || 50);
+  }
+
+  const results: KeywordWithScore[] = [];
+
+  for (const keyword of candidateKeywords) {
+    const lower = keyword.toLowerCase();
+    const ranking = latestRanking.get(lower);
+    let score = 50;
+    let reason = "";
+
+    const volume = ranking?.searchVolume || suggestionVolume.get(lower) || 50;
+
+    if (ranking && ranking.position !== null && ranking.position <= 3) {
+      score = 5;
+      reason = `Allerede topp ${ranking.position} — lav prioritet`;
+    } else if (ranking && ranking.position !== null && ranking.position <= 10) {
+      score = 30;
+      reason = `Rangerer ${ranking.position} — middels prioritet`;
+    } else {
+      const conversionPotential = volume * avgConversionRate;
+      score = Math.round(conversionPotential * avgRevenuePerConversion / 10);
+      reason = `Ny mulighet — estimert konv.potensial basert på volum`;
+    }
+
+    const estimatedValue = Math.round(volume * avgConversionRate * avgRevenuePerConversion);
+
+    results.push({
+      keyword,
+      revenueOpportunityScore: Math.max(1, Math.min(score, 1000)),
+      estimatedValue,
+      searchVolume: volume,
+      reason,
+    });
+  }
+
+  results.sort((a, b) => b.revenueOpportunityScore - a.revenueOpportunityScore);
+  return results;
+}
+
 export async function getRecentResearchKeywords(limit: number = 10): Promise<string[]> {
   const rows = await db
     .select({ keyword: keywordSuggestions.keyword })
     .from(keywordSuggestions)
-    .where(eq(keywordSuggestions.source, "auto_research"))
+    .where(and(
+      eq(keywordSuggestions.source, "auto_research"),
+      eq(keywordSuggestions.approved, true),
+      eq(keywordSuggestions.used, false)
+    ))
     .orderBy(desc(keywordSuggestions.createdAt))
     .limit(limit);
   return rows.map(r => r.keyword);
