@@ -121,8 +121,11 @@ export interface IStorage {
   getOrderStats(days?: number): Promise<{
     totalOrders: number;
     completedOrders: number;
+    pendingOrders: number;
+    cancelledOrders: number;
     failedOrders: number;
     totalRevenue: number;
+    pendingRevenue: number;
     averageOrderValue: number;
     ordersBySource: { source: string; count: number; revenue: number }[];
     ordersByStatus: { status: string; count: number }[];
@@ -875,15 +878,23 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+    const existing = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
+    const prevStatus = existing[0]?.status;
     const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
+    if (updated) {
+      await this.adjustRevenueOnStatusChange(updated, prevStatus || '', status);
+    }
     return updated;
   }
 
   async getOrderStats(days: number = 30): Promise<{
     totalOrders: number;
     completedOrders: number;
+    pendingOrders: number;
+    cancelledOrders: number;
     failedOrders: number;
     totalRevenue: number;
+    pendingRevenue: number;
     averageOrderValue: number;
     ordersBySource: { source: string; count: number; revenue: number }[];
     ordersByStatus: { status: string; count: number }[];
@@ -894,8 +905,13 @@ export class DatabaseStorage implements IStorage {
     const allOrders = await this.getOrders({ startDate });
     
     const completedOrders = allOrders.filter(o => o.status === "completed");
+    const pendingStatuses = ["pending", "woo_created", "processing"];
+    const pendingOrders = allOrders.filter(o => pendingStatuses.includes(o.status || ""));
+    const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+    const cancelledOrders = allOrders.filter(o => cancelledStatuses.includes(o.status || ""));
     const failedOrders = allOrders.filter(o => o.status === "failed");
     const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+    const pendingRevenue = pendingOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
     const averageOrderValue = completedOrders.length > 0 ? totalRevenue / completedOrders.length : 0;
 
     const sourceStats: Record<string, { count: number; revenue: number }> = {};
@@ -919,8 +935,11 @@ export class DatabaseStorage implements IStorage {
     return {
       totalOrders: allOrders.length,
       completedOrders: completedOrders.length,
+      pendingOrders: pendingOrders.length,
+      cancelledOrders: cancelledOrders.length,
       failedOrders: failedOrders.length,
       totalRevenue,
+      pendingRevenue,
       averageOrderValue: Math.round(averageOrderValue),
       ordersBySource: Object.entries(sourceStats)
         .map(([source, data]) => ({ source, ...data }))
@@ -2051,6 +2070,40 @@ export class DatabaseStorage implements IStorage {
     const updatePayload: UpdateCustomer = { ...data, updatedAt: new Date() };
     const [updated] = await db.update(customers).set(updatePayload).where(eq(customers.id, id)).returning();
     return updated;
+  }
+
+  private async adjustRevenueOnStatusChange(order: Order, prevStatus: string, newStatus: string): Promise<void> {
+    try {
+      const customerId = order.customerId;
+      if (!customerId) {
+        const customer = await this.getCustomerByPhone(order.phone);
+        if (!customer) return;
+        await this.adjustCustomerRevenue(customer.id, order, prevStatus, newStatus);
+      } else {
+        await this.adjustCustomerRevenue(customerId, order, prevStatus, newStatus);
+      }
+    } catch (err) {
+      console.error('[Storage] Failed to adjust customer revenue on status change:', err);
+    }
+  }
+
+  private async adjustCustomerRevenue(customerId: string, order: Order, prevStatus: string, newStatus: string): Promise<void> {
+    const completedStatuses = ['completed'];
+    const wasCompleted = completedStatuses.includes(prevStatus);
+    const isNowCompleted = completedStatuses.includes(newStatus);
+    const orderValue = order.orderValue || 0;
+
+    if (!wasCompleted && isNowCompleted) {
+      await db.update(customers).set({
+        totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) + ${orderValue}, 0)`,
+        updatedAt: new Date(),
+      }).where(eq(customers.id, customerId));
+    } else if (wasCompleted && !isNowCompleted) {
+      await db.update(customers).set({
+        totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) - ${orderValue}, 0)`,
+        updatedAt: new Date(),
+      }).where(eq(customers.id, customerId));
+    }
   }
 
   async getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }> {

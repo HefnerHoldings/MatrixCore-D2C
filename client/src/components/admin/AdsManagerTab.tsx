@@ -96,8 +96,8 @@ const STATUS_COLORS: Record<string, string> = {
   loser: "bg-red-50 text-red-600",
 };
 
-function formatOre(ore: number): string {
-  return (ore / 100).toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + " kr";
+function formatKr(value: number): string {
+  return value.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + " kr";
 }
 
 function CopyButton({ text, label }: { text: string; label?: string }) {
@@ -198,7 +198,7 @@ export default function AdsManagerTab() {
       setFormState({
         campaign: {
           name: campaign.name, objective: campaign.objective,
-          budget: campaign.budget ? String(campaign.budget / 100) : "",
+          budget: campaign.budget ? String(campaign.budget) : "",
           budgetType: campaign.budgetType || "daily",
           notes: campaign.notes || "", startDate: campaign.startDate || "", endDate: campaign.endDate || "",
         },
@@ -309,10 +309,10 @@ function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSe
   return (
     <>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <KPICard icon={DollarSign} label="Total forbruk" value={formatOre(totalSpend)} color="red" tooltip="Samlet annonseforbruk" />
+        <KPICard icon={DollarSign} label="Total forbruk" value={formatKr(totalSpend)} color="red" tooltip="Samlet annonseforbruk" />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={String(totalConv)} color="emerald" tooltip="Totalt antall konverteringer" />
-        <KPICard icon={TrendingUp} label="Omsetning" value={formatOre(totalRev)} color="blue" tooltip="Total omsetning fra annonser" />
-        <KPICard icon={Target} label="Snitt CPA" value={avgCpa > 0 ? formatOre(avgCpa) : "–"} color="amber" tooltip="Gjennomsnittlig kostnad per konvertering" />
+        <KPICard icon={TrendingUp} label="Omsetning" value={formatKr(totalRev)} color="blue" tooltip="Total omsetning fra annonser" />
+        <KPICard icon={Target} label="Snitt CPA" value={avgCpa > 0 ? formatKr(avgCpa) : "–"} color="amber" tooltip="Gjennomsnittlig kostnad per konvertering" />
       </div>
       <div className="space-y-3">
         {campaigns.map(campaign => {
@@ -332,9 +332,9 @@ function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSe
                   {campaign.notes && <p className="text-sm text-stone-500 mt-1 line-clamp-1">{campaign.notes}</p>}
                 </div>
                 <div className="flex items-center gap-6 text-right">
-                  <div><p className="text-sm font-medium text-[#1C1C1C]">{formatOre(campaign.totalSpend || 0)}</p><p className="text-[10px] text-stone-500">Forbruk</p></div>
+                  <div><p className="text-sm font-medium text-[#1C1C1C]">{formatKr(campaign.totalSpend || 0)}</p><p className="text-[10px] text-stone-500">Forbruk</p></div>
                   <div><p className="text-sm font-medium text-[#1C1C1C]">{campaign.totalConversions || 0}</p><p className="text-[10px] text-stone-500">Konv.</p></div>
-                  <div><p className="text-sm font-medium text-[#1C1C1C]">{cpa > 0 ? formatOre(cpa) : "–"}</p><p className="text-[10px] text-stone-500">CPA</p></div>
+                  <div><p className="text-sm font-medium text-[#1C1C1C]">{cpa > 0 ? formatKr(cpa) : "–"}</p><p className="text-[10px] text-stone-500">CPA</p></div>
                   <div><p className="text-sm font-medium text-[#1C1C1C]">{roas}x</p><p className="text-[10px] text-stone-500">ROAS</p></div>
                   <ChevronRight size={20} className="text-stone-300 group-hover:text-[#D4AF37] transition-colors" />
                 </div>
@@ -462,7 +462,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
         editingCampaignId,
         campaign: {
           ...formState.campaign,
-          budget: formState.campaign.budget ? parseInt(formState.campaign.budget) * 100 : null,
+          budget: formState.campaign.budget ? parseInt(formState.campaign.budget) : null,
         },
         targeting: formState.targeting,
         variants: formState.variants,
@@ -863,7 +863,7 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
                 {OBJECTIVE_OPTIONS.find(o => o.value === campaign.objective)?.label || campaign.objective}
               </span>
               {campaign.budget && (
-                <span className="text-xs text-stone-500">{formatOre(campaign.budget)} {campaign.budgetType === "daily" ? "/ dag" : "totalt"}</span>
+                <span className="text-xs text-stone-500">{formatKr(campaign.budget)} {campaign.budgetType === "daily" ? "/ dag" : "totalt"}</span>
               )}
             </div>
             {campaign.notes && <p className="text-sm text-stone-500">{campaign.notes}</p>}
@@ -880,9 +880,9 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
       </div>
 
       <div className="grid grid-cols-4 gap-3">
-        <KPICard icon={DollarSign} label="Forbruk" value={formatOre(campaign.totalSpend || 0)} color="red" />
+        <KPICard icon={DollarSign} label="Forbruk" value={formatKr(campaign.totalSpend || 0)} color="red" />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={String(campaign.totalConversions || 0)} color="emerald" />
-        <KPICard icon={Target} label="CPA" value={cpa > 0 ? formatOre(cpa) : "–"} color="amber" />
+        <KPICard icon={Target} label="CPA" value={cpa > 0 ? formatKr(cpa) : "–"} color="amber" />
         <KPICard icon={TrendingUp} label="ROAS" value={`${roas}x`} color="blue" />
       </div>
 
@@ -973,9 +973,9 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
                     <MiniStat label="Visninger" value={String(variant.impressions)} />
                     <MiniStat label="Klikk" value={String(variant.clicks)} />
                     <MiniStat label="CTR" value={variant.ctr && parseFloat(variant.ctr) > 0 ? parseFloat(variant.ctr).toFixed(2) + "%" : "–"} />
-                    <MiniStat label="Forbruk" value={variant.spend > 0 ? formatOre(variant.spend) : "–"} />
+                    <MiniStat label="Forbruk" value={variant.spend > 0 ? formatKr(variant.spend) : "–"} />
                     <MiniStat label="Konv." value={String(variant.conversions)} />
-                    <MiniStat label="CPA" value={variant.cpa > 0 ? formatOre(variant.cpa) : "–"} />
+                    <MiniStat label="CPA" value={variant.cpa > 0 ? formatKr(variant.cpa) : "–"} />
                   </div>
                 )}
               </div>
@@ -1050,7 +1050,7 @@ function KnowledgeBaseView() {
                 <p className="text-sm font-medium text-[#1C1C1C] mb-2">{FRAMEWORK_OPTIONS.find(f => f.value === fp.framework)?.label || fp.framework}</p>
                 <div className="grid grid-cols-2 gap-2">
                   <div><p className="text-xs font-medium text-[#1C1C1C]">{fp.variantCount}</p><p className="text-[10px] text-stone-500">Varianter</p></div>
-                  <div><p className="text-xs font-medium text-[#1C1C1C]">{fp.avgCpa ? formatOre(fp.avgCpa) : "–"}</p><p className="text-[10px] text-stone-500">Snitt CPA</p></div>
+                  <div><p className="text-xs font-medium text-[#1C1C1C]">{fp.avgCpa ? formatKr(fp.avgCpa) : "–"}</p><p className="text-[10px] text-stone-500">Snitt CPA</p></div>
                 </div>
               </div>
             ))}
@@ -1076,7 +1076,7 @@ function KnowledgeBaseView() {
                     <td className="py-2 px-3 font-medium text-[#1C1C1C]">{v.variantLabel}</td>
                     <td className="py-2 px-3 text-stone-600 truncate max-w-[200px]">{v.headline || "–"}</td>
                     <td className="py-2 px-3 text-right text-[#1C1C1C]">{v.conversions || 0}</td>
-                    <td className="py-2 px-3 text-right text-[#1C1C1C]">{v.cpa > 0 ? formatOre(v.cpa) : "–"}</td>
+                    <td className="py-2 px-3 text-right text-[#1C1C1C]">{v.cpa > 0 ? formatKr(v.cpa) : "–"}</td>
                     <td className="py-2 px-3 text-right text-[#1C1C1C]">{v.roas && parseFloat(v.roas) > 0 ? parseFloat(v.roas).toFixed(1) + "x" : "–"}</td>
                   </tr>
                 ))}

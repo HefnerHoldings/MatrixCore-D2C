@@ -208,7 +208,7 @@ export const conversions = pgTable("conversions", {
   sessionId: varchar("session_id").references(() => sessions.id),
   visitorId: text("visitor_id").notNull(),
   orderId: text("order_id"),
-  value: integer("value"),
+  value: integer("value"), // Beløp i kroner (NOK, heltall)
   currency: text("currency").default("NOK"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
@@ -264,9 +264,9 @@ export const customers = pgTable("customers", {
   firstName: text("first_name"),
   lastName: text("last_name"),
   totalOrders: integer("total_orders").default(0),
-  totalRevenue: integer("total_revenue").default(0),
+  totalRevenue: integer("total_revenue").default(0), // Akkumulert omsetning i kroner (kun fullførte ordrer)
   cancelledOrders: integer("cancelled_orders").default(0),
-  clv: integer("clv").default(0),
+  clv: integer("clv").default(0), // Kundelivstidsverdi i kroner
   fraudScore: integer("fraud_score").default(0),
   fraudFlags: text("fraud_flags"),
   isBlocked: boolean("is_blocked").default(false),
@@ -342,7 +342,7 @@ export const orders = pgTable("orders", {
   address: text("address"),
   zipCode: text("zip_code"),
   city: text("city"),
-  orderValue: integer("order_value"),
+  orderValue: integer("order_value"), // Beløp i kroner (NOK, heltall) — f.eks. 228 = 228 kr
   currency: text("currency").default("NOK"),
   status: text("status").default("pending"),
   utmSource: text("utm_source"),
@@ -1201,7 +1201,7 @@ export const pendingConversions = pgTable("pending_conversions", {
   clientUserAgent: text("client_user_agent"),
   fbc: text("fbc"),
   fbp: text("fbp"),
-  orderValue: integer("order_value").notNull(),
+  orderValue: integer("order_value").notNull(), // Beløp i kroner (NOK, heltall)
   currency: text("currency").default("NOK"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
@@ -1636,7 +1636,7 @@ export const contentCosts = pgTable("content_costs", {
   articleId: varchar("article_id").references(() => articles.id).notNull(),
   costType: text("cost_type").notNull(),
   amountTokens: integer("amount_tokens"),
-  amountNok: integer("amount_nok"),
+  amountNok: integer("amount_nok"), // Kostnad i kroner (NOK, heltall — til tross for kolonnenavnet)
   description: text("description"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
@@ -1687,14 +1687,14 @@ export const adCampaigns = pgTable("ad_campaigns", {
   objective: text("objective").notNull().default("conversions"),
   status: text("status").notNull().default("draft"),
   targetAudience: jsonb("target_audience"),
-  budget: integer("budget"),
+  budget: integer("budget"), // Budsjett i kroner (NOK, heltall)
   budgetType: text("budget_type").default("daily"),
   startDate: timestamp("start_date"),
   endDate: timestamp("end_date"),
   notes: text("notes"),
-  totalSpend: integer("total_spend").default(0),
+  totalSpend: integer("total_spend").default(0), // Forbruk i kroner
   totalConversions: integer("total_conversions").default(0),
-  totalRevenue: integer("total_revenue").default(0),
+  totalRevenue: integer("total_revenue").default(0), // Inntekt i kroner
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -1755,10 +1755,10 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   status: text("status").notNull().default("active"),
   impressions: integer("impressions").default(0),
   clicks: integer("clicks").default(0),
-  spend: integer("spend").default(0),
+  spend: integer("spend").default(0), // Forbruk i kroner
   conversions: integer("conversions").default(0),
-  revenue: integer("revenue").default(0),
-  cpa: integer("cpa").default(0),
+  revenue: integer("revenue").default(0), // Inntekt i kroner
+  cpa: integer("cpa").default(0), // Kostnad per konvertering i kroner
   roas: text("roas").default("0"),
   ctr: text("ctr").default("0"),
   notes: text("notes"),
@@ -1785,14 +1785,14 @@ export const adPerformanceSnapshots = pgTable("ad_performance_snapshots", {
   date: timestamp("date").notNull(),
   impressions: integer("impressions").default(0),
   clicks: integer("clicks").default(0),
-  spend: integer("spend").default(0),
+  spend: integer("spend").default(0), // Forbruk i kroner
   conversions: integer("conversions").default(0),
-  revenue: integer("revenue").default(0),
-  cpa: integer("cpa").default(0),
+  revenue: integer("revenue").default(0), // Inntekt i kroner
+  cpa: integer("cpa").default(0), // Kostnad per konvertering i kroner
   roas: text("roas").default("0"),
   ctr: text("ctr").default("0"),
   frequency: text("frequency").default("0"),
-  cpm: integer("cpm").default(0),
+  cpm: integer("cpm").default(0), // Kostnad per tusen visninger i kroner
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_perf_variant_date_idx").on(table.variantId, table.date),

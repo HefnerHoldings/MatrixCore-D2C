@@ -977,8 +977,8 @@ export async function analyzeAdPerformance(
     - Primary: "${v.primaryText.substring(0, 100)}..."
     - CTA: ${v.callToAction}
     - Impressions: ${v.impressions}, Clicks: ${v.clicks}, CTR: ${(v.ctr * 100).toFixed(2)}%
-    - Spend: ${(v.spend / 100).toFixed(0)} kr, Conversions: ${v.conversions}, Revenue: ${(v.revenue / 100).toFixed(0)} kr
-    - CPA: ${(v.cpa / 100).toFixed(0)} kr, ROAS: ${v.roas.toFixed(2)}x`
+    - Spend: ${v.spend} kr, Conversions: ${v.conversions}, Revenue: ${v.revenue} kr
+    - CPA: ${v.cpa} kr, ROAS: ${v.roas.toFixed(2)}x`
   ).join("\n\n");
 
   const analysisPrompt = `Du er en ekspert Facebook Ads-analytiker for Royal Tan (norsk betakarotentilskudd).

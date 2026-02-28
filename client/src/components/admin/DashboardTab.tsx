@@ -87,9 +87,14 @@ interface AnalyticsOverview {
 interface OrderStats {
   totalOrders: number;
   completedOrders: number;
+  pendingOrders: number;
+  cancelledOrders: number;
   failedOrders: number;
   totalRevenue: number;
+  pendingRevenue: number;
   averageOrderValue: number;
+  ordersBySource: { source: string; count: number; revenue: number }[];
+  ordersByStatus: { status: string; count: number }[];
 }
 
 interface ArticleSummary {
@@ -528,8 +533,56 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </motion.div>
       </div>
 
+      {/* Order Status Breakdown */}
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown">
+        <h3 className="text-sm font-semibold text-stone-900 mb-4">Ordrestatus</h3>
+        <div className="grid grid-cols-3 gap-4">
+          <div className="bg-emerald-50 border border-emerald-100 p-4" data-testid="card-status-godkjent">
+            <div className="flex items-center gap-1.5 mb-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="text-xs font-semibold text-emerald-800">Godkjent</span>
+              <InfoTooltip text="Ordren er godkjent ved import — kunden hadde ingen sperrer (aktivt abo, kreditsperre, uønsket kunde) og bestillingen er aktivert" id="status-godkjent" />
+            </div>
+            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-godkjent-count">
+              {orderStats?.completedOrders || 0}
+            </p>
+            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">
+              {formatCurrency(orderStats?.totalRevenue || 0)}
+            </p>
+          </div>
+
+          <div className="bg-amber-50 border border-amber-100 p-4" data-testid="card-status-venter">
+            <div className="flex items-center gap-1.5 mb-2">
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              <span className="text-xs font-semibold text-amber-800">Venter</span>
+              <InfoTooltip text="Ordren er mottatt og venter på behandling og validering mot kundelister" id="status-venter" />
+            </div>
+            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-venter-count">
+              {orderStats?.pendingOrders || 0}
+            </p>
+            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">
+              {formatCurrency(orderStats?.pendingRevenue || 0)}
+            </p>
+          </div>
+
+          <div className="bg-red-50 border border-red-100 p-4" data-testid="card-status-avvist">
+            <div className="flex items-center gap-1.5 mb-2">
+              <span className="w-2 h-2 rounded-full bg-red-500" />
+              <span className="text-xs font-semibold text-red-800">Avvist</span>
+              <InfoTooltip text="Ordren ble avvist ved import — f.eks. allerede aktivt abonnement, kreditsperre, eller markert som uønsket kunde" id="status-avvist" />
+            </div>
+            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-avvist-count">
+              {orderStats?.cancelledOrders || 0}
+            </p>
+            <p className="text-[11px] text-stone-500 mt-1">
+              {orderStats?.failedOrders || 0} feilet
+            </p>
+          </div>
+        </div>
+      </motion.div>
+
       {/* Source Attribution + Device Breakdown */}
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="pt-8 pb-6 border-b border-stone-200">
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-8 pb-6 border-b border-stone-200">
         <div className="flex items-center justify-between mb-5">
           <div>
             <h3 className="text-sm font-semibold text-stone-900">Trafikkilder</h3>

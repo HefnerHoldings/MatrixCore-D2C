@@ -267,15 +267,15 @@ export function registerAdsRoutes(app: Express) {
       const knowledgeBase = await storage.getAdKnowledgeBase();
       let knowledgeBaseContext = "";
       if (knowledgeBase.topVariants.length > 0) {
-        knowledgeBaseContext = `Totalt ${knowledgeBase.totalVariants} varianter testet. Snitt CPA: ${(knowledgeBase.avgCpa / 100).toFixed(0)} kr. Snitt ROAS: ${knowledgeBase.avgRoas}x.\n`;
+        knowledgeBaseContext = `Totalt ${knowledgeBase.totalVariants} varianter testet. Snitt CPA: ${knowledgeBase.avgCpa} kr. Snitt ROAS: ${knowledgeBase.avgRoas}x.\n`;
         knowledgeBaseContext += "Topp-varianter:\n";
         knowledgeBase.topVariants.slice(0, 5).forEach((v) => {
-          knowledgeBaseContext += `- "${v.headline}" (${v.conversions} konverteringer, CPA ${((v.cpa || 0) / 100).toFixed(0)} kr)\n`;
+          knowledgeBaseContext += `- "${v.headline}" (${v.conversions} konverteringer, CPA ${v.cpa || 0} kr)\n`;
         });
         if (knowledgeBase.frameworkPerformance.length > 0) {
           knowledgeBaseContext += "Copy framework ytelse:\n";
           knowledgeBase.frameworkPerformance.forEach((f) => {
-            knowledgeBaseContext += `- ${f.framework}: CPA ${(f.avgCpa / 100).toFixed(0)} kr, CTR ${f.avgCtr}% (${f.count} varianter)\n`;
+            knowledgeBaseContext += `- ${f.framework}: CPA ${f.avgCpa} kr, CTR ${f.avgCtr}% (${f.count} varianter)\n`;
           });
         }
       }
@@ -456,11 +456,11 @@ export function registerAdsRoutes(app: Express) {
         const kb = await storage.getAdKnowledgeBase();
         if (kb && kb.topVariants && kb.topVariants.length > 0) {
           knowledgeBaseContext = kb.topVariants.map((v: any) =>
-            `Variant "${v.headline}" (${v.copyFramework || "ukjent"}): CPA ${v.cpa ? (v.cpa / 100).toFixed(0) + "kr" : "–"}, ROAS ${v.roas || "–"}x, CTR ${v.ctr || "–"}%`
+            `Variant "${v.headline}" (${v.copyFramework || "ukjent"}): CPA ${v.cpa ? v.cpa + "kr" : "–"}, ROAS ${v.roas || "–"}x, CTR ${v.ctr || "–"}%`
           ).join("\n");
           if (kb.frameworkPerformance && kb.frameworkPerformance.length > 0) {
             knowledgeBaseContext += "\n\nRammeverk-ytelse:\n" + kb.frameworkPerformance.map((f: any) =>
-              `${f.framework}: snitt CPA ${f.avgCpa ? (f.avgCpa / 100).toFixed(0) + "kr" : "–"}, ${f.variantCount} varianter`
+              `${f.framework}: snitt CPA ${f.avgCpa ? f.avgCpa + "kr" : "–"}, ${f.variantCount} varianter`
             ).join("\n");
           }
         }

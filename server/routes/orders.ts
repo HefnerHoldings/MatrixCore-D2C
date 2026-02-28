@@ -41,8 +41,14 @@ export function registerOrderRoutes(app: Express) {
 
       const visitorProfile = visitorId ? await storage.getVisitorProfileByVisitorId(visitorId) : null;
 
-      const parsedOre = parseInt(process.env.ORDER_TOTAL_ORE || '22800', 10);
-      const ORDER_TOTAL_ORE = Number.isFinite(parsedOre) && parsedOre > 0 ? parsedOre : 22800;
+      let ORDER_TOTAL_KR = 228;
+      if (process.env.ORDER_TOTAL_KR) {
+        const parsed = parseInt(process.env.ORDER_TOTAL_KR, 10);
+        if (Number.isFinite(parsed) && parsed > 0) ORDER_TOTAL_KR = parsed;
+      } else if (process.env.ORDER_TOTAL_ORE) {
+        const parsed = parseInt(process.env.ORDER_TOTAL_ORE, 10);
+        if (Number.isFinite(parsed) && parsed > 0) ORDER_TOTAL_KR = Math.floor(parsed / 100);
+      }
 
       const fraudResult = await runFraudCheck({
         phone: parsed.data.phone,
@@ -54,7 +60,7 @@ export function registerOrderRoutes(app: Express) {
         city: parsed.data.city,
         ipAddress: clientIp,
         paymentMethod: paymentMethod || 'card',
-        orderValue: ORDER_TOTAL_ORE,
+        orderValue: ORDER_TOTAL_KR,
         visitorId: visitorId || undefined,
         vpnSuspected: visitorProfile?.vpnSuspected || false,
       });
@@ -64,7 +70,7 @@ export function registerOrderRoutes(app: Express) {
         email: parsed.data.email,
         firstName: parsed.data.firstName,
         lastName: parsed.data.lastName,
-        totalRevenue: ORDER_TOTAL_ORE,
+        totalRevenue: 0,
         firstUtmSource: utmSource || null,
         firstUtmMedium: utmMedium || null,
         firstUtmCampaign: utmCampaign || null,
@@ -112,7 +118,7 @@ export function registerOrderRoutes(app: Express) {
         address: parsed.data.address,
         zipCode: parsed.data.zipCode,
         city: parsed.data.city,
-        orderValue: ORDER_TOTAL_ORE,
+        orderValue: ORDER_TOTAL_KR,
         status: orderStatus,
         utmSource: utmSource || null,
         utmMedium: utmMedium || null,
@@ -149,7 +155,7 @@ export function registerOrderRoutes(app: Express) {
               email: localOrder.email,
               fraudScore: localOrder.fraudScore || 0,
               fraudFlags: localOrder.fraudFlags || null,
-              orderValue: localOrder.orderValue || ORDER_TOTAL_ORE,
+              orderValue: localOrder.orderValue || ORDER_TOTAL_KR,
               createdAt: localOrder.createdAt,
             }, adminUser.email);
           }
@@ -214,7 +220,7 @@ export function registerOrderRoutes(app: Express) {
           clientUserAgent: clientUa,
           fbc: fbc || undefined,
           fbp: fbp || undefined,
-          orderValue: ORDER_TOTAL_ORE,
+          orderValue: ORDER_TOTAL_KR,
           currency: 'NOK',
           utmSource: utmSource || undefined, utmMedium: utmMedium || undefined, utmCampaign: utmCampaign || undefined, utmTerm: utmTerm || undefined, utmContent: utmContent || undefined,
           fraudScore: fraudResult.score,

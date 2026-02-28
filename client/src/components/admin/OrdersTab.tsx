@@ -61,8 +61,11 @@ interface Order {
 interface OrderStats {
   totalOrders: number;
   completedOrders: number;
+  pendingOrders: number;
+  cancelledOrders: number;
   failedOrders: number;
   totalRevenue: number;
+  pendingRevenue: number;
   averageOrderValue: number;
   ordersBySource: { source: string; count: number; revenue: number }[];
   ordersByStatus: { status: string; count: number }[];
@@ -105,7 +108,7 @@ const funnelStepLabels: Record<string, string> = {
 };
 
 function formatCurrency(num: number) {
-  return (num / 100).toLocaleString("nb-NO") + " kr";
+  return num.toLocaleString("nb-NO") + " kr";
 }
 
 function formatDate(dateStr: string) {
@@ -507,11 +510,73 @@ export function OrdersTab() {
           data-testid="card-orders-revenue"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-stone-500 text-sm flex items-center gap-1">Omsetning <InfoTooltip text="Samlet omsetning fra alle ordrer i perioden. Vises i øre og konverteres til kroner." /></span>
+            <span className="text-stone-500 text-sm flex items-center gap-1">Omsetning <InfoTooltip text="Samlet omsetning fra alle ordrer i perioden, i kroner (NOK)." /></span>
             <TrendingUp size={20} className="text-purple-500" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-revenue">
             {formatCurrency(orderStats?.totalRevenue || 0)}
+          </p>
+        </motion.div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8" data-testid="panel-order-status-breakdown">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="bg-emerald-50 border border-emerald-100 rounded-xl p-5"
+          data-testid="card-status-godkjent"
+        >
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <span className="text-sm font-semibold text-emerald-800">Godkjent</span>
+            <InfoTooltip text="Ordren er godkjent ved import — kunden hadde ingen sperrer (aktivt abo, kreditsperre, uønsket kunde) og bestillingen er aktivert" id="orders-status-godkjent" />
+          </div>
+          <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-godkjent-count">
+            {orderStats?.completedOrders?.toLocaleString("nb-NO") || 0}
+          </p>
+          <p className="text-xs text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">
+            {formatCurrency(orderStats?.totalRevenue || 0)}
+          </p>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.25 }}
+          className="bg-amber-50 border border-amber-100 rounded-xl p-5"
+          data-testid="card-status-venter"
+        >
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <span className="text-sm font-semibold text-amber-800">Venter</span>
+            <InfoTooltip text="Ordren er mottatt og venter på behandling og validering mot kundelister" id="orders-status-venter" />
+          </div>
+          <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-venter-count">
+            {orderStats?.pendingOrders?.toLocaleString("nb-NO") || 0}
+          </p>
+          <p className="text-xs text-stone-500 mt-1" data-testid="text-status-venter-revenue">
+            {formatCurrency(orderStats?.pendingRevenue || 0)}
+          </p>
+        </motion.div>
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3 }}
+          className="bg-red-50 border border-red-100 rounded-xl p-5"
+          data-testid="card-status-avvist"
+        >
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+            <span className="text-sm font-semibold text-red-800">Avvist</span>
+            <InfoTooltip text="Ordren ble avvist ved import — f.eks. allerede aktivt abonnement, kreditsperre, eller markert som uønsket kunde" id="orders-status-avvist" />
+          </div>
+          <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-avvist-count">
+            {orderStats?.cancelledOrders?.toLocaleString("nb-NO") || 0}
+          </p>
+          <p className="text-xs text-stone-500 mt-1">
+            {orderStats?.failedOrders || 0} feilet
           </p>
         </motion.div>
       </div>

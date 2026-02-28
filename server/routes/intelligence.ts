@@ -128,7 +128,7 @@ export function registerIntelligenceRoutes(app: Express) {
             zipCode: order.zipCode || undefined,
             clientIpAddress: order.ipAddress || undefined,
             clientUserAgent: order.userAgent || undefined,
-            orderValue: order.orderValue || 22800,
+            orderValue: order.orderValue || 228,
             fraudScore: order.fraudScore || 0,
             fraudBlocked: false,
           });
@@ -371,7 +371,7 @@ export function registerIntelligenceRoutes(app: Express) {
         .filter(c => (c.totalRevenue || 0) > 0)
         .sort((a, b) => (b.totalRevenue || 0) - (a.totalRevenue || 0))
         .slice(0, 5)
-        .map(c => ({ name: `${c.firstName || ''} ${c.lastName || ''}`.trim(), orders: c.totalOrders, revenue: (c.totalRevenue || 0) / 100, segment: c.rfmSegment }));
+        .map(c => ({ name: `${c.firstName || ''} ${c.lastName || ''}`.trim(), orders: c.totalOrders, revenue: c.totalRevenue || 0, segment: c.rfmSegment }));
 
       const anthropic = new Anthropic();
       const message = await anthropic.messages.create({
@@ -621,7 +621,7 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
           zipCode: order.zipCode || undefined,
           clientIpAddress: order.ipAddress || undefined,
           clientUserAgent: order.userAgent || undefined,
-          orderValue: order.orderValue || 22800,
+          orderValue: order.orderValue || 228,
           fraudScore: order.fraudScore || 0,
           fraudBlocked: false,
         });
