@@ -157,6 +157,94 @@ export async function getKeywordDifficulty(keywords: string[], location: number 
   }
 }
 
+export interface RankingResult {
+  keyword: string;
+  position: number | null;
+  url: string | null;
+  searchVolume: number | null;
+  checkedAt: Date;
+}
+
+export async function checkKeywordRankings(keywords: string[], domain: string = "betakaroten.plus"): Promise<RankingResult[]> {
+  if (!isDataForSEOConfigured()) {
+    console.log("[DataForSEO] Not configured, skipping rank check");
+    return [];
+  }
+
+  const results: RankingResult[] = [];
+  const batchSize = 10;
+
+  for (let i = 0; i < keywords.length; i += batchSize) {
+    const batch = keywords.slice(i, i + batchSize);
+
+    const tasks = batch.map(keyword => ({
+      keyword,
+      location_code: 2578,
+      language_code: "no",
+      device: "desktop",
+      os: "windows",
+      depth: 100,
+    }));
+
+    try {
+      const response = await fetch("https://api.dataforseo.com/v3/serp/google/organic/live/advanced", {
+        method: "POST",
+        headers: {
+          "Authorization": getAuthHeader(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(tasks),
+      });
+
+      if (!response.ok) {
+        console.error("[DataForSEO] SERP API error:", response.status, await response.text());
+        for (const kw of batch) {
+          results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+        }
+        continue;
+      }
+
+      const data = await response.json();
+
+      for (let t = 0; t < batch.length; t++) {
+        const task = data.tasks?.[t];
+        const keyword = batch[t];
+
+        if (!task?.result?.[0]?.items) {
+          results.push({ keyword, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+          continue;
+        }
+
+        const searchVolume = task.result[0].search_volume ?? null;
+        const items = task.result[0].items as Array<{ type: string; domain?: string; url?: string; rank_absolute?: number }>;
+
+        const match = items.find(
+          item => item.type === "organic" && item.domain && (item.domain === domain || item.domain.endsWith(`.${domain}`))
+        );
+
+        results.push({
+          keyword,
+          position: match?.rank_absolute ?? null,
+          url: match?.url ?? null,
+          searchVolume,
+          checkedAt: new Date(),
+        });
+      }
+
+      if (i + batchSize < keywords.length) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    } catch (error) {
+      console.error("[DataForSEO] SERP request failed:", error);
+      for (const kw of batch) {
+        results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+      }
+    }
+  }
+
+  return results;
+}
+
 export async function enrichKeywords(keywords: string[]): Promise<KeywordMetrics[]> {
   const keywordSet = new Set(keywords.map(k => k.trim().toLowerCase()).filter(k => k.length > 0));
   const uniqueKeywords = Array.from(keywordSet);

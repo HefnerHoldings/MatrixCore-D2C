@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { db } from './db';
-import { aiFeedbackRules, pipelineSettings } from '@shared/schema';
-import { eq, and } from 'drizzle-orm';
+import { aiFeedbackRules, pipelineSettings, articles, orders, pageViews, sessions } from '@shared/schema';
+import { eq, and, desc, gte, sql, count } from 'drizzle-orm';
 
 const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
 
@@ -11,13 +11,14 @@ const anthropic = new Anthropic({
 
 async function getAiMemoryContext(): Promise<string> {
   try {
-    const [styleRules, contentRules, toneRules] = await Promise.all([
+    const [styleRules, contentRules, toneRules, performanceRules] = await Promise.all([
       db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "style"), eq(aiFeedbackRules.isActive, true))),
       db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "content"), eq(aiFeedbackRules.isActive, true))),
       db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "tone"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "performance"), eq(aiFeedbackRules.isActive, true))),
     ]);
 
-    const allRules = [...styleRules, ...contentRules, ...toneRules];
+    const allRules = [...styleRules, ...contentRules, ...toneRules, ...performanceRules];
     if (allRules.length === 0) return "";
 
     let context = "\n\n**AI-MINNE — Lærte regler fra tidligere tilbakemeldinger (FØLG DISSE):**\n";
@@ -33,6 +34,10 @@ async function getAiMemoryContext(): Promise<string> {
     if (toneRules.length > 0) {
       context += "\nTone-regler:\n";
       toneRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (performanceRules.length > 0) {
+      context += "\n**Layer 3 — Ytelsesbaserte mønstre (fra faktisk data):**\n";
+      performanceRules.forEach(r => { context += `- ${r.rule} (vekt: ${r.weight || 5}, brukt ${r.timesApplied}x)\n`; });
     }
 
     return context;
@@ -1015,4 +1020,260 @@ Returner kun JSON (ingen markdown):
     throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
   }
   return JSON.parse(analysisJson[0]) as AdPerformanceAnalysis;
+}
+
+export interface ArticleRefreshResult {
+  title: string;
+  content: string;
+  excerpt: string;
+  metaTitle: string;
+  metaDescription: string;
+  shortAnswer: string;
+  usage?: TokenUsage;
+}
+
+export async function generateArticleRefresh(params: {
+  existingTitle: string;
+  existingContent: string;
+  existingExcerpt: string;
+  existingMetaTitle: string;
+  existingMetaDescription: string;
+  keywords: string;
+  weaknesses: string[];
+  improvementSuggestions: string[];
+}): Promise<ArticleRefreshResult> {
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
+  const prompt = `Du er en ekspert SEO-innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Du skal oppdatere og forbedre en eksisterende artikkel. Behold artikkelens grunnleggende vinkling, slug og struktur, men forbedre kvaliteten basert på identifiserte svakheter.
+
+**Eksisterende tittel:** ${params.existingTitle}
+**Nøkkelord:** ${params.keywords || "betakaroten, kosttilskudd"}
+**Eksisterende innhold (forkortet):** ${params.existingContent.substring(0, 4000)}${params.existingContent.length > 4000 ? "..." : ""}
+
+**Identifiserte svakheter:**
+${params.weaknesses.map(w => `- ${w}`).join("\n")}
+
+**Forbedringsforslag:**
+${params.improvementSuggestions.map(s => `- ${s}`).join("\n")}
+${styleGuide}${memoryContext}
+
+**Retningslinjer for oppdatering:**
+- Behold artikkelens grunnleggende tema og vinkling
+- Forbedre de identifiserte svakhetene
+- Oppdater eventuelle utdaterte fakta
+- Forbedre SEO-elementer (tittel, meta, overskrifter)
+- Legg til manglende strukturert innhold (callout-widgets, tabeller, FAQ)
+- Forbedre lesbarhet (LIX 30-40: korte setninger, begrens lange ord)
+- Forbedre GEO/LLM-optimalisering (direkte svar i starten av seksjoner, tall/statistikk)
+- Skriv naturlig norsk (bokmål)
+- Følg EFSA-regler for helsepåstander
+- Bruk editor-widgets der relevant
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Oppdatert tittel (behold eller forbedre)",
+  "content": "Full oppdatert HTML-artikkel",
+  "excerpt": "Oppdatert sammendrag 150-200 tegn",
+  "metaTitle": "Oppdatert SEO-tittel maks 60 tegn",
+  "metaDescription": "Oppdatert meta-beskrivelse maks 160 tegn",
+  "shortAnswer": "Oppdatert kort faktasvar (30-80 ord)"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse oppdatert artikkel fra AI");
+  }
+
+  const parsed = JSON.parse(jsonMatch[0]) as ArticleRefreshResult;
+  parsed.usage = {
+    inputTokens: message.usage?.input_tokens || 0,
+    outputTokens: message.usage?.output_tokens || 0,
+  };
+  return parsed;
+}
+
+export interface PerformanceInsight {
+  rule: string;
+  category: string;
+  weight: number;
+}
+
+export async function generatePerformanceInsights(): Promise<PerformanceInsight[]> {
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const [topByConversions, topByViews, topByAiTraffic] = await Promise.all([
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      conversionCount: count(),
+    })
+      .from(articles)
+      .innerJoin(orders, sql`${orders.landingPage} LIKE '%' || ${articles.slug} || '%'`)
+      .where(eq(articles.status, "published"))
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      viewCount: count(),
+    })
+      .from(articles)
+      .innerJoin(pageViews, sql`${pageViews.url} = '/blogg/' || ${articles.slug}`)
+      .where(and(eq(articles.status, "published"), gte(pageViews.createdAt, thirtyDaysAgo)))
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      aiViewCount: count(),
+    })
+      .from(articles)
+      .innerJoin(pageViews, sql`${pageViews.url} = '/blogg/' || ${articles.slug}`)
+      .where(
+        and(
+          eq(articles.status, "published"),
+          eq(pageViews.trafficType, "ai_search"),
+          gte(pageViews.createdAt, thirtyDaysAgo)
+        )
+      )
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+  ]);
+
+  const allArticles = new Map<string, {
+    title: string;
+    slug: string;
+    keywords: string | null;
+    categoryId: string | null;
+    contentLength: number;
+    introSnippet: string;
+    signals: string[];
+  }>();
+
+  function extractIntro(content: string): string {
+    const stripped = content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return stripped.substring(0, 300);
+  }
+
+  for (const a of topByConversions) {
+    allArticles.set(a.id, {
+      title: a.title,
+      slug: a.slug,
+      keywords: a.keywords,
+      categoryId: a.categoryId,
+      contentLength: (a.content || "").length,
+      introSnippet: extractIntro(a.content || ""),
+      signals: [`${a.conversionCount} konverteringer`],
+    });
+  }
+  for (const a of topByViews) {
+    const existing = allArticles.get(a.id);
+    if (existing) {
+      existing.signals.push(`${a.viewCount} sidevisninger (30d)`);
+    } else {
+      allArticles.set(a.id, {
+        title: a.title,
+        slug: a.slug,
+        keywords: a.keywords,
+        categoryId: a.categoryId,
+        contentLength: (a.content || "").length,
+        introSnippet: extractIntro(a.content || ""),
+        signals: [`${a.viewCount} sidevisninger (30d)`],
+      });
+    }
+  }
+  for (const a of topByAiTraffic) {
+    const existing = allArticles.get(a.id);
+    if (existing) {
+      existing.signals.push(`${a.aiViewCount} AI-søk-visninger`);
+    } else {
+      allArticles.set(a.id, {
+        title: a.title,
+        slug: a.slug,
+        keywords: a.keywords,
+        categoryId: a.categoryId,
+        contentLength: (a.content || "").length,
+        introSnippet: extractIntro(a.content || ""),
+        signals: [`${a.aiViewCount} AI-søk-visninger`],
+      });
+    }
+  }
+
+  if (allArticles.size === 0) {
+    return [];
+  }
+
+  const articleSummaries = Array.from(allArticles.values())
+    .map(
+      (a) =>
+        `- "${a.title}" (søkeord: ${a.keywords || "ukjent"}, lengde: ~${Math.round(a.contentLength / 5)} ord, ytelse: ${a.signals.join(", ")})\n  Intro: "${a.introSnippet}..."`
+    )
+    .join("\n\n");
+
+  const prompt = `Du er en innholdsanalytiker for Royal Tan (norsk betakaroten-kosttilskuddselskap).
+
+Analyser følgende toppresterende artikler og identifiser 3–5 konkrete mønstre som gjør innholdet vellykket.
+
+**Toppresterende artikler:**
+${articleSummaries}
+
+**Analyser:**
+- Tittelstruktur og lengde
+- Intro-stil (spørsmål, påstand, statistikk, fortelling)
+- Innholdslengde
+- Søkeordtyper (informational, commercial, long-tail)
+- Kategori/tema-mønstre
+
+Returner kun JSON-array med 3–5 regler (ingen markdown):
+[{
+  "rule": "Konkret, handlingsrettet regel for fremtidig innholdsproduksjon (på norsk)",
+  "category": "tittel|intro|lengde|søkeord|tema|struktur",
+  "weight": 7
+}]
+
+Regler skal være spesifikke og basert på faktisk data, ikke generelle råd.
+Vekt (1-10) indikerer hvor sterk evidensen er.`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as PerformanceInsight[];
 }

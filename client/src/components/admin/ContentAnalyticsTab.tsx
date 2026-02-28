@@ -24,6 +24,8 @@ import {
   ThumbsUp,
   Wrench,
   Flag,
+  RotateCcw,
+  Clock,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,8 @@ interface ScoredArticle {
   lastScoredAt: string | null;
   publishedAt: string | null;
   views: number | null;
+  refreshedAt: string | null;
+  refreshCount: number | null;
 }
 
 interface ScoresOverview {
@@ -225,6 +229,246 @@ function ExpandedArticleDetail({ slug, days }: { slug: string; days: number }) {
         </div>
       )}
     </div>
+  );
+}
+
+interface KeywordRevenue {
+  keyword: string;
+  position: number | null;
+  searchVolume: number | null;
+  url: string | null;
+  articleTitle: string | null;
+  traffic: number;
+  conversions: number;
+  revenue: number;
+  roi: number | null;
+}
+
+function KeywordRevenueSection() {
+  const { data: keywords, isLoading } = useQuery<KeywordRevenue[]>({
+    queryKey: ["keyword-revenue"],
+    queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),
+  });
+
+  if (isLoading) return <Card><CardContent className="p-6"><Loader2 className="animate-spin mx-auto" /></CardContent></Card>;
+  if (!keywords || keywords.length === 0) return null;
+
+  const totalRevenue = keywords.reduce((s, k) => s + k.revenue, 0);
+  const topConverting = keywords.filter(k => k.conversions > 0);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Trophy size={18} className="text-amber-500" />
+          Søkeord → Inntekt
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex gap-4 text-sm">
+          <div className="bg-green-50 rounded-lg px-4 py-2">
+            <p className="text-xs text-stone-500">Sporede søkeord</p>
+            <p className="text-lg font-bold text-green-700" data-testid="text-tracked-keywords">{keywords.length}</p>
+          </div>
+          <div className="bg-amber-50 rounded-lg px-4 py-2">
+            <p className="text-xs text-stone-500">Konverterende søkeord</p>
+            <p className="text-lg font-bold text-amber-700" data-testid="text-converting-keywords">{topConverting.length}</p>
+          </div>
+          <div className="bg-blue-50 rounded-lg px-4 py-2">
+            <p className="text-xs text-stone-500">Total inntekt (90d)</p>
+            <p className="text-lg font-bold text-blue-700" data-testid="text-keyword-total-revenue">{totalRevenue.toLocaleString("nb-NO")} kr</p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-stone-500">
+                <th className="pb-2 font-medium">Søkeord</th>
+                <th className="pb-2 font-medium text-center">Posisjon</th>
+                <th className="pb-2 font-medium text-right">Volum</th>
+                <th className="pb-2 font-medium text-right">Trafikk</th>
+                <th className="pb-2 font-medium text-right">Konv.</th>
+                <th className="pb-2 font-medium text-right">Inntekt</th>
+                <th className="pb-2 font-medium text-right">Konv.%</th>
+              </tr>
+            </thead>
+            <tbody>
+              {keywords.slice(0, 20).map((kw, i) => (
+                <tr key={i} className="border-b border-stone-100 hover:bg-stone-50" data-testid={`row-keyword-revenue-${i}`}>
+                  <td className="py-2">
+                    <div>
+                      <span className="font-medium text-stone-900">{kw.keyword}</span>
+                      {kw.articleTitle && (
+                        <p className="text-xs text-stone-400 truncate max-w-[250px]">{kw.articleTitle}</p>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-2 text-center">
+                    {kw.position ? (
+                      <span className={`inline-flex items-center justify-center w-8 h-6 rounded text-xs font-bold ${
+                        kw.position <= 3 ? "bg-green-100 text-green-800" :
+                        kw.position <= 10 ? "bg-green-50 text-green-700" :
+                        kw.position <= 30 ? "bg-yellow-50 text-yellow-700" :
+                        "bg-red-50 text-red-700"
+                      }`}>
+                        {kw.position}
+                      </span>
+                    ) : (
+                      <span className="text-stone-300">—</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right text-stone-600">{kw.searchVolume?.toLocaleString("nb-NO") || "—"}</td>
+                  <td className="py-2 text-right text-stone-600">{kw.traffic || "—"}</td>
+                  <td className="py-2 text-right">
+                    {kw.conversions > 0 ? (
+                      <span className="text-green-700 font-medium">{kw.conversions}</span>
+                    ) : (
+                      <span className="text-stone-300">0</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right">
+                    {kw.revenue > 0 ? (
+                      <span className="text-green-700 font-bold">{kw.revenue.toLocaleString("nb-NO")} kr</span>
+                    ) : (
+                      <span className="text-stone-300">0</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right text-stone-600">
+                    {kw.roi !== null ? `${kw.roi}%` : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {keywords.length > 20 && (
+          <p className="text-xs text-stone-400 text-center">Viser topp 20 av {keywords.length} søkeord</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface HealthMetric {
+  label: string;
+  value: number;
+  max: number;
+  unit: string;
+  color: string;
+}
+
+function ContentHealthSection() {
+  const { data: overview } = useQuery<OverviewData>({
+    queryKey: ["content-overview"],
+    queryFn: () => apiRequest("/api/content-analytics/overview"),
+  });
+
+  const { data: scores } = useQuery<ScoresOverview>({
+    queryKey: ["article-scores"],
+    queryFn: () => apiRequest("/api/content-analytics/scores"),
+  });
+
+  const { data: aiTraffic } = useQuery<AiTrafficData>({
+    queryKey: ["ai-traffic"],
+    queryFn: () => apiRequest("/api/content-analytics/ai-traffic"),
+  });
+
+  const { data: keywords } = useQuery<KeywordRevenue[]>({
+    queryKey: ["keyword-revenue"],
+    queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),
+  });
+
+  if (!overview) return null;
+
+  const published = overview.published || 0;
+  const scored = scores?.scored || [];
+  const avgSeo = overview.avgSeoScore || 0;
+
+  const top10Count = scored.filter(a => a.seoScore && a.seoScore >= 70).length;
+  const top10Pct = published > 0 ? Math.round((top10Count / published) * 100) : 0;
+
+  const organicViews = overview.trafficBreakdown?.find(t => t.type === "organic")?.count || 0;
+  const totalViews = overview.totalBlogViews || 1;
+  const organicPct = Math.round((organicViews / totalViews) * 100);
+
+  const aiPct = aiTraffic ? parseFloat(aiTraffic.aiSharePercent) : 0;
+  const aiConvRate = aiTraffic ? parseFloat(aiTraffic.aiConversionRate) : 0;
+
+  const convertingKeywords = keywords?.filter(k => k.conversions > 0).length || 0;
+  const trackedKeywords = keywords?.length || 1;
+  const kwConvPct = Math.round((convertingKeywords / trackedKeywords) * 100);
+
+  const healthScore = Math.round(
+    (avgSeo * 0.25) +
+    (top10Pct * 0.2) +
+    (organicPct * 0.2) +
+    (kwConvPct * 0.15) +
+    (Math.min(aiPct * 5, 100) * 0.1) +
+    (Math.min(published * 5, 100) * 0.1)
+  );
+
+  const metrics: HealthMetric[] = [
+    { label: "Gjennomsnitt SEO-score", value: Math.round(avgSeo), max: 100, unit: "/100", color: avgSeo >= 70 ? "text-green-700" : avgSeo >= 50 ? "text-yellow-700" : "text-red-700" },
+    { label: "Artikler med sterk SEO (≥70)", value: top10Pct, max: 100, unit: "%", color: top10Pct >= 60 ? "text-green-700" : top10Pct >= 30 ? "text-yellow-700" : "text-red-700" },
+    { label: "Organisk trafikk", value: organicPct, max: 100, unit: "%", color: organicPct >= 40 ? "text-green-700" : organicPct >= 20 ? "text-yellow-700" : "text-red-700" },
+    { label: "Konverterende søkeord", value: kwConvPct, max: 100, unit: "%", color: kwConvPct >= 20 ? "text-green-700" : kwConvPct >= 5 ? "text-yellow-700" : "text-red-700" },
+    { label: "AI-søk synlighet", value: Math.round(aiPct), max: 100, unit: "%", color: aiPct >= 5 ? "text-green-700" : aiPct >= 1 ? "text-yellow-700" : "text-red-700" },
+    { label: "Publiserte artikler", value: published, max: 50, unit: "", color: published >= 20 ? "text-green-700" : published >= 10 ? "text-yellow-700" : "text-red-700" },
+  ];
+
+  const scoreColor = healthScore >= 70 ? "text-green-600" : healthScore >= 40 ? "text-yellow-600" : "text-red-600";
+  const scoreBg = healthScore >= 70 ? "bg-green-50" : healthScore >= 40 ? "bg-yellow-50" : "bg-red-50";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Target size={18} className="text-indigo-500" />
+          Innholdssirkelens helse
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center gap-6">
+          <div className={`${scoreBg} rounded-xl p-4 text-center min-w-[100px]`}>
+            <p className={`text-3xl font-black ${scoreColor}`} data-testid="text-health-score">{healthScore}</p>
+            <p className="text-xs text-stone-500 mt-1">Helsescore</p>
+          </div>
+          <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-3">
+            {metrics.map((m, i) => (
+              <div key={i} className="bg-stone-50 rounded-lg p-3" data-testid={`card-health-metric-${i}`}>
+                <p className="text-xs text-stone-500">{m.label}</p>
+                <p className={`text-lg font-bold ${m.color}`}>
+                  {m.value}{m.unit}
+                </p>
+                <div className="w-full bg-stone-200 rounded-full h-1.5 mt-1">
+                  <div
+                    className={`h-1.5 rounded-full ${
+                      m.color.includes("green") ? "bg-green-500" :
+                      m.color.includes("yellow") ? "bg-yellow-500" : "bg-red-500"
+                    }`}
+                    style={{ width: `${Math.min((m.value / m.max) * 100, 100)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {aiPct > 0 && (
+          <div className="bg-indigo-50 rounded-lg p-3 flex items-center gap-3">
+            <Bot size={18} className="text-indigo-600" />
+            <div className="text-sm">
+              <span className="font-medium text-indigo-800">{aiPct.toFixed(1)}%</span>
+              <span className="text-indigo-600"> av trafikken kommer fra AI-søkemotorer</span>
+              {aiConvRate > 0 && (
+                <span className="text-indigo-600"> med {aiConvRate.toFixed(1)}% konverteringsrate</span>
+              )}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -555,6 +799,106 @@ function MonthlyReportSection() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface RefreshedArticle {
+  id: string;
+  title: string;
+  slug: string;
+  refreshedAt: string | null;
+  refreshCount: number | null;
+  seoScore: number | null;
+  llmScore: number | null;
+  readabilityScore: number | null;
+  status: string;
+  reviewStatus: string | null;
+  publishedAt: string | null;
+}
+
+function RefreshedArticlesSection() {
+  const { data: refreshedArticles, isLoading } = useQuery<RefreshedArticle[]>({
+    queryKey: ["content-analytics-refreshed"],
+    queryFn: () => apiRequest<RefreshedArticle[]>("/api/content-analytics/refreshed-articles"),
+  });
+
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return "—";
+    return new Date(dateStr).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  const statusBadge = (status: string, reviewStatus: string | null) => {
+    if (reviewStatus === "pending_review") {
+      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">Venter på godkjenning</span>;
+    }
+    if (status === "published") {
+      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Publisert</span>;
+    }
+    return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">{status}</span>;
+  };
+
+  return (
+    <Card data-testid="card-refreshed-articles">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <RotateCcw size={16} className="text-blue-500" />
+          Artikkelfornyelse
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={20} className="animate-spin text-stone-500" />
+          </div>
+        ) : !refreshedArticles || refreshedArticles.length === 0 ? (
+          <div className="text-center py-6">
+            <RotateCcw size={24} className="mx-auto text-stone-300 mb-2" />
+            <p className="text-sm text-stone-500">Ingen artikler er oppdatert ennå</p>
+            <p className="text-xs text-stone-400 mt-1">Systemet oppdaterer automatisk svake artikler ukentlig</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-stone-500 mb-3">
+              {refreshedArticles.length} artikkel(er) oppdatert automatisk
+            </p>
+            {refreshedArticles.map(article => (
+              <div
+                key={article.id}
+                className="border border-stone-100 rounded-lg p-3 hover:bg-stone-50 transition-colors"
+                data-testid={`refreshed-article-${article.id}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <h4 className="text-sm font-medium text-stone-800 truncate">{article.title}</h4>
+                      <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 shrink-0">
+                        <RotateCcw size={9} className="mr-0.5" />
+                        {article.refreshCount || 1}x oppdatert
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] text-stone-500">
+                      <span className="flex items-center gap-1">
+                        <Clock size={10} />
+                        Sist oppdatert: {formatDate(article.refreshedAt)}
+                      </span>
+                      {statusBadge(article.status, article.reviewStatus)}
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5 text-[10px] shrink-0">
+                    <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.seoScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                      SEO {article.seoScore || 0}
+                    </span>
+                    <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.llmScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                      LLM {article.llmScore || 0}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </CardContent>
@@ -896,7 +1240,15 @@ export default function ContentAnalyticsTab() {
                       data-testid={`row-article-${article.id}`}
                     >
                       <td className="px-4 py-3">
-                        <span className="text-stone-800 font-medium text-xs line-clamp-1">{article.title}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-stone-800 font-medium text-xs line-clamp-1">{article.title}</span>
+                          {article.refreshedAt && (
+                            <span className="inline-flex items-center text-[9px] px-1 py-0.5 rounded bg-blue-50 text-blue-600 shrink-0" data-testid={`badge-refreshed-${article.id}`}>
+                              <RotateCcw size={8} className="mr-0.5" />
+                              {article.refreshCount || 1}x
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="text-right px-3 py-3 tabular-nums text-xs text-stone-600">
                         {(article.views || 0).toLocaleString("nb-NO")}
@@ -1022,6 +1374,9 @@ export default function ContentAnalyticsTab() {
         </CardContent>
       </Card>
 
+      <ContentHealthSection />
+      <KeywordRevenueSection />
+      <RefreshedArticlesSection />
       <ImprovementCandidatesSection />
       <MonthlyReportSection />
     </div>

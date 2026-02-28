@@ -3,7 +3,7 @@ import { requireAdmin } from "../auth";
 import { storage } from "../storage";
 import { isValidId } from "./shared";
 import { db } from "../db";
-import { eq, desc, and, sql } from "drizzle-orm";
+import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import {
   pipelineSettings,
   keywordSuggestions,
@@ -249,6 +249,42 @@ export function registerContentPlanRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/search-terms/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        return res.status(400).json({ error: "Ugyldig ID" });
+      }
+      const [updated] = await db.update(keywordSuggestions)
+        .set({ approved: false })
+        .where(eq(keywordSuggestions.id, id))
+        .returning();
+      if (!updated) {
+        return res.status(404).json({ error: "Søkefrase ikke funnet" });
+      }
+      res.json(updated);
+    } catch (error) {
+      console.error("Reject search term error:", error);
+      res.status(500).json({ error: "Kunne ikke avvise søkefrase" });
+    }
+  });
+
+  app.post("/api/admin/search-terms/bulk-approve", requireAdmin, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: "Ingen ID-er oppgitt" });
+      }
+      await db.update(keywordSuggestions)
+        .set({ approved: true })
+        .where(inArray(keywordSuggestions.id, ids));
+      res.json({ approved: ids.length });
+    } catch (error) {
+      console.error("Bulk approve search terms error:", error);
+      res.status(500).json({ error: "Kunne ikke godkjenne søkefraser" });
+    }
+  });
+
   // === Content Plans ===
 
   app.post("/api/admin/content-plans/generate", requireAdmin, async (req, res) => {
@@ -468,7 +504,7 @@ export function registerContentPlanRoutes(app: Express) {
         keywordId: true, searchPhrase: true, categoryId: true,
         publishDate: true, dayOfWeek: true, status: true,
         notes: true, estimatedVolume: true, estimatedTraffic: true,
-        competition: true, relevanceScore: true,
+        competition: true, relevanceScore: true, estimatedValue: true,
       };
 
       const updateData: Record<string, any> = {};

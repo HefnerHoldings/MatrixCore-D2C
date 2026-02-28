@@ -1,5 +1,5 @@
 import { storage } from "./storage";
-import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline } from "./anthropic";
+import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generatePerformanceInsights, generateArticleRefresh } from "./anthropic";
 import type { TokenUsage } from "./anthropic";
 import { processAbandonedCarts } from "./abandoned-cart-scheduler";
 import { sendReviewEmail } from "./email";
@@ -7,7 +7,7 @@ import { generateArticleFeaturedImage } from "./image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, lte, isNull, sql, gte, inArray, lt } from "drizzle-orm";
-import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories } from "@shared/schema";
+import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews } from "@shared/schema";
 import crypto from "crypto";
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
@@ -165,7 +165,7 @@ async function getOrCreatePlan(month: number, year: number) {
     [plan] = await db.insert(contentPlans).values({
       month,
       year,
-      status: "approved",
+      status: "draft",
       totalArticles: 0,
     }).returning();
     console.log(`[Scheduler] Auto-pipeline: opprettet plan for ${month}/${year}`);
@@ -286,6 +286,42 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
       }
     }
 
+    let scoredPillarKeywords: Map<string, { score: number; estimatedValue: number }> = new Map();
+    let scoredResearchKeywords: Map<string, { score: number; estimatedValue: number }> = new Map();
+    try {
+      const { scoreKeywordsByRevenuePotential } = await import("./keyword-research");
+      const allCandidates = [...focusKeywords, ...researchKeywords];
+      if (allCandidates.length > 0) {
+        const scored = await scoreKeywordsByRevenuePotential(allCandidates);
+        for (const s of scored) {
+          const lower = s.keyword.toLowerCase();
+          if (focusKeywords.map(k => k.toLowerCase()).includes(lower)) {
+            scoredPillarKeywords.set(s.keyword, { score: s.revenueOpportunityScore, estimatedValue: s.estimatedValue });
+          }
+          if (researchKeywords.map(k => k.toLowerCase()).includes(lower)) {
+            scoredResearchKeywords.set(s.keyword, { score: s.revenueOpportunityScore, estimatedValue: s.estimatedValue });
+          }
+        }
+
+        const sortedPillar = focusKeywords
+          .map(k => ({ keyword: k, score: scoredPillarKeywords.get(k)?.score ?? 50 }))
+          .sort((a, b) => b.score - a.score);
+        focusKeywords.length = 0;
+        focusKeywords.push(...sortedPillar.map(s => s.keyword));
+
+        if (researchKeywords.length > 0) {
+          const sortedResearch = researchKeywords
+            .map(k => ({ keyword: k, score: scoredResearchKeywords.get(k)?.score ?? 50 }))
+            .sort((a, b) => b.score - a.score);
+          researchKeywords = sortedResearch.map(s => s.keyword);
+        }
+
+        console.log(`[Scheduler] Revenue-scored ${allCandidates.length} keywords for prioritization`);
+      }
+    } catch (err) {
+      console.error("[Scheduler] Revenue scoring failed, using default order:", err);
+    }
+
     let researchIdx = 0;
     for (let i = 0; i < uncoveredDates.length; i++) {
       const pubDate = uncoveredDates[i];
@@ -314,6 +350,7 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
       }
 
       const categoryId = await selectCategoryByDistribution(settings);
+      const kwScore = scoredPillarKeywords.get(keyword) || scoredResearchKeywords.get(keyword);
 
       await db.insert(contentPlanItems).values({
         planId: plan.id,
@@ -321,8 +358,9 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
         categoryId,
         publishDate: pubDate,
         dayOfWeek: dayNames[pubDate.getDay()],
-        status: "approved",
+        status: "planned",
         track,
+        estimatedValue: kwScore?.estimatedValue ?? null,
       });
 
       await db.update(contentPlans)
@@ -336,6 +374,27 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
     }).where(eq(pipelineSettings.id, settings.id));
 
     console.log(`[Scheduler] Auto-pipeline: opprettet ${pillarCreated} kjerneord + ${researchCreated} research plan-elementer`);
+
+    if ((pillarCreated + researchCreated) > 0 && settings.reviewerEmail) {
+      try {
+        const { sendContentPlanReadyEmail } = await import("./email");
+        const monthNames = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"];
+        const targetMonth = uncoveredDates[0].getMonth();
+        const targetYear = uncoveredDates[0].getFullYear();
+        const domain = process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG + ".replit.app";
+        await sendContentPlanReadyEmail({
+          adminEmail: settings.reviewerEmail,
+          monthName: monthNames[targetMonth],
+          year: targetYear,
+          itemCount: pillarCreated + researchCreated,
+          pillarCount: pillarCreated,
+          researchCount: researchCreated,
+          adminUrl: `https://${domain}/admin`,
+        });
+      } catch (emailErr) {
+        console.error("[Scheduler] Failed to send plan notification email:", emailErr);
+      }
+    }
 
   } catch (error) {
     console.error("[Scheduler] Auto-pipeline error:", error);
@@ -606,6 +665,77 @@ async function processContentPlanAutoGeneration(): Promise<void> {
   }
 }
 
+async function processRankTracking(): Promise<void> {
+  try {
+    const lastRankCheck = rankTrackingLastRun;
+    const now = new Date();
+    const oneWeekMs = 7 * 24 * 60 * 60 * 1000;
+
+    if (lastRankCheck && (now.getTime() - lastRankCheck.getTime()) < oneWeekMs) {
+      return;
+    }
+
+    const { checkKeywordRankings, isDataForSEOConfigured } = await import("./dataforseo");
+    if (!isDataForSEOConfigured()) {
+      return;
+    }
+
+    const publishedArticles = await db
+      .select({ keywords: articles.keywords, searchPhrase: articles.searchPhrase })
+      .from(articles)
+      .where(eq(articles.status, "published"));
+
+    const keywordSet = new Set<string>();
+    for (const a of publishedArticles) {
+      if (a.searchPhrase) keywordSet.add(a.searchPhrase.trim().toLowerCase());
+      if (a.keywords) {
+        for (const kw of a.keywords.split(",")) {
+          const trimmed = kw.trim().toLowerCase();
+          if (trimmed.length > 0) keywordSet.add(trimmed);
+        }
+      }
+    }
+
+    const allKeywords = Array.from(keywordSet).slice(0, 50);
+    if (allKeywords.length === 0) {
+      console.log("[Scheduler] Rank tracking: no keywords to check");
+      return;
+    }
+
+    console.log(`[Scheduler] Rank tracking: checking ${allKeywords.length} keywords`);
+
+    const existingRankings = await storage.getKeywordRankings();
+    const previousPositions = new Map<string, number | null>();
+    for (const r of existingRankings) {
+      if (!previousPositions.has(r.keyword.toLowerCase())) {
+        previousPositions.set(r.keyword.toLowerCase(), r.position);
+      }
+    }
+
+    const results = await checkKeywordRankings(allKeywords);
+
+    for (const result of results) {
+      const prevPos = previousPositions.get(result.keyword.toLowerCase()) ?? null;
+      await storage.createKeywordRanking({
+        keyword: result.keyword,
+        position: result.position,
+        previousPosition: prevPos,
+        url: result.url,
+        searchVolume: result.searchVolume,
+      });
+    }
+
+    rankTrackingLastRun = now;
+    console.log(`[Scheduler] Rank tracking: saved ${results.length} ranking results`);
+  } catch (error) {
+    console.error("[Scheduler] Rank tracking error:", error);
+  }
+}
+
+let rankTrackingLastRun: Date | null = null;
+
+export { processRankTracking };
+
 async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -624,11 +754,266 @@ async function runQuickTasks(): Promise<void> {
   }
 }
 
+let lastContentRefreshRun: string | null = null;
+
+async function processContentRefresh(): Promise<void> {
+  try {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    if (dayOfWeek !== 1) return;
+
+    const todayStr = now.toISOString().split("T")[0];
+    if (lastContentRefreshRun === todayStr) return;
+
+    console.log("[Scheduler] Running content refresh check...");
+
+    const { scoreArticle } = await import("./seo-scorer");
+
+    const publishedArticles = await db
+      .select()
+      .from(articles)
+      .where(eq(articles.status, "published"));
+
+    if (publishedArticles.length === 0) {
+      lastContentRefreshRun = todayStr;
+      return;
+    }
+
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const fifteenDaysAgo = new Date(now.getTime() - 15 * 24 * 60 * 60 * 1000);
+
+    const slugs = publishedArticles.map(a => `/blogg/${a.slug}`);
+
+    const [currentViewsBatch, previousViewsBatch] = await Promise.all([
+      slugs.length > 0
+        ? db.select({ url: pageViews.url, viewCount: sql<number>`COUNT(*)` })
+            .from(pageViews)
+            .where(and(inArray(pageViews.url, slugs), gte(pageViews.createdAt, fifteenDaysAgo)))
+            .groupBy(pageViews.url)
+        : [],
+      slugs.length > 0
+        ? db.select({ url: pageViews.url, viewCount: sql<number>`COUNT(*)` })
+            .from(pageViews)
+            .where(and(inArray(pageViews.url, slugs), gte(pageViews.createdAt, thirtyDaysAgo), lt(pageViews.createdAt, fifteenDaysAgo)))
+            .groupBy(pageViews.url)
+        : [],
+    ]);
+
+    const currentMap = new Map(currentViewsBatch.map(v => [v.url, Number(v.viewCount)]));
+    const previousMap = new Map(previousViewsBatch.map(v => [v.url, Number(v.viewCount)]));
+
+    const candidates: {
+      article: typeof publishedArticles[0];
+      improvementScore: number;
+      issues: string[];
+    }[] = [];
+
+    for (const article of publishedArticles) {
+      const articleUrl = `/blogg/${article.slug}`;
+      const currentViews = currentMap.get(articleUrl) || 0;
+      const previousViews = previousMap.get(articleUrl) || 0;
+      const trafficDecline = previousViews > 0
+        ? ((currentViews - previousViews) / previousViews) * 100
+        : 0;
+
+      const issues: string[] = [];
+      if ((article.seoScore || 0) < 60) issues.push("Lav SEO-score");
+      if ((article.readabilityScore || 0) > 45) issues.push("For vanskelig lesbarhet (LIX)");
+      if ((article.readabilityScore || 0) < 25 && (article.readabilityScore || 0) > 0) issues.push("For enkelt språk (LIX)");
+      if ((article.llmScore || 0) < 50) issues.push("Lav LLM/GEO-score");
+      if (trafficDecline < -20) issues.push(`Trafikknedgang ${Math.round(trafficDecline)}%`);
+
+      const improvementScore = (
+        Math.max(0, 100 - (article.seoScore || 0)) * 0.3 +
+        Math.max(0, 100 - (article.llmScore || 0)) * 0.3 +
+        Math.abs(Math.min(0, trafficDecline)) * 0.4
+      );
+
+      if (improvementScore > 60 && issues.length > 0) {
+        candidates.push({ article, improvementScore, issues });
+      }
+    }
+
+    candidates.sort((a, b) => b.improvementScore - a.improvementScore);
+    const topCandidates = candidates.slice(0, 2);
+
+    if (topCandidates.length === 0) {
+      console.log("[Scheduler] Content refresh: no candidates with score > 60");
+      lastContentRefreshRun = todayStr;
+      return;
+    }
+
+    console.log(`[Scheduler] Content refresh: processing ${topCandidates.length} candidate(s)`);
+
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+
+    for (const candidate of topCandidates) {
+      try {
+        const article = candidate.article;
+
+        const scores = scoreArticle({
+          content: article.content,
+          title: article.title,
+          metaTitle: article.metaTitle,
+          metaDescription: article.metaDescription,
+          keywords: article.keywords,
+          featuredImageUrl: article.featuredImageUrl,
+          featuredImageAlt: article.featuredImageAlt,
+          faqSchema: article.faqSchema,
+          shortAnswer: article.shortAnswer,
+          definitions: article.definitions,
+          howToSteps: article.howToSteps,
+          citations: article.citations,
+        });
+
+        const seoWeaknesses = Object.entries(scores.seoDetails || {})
+          .filter(([, v]: [string, any]) => v.score < v.max * 0.6)
+          .map(([k, v]: [string, any]) => `${k}: ${v.score}/${v.max} - ${v.suggestion || "Trenger forbedring"}`);
+
+        const llmWeaknesses = Object.entries(scores.llmDetails || {})
+          .filter(([, v]: [string, any]) => v.score < v.max * 0.6)
+          .map(([k, v]: [string, any]) => `${k}: ${v.score}/${v.max} - ${v.suggestion || "Trenger forbedring"}`);
+
+        const allWeaknesses = [...seoWeaknesses, ...llmWeaknesses, ...candidate.issues];
+
+        const refreshResult = await generateArticleRefresh({
+          existingTitle: article.title,
+          existingContent: article.content,
+          existingExcerpt: article.excerpt || "",
+          existingMetaTitle: article.metaTitle || "",
+          existingMetaDescription: article.metaDescription || "",
+          keywords: article.keywords || "",
+          weaknesses: allWeaknesses,
+          improvementSuggestions: candidate.issues,
+        });
+
+        await db.update(articles).set({
+          title: refreshResult.title,
+          content: refreshResult.content,
+          excerpt: refreshResult.excerpt,
+          metaTitle: refreshResult.metaTitle,
+          metaDescription: refreshResult.metaDescription,
+          shortAnswer: refreshResult.shortAnswer,
+          status: "draft",
+          reviewStatus: "pending_review",
+          refreshedAt: now,
+          refreshCount: sql`COALESCE(${articles.refreshCount}, 0) + 1`,
+          updatedAt: now,
+        }).where(eq(articles.id, article.id));
+
+        if (refreshResult.usage) {
+          await recordContentCost(article.id, "ai_refresh", refreshResult.usage, "Automatisk artikkelfornyelse");
+        }
+
+        const reviewEmail = settings?.reviewerEmail || null;
+        if (reviewEmail) {
+          const [adminUser] = await db.select().from(users).where(eq(users.role, "admin")).limit(1);
+          if (adminUser) {
+            const token = crypto.randomBytes(32).toString("hex");
+            const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+            const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+            await db.insert(magicLinks).values({
+              token: hashedToken,
+              userId: adminUser.id,
+              articleId: article.id,
+              expiresAt,
+            });
+
+            await db.update(articles).set({
+              reviewToken: token,
+              reviewTokenExpires: expiresAt,
+            }).where(eq(articles.id, article.id));
+
+            const baseUrl = process.env.REPLIT_DEV_DOMAIN
+              ? `https://${process.env.REPLIT_DEV_DOMAIN}`
+              : process.env.REPL_SLUG
+              ? `https://${process.env.REPL_SLUG}.replit.app`
+              : "http://localhost:5000";
+
+            const refreshedContent = refreshResult.content || "";
+            const sectionCount = (refreshedContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
+
+            sendReviewEmail({
+              adminEmail: reviewEmail,
+              articleTitle: `[Oppdatert] ${refreshResult.title}`,
+              articleExcerpt: refreshResult.excerpt || "",
+              publishDate: "Venter på godkjenning",
+              magicLinkUrl: `${baseUrl}/api/auth/magic/${token}`,
+              sectionCount,
+            }).catch(err => console.error("[Scheduler] Refresh review email failed:", err));
+          }
+        }
+
+        console.log(`[Scheduler] Content refresh: updated article "${article.title}" (score: ${Math.round(candidate.improvementScore)})`);
+      } catch (err) {
+        console.error(`[Scheduler] Content refresh failed for article ${candidate.article.id}:`, err);
+      }
+    }
+
+    lastContentRefreshRun = todayStr;
+    console.log(`[Scheduler] Content refresh: completed ${topCandidates.length} refresh(es)`);
+  } catch (error) {
+    console.error("[Scheduler] Content refresh error:", error);
+  }
+}
+
+export { processContentRefresh };
+
+let lastPerformanceMemoryRun: string | null = null;
+
+async function processPerformanceMemory(): Promise<void> {
+  try {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    if (dayOfWeek !== 0) return;
+
+    const todayStr = now.toISOString().split("T")[0];
+    if (lastPerformanceMemoryRun === todayStr) return;
+
+    console.log("[Scheduler] Running Layer 3 Performance Memory generation...");
+
+    const insights = await generatePerformanceInsights();
+
+    if (insights.length === 0) {
+      console.log("[Scheduler] Performance Memory: no data to generate insights from");
+      lastPerformanceMemoryRun = todayStr;
+      return;
+    }
+
+    await db.update(aiFeedbackRules)
+      .set({ isActive: false })
+      .where(and(eq(aiFeedbackRules.ruleType, "performance"), eq(aiFeedbackRules.isActive, true)));
+
+    for (const insight of insights) {
+      await db.insert(aiFeedbackRules).values({
+        rule: insight.rule,
+        ruleType: "performance",
+        sourceType: "performance_analysis",
+        category: insight.category,
+        weight: insight.weight,
+        isActive: true,
+        timesApplied: 0,
+      });
+    }
+
+    lastPerformanceMemoryRun = todayStr;
+    console.log(`[Scheduler] Performance Memory: generated ${insights.length} new rules`);
+  } catch (error) {
+    console.error("[Scheduler] Performance Memory error:", error);
+  }
+}
+
+export { processPerformanceMemory };
+
 export async function runScheduler(): Promise<void> {
   try {
     await runQuickTasks();
     await processAutoPipeline();
     await processContentPlanAutoGeneration();
+    await processRankTracking();
+    await processPerformanceMemory();
+    await processContentRefresh();
 
     const dueSchedules = await storage.getDueSchedules();
     
