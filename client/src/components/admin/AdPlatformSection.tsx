@@ -1,0 +1,676 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { motion, AnimatePresence } from "framer-motion";
+import { apiRequest } from "@/lib/admin-utils";
+import {
+  Loader2,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle,
+  Clock,
+  ExternalLink,
+  Zap,
+  Search,
+  TrendingUp,
+  TrendingDown,
+  ArrowUpRight,
+  ArrowDownRight,
+  Sparkles,
+  Link2,
+  Unlink,
+  Eye,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle,
+  DollarSign,
+  Target,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { format } from "date-fns";
+import { nb } from "date-fns/locale";
+
+interface SyncConnection {
+  id: string;
+  platform: string;
+  status: string;
+  accountId: string | null;
+  lastSyncAt: string | null;
+  lastSuccessfulSync: string | null;
+  consecutiveErrors: number;
+  syncError: string | null;
+  syncFrequency: string | null;
+}
+
+interface SyncStatus {
+  connections: SyncConnection[];
+  nextSync: string;
+  syncSchedule: string;
+}
+
+interface SearchTerm {
+  id: string;
+  searchTerm: string;
+  campaignId: string | null;
+  matchType: string | null;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  spend: number;
+  ctr: string;
+  conversionRate: string;
+  date: string;
+  isWasted: boolean;
+  isOpportunity: boolean;
+}
+
+interface AdPerformance {
+  id: string;
+  platform: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  adId: string;
+  adName: string | null;
+  headline: string | null;
+  description: string | null;
+  primaryText: string | null;
+  imageUrl: string | null;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  spend: number;
+  ctr: string;
+  cpc: number;
+  cpa: number;
+  roas: string;
+  date: string;
+}
+
+interface OptimizationReport {
+  summary: string;
+  winnerPatterns: string[];
+  loserPatterns: string[];
+  suggestions: Array<{ headline: string; primaryText: string; reasoning: string }>;
+  actionItems: string[];
+}
+
+export function PlatformConnectionsSection() {
+  const queryClient = useQueryClient();
+  const [metaToken, setMetaToken] = useState("");
+  const [metaAccountId, setMetaAccountId] = useState("");
+
+  const { data: syncStatus, isLoading } = useQuery<SyncStatus>({
+    queryKey: ["/api/marketing/sync-status"],
+    refetchInterval: 30000,
+  });
+
+  const syncNow = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/marketing/sync-now"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/ad-performance"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/search-terms"] });
+    },
+  });
+
+  const connectMeta = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/marketing/connect/meta", { accessToken: metaToken, accountId: metaAccountId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
+      setMetaToken("");
+      setMetaAccountId("");
+    },
+  });
+
+  const connectGoogle = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("GET", "/api/auth/google-ads/authorize");
+      const data = await res.json();
+      if (data.authUrl) window.open(data.authUrl, "_blank", "width=600,height=700");
+    },
+  });
+
+  const disconnect = useMutation({
+    mutationFn: (platform: string) => apiRequest("POST", `/api/marketing/disconnect/${platform}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] }),
+  });
+
+  const googleConn = syncStatus?.connections.find(c => c.platform === "google");
+  const metaConn = syncStatus?.connections.find(c => c.platform === "meta");
+
+  return (
+    <div className="space-y-4" data-testid="platform-connections-section">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-stone-900">Plattformtilkoblinger</h3>
+        <div className="flex items-center gap-2 text-xs text-stone-500">
+          <Clock className="w-3 h-3" />
+          <span>Neste sync: {syncStatus?.nextSync || "—"}</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-lg border border-stone-200 p-4 bg-white" data-testid="connection-google">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center">
+                <span className="text-sm font-bold text-blue-600">G</span>
+              </div>
+              <div>
+                <p className="font-medium text-sm text-stone-900">Google Ads</p>
+                <p className="text-xs text-stone-500">{googleConn?.accountId || "Ikke tilkoblet"}</p>
+              </div>
+            </div>
+            {googleConn?.status === "connected" ? (
+              <span className="flex items-center gap-1 text-xs font-medium text-green-600">
+                <CheckCircle className="w-3 h-3" /> Tilkoblet
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
+                <AlertCircle className="w-3 h-3" /> Frakoblet
+              </span>
+            )}
+          </div>
+
+          {googleConn?.syncError && (
+            <div className="mb-3 p-2 rounded bg-red-50 border border-red-100">
+              <p className="text-xs text-red-600">{googleConn.syncError}</p>
+              <p className="text-xs text-red-400 mt-1">Feil #{googleConn.consecutiveErrors}</p>
+            </div>
+          )}
+
+          {googleConn?.lastSuccessfulSync && (
+            <p className="text-xs text-stone-500 mb-3">
+              Siste sync: {format(new Date(googleConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            {googleConn?.status === "connected" ? (
+              <Button size="sm" variant="outline" onClick={() => disconnect.mutate("google")} className="text-xs" data-testid="button-disconnect-google">
+                <Unlink className="w-3 h-3 mr-1" /> Koble fra
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => connectGoogle.mutate()} disabled={connectGoogle.isPending} className="text-xs bg-blue-600 hover:bg-blue-700 text-white" data-testid="button-connect-google">
+                {connectGoogle.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Link2 className="w-3 h-3 mr-1" />}
+                Koble til via OAuth
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-stone-200 p-4 bg-white" data-testid="connection-meta">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center">
+                <span className="text-sm font-bold text-indigo-600">M</span>
+              </div>
+              <div>
+                <p className="font-medium text-sm text-stone-900">Meta Ads</p>
+                <p className="text-xs text-stone-500">{metaConn?.accountId || "Ikke tilkoblet"}</p>
+              </div>
+            </div>
+            {metaConn?.status === "connected" ? (
+              <span className="flex items-center gap-1 text-xs font-medium text-green-600">
+                <CheckCircle className="w-3 h-3" /> Tilkoblet
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
+                <AlertCircle className="w-3 h-3" /> Frakoblet
+              </span>
+            )}
+          </div>
+
+          {metaConn?.syncError && (
+            <div className="mb-3 p-2 rounded bg-red-50 border border-red-100">
+              <p className="text-xs text-red-600">{metaConn.syncError}</p>
+              <p className="text-xs text-red-400 mt-1">Feil #{metaConn.consecutiveErrors}</p>
+            </div>
+          )}
+
+          {metaConn?.lastSuccessfulSync && (
+            <p className="text-xs text-stone-500 mb-3">
+              Siste sync: {format(new Date(metaConn.lastSuccessfulSync), "d. MMM HH:mm", { locale: nb })}
+            </p>
+          )}
+
+          {metaConn?.status === "connected" ? (
+            <Button size="sm" variant="outline" onClick={() => disconnect.mutate("meta")} className="text-xs" data-testid="button-disconnect-meta">
+              <Unlink className="w-3 h-3 mr-1" /> Koble fra
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <input
+                type="text"
+                placeholder="Access Token"
+                value={metaToken}
+                onChange={e => setMetaToken(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs border border-stone-200 rounded-md bg-white"
+                data-testid="input-meta-token"
+              />
+              <input
+                type="text"
+                placeholder="Account ID (act_XXXXXXXX)"
+                value={metaAccountId}
+                onChange={e => setMetaAccountId(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs border border-stone-200 rounded-md bg-white"
+                data-testid="input-meta-account-id"
+              />
+              <Button
+                size="sm"
+                onClick={() => connectMeta.mutate()}
+                disabled={connectMeta.isPending || !metaToken || !metaAccountId}
+                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white w-full"
+                data-testid="button-connect-meta"
+              >
+                {connectMeta.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Link2 className="w-3 h-3 mr-1" />}
+                Koble til
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between pt-2 border-t border-stone-100">
+        <p className="text-xs text-stone-500">
+          Synkroniseringsplan: {syncStatus?.syncSchedule || "07:00, 12:00, 19:00 norsk tid"}
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => syncNow.mutate()}
+          disabled={syncNow.isPending}
+          className="text-xs"
+          data-testid="button-sync-now"
+        >
+          {syncNow.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+          Synkroniser nå
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function SearchTermsSection() {
+  const [sortBy, setSortBy] = useState<"spend" | "conversions">("spend");
+  const [filter, setFilter] = useState<"all" | "wasted" | "opportunity">("all");
+
+  const { data: terms = [], isLoading } = useQuery<SearchTerm[]>({
+    queryKey: ["/api/marketing/search-terms", { days: 30 }],
+  });
+
+  const sorted = [...terms].sort((a, b) =>
+    sortBy === "spend" ? b.spend - a.spend : b.conversions - a.conversions
+  );
+
+  const filtered = sorted.filter(t => {
+    if (filter === "wasted") return t.isWasted;
+    if (filter === "opportunity") return t.isOpportunity;
+    return true;
+  });
+
+  const wastedCount = terms.filter(t => t.isWasted).length;
+  const wastedSpend = terms.filter(t => t.isWasted).reduce((s, t) => s + t.spend, 0);
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <Loader2 className="w-5 h-5 animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4" data-testid="search-terms-section">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-stone-900">Søkeordrapport (Google Ads)</h3>
+        <span className="text-xs text-stone-500">{terms.length} søkeord siste 30 dager</span>
+      </div>
+
+      {wastedCount > 0 && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-100 flex items-start gap-2" data-testid="alert-wasted-keywords">
+          <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
+          <div>
+            <p className="text-sm font-medium text-red-700">
+              {wastedCount} bortkastede søkeord ({wastedSpend.toLocaleString("nb-NO")} kr)
+            </p>
+            <p className="text-xs text-red-500 mt-0.5">
+              Søkeord med &gt;500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2 flex-wrap">
+        <button
+          onClick={() => setFilter("all")}
+          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "all" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}`}
+          data-testid="filter-all-terms"
+        >
+          Alle ({terms.length})
+        </button>
+        <button
+          onClick={() => setFilter("wasted")}
+          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "wasted" ? "bg-red-600 text-white border-red-600" : "bg-white text-red-600 border-red-200 hover:border-red-300"}`}
+          data-testid="filter-wasted-terms"
+        >
+          Bortkastede ({wastedCount})
+        </button>
+        <button
+          onClick={() => setFilter("opportunity")}
+          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "opportunity" ? "bg-green-600 text-white border-green-600" : "bg-white text-green-600 border-green-200 hover:border-green-300"}`}
+          data-testid="filter-opportunity-terms"
+        >
+          Muligheter ({terms.filter(t => t.isOpportunity).length})
+        </button>
+        <div className="ml-auto flex gap-1">
+          <button
+            onClick={() => setSortBy("spend")}
+            className={`px-2 py-1 text-xs rounded border ${sortBy === "spend" ? "bg-stone-100 border-stone-300" : "bg-white border-stone-200"}`}
+            data-testid="sort-spend"
+          >
+            <DollarSign className="w-3 h-3 inline" /> Spend
+          </button>
+          <button
+            onClick={() => setSortBy("conversions")}
+            className={`px-2 py-1 text-xs rounded border ${sortBy === "conversions" ? "bg-stone-100 border-stone-300" : "bg-white border-stone-200"}`}
+            data-testid="sort-conversions"
+          >
+            <Target className="w-3 h-3 inline" /> Konv.
+          </button>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="text-center py-6">
+          <Search className="w-8 h-8 mx-auto text-stone-300 mb-2" />
+          <p className="text-sm text-stone-500">
+            {terms.length === 0
+              ? "Ingen søkeorddata ennå. Koble til Google Ads og vent på sync."
+              : "Ingen søkeord matcher filteret."}
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-stone-200">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-stone-50 border-b border-stone-200">
+                <th className="text-left px-3 py-2 font-medium text-stone-600">Søkeord</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">Visninger</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">Klikk</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">CTR</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">Konv.</th>
+                <th className="text-right px-3 py-2 font-medium text-stone-600">Kostnad</th>
+                <th className="text-center px-3 py-2 font-medium text-stone-600">Type</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.slice(0, 50).map((t, i) => (
+                <tr
+                  key={t.id || i}
+                  className={`border-b border-stone-100 hover:bg-stone-50 transition-colors ${
+                    t.isWasted ? "bg-red-50/50" : t.isOpportunity ? "bg-green-50/50" : ""
+                  }`}
+                  data-testid={`row-search-term-${i}`}
+                >
+                  <td className="px-3 py-2 font-medium text-stone-900 max-w-[200px] truncate">
+                    {t.searchTerm}
+                    {t.isWasted && <span className="ml-1 text-red-500 text-[10px]">BORTKASTET</span>}
+                    {t.isOpportunity && <span className="ml-1 text-green-500 text-[10px]">MULIGHET</span>}
+                  </td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(t.impressions || 0).toLocaleString("nb-NO")}</td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(t.clicks || 0).toLocaleString("nb-NO")}</td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(parseFloat(t.ctr) * 100).toFixed(1)}%</td>
+                  <td className={`px-3 py-2 text-right font-medium ${t.conversions > 0 ? "text-green-600" : "text-stone-400"}`}>
+                    {t.conversions}
+                  </td>
+                  <td className="px-3 py-2 text-right text-stone-600">{(t.spend || 0).toLocaleString("nb-NO")} kr</td>
+                  <td className="px-3 py-2 text-center">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-100 text-stone-600">
+                      {t.matchType || "—"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdPerformanceSection() {
+  const queryClient = useQueryClient();
+  const [showAiReport, setShowAiReport] = useState(false);
+  const [expandedAd, setExpandedAd] = useState<string | null>(null);
+
+  const { data: perfData, isLoading } = useQuery<{ ads: AdPerformance[]; top3: AdPerformance[]; bottom3: AdPerformance[] }>({
+    queryKey: ["/api/marketing/ad-performance", { days: 30 }],
+  });
+
+  const aiOptimize = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/marketing/ai-optimize", { days: 30 }).then(r => r.json()),
+    onSuccess: () => setShowAiReport(true),
+  });
+
+  const { data: reports = [] } = useQuery<Array<{ id: string; reportJson: OptimizationReport; createdAt: string }>>({
+    queryKey: ["/api/marketing/optimization-reports"],
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <Loader2 className="w-5 h-5 animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  const ads = perfData?.ads || [];
+  const top3 = perfData?.top3 || [];
+  const bottom3 = perfData?.bottom3 || [];
+
+  return (
+    <div className="space-y-4" data-testid="ad-performance-section">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-stone-900">Annonseytelse</h3>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => aiOptimize.mutate()}
+            disabled={aiOptimize.isPending || ads.length < 2}
+            className="text-xs"
+            data-testid="button-ai-optimize"
+          >
+            {aiOptimize.isPending ? (
+              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+            ) : (
+              <Sparkles className="w-3 h-3 mr-1" />
+            )}
+            AI-optimering
+          </Button>
+        </div>
+      </div>
+
+      {ads.length === 0 ? (
+        <div className="text-center py-6">
+          <Eye className="w-8 h-8 mx-auto text-stone-300 mb-2" />
+          <p className="text-sm text-stone-500">
+            Ingen annonsedata ennå. Koble til en plattform og vent på sync.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-green-200 p-3 bg-green-50/50">
+              <h4 className="text-xs font-semibold text-green-700 mb-2 flex items-center gap-1">
+                <TrendingUp className="w-3 h-3" /> Topp 3 (beste ROAS)
+              </h4>
+              {top3.map((a, i) => (
+                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-green-100 last:border-0" data-testid={`top-ad-${i}`}>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-stone-900 truncate">{a.headline || a.adName || "—"}</p>
+                    <p className="text-[10px] text-stone-500">{a.platform} · {a.campaignName}</p>
+                  </div>
+                  <div className="text-right ml-2 flex-shrink-0">
+                    <p className="text-xs font-bold text-green-600">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
+                    <p className="text-[10px] text-stone-500">{a.spend?.toLocaleString("nb-NO")} kr</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-lg border border-red-200 p-3 bg-red-50/50">
+              <h4 className="text-xs font-semibold text-red-700 mb-2 flex items-center gap-1">
+                <TrendingDown className="w-3 h-3" /> Bunn 3 (laveste ROAS)
+              </h4>
+              {bottom3.map((a, i) => (
+                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-red-100 last:border-0" data-testid={`bottom-ad-${i}`}>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-stone-900 truncate">{a.headline || a.adName || "—"}</p>
+                    <p className="text-[10px] text-stone-500">{a.platform} · {a.campaignName}</p>
+                  </div>
+                  <div className="text-right ml-2 flex-shrink-0">
+                    <p className="text-xs font-bold text-red-600">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
+                    <p className="text-[10px] text-stone-500">{a.spend?.toLocaleString("nb-NO")} kr</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-stone-200">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-stone-50 border-b border-stone-200">
+                  <th className="text-left px-3 py-2 font-medium text-stone-600">Annonse</th>
+                  <th className="text-center px-2 py-2 font-medium text-stone-600">Plattform</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">Visn.</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">Klikk</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">CTR</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">Konv.</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">CPA</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">ROAS</th>
+                  <th className="text-right px-2 py-2 font-medium text-stone-600">Spend</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ads.slice(0, 30).map((a, i) => {
+                  const roas = parseFloat(a.roas || "0");
+                  return (
+                    <tr
+                      key={a.id || i}
+                      className="border-b border-stone-100 hover:bg-stone-50 transition-colors cursor-pointer"
+                      onClick={() => setExpandedAd(expandedAd === a.adId ? null : a.adId)}
+                      data-testid={`row-ad-perf-${i}`}
+                    >
+                      <td className="px-3 py-2">
+                        <p className="font-medium text-stone-900 truncate max-w-[200px]">{a.headline || a.adName || "—"}</p>
+                        {expandedAd === a.adId && a.description && (
+                          <p className="text-[10px] text-stone-500 mt-0.5">{a.description}</p>
+                        )}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          a.platform === "google" ? "bg-blue-50 text-blue-600" : "bg-indigo-50 text-indigo-600"
+                        }`}>
+                          {a.platform === "google" ? "G" : "M"}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2 text-right text-stone-600">{(a.impressions || 0).toLocaleString("nb-NO")}</td>
+                      <td className="px-2 py-2 text-right text-stone-600">{(a.clicks || 0).toLocaleString("nb-NO")}</td>
+                      <td className="px-2 py-2 text-right text-stone-600">{(parseFloat(a.ctr || "0") * 100).toFixed(1)}%</td>
+                      <td className={`px-2 py-2 text-right font-medium ${a.conversions > 0 ? "text-green-600" : "text-stone-400"}`}>
+                        {a.conversions}
+                      </td>
+                      <td className="px-2 py-2 text-right text-stone-600">
+                        {a.cpa ? `${a.cpa.toLocaleString("nb-NO")} kr` : "—"}
+                      </td>
+                      <td className={`px-2 py-2 text-right font-bold ${roas >= 3 ? "text-green-600" : roas >= 1 ? "text-amber-600" : "text-red-500"}`}>
+                        {roas.toFixed(1)}x
+                      </td>
+                      <td className="px-2 py-2 text-right text-stone-600">{(a.spend || 0).toLocaleString("nb-NO")} kr</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <AnimatePresence>
+        {(aiOptimize.data || (showAiReport && reports.length > 0)) && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3"
+            data-testid="ai-optimization-report"
+          >
+            <h4 className="text-sm font-semibold text-amber-800 flex items-center gap-1">
+              <Sparkles className="w-4 h-4" /> AI-optimeringsrapport
+            </h4>
+            {(() => {
+              const report: OptimizationReport | undefined = aiOptimize.data?.report || reports[0]?.reportJson;
+              if (!report) return null;
+              return (
+                <>
+                  <p className="text-sm text-stone-700">{report.summary}</p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-green-700 mb-1">Vinnermønstre:</p>
+                      <ul className="space-y-1">
+                        {report.winnerPatterns?.map((p, i) => (
+                          <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
+                            <ArrowUpRight className="w-3 h-3 text-green-500 mt-0.5 flex-shrink-0" /> {p}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-red-700 mb-1">Tapermønstre:</p>
+                      <ul className="space-y-1">
+                        {report.loserPatterns?.map((p, i) => (
+                          <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
+                            <ArrowDownRight className="w-3 h-3 text-red-500 mt-0.5 flex-shrink-0" /> {p}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {report.suggestions?.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold text-amber-800 mb-2">Foreslåtte nye annonser:</p>
+                      <div className="space-y-2">
+                        {report.suggestions.map((s, i) => (
+                          <div key={i} className="p-3 rounded-lg bg-white border border-amber-100">
+                            <p className="text-sm font-medium text-stone-900">{s.headline}</p>
+                            <p className="text-xs text-stone-600 mt-1">{s.primaryText}</p>
+                            <p className="text-[10px] text-amber-600 mt-1 italic">{s.reasoning}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {report.actionItems?.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold text-stone-700 mb-1">Tiltak:</p>
+                      <ul className="space-y-1">
+                        {report.actionItems.map((item, i) => (
+                          <li key={i} className="text-xs text-stone-600">• {item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

@@ -20,8 +20,8 @@ interface BudgetSummary {
   costPerVisitor: number;
   costPerConversion: number;
   avgArticleRoi: number;
-  bestCategory: string | null;
-  worstCategory: string | null;
+  bestCategory: { name: string; avgRoi: number } | null;
+  worstCategory: { name: string; avgRoi: number } | null;
 }
 
 interface ArticleROI {
@@ -199,7 +199,7 @@ export function ContentBudgetTab() {
           </p>
           {summary?.bestCategory && (
             <p className="text-[11px] text-stone-500 mt-1">
-              Beste: {summary.bestCategory}
+              Beste: {summary.bestCategory.name}
             </p>
           )}
         </div>
@@ -346,12 +346,12 @@ export function ContentBudgetTab() {
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-green-500 rounded-full" />
                 <span className="text-stone-500">Beste kategori:</span>
-                <span className="font-medium text-stone-900" data-testid="text-best-category">{summary.bestCategory}</span>
+                <span className="font-medium text-stone-900" data-testid="text-best-category">{summary.bestCategory.name}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-red-400 rounded-full" />
                 <span className="text-stone-500">Svakeste kategori:</span>
-                <span className="font-medium text-stone-900" data-testid="text-worst-category">{summary.worstCategory}</span>
+                <span className="font-medium text-stone-900" data-testid="text-worst-category">{summary.worstCategory?.name}</span>
               </div>
             </div>
           )}

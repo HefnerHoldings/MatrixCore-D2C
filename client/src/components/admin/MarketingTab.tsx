@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fmt, fmtCurrency } from "./dashboard-charts";
+import { PlatformConnectionsSection, SearchTermsSection, AdPerformanceSection } from "./AdPlatformSection";
 
 interface PlatformSpend {
   platform: string;
@@ -422,9 +423,25 @@ export function MarketingTab() {
                   <DailySpendChart data={adSpend.daily} />
                 </div>
               )}
+
+              <div className="pt-6 border-t border-stone-200">
+                <PlatformConnectionsSection />
+              </div>
+
+              <div className="pt-6 border-t border-stone-200">
+                <AdPerformanceSection />
+              </div>
+
+              <div className="pt-6 border-t border-stone-200">
+                <SearchTermsSection />
+              </div>
             </>
           ) : (
             <div className="py-16 text-center" data-testid="empty-marketing">
+
+              <div className="mt-8 border-t border-stone-200 pt-6">
+                <PlatformConnectionsSection />
+              </div>
               <div className="w-12 h-12 bg-stone-100 flex items-center justify-center mx-auto mb-4">
                 <Megaphone size={20} className="text-stone-500" />
               </div>

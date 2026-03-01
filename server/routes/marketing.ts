@@ -2,8 +2,8 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { requireAdmin } from "../auth";
 import { parseDateRange } from "./shared";
 import { db } from "../db";
-import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog } from "@shared/schema";
-import { eq, gte, and, sql, desc } from "drizzle-orm";
+import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog, adLevelPerformance, adSearchTerms, adOptimizationReports } from "@shared/schema";
+import { eq, gte, and, sql, desc, lte, asc } from "drizzle-orm";
 import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
@@ -501,6 +501,322 @@ export function registerMarketingRoutes(app: Express) {
     } catch (error) {
       console.error("Test webhook error:", error);
       res.status(500).json({ error: "Kunne ikke opprette testdata" });
+    }
+  });
+
+  app.post("/api/marketing/sync-now", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { processAdSync } = await import("../scheduler");
+      const result = await processAdSync(true);
+      res.json({ success: true, ...result });
+    } catch (error: any) {
+      console.error("Manual sync error:", error);
+      res.status(500).json({ error: error.message || "Sync feilet" });
+    }
+  });
+
+  app.get("/api/marketing/sync-status", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const connections = await db.select().from(adPlatformConnections);
+      const now = new Date();
+      const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+      const syncHours = [7, 12, 19];
+      const nextSync = syncHours.find(h => h > norwayHour) || syncHours[0];
+      const nextSyncLabel = `${String(nextSync).padStart(2, "0")}:00 norsk tid`;
+
+      res.json({
+        connections: connections.map(c => ({
+          id: c.id,
+          platform: c.platform,
+          status: c.status,
+          accountId: c.accountId,
+          lastSyncAt: c.lastSyncAt,
+          lastSuccessfulSync: c.lastSuccessfulSync,
+          consecutiveErrors: c.consecutiveErrors,
+          syncError: c.syncError,
+          syncFrequency: c.syncFrequency,
+        })),
+        nextSync: nextSyncLabel,
+        syncSchedule: "07:00, 12:00, 19:00 norsk tid",
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/marketing/connect/:platform", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { platform } = req.params;
+      if (!["google", "meta"].includes(platform)) {
+        return res.status(400).json({ error: "Ugyldig plattform" });
+      }
+
+      const { accessToken, accountId } = req.body;
+
+      if (platform === "meta") {
+        if (!accessToken || !accountId) {
+          return res.status(400).json({ error: "Access Token og Account ID kreves for Meta" });
+        }
+
+        const { testMetaConnection } = await import("../meta-ads");
+        const test = await testMetaConnection(accessToken, accountId);
+        if (!test.success) {
+          return res.status(400).json({ error: `Tilkoblingsfeil: ${test.error}` });
+        }
+
+        const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "meta"));
+        const now = new Date();
+        if (existing.length > 0) {
+          await db.update(adPlatformConnections)
+            .set({ accessToken, accountId, status: "connected", syncError: null, consecutiveErrors: 0, updatedAt: now })
+            .where(eq(adPlatformConnections.platform, "meta"));
+        } else {
+          await db.insert(adPlatformConnections).values({
+            platform: "meta",
+            accessToken,
+            accountId,
+            status: "connected",
+          });
+        }
+
+        return res.json({ success: true, accountName: test.accountName });
+      }
+
+      if (platform === "google") {
+        const { testGoogleAdsConnectionFromDb } = await import("../google-ads");
+        const test = await testGoogleAdsConnectionFromDb();
+        if (!test.success) {
+          return res.status(400).json({ error: `Tilkoblingsfeil: ${test.error}` });
+        }
+
+        const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+        const now = new Date();
+        const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID || "";
+        if (existing.length > 0) {
+          await db.update(adPlatformConnections)
+            .set({ accountId: customerId, status: "connected", syncError: null, consecutiveErrors: 0, updatedAt: now })
+            .where(eq(adPlatformConnections.platform, "google"));
+        } else {
+          await db.insert(adPlatformConnections).values({
+            platform: "google",
+            accountId: customerId,
+            status: "connected",
+          });
+        }
+
+        return res.json({ success: true, accountName: `Google Ads ${customerId}` });
+      }
+    } catch (error: any) {
+      console.error("Connect platform error:", error);
+      res.status(500).json({ error: error.message || "Tilkobling feilet" });
+    }
+  });
+
+  app.post("/api/marketing/disconnect/:platform", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { platform } = req.params;
+      await db.update(adPlatformConnections)
+        .set({ status: "disconnected", accessToken: null, refreshToken: null, syncError: null, consecutiveErrors: 0, updatedAt: new Date() })
+        .where(eq(adPlatformConnections.platform, platform));
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  const oauthStates = new Map<string, { createdAt: number }>();
+
+  app.get("/api/auth/google-ads/authorize", requireAdmin, (_req: Request, res: Response) => {
+    const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
+    if (!clientId) {
+      return res.status(500).json({ error: "GOOGLE_ADS_CLIENT_ID ikke konfigurert" });
+    }
+
+    const state = crypto.randomBytes(32).toString("hex");
+    oauthStates.set(state, { createdAt: Date.now() });
+    setTimeout(() => oauthStates.delete(state), 10 * 60 * 1000);
+
+    const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/google-ads/callback`;
+    const scope = "https://www.googleapis.com/auth/adwords";
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=consent&state=${state}`;
+
+    res.json({ authUrl });
+  });
+
+  app.get("/api/auth/google-ads/callback", async (req: Request, res: Response) => {
+    try {
+      const { code, state } = req.query;
+      if (!code || typeof code !== "string") {
+        return res.status(400).send("Mangler autorisasjonskode");
+      }
+      if (!state || typeof state !== "string" || !oauthStates.has(state)) {
+        return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter");
+      }
+      oauthStates.delete(state);
+
+      const clientId = process.env.GOOGLE_ADS_CLIENT_ID!;
+      const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET!;
+      const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/google-ads/callback`;
+
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code",
+        }),
+      });
+
+      const tokenData = await tokenRes.json() as any;
+      if (!tokenData.refresh_token) {
+        return res.status(400).send("Ingen refresh token mottatt. Prøv igjen med prompt=consent.");
+      }
+
+      const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+      const now = new Date();
+      const tokenExpiry = tokenData.expires_in ? new Date(Date.now() + tokenData.expires_in * 1000) : null;
+      const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID || "";
+
+      if (existing.length > 0) {
+        await db.update(adPlatformConnections)
+          .set({
+            accessToken: tokenData.access_token,
+            refreshToken: tokenData.refresh_token,
+            tokenExpiresAt: tokenExpiry,
+            accountId: customerId,
+            status: "connected",
+            syncError: null,
+            consecutiveErrors: 0,
+            updatedAt: now,
+          })
+          .where(eq(adPlatformConnections.platform, "google"));
+      } else {
+        await db.insert(adPlatformConnections).values({
+          platform: "google",
+          accessToken: tokenData.access_token,
+          refreshToken: tokenData.refresh_token,
+          tokenExpiresAt: tokenExpiry,
+          accountId: customerId,
+          status: "connected",
+        });
+      }
+
+      console.log("[OAuth] Google Ads refresh token saved successfully");
+      res.send(`
+        <html><body style="font-family:sans-serif;text-align:center;padding:60px;background:#1a1a2e;color:#e0e0e0">
+          <h1 style="color:#D4AF37">Google Ads tilkoblet!</h1>
+          <p>Refresh token er lagret. Du kan lukke dette vinduet og gå tilbake til admin-panelet.</p>
+          <script>setTimeout(() => window.close(), 3000)</script>
+        </body></html>
+      `);
+    } catch (error: any) {
+      console.error("Google OAuth callback error:", error);
+      res.status(500).send(`OAuth-feil: ${error.message}`);
+    }
+  });
+
+  app.get("/api/marketing/search-terms", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const campaign = req.query.campaign as string | undefined;
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+
+      let conditions = [gte(adSearchTerms.date, cutoff)];
+      if (campaign) {
+        conditions.push(eq(adSearchTerms.campaignId, campaign));
+      }
+
+      const terms = await db.select().from(adSearchTerms)
+        .where(and(...conditions))
+        .orderBy(desc(adSearchTerms.spend))
+        .limit(500);
+
+      const wastedThreshold = 500;
+      const enriched = terms.map(t => ({
+        ...t,
+        isWasted: t.spend >= wastedThreshold && (t.conversions || 0) === 0,
+        isOpportunity: (t.conversions || 0) > 0,
+      }));
+
+      res.json(enriched);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/marketing/ad-performance", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const days = parseInt(req.query.days as string) || 30;
+      const platform = req.query.platform as string | undefined;
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+
+      let conditions = [gte(adLevelPerformance.date, cutoff)];
+      if (platform) {
+        conditions.push(eq(adLevelPerformance.platform, platform));
+      }
+
+      const ads = await db.select().from(adLevelPerformance)
+        .where(and(...conditions))
+        .orderBy(desc(adLevelPerformance.spend))
+        .limit(200);
+
+      const sorted = [...ads].sort((a, b) => (b.roas || 0) - (a.roas || 0));
+      const top3 = sorted.slice(0, 3);
+      const bottom3 = sorted.slice(-3).reverse();
+
+      res.json({ ads, top3, bottom3 });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/marketing/ai-optimize", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const days = parseInt(req.body.days as string) || 30;
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+
+      const allAds = await db.select().from(adLevelPerformance)
+        .where(gte(adLevelPerformance.date, cutoff))
+        .orderBy(desc(adLevelPerformance.spend));
+
+      if (allAds.length < 2) {
+        return res.status(400).json({ error: "Trenger minst 2 annonser for analyse" });
+      }
+
+      const sorted = [...allAds].sort((a, b) => (b.roas || 0) - (a.roas || 0));
+      const topAds = sorted.slice(0, 5);
+      const bottomAds = sorted.filter(a => (a.spend || 0) > 100).slice(-5);
+
+      const { generateAdOptimization } = await import("../anthropic");
+      const report = await generateAdOptimization(topAds, bottomAds);
+
+      await db.insert(adOptimizationReports).values({
+        reportJson: report,
+        periodStart: cutoff,
+        periodEnd: new Date(),
+      });
+
+      res.json({ report });
+    } catch (error: any) {
+      console.error("AI optimize error:", error);
+      res.status(500).json({ error: error.message || "AI-optimalisering feilet" });
+    }
+  });
+
+  app.get("/api/marketing/optimization-reports", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const reports = await db.select().from(adOptimizationReports)
+        .orderBy(desc(adOptimizationReports.createdAt))
+        .limit(10);
+      res.json(reports);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 }

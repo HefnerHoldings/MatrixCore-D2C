@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1401,6 +1401,9 @@ export const adPlatformConnections = pgTable("ad_platform_connections", {
   tokenExpiresAt: timestamp("token_expires_at"),
   status: text("status").notNull().default("disconnected"),
   lastSyncAt: timestamp("last_sync_at"),
+  lastSuccessfulSync: timestamp("last_successful_sync"),
+  consecutiveErrors: integer("consecutive_errors").default(0),
+  syncFrequency: text("sync_frequency").default("3x_daily"),
   syncError: text("sync_error"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -1435,6 +1438,7 @@ export const adSpend = pgTable("ad_spend", {
 }, (table) => [
   index("ad_spend_platform_date_idx").on(table.platform, table.date),
   index("ad_spend_campaign_idx").on(table.campaignId),
+  uniqueIndex("ad_spend_platform_campaign_date_uniq").on(table.platform, table.campaignId, table.date),
 ]);
 
 export const insertAdSpendSchema = createInsertSchema(adSpend).omit({
@@ -1808,3 +1812,83 @@ export const insertAdPerformanceSnapshotSchema = createInsertSchema(adPerformanc
 
 export type InsertAdPerformanceSnapshot = z.infer<typeof insertAdPerformanceSnapshotSchema>;
 export type AdPerformanceSnapshot = typeof adPerformanceSnapshots.$inferSelect;
+
+export const adSearchTerms = pgTable("ad_search_terms", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull().default("google"),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adGroupId: text("ad_group_id"),
+  adGroupName: text("ad_group_name"),
+  searchTerm: text("search_term").notNull(),
+  matchType: text("match_type"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions").default(0),
+  spend: integer("spend").default(0),
+  ctr: text("ctr").default("0"),
+  conversionRate: text("conversion_rate").default("0"),
+  date: timestamp("date").notNull(),
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_search_terms_term_date_idx").on(table.searchTerm, table.date),
+  index("ad_search_terms_campaign_date_idx").on(table.campaignId, table.date),
+  uniqueIndex("ad_search_terms_term_campaign_date_uniq").on(table.searchTerm, table.campaignId, table.date),
+]);
+
+export const insertAdSearchTermSchema = createInsertSchema(adSearchTerms).omit({
+  id: true,
+  syncedAt: true,
+});
+
+export type InsertAdSearchTerm = z.infer<typeof insertAdSearchTermSchema>;
+export type AdSearchTerm = typeof adSearchTerms.$inferSelect;
+
+export const adLevelPerformance = pgTable("ad_level_performance", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adsetId: text("adset_id"),
+  adsetName: text("adset_name"),
+  adId: text("ad_id").notNull(),
+  adName: text("ad_name"),
+  headline: text("headline"),
+  primaryText: text("primary_text"),
+  description: text("description"),
+  imageUrl: text("image_url"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions").default(0),
+  spend: integer("spend").default(0),
+  ctr: text("ctr").default("0"),
+  cpc: integer("cpc").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  reach: integer("reach").default(0),
+  frequency: text("frequency").default("0"),
+  date: timestamp("date").notNull(),
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_level_perf_platform_ad_date_idx").on(table.platform, table.adId, table.date),
+  index("ad_level_perf_campaign_date_idx").on(table.campaignId, table.date),
+  uniqueIndex("ad_level_perf_platform_ad_date_uniq").on(table.platform, table.adId, table.date),
+]);
+
+export const insertAdLevelPerformanceSchema = createInsertSchema(adLevelPerformance).omit({
+  id: true,
+  syncedAt: true,
+});
+
+export type InsertAdLevelPerformance = z.infer<typeof insertAdLevelPerformanceSchema>;
+export type AdLevelPerformance = typeof adLevelPerformance.$inferSelect;
+
+export const adOptimizationReports = pgTable("ad_optimization_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reportJson: jsonb("report_json").notNull(),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type AdOptimizationReport = typeof adOptimizationReports.$inferSelect;

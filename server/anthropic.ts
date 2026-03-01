@@ -1277,3 +1277,51 @@ Vekt (1-10) indikerer hvor sterk evidensen er.`;
   }
   return JSON.parse(jsonMatch[0]) as PerformanceInsight[];
 }
+
+export interface AdOptimizationReport {
+  summary: string;
+  winnerPatterns: string[];
+  loserPatterns: string[];
+  suggestions: Array<{
+    headline: string;
+    primaryText: string;
+    reasoning: string;
+  }>;
+  actionItems: string[];
+}
+
+export async function generateAdOptimization(topAds: any[], bottomAds: any[]): Promise<AdOptimizationReport> {
+  const prompt = `Du er en ekspert på digital annonsering. Analyser disse annonsene og gi konkrete forbedringsforslag.
+
+TOPP-ANNONSER (beste ROAS):
+${topAds.map((a, i) => `${i + 1}. "${a.headline}" — ${a.description || ""}
+   Plattform: ${a.platform}, Spend: ${a.spend} kr, ROAS: ${a.roas?.toFixed(2) || "N/A"}, CTR: ${(a.ctr * 100)?.toFixed(1) || "N/A"}%, CPA: ${a.cpa || "N/A"} kr, Konverteringer: ${a.conversions}`).join("\n")}
+
+BUNN-ANNONSER (laveste ROAS med spend > 100kr):
+${bottomAds.map((a, i) => `${i + 1}. "${a.headline}" — ${a.description || ""}
+   Plattform: ${a.platform}, Spend: ${a.spend} kr, ROAS: ${a.roas?.toFixed(2) || "N/A"}, CTR: ${(a.ctr * 100)?.toFixed(1) || "N/A"}%, CPA: ${a.cpa || "N/A"} kr, Konverteringer: ${a.conversions}`).join("\n")}
+
+Svar i JSON-format:
+{
+  "summary": "Kort oppsummering av funnene",
+  "winnerPatterns": ["Mønster fra vinnere..."],
+  "loserPatterns": ["Mønster fra tapere..."],
+  "suggestions": [
+    {"headline": "Ny overskrift", "primaryText": "Ny annonstekst", "reasoning": "Hvorfor dette fungerer"}
+  ],
+  "actionItems": ["Konkrete tiltak..."]
+}`;
+
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 2000,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse AI-optimeringsrapport");
+  }
+  return JSON.parse(jsonMatch[0]) as AdOptimizationReport;
+}
