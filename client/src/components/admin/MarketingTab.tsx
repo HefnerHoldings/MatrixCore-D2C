@@ -437,17 +437,17 @@ export function MarketingTab() {
               </div>
             </>
           ) : (
-            <div className="py-16 text-center" data-testid="empty-marketing">
-
-              <div className="mt-8 border-t border-stone-200 pt-6">
+            <div data-testid="empty-marketing">
+              <div className="mb-6">
                 <PlatformConnectionsSection />
               </div>
+              <div className="py-12 text-center">
               <div className="w-12 h-12 bg-stone-100 flex items-center justify-center mx-auto mb-4">
                 <Megaphone size={20} className="text-stone-500" />
               </div>
               <h3 className="text-sm font-semibold text-stone-700 mb-1">Ingen annonsedata</h3>
               <p className="text-[12px] text-stone-500 max-w-sm mx-auto mb-4">
-                Legg til annonsekostnader manuelt eller koble til Meta/Google Ads via automatisk import.
+                Koble til Google Ads eller Meta Ads ovenfor, eller legg til kostnader manuelt.
               </p>
               <div className="flex items-center justify-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => setShowAddSpend(true)} data-testid="button-add-spend-empty">
@@ -458,6 +458,7 @@ export function MarketingTab() {
                   <Webhook className="w-3.5 h-3.5 mr-1" />
                   Sett opp import
                 </Button>
+              </div>
               </div>
             </div>
           )}
