@@ -631,16 +631,17 @@ export function registerMarketingRoutes(app: Express) {
     }
 
     const state = crypto.randomBytes(32).toString("hex");
+    const stateData = `oauth_state:${state}:${Date.now()}`;
     const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
     if (existing.length > 0) {
       await db.update(adPlatformConnections)
-        .set({ syncError: `oauth_state:${state}:${Date.now()}`, updatedAt: new Date() })
+        .set({ syncFrequency: stateData, updatedAt: new Date() })
         .where(eq(adPlatformConnections.platform, "google"));
     } else {
       await db.insert(adPlatformConnections).values({
         platform: "google",
         status: "disconnected",
-        syncError: `oauth_state:${state}:${Date.now()}`,
+        syncFrequency: stateData,
       });
     }
 
@@ -666,7 +667,7 @@ export function registerMarketingRoutes(app: Express) {
       }
 
       const googleConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
-      const storedState = googleConn[0]?.syncError;
+      const storedState = googleConn[0]?.syncFrequency;
       if (!state || typeof state !== "string" || !storedState?.startsWith(`oauth_state:${state}:`)) {
         console.error("[OAuth] State mismatch", { receivedState: state, storedState });
         return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter. Prøv å koble til på nytt.");
@@ -712,6 +713,7 @@ export function registerMarketingRoutes(app: Express) {
             accountId: customerId,
             status: "connected",
             syncError: null,
+            syncFrequency: "3x_daily",
             consecutiveErrors: 0,
             updatedAt: now,
           })
