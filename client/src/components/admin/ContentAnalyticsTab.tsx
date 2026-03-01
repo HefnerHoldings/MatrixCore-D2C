@@ -27,8 +27,6 @@ import {
   RotateCcw,
   Clock,
 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 
 interface OverviewData {
   published: number;
@@ -250,47 +248,47 @@ function KeywordRevenueSection() {
     queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),
   });
 
-  if (isLoading) return <Card><CardContent className="p-6"><Loader2 className="animate-spin mx-auto" /></CardContent></Card>;
+  if (isLoading) return <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden"><div className="px-6 py-5"><Loader2 className="animate-spin mx-auto" /></div></div>;
   if (!keywords || keywords.length === 0) return null;
 
   const totalRevenue = keywords.reduce((s, k) => s + k.revenue, 0);
   const topConverting = keywords.filter(k => k.conversions > 0);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Trophy size={18} className="text-amber-500" />
+    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+      <div className="px-6 py-4 border-b border-stone-100">
+        <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+          <Trophy size={18} className="text-[#D4AF37]" />
           Søkeord → Inntekt
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+        </h3>
+      </div>
+      <div className="px-6 py-5 space-y-4">
         <div className="flex gap-4 text-sm">
-          <div className="bg-green-50 rounded-lg px-4 py-2">
+          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl px-4 py-2">
             <p className="text-xs text-stone-500">Sporede søkeord</p>
-            <p className="text-lg font-bold text-green-700" data-testid="text-tracked-keywords">{keywords.length}</p>
+            <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-tracked-keywords">{keywords.length}</p>
           </div>
-          <div className="bg-amber-50 rounded-lg px-4 py-2">
+          <div className="bg-amber-50 rounded-xl px-4 py-2">
             <p className="text-xs text-stone-500">Konverterende søkeord</p>
             <p className="text-lg font-bold text-amber-700" data-testid="text-converting-keywords">{topConverting.length}</p>
           </div>
-          <div className="bg-blue-50 rounded-lg px-4 py-2">
+          <div className="bg-emerald-50 rounded-xl px-4 py-2">
             <p className="text-xs text-stone-500">Total inntekt (90d)</p>
-            <p className="text-lg font-bold text-blue-700" data-testid="text-keyword-total-revenue">{totalRevenue.toLocaleString("nb-NO")} kr</p>
+            <p className="text-lg font-bold text-emerald-700" data-testid="text-keyword-total-revenue">{totalRevenue.toLocaleString("nb-NO")} kr</p>
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b text-left text-stone-500">
-                <th className="pb-2 font-medium">Søkeord</th>
-                <th className="pb-2 font-medium text-center">Posisjon</th>
-                <th className="pb-2 font-medium text-right">Volum</th>
-                <th className="pb-2 font-medium text-right">Trafikk</th>
-                <th className="pb-2 font-medium text-right">Konv.</th>
-                <th className="pb-2 font-medium text-right">Inntekt</th>
-                <th className="pb-2 font-medium text-right">Konv.%</th>
+              <tr className="border-b border-stone-100 text-left">
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium">Søkeord</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-center">Posisjon</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Volum</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Trafikk</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Konv.</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Inntekt</th>
+                <th className="pb-2 text-xs uppercase tracking-wider text-stone-500 font-medium text-right">Konv.%</th>
               </tr>
             </thead>
             <tbody>
@@ -298,7 +296,7 @@ function KeywordRevenueSection() {
                 <tr key={i} className="border-b border-stone-100 hover:bg-stone-50" data-testid={`row-keyword-revenue-${i}`}>
                   <td className="py-2">
                     <div>
-                      <span className="font-medium text-stone-900">{kw.keyword}</span>
+                      <span className="font-medium text-[#1C1C1C]">{kw.keyword}</span>
                       {kw.articleTitle && (
                         <p className="text-xs text-stone-400 truncate max-w-[250px]">{kw.articleTitle}</p>
                       )}
@@ -345,8 +343,8 @@ function KeywordRevenueSection() {
         {keywords.length > 20 && (
           <p className="text-xs text-stone-400 text-center">Viser topp 20 av {keywords.length} søkeord</p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -417,21 +415,21 @@ function ContentHealthSection() {
     { label: "Publiserte artikler", value: published, max: 50, unit: "", color: published >= 20 ? "text-green-700" : published >= 10 ? "text-yellow-700" : "text-red-700" },
   ];
 
-  const scoreColor = healthScore >= 70 ? "text-green-600" : healthScore >= 40 ? "text-yellow-600" : "text-red-600";
-  const scoreBg = healthScore >= 70 ? "bg-green-50" : healthScore >= 40 ? "bg-yellow-50" : "bg-red-50";
+  const hsScoreColor = healthScore >= 70 ? "text-green-600" : healthScore >= 40 ? "text-yellow-600" : "text-red-600";
+  const hsScoreBg = healthScore >= 70 ? "bg-green-50" : healthScore >= 40 ? "bg-yellow-50" : "bg-red-50";
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Target size={18} className="text-indigo-500" />
+    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+      <div className="px-6 py-4 border-b border-stone-100">
+        <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+          <Target size={18} className="text-[#D4AF37]" />
           Innholdssirkelens helse
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+        </h3>
+      </div>
+      <div className="px-6 py-5 space-y-4">
         <div className="flex items-center gap-6">
-          <div className={`${scoreBg} rounded-xl p-4 text-center min-w-[100px]`}>
-            <p className={`text-3xl font-black ${scoreColor}`} data-testid="text-health-score">{healthScore}</p>
+          <div className={`${hsScoreBg} rounded-xl p-4 text-center min-w-[100px]`}>
+            <p className={`text-3xl font-black ${hsScoreColor}`} data-testid="text-health-score">{healthScore}</p>
             <p className="text-xs text-stone-500 mt-1">Helsescore</p>
           </div>
           <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -456,19 +454,19 @@ function ContentHealthSection() {
         </div>
 
         {aiPct > 0 && (
-          <div className="bg-indigo-50 rounded-lg p-3 flex items-center gap-3">
-            <Bot size={18} className="text-indigo-600" />
+          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl p-3 flex items-center gap-3">
+            <Bot size={18} className="text-[#D4AF37]" />
             <div className="text-sm">
-              <span className="font-medium text-indigo-800">{aiPct.toFixed(1)}%</span>
-              <span className="text-indigo-600"> av trafikken kommer fra AI-søkemotorer</span>
+              <span className="font-medium text-[#1C1C1C]">{aiPct.toFixed(1)}%</span>
+              <span className="text-stone-600"> av trafikken kommer fra AI-søkemotorer</span>
               {aiConvRate > 0 && (
-                <span className="text-indigo-600"> med {aiConvRate.toFixed(1)}% konverteringsrate</span>
+                <span className="text-stone-600"> med {aiConvRate.toFixed(1)}% konverteringsrate</span>
               )}
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -492,14 +490,14 @@ function ImprovementCandidatesSection() {
     p === "Høy" ? "text-red-600 bg-red-50" : p === "Medium" ? "text-amber-600 bg-amber-50" : "text-stone-500 bg-stone-50";
 
   return (
-    <Card data-testid="card-improvement-candidates">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <Sparkles size={16} className="text-amber-500" />
+    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-improvement-candidates">
+      <div className="px-6 py-4 border-b border-stone-100">
+        <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+          <Sparkles size={16} className="text-[#D4AF37]" />
           AI-forbedringsmotor
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
+        </h3>
+      </div>
+      <div className="px-6 py-5">
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 size={20} className="animate-spin text-stone-500" />
@@ -522,7 +520,7 @@ function ImprovementCandidatesSection() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-medium text-stone-800 truncate">{article.title}</h4>
+                      <h4 className="text-sm font-medium text-[#1C1C1C] truncate">{article.title}</h4>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {article.issues?.map((issue: string, i: number) => (
                           <span key={i} className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
@@ -550,7 +548,7 @@ function ImprovementCandidatesSection() {
                   <div className="border-t border-stone-100 p-3 bg-stone-50/50">
                     {improveMutation.isPending && improveMutation.variables === article.id ? (
                       <div className="flex items-center justify-center py-6">
-                        <Loader2 size={16} className="animate-spin text-amber-500 mr-2" />
+                        <Loader2 size={16} className="animate-spin text-[#D4AF37] mr-2" />
                         <span className="text-sm text-stone-500">Analyserer med AI...</span>
                       </div>
                     ) : improveMutation.isSuccess && improveMutation.variables === article.id ? (
@@ -567,7 +565,7 @@ function ImprovementCandidatesSection() {
                                 </span>
                                 <span className="text-[10px] text-stone-500">{s.category}</span>
                               </div>
-                              <h5 className="text-xs font-medium text-stone-800">{s.title}</h5>
+                              <h5 className="text-xs font-medium text-[#1C1C1C]">{s.title}</h5>
                               <p className="text-[11px] text-stone-500 mt-0.5">{s.description}</p>
                               {s.expectedImpact && (
                                 <p className="text-[10px] text-emerald-600 mt-1 flex items-center gap-1">
@@ -584,16 +582,14 @@ function ImprovementCandidatesSection() {
                           <p className="text-xs text-red-500 mb-2">Kunne ikke generere forslag. Prøv igjen.</p>
                         )}
                         <p className="text-xs text-stone-500 mb-2">Bruk AI til å generere forbedringsforslag</p>
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <button
                           onClick={() => improveMutation.mutate(article.id)}
-                          className="text-xs"
+                          className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center"
                           data-testid={`button-ai-improve-${article.id}`}
                         >
                           <Sparkles size={12} className="mr-1.5" />
                           Generer forbedringsforslag
-                        </Button>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -602,8 +598,8 @@ function ImprovementCandidatesSection() {
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -639,27 +635,27 @@ function MonthlyReportSection() {
   };
 
   return (
-    <Card data-testid="card-monthly-report">
-      <CardHeader className="pb-3">
+    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-monthly-report">
+      <div className="px-6 py-4 border-b border-stone-100">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Calendar size={16} className="text-blue-500" />
+          <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+            <Calendar size={16} className="text-[#D4AF37]" />
             Månedlig rapport
-          </CardTitle>
+          </h3>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={prevMonth} className="h-7 w-7 p-0" data-testid="button-prev-month">
+            <button onClick={prevMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-lg hover:bg-stone-50 text-stone-500" data-testid="button-prev-month">
               <ChevronDown size={14} className="rotate-90" />
-            </Button>
+            </button>
             <span className="text-sm font-medium text-stone-700 min-w-[120px] text-center">
               {monthNames[month - 1]} {year}
             </span>
-            <Button variant="ghost" size="sm" onClick={nextMonth} className="h-7 w-7 p-0" data-testid="button-next-month">
+            <button onClick={nextMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-lg hover:bg-stone-50 text-stone-500" data-testid="button-next-month">
               <ChevronUp size={14} className="rotate-90" />
-            </Button>
+            </button>
           </div>
         </div>
-      </CardHeader>
-      <CardContent>
+      </div>
+      <div className="px-6 py-5">
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 size={20} className="animate-spin text-stone-500" />
@@ -673,7 +669,7 @@ function MonthlyReportSection() {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-stone-50 rounded-lg p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Visninger</p>
-                <p className="text-lg font-bold text-stone-800">{report.overview?.totalViews?.toLocaleString() || 0}</p>
+                <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.totalViews?.toLocaleString() || 0}</p>
                 <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
                   {(report.overview?.viewsChange || 0) >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
                   {Math.abs(report.overview?.viewsChange || 0)}% fra forrige
@@ -681,12 +677,12 @@ function MonthlyReportSection() {
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">AI-trafikk</p>
-                <p className="text-lg font-bold text-stone-800">{report.overview?.aiViews?.toLocaleString() || 0}</p>
+                <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.aiViews?.toLocaleString() || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.aiTrafficShare || 0}% av total</p>
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Nye artikler</p>
-                <p className="text-lg font-bold text-stone-800">{report.overview?.publishedCount || 0}</p>
+                <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.publishedCount || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.totalPublished || 0} totalt</p>
               </div>
               <div className="bg-stone-50 rounded-lg p-3">
@@ -722,17 +718,17 @@ function MonthlyReportSection() {
             <div className="border-t border-stone-100 pt-3">
               {summaryMutation.isPending ? (
                 <div className="flex items-center justify-center py-6">
-                  <Loader2 size={16} className="animate-spin text-blue-500 mr-2" />
+                  <Loader2 size={16} className="animate-spin text-[#D4AF37] mr-2" />
                   <span className="text-sm text-stone-500">Genererer AI-oppsummering...</span>
                 </div>
               ) : summaryMutation.isSuccess && summaryMutation.data ? (
                 <div className="space-y-3">
-                  <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
+                  <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl p-3">
                     <div className="flex items-center gap-1.5 mb-1.5">
-                      <Sparkles size={12} className="text-blue-600" />
-                      <span className="text-xs font-medium text-blue-800">AI-oppsummering</span>
+                      <Sparkles size={12} className="text-[#D4AF37]" />
+                      <span className="text-xs font-medium text-[#1C1C1C]">AI-oppsummering</span>
                     </div>
-                    <p className="text-xs text-blue-700 leading-relaxed">{summaryMutation.data.summary}</p>
+                    <p className="text-xs text-stone-600 leading-relaxed">{summaryMutation.data.summary}</p>
                   </div>
 
                   {summaryMutation.data.positives?.length > 0 && (
@@ -770,12 +766,12 @@ function MonthlyReportSection() {
                   {summaryMutation.data.goals?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Flag size={11} className="text-blue-500" /> Mål for neste måned
+                        <Flag size={11} className="text-[#D4AF37]" /> Mål for neste måned
                       </h5>
                       <div className="space-y-1">
                         {summaryMutation.data.goals.map((g: string, i: number) => (
                           <div key={i} className="flex items-start gap-1.5 text-xs text-stone-600">
-                            <ArrowRight size={10} className="text-blue-500 mt-0.5 shrink-0" />
+                            <ArrowRight size={10} className="text-[#D4AF37] mt-0.5 shrink-0" />
                             <span>{g}</span>
                           </div>
                         ))}
@@ -785,24 +781,22 @@ function MonthlyReportSection() {
                 </div>
               ) : (
                 <div className="text-center">
-                  <Button
-                    size="sm"
-                    variant="outline"
+                  <button
                     onClick={() => summaryMutation.mutate()}
                     disabled={!report}
-                    className="text-xs"
+                    className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
                     data-testid="button-ai-summary"
                   >
                     <Sparkles size={12} className="mr-1.5" />
                     Generer AI-oppsummering
-                  </Button>
+                  </button>
                 </div>
               )}
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -842,21 +836,21 @@ function RefreshedArticlesSection() {
   };
 
   return (
-    <Card data-testid="card-refreshed-articles">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <RotateCcw size={16} className="text-blue-500" />
+    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-refreshed-articles">
+      <div className="px-6 py-4 border-b border-stone-100">
+        <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+          <RotateCcw size={16} className="text-[#D4AF37]" />
           Artikkelfornyelse
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
+        </h3>
+      </div>
+      <div className="px-6 py-5">
         {isLoading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 size={20} className="animate-spin text-stone-500" />
           </div>
         ) : !refreshedArticles || refreshedArticles.length === 0 ? (
           <div className="text-center py-6">
-            <RotateCcw size={24} className="mx-auto text-stone-300 mb-2" />
+            <RotateCcw size={24} className="mx-auto text-stone-400 mb-2" />
             <p className="text-sm text-stone-500">Ingen artikler er oppdatert ennå</p>
             <p className="text-xs text-stone-400 mt-1">Systemet oppdaterer automatisk svake artikler ukentlig</p>
           </div>
@@ -874,8 +868,8 @@ function RefreshedArticlesSection() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
-                      <h4 className="text-sm font-medium text-stone-800 truncate">{article.title}</h4>
-                      <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 shrink-0">
+                      <h4 className="text-sm font-medium text-[#1C1C1C] truncate">{article.title}</h4>
+                      <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-[#D4AF37]/10 text-[#D4AF37] shrink-0">
                         <RotateCcw size={9} className="mr-0.5" />
                         {article.refreshCount || 1}x oppdatert
                       </span>
@@ -901,8 +895,8 @@ function RefreshedArticlesSection() {
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -972,7 +966,7 @@ export default function ContentAnalyticsTab() {
 
   const SortHeader = ({ label, field }: { label: string; field: SortKey }) => (
     <button
-      className="flex items-center gap-1 text-xs font-medium text-stone-500 hover:text-stone-800 transition-colors"
+      className="flex items-center gap-1 text-xs uppercase tracking-wider font-medium text-stone-500 hover:text-stone-800 transition-colors"
       onClick={() => handleSort(field)}
       data-testid={`sort-${field}`}
     >
@@ -988,11 +982,11 @@ export default function ContentAnalyticsTab() {
       <div className="space-y-6 animate-pulse" data-testid="loading-skeleton">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map(i => (
-            <div key={i} className="h-28 bg-stone-200 rounded-lg" />
+            <div key={i} className="h-28 bg-stone-200 rounded-2xl" />
           ))}
         </div>
-        <div className="h-64 bg-stone-200 rounded-lg" />
-        <div className="h-48 bg-stone-200 rounded-lg" />
+        <div className="h-64 bg-stone-200 rounded-2xl" />
+        <div className="h-48 bg-stone-200 rounded-2xl" />
       </div>
     );
   }
@@ -1001,11 +995,11 @@ export default function ContentAnalyticsTab() {
     <div className="space-y-6" data-testid="content-analytics-tab">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Innholdsanalyse</h2>
-          <p className="text-xs text-stone-500 mt-0.5">Siste {days} dager</p>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsanalyse</h2>
+          <p className="text-sm text-stone-500 mt-1">Siste {days} dager</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60 rounded">
+          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60 rounded-lg">
             {[
               { value: 7, label: "7 dager" },
               { value: 30, label: "30 dager" },
@@ -1014,9 +1008,9 @@ export default function ContentAnalyticsTab() {
               <button
                 key={opt.value}
                 onClick={() => setDays(opt.value)}
-                className={`px-3 py-1.5 text-xs font-medium rounded transition-all ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                   days === opt.value
-                    ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
+                    ? "bg-[#D4AF37] text-[#1C1C1C] shadow-sm"
                     : "text-stone-500 hover:text-stone-700"
                 }`}
                 data-testid={`button-period-${opt.value}`}
@@ -1028,25 +1022,24 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      {/* Section 1: Overview Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="panel-overview-cards">
-        <Card className="shadow-sm" data-testid="card-published">
-          <CardContent className="pt-5 pb-4 px-5">
+        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-published">
+          <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
               <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center">
                 <FileText size={16} className="text-blue-600" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-stone-900 tabular-nums" data-testid="text-published-count">
+            <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-published-count">
               {overview?.published || 0}
             </p>
             <p className="text-[11px] text-stone-500 mt-1">Publiserte artikler</p>
             <p className="text-[10px] text-stone-500 mt-0.5">{overview?.drafts || 0} utkast</p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <Card className="shadow-sm" data-testid="card-blog-views">
-          <CardContent className="pt-5 pb-4 px-5">
+        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-blog-views">
+          <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
               <div className="w-9 h-9 bg-violet-50 rounded-lg flex items-center justify-center">
                 <Eye size={16} className="text-violet-600" />
@@ -1055,15 +1048,15 @@ export default function ContentAnalyticsTab() {
                 <MiniBarChart data={overview.dailyViews.map(d => d.views)} color="#8b5cf6" height={28} />
               )}
             </div>
-            <p className="text-2xl font-bold text-stone-900 tabular-nums" data-testid="text-blog-views">
+            <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-blog-views">
               {(overview?.totalBlogViews || 0).toLocaleString("nb-NO")}
             </p>
             <p className="text-[11px] text-stone-500 mt-1">Bloggvisninger</p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <Card className="shadow-sm" data-testid="card-seo-score">
-          <CardContent className="pt-5 pb-4 px-5">
+        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-seo-score">
+          <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
               <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${scoreBg(overview?.avgSeoScore ?? null)}`}>
                 <Target size={16} className={scoreColor(overview?.avgSeoScore ?? null)} />
@@ -1074,17 +1067,17 @@ export default function ContentAnalyticsTab() {
               <span className="text-sm font-medium text-stone-500">/100</span>
             </p>
             <p className="text-[11px] text-stone-500 mt-1">Gjennomsnittlig SEO-score</p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <Card className="shadow-sm" data-testid="card-ai-share">
-          <CardContent className="pt-5 pb-4 px-5">
+        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-ai-share">
+          <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
               <div className="w-9 h-9 bg-purple-50 rounded-lg flex items-center justify-center">
                 <Bot size={16} className="text-purple-600" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-stone-900 tabular-nums" data-testid="text-ai-share">
+            <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-ai-share">
               {aiSharePercent.toFixed(1)}
               <span className="text-sm font-medium text-stone-500">%</span>
             </p>
@@ -1092,18 +1085,17 @@ export default function ContentAnalyticsTab() {
             <p className="text-[10px] text-stone-500 mt-0.5">
               {(aiTraffic?.totalAiViews || 0).toLocaleString("nb-NO")} av {(aiTraffic?.totalViews || 0).toLocaleString("nb-NO")}
             </p>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </div>
 
-      {/* Section 2: Traffic Chart */}
-      <Card className="shadow-sm" data-testid="panel-traffic-chart">
-        <CardHeader className="pb-2">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-traffic-chart">
+        <div className="px-6 py-4 border-b border-stone-100">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-              <BarChart3 size={16} className="text-stone-500" />
+            <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+              <BarChart3 size={16} className="text-[#D4AF37]" />
               Bloggtrafikk over tid
-            </CardTitle>
+            </h3>
             <div className="flex items-center gap-3 text-[11px] text-stone-500">
               {Object.entries(TRAFFIC_COLORS).map(([type, color]) => (
                 <span key={type} className="flex items-center gap-1">
@@ -1113,21 +1105,20 @@ export default function ContentAnalyticsTab() {
               ))}
             </div>
           </div>
-        </CardHeader>
-        <CardContent>
+        </div>
+        <div className="px-6 py-5">
           <TrafficChart dailyViews={overview?.dailyViews || []} days={days} />
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* Section 3: AI Traffic Panel */}
-      <Card className="shadow-sm" data-testid="panel-ai-traffic">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold text-stone-900 flex items-center gap-2">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-ai-traffic">
+        <div className="px-6 py-4 border-b border-stone-100">
+          <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <Bot size={16} className="text-purple-600" />
             AI-trafikk
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          </h3>
+        </div>
+        <div className="px-6 py-5">
           <div className="grid lg:grid-cols-3 gap-6">
             <div>
               <p className="text-xs font-medium text-stone-500 mb-2">Daglig AI-trafikk</p>
@@ -1200,25 +1191,24 @@ export default function ContentAnalyticsTab() {
               </div>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* Section 4: Top Articles Table */}
-      <Card className="shadow-sm" data-testid="panel-articles-table">
-        <CardHeader className="pb-2">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-articles-table">
+        <div className="px-6 py-4 border-b border-stone-100">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-              <TrendingUp size={16} className="text-stone-500" />
+            <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+              <TrendingUp size={16} className="text-[#D4AF37]" />
               Artikkeloversikt
-            </CardTitle>
+            </h3>
             {scores?.needsScoring && scores.needsScoring.length > 0 && (
               <span className="text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded">
                 {scores.needsScoring.length} ikke scoret
               </span>
             )}
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
+        </div>
+        <div className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="table-articles">
               <thead>
@@ -1235,15 +1225,15 @@ export default function ContentAnalyticsTab() {
                 {sortedArticles.map(article => (
                   <Fragment key={article.id}>
                     <tr
-                      className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
+                      className="border-b border-stone-100 hover:bg-stone-50 cursor-pointer transition-colors"
                       onClick={() => setExpandedArticle(expandedArticle === article.slug ? null : article.slug)}
                       data-testid={`row-article-${article.id}`}
                     >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-stone-800 font-medium text-xs line-clamp-1">{article.title}</span>
+                          <span className="text-[#1C1C1C] font-medium text-xs line-clamp-1">{article.title}</span>
                           {article.refreshedAt && (
-                            <span className="inline-flex items-center text-[9px] px-1 py-0.5 rounded bg-blue-50 text-blue-600 shrink-0" data-testid={`badge-refreshed-${article.id}`}>
+                            <span className="inline-flex items-center text-[9px] px-1 py-0.5 rounded bg-[#D4AF37]/10 text-[#D4AF37] shrink-0" data-testid={`badge-refreshed-${article.id}`}>
                               <RotateCcw size={8} className="mr-0.5" />
                               {article.refreshCount || 1}x
                             </span>
@@ -1295,18 +1285,17 @@ export default function ContentAnalyticsTab() {
               </tbody>
             </table>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* Section 5: Category Performance */}
-      <Card className="shadow-sm" data-testid="panel-category-performance">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-            <BarChart3 size={16} className="text-stone-500" />
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-category-performance">
+        <div className="px-6 py-4 border-b border-stone-100">
+          <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
+            <BarChart3 size={16} className="text-[#D4AF37]" />
             Kategoriytelse
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          </h3>
+        </div>
+        <div className="px-6 py-5">
           <div className="space-y-3">
             {(catPerf?.categories || []).filter(c => c.articleCount > 0).map(cat => {
               const maxArticles = Math.max(...(catPerf?.categories || []).map(c => c.articleCount), 1);
@@ -1322,7 +1311,7 @@ export default function ContentAnalyticsTab() {
                   </div>
                   <div className="bg-stone-100 rounded-full h-2.5">
                     <div
-                      className="h-2.5 rounded-full bg-blue-500 transition-all"
+                      className="h-2.5 rounded-full bg-[#D4AF37] transition-all"
                       style={{ width: `${(cat.articleCount / maxArticles) * 100}%` }}
                     />
                   </div>
@@ -1333,24 +1322,22 @@ export default function ContentAnalyticsTab() {
               <p className="text-xs text-stone-500 text-center py-4">Ingen kategorier med publiserte artikler</p>
             )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* Section 6: Score All Button */}
-      <Card className="shadow-sm" data-testid="panel-score-all">
-        <CardContent className="py-5 px-5">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-score-all">
+        <div className="py-5 px-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-semibold text-stone-900">Scor alle artikler</p>
+              <p className="text-sm font-semibold text-[#1C1C1C]">Scor alle artikler</p>
               <p className="text-xs text-stone-500 mt-0.5">
                 Oppdater SEO, LIX og LLM-score for alle publiserte artikler
               </p>
             </div>
-            <Button
+            <button
               onClick={() => scoreAllMutation.mutate()}
               disabled={scoreAllMutation.isPending}
-              variant="outline"
-              size="sm"
+              className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
               data-testid="button-score-all"
             >
               {scoreAllMutation.isPending ? (
@@ -1369,10 +1356,10 @@ export default function ContentAnalyticsTab() {
                   Scor alle artikler
                 </>
               )}
-            </Button>
+            </button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       <ContentHealthSection />
       <KeywordRevenueSection />
