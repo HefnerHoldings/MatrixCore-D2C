@@ -157,8 +157,14 @@ function gracefulShutdown(signal: string) {
       host: "0.0.0.0",
       reusePort: true,
     },
-    () => {
+    async () => {
       log(`serving on port ${port}`);
+      try {
+        const { warmPredictionEngine } = await import("./prediction-engine");
+        await warmPredictionEngine();
+      } catch (err: any) {
+        console.log(`[startup] Prediction engine warm-up skipped: ${err.message}`);
+      }
     },
   );
 })();

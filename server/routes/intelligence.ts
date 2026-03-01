@@ -553,15 +553,22 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
       let exported = 0;
       const errors: string[] = [];
 
+      let googleJobResourceName: string | null = null;
+
       if (platform === "meta" || platform === "both") {
         try {
           const { createCustomAudience, uploadCustomAudienceUsers } = await import("../meta-ads");
-          const audience = await createCustomAudience(audienceName, segment.description || "");
-          if (audience.id) {
-            remoteAudienceId = audience.id;
-            const result = await uploadCustomAudienceUsers(audience.id, userDataList);
+          let metaAudienceId = segment.remoteMetaAudienceId;
+          if (!metaAudienceId) {
+            const audience = await createCustomAudience(audienceName, segment.description || "");
+            metaAudienceId = audience.id;
+            await db.update(audienceSegments).set({ remoteMetaAudienceId: metaAudienceId }).where(eq(audienceSegments.id, segment.id));
+          }
+          if (metaAudienceId) {
+            remoteAudienceId = metaAudienceId;
+            const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList);
             exported += result.numReceived || 0;
-            console.log(`[sync] Meta audience ${audience.id}: ${result.numReceived} users uploaded`);
+            console.log(`[sync] Meta audience ${metaAudienceId}: ${result.numReceived} users uploaded`);
           }
         } catch (err: any) {
           console.error("[sync] Meta upload error:", err.message);
@@ -572,16 +579,22 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
       if (platform === "google" || platform === "both") {
         try {
           const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("../google-ads");
-          const audience = await createCustomerMatchAudience(audienceName);
-          if (audience.userListResourceName) {
+          let googleResourceName = segment.remoteGoogleAudienceId;
+          if (!googleResourceName) {
+            const audience = await createCustomerMatchAudience(audienceName);
+            googleResourceName = audience.userListResourceName;
+            await db.update(audienceSegments).set({ remoteGoogleAudienceId: googleResourceName }).where(eq(audienceSegments.id, segment.id));
+          }
+          if (googleResourceName) {
             const hashedUsers = userDataList.map(u => hashUserDataForCustomerMatch({
               email: u.email, phone: u.phone,
               firstName: u.firstName, lastName: u.lastName,
               zipCode: u.zipCode, countryCode: u.country,
             }));
-            await uploadCustomerMatchList(audience.userListResourceName, hashedUsers);
+            const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers);
+            googleJobResourceName = uploadResult.jobResourceName;
             exported += userDataList.length;
-            console.log(`[sync] Google audience ${audience.userListId}: ${userDataList.length} users uploaded`);
+            console.log(`[sync] Google audience ${googleResourceName}: ${userDataList.length} users uploaded`);
           }
         } catch (err: any) {
           console.error("[sync] Google upload error:", err.message);
@@ -589,15 +602,16 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
         }
       }
 
-      const status = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : "completed";
+      const syncStatus = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : (googleJobResourceName ? "running" : "completed");
 
       await db.update(audienceSyncRuns).set({
-        status,
+        status: syncStatus,
         audienceId: remoteAudienceId,
         matchedUsers: customers.length,
         exportedUsers: exported,
         errorMessage: errors.length > 0 ? errors.join("; ") : null,
-        completedAt: new Date(),
+        remoteJobResourceName: googleJobResourceName,
+        completedAt: syncStatus === "running" ? null : new Date(),
       }).where(eq(audienceSyncRuns.id, run.id));
 
       await db.update(audienceSegments).set({

@@ -204,6 +204,7 @@ export async function discoverVisitorClusters(): Promise<ClusterResult[]> {
   const clusters: ClusterResult[] = [];
 
   await db.delete(visitorClusters);
+  cachedClusters = null;
 
   for (let i = 0; i < bestK; i++) {
     const memberIndices = result.clusters.map((c: number, idx: number) => c === i ? idx : -1).filter((idx: number) => idx >= 0);
@@ -352,6 +353,18 @@ export async function trainConversionModel(): Promise<{ accuracy: number; versio
 
   loadedModel = { model, mins, maxes };
   modelLoadedAt = Date.now();
+
+  try {
+    const fs = await import("fs");
+    if (!fs.existsSync("/tmp/conversion-model")) {
+      fs.mkdirSync("/tmp/conversion-model", { recursive: true });
+    }
+    await model.save("file:///tmp/conversion-model");
+    fs.writeFileSync("/tmp/conversion-model/meta.json", JSON.stringify({ mins, maxes }));
+    console.log("[prediction-engine] Model saved to /tmp/conversion-model/");
+  } catch (saveErr: any) {
+    console.warn("[prediction-engine] Could not save model to disk:", saveErr.message);
+  }
 
   trainX.dispose(); trainY.dispose(); testX.dispose(); predictions.dispose();
 
@@ -550,6 +563,37 @@ export async function getModelStatus(): Promise<{
   };
 }
 
+let cachedClusters: any[] | null = null;
+
 export async function getAllClusters(): Promise<any[]> {
-  return db.select().from(visitorClusters).orderBy(visitorClusters.clusterId);
+  if (cachedClusters && cachedClusters.length > 0) return cachedClusters;
+  cachedClusters = await db.select().from(visitorClusters).orderBy(visitorClusters.clusterId);
+  return cachedClusters;
+}
+
+export async function warmPredictionEngine(): Promise<void> {
+  try {
+    const tf = await import("@tensorflow/tfjs");
+    const fs = await import("fs");
+
+    if (fs.existsSync("/tmp/conversion-model/model.json")) {
+      const model = await tf.loadLayersModel("file:///tmp/conversion-model/model.json");
+      const metaPath = "/tmp/conversion-model/meta.json";
+      if (fs.existsSync(metaPath)) {
+        const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+        loadedModel = { model, mins: meta.mins, maxes: meta.maxes };
+        modelLoadedAt = Date.now();
+        console.log("[prediction-engine] Model warm-up: loaded from /tmp/conversion-model/");
+      } else {
+        console.log("[prediction-engine] Model warm-up: model.json found but no meta.json, skipping");
+      }
+    } else {
+      console.log("[prediction-engine] Model warm-up: no saved model found, will train on first scheduled run");
+    }
+
+    cachedClusters = await db.select().from(visitorClusters).orderBy(visitorClusters.clusterId);
+    console.log(`[prediction-engine] Warm-up: loaded ${cachedClusters.length} clusters into cache`);
+  } catch (error: any) {
+    console.log(`[prediction-engine] Warm-up skipped: ${error.message}`);
+  }
 }

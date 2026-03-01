@@ -1470,6 +1470,8 @@ export const audienceSegments = pgTable("audience_segments", {
   syncFrequency: text("sync_frequency").default("daily"),
   isActive: boolean("is_active").default(true).notNull(),
   lastSyncAt: timestamp("last_sync_at"),
+  remoteMetaAudienceId: text("remote_meta_audience_id"),
+  remoteGoogleAudienceId: text("remote_google_audience_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -1498,6 +1500,7 @@ export const audienceSyncRuns = pgTable("audience_sync_runs", {
   matchedUsers: integer("matched_users").default(0),
   exportedUsers: integer("exported_users").default(0),
   errorMessage: text("error_message"),
+  remoteJobResourceName: text("remote_job_resource_name"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
 }, (table) => [

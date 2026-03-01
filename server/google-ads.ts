@@ -779,6 +779,33 @@ export interface EnhancedConversionData {
   gclid?: string;
 }
 
+function normalizeEmailForGoogle(email: string): string {
+  const trimmed = email.trim().toLowerCase();
+  const [localPart, domain] = trimmed.split("@");
+  if (!domain) return trimmed;
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    const withoutAlias = localPart.split("+")[0];
+    const withoutDots = withoutAlias.replace(/\./g, "");
+    return `${withoutDots}@${domain}`;
+  }
+  return trimmed;
+}
+
+function normalizePhoneE164(phone: string): string {
+  let cleaned = phone.replace(/[\s\-()\.]/g, "");
+  if (cleaned.startsWith("00")) {
+    cleaned = "+" + cleaned.slice(2);
+  }
+  if (!cleaned.startsWith("+")) {
+    if (/^\d{8}$/.test(cleaned)) {
+      cleaned = "+47" + cleaned;
+    } else if (cleaned.startsWith("47") && cleaned.length === 10) {
+      cleaned = "+" + cleaned;
+    }
+  }
+  return cleaned;
+}
+
 function sha256Hash(value: string): string {
   return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
 }
@@ -798,11 +825,12 @@ export async function uploadEnhancedConversion(orderData: EnhancedConversionData
     const userIdentifiers: any[] = [];
 
     if (orderData.email) {
-      userIdentifiers.push({ hashedEmail: sha256Hash(orderData.email) });
+      const normalizedEmail = normalizeEmailForGoogle(orderData.email);
+      userIdentifiers.push({ hashedEmail: sha256Hash(normalizedEmail) });
     }
 
     if (orderData.phone) {
-      const normalizedPhone = orderData.phone.replace(/[\s\-()]/g, "");
+      const normalizedPhone = normalizePhoneE164(orderData.phone);
       userIdentifiers.push({ hashedPhoneNumber: sha256Hash(normalizedPhone) });
     }
 
@@ -926,9 +954,9 @@ export function hashUserDataForCustomerMatch(user: {
   countryCode?: string;
 }): HashedUserData {
   const result: HashedUserData = {};
-  if (user.email) result.hashedEmail = sha256Hash(user.email);
+  if (user.email) result.hashedEmail = sha256Hash(normalizeEmailForGoogle(user.email));
   if (user.phone) {
-    const normalized = user.phone.replace(/[\s\-()]/g, "");
+    const normalized = normalizePhoneE164(user.phone);
     result.hashedPhone = sha256Hash(normalized);
   }
   if (user.firstName) result.hashedFirstName = sha256Hash(user.firstName);
@@ -1103,6 +1131,49 @@ export async function uploadCustomerMatchList(
 
   console.log(`[GoogleAds] Uploaded ${hashedUsers.length} users to ${userListResourceName} (job: ${jobResourceName})`);
   return { jobResourceName, uploadedCount: hashedUsers.length };
+}
+
+export async function checkCustomerMatchJobStatus(jobResourceName: string): Promise<{ status: string; failureReason?: string }> {
+  try {
+    const credentials = getCredentials();
+    const accessToken = await refreshAccessToken(credentials);
+
+    const query = `SELECT offline_user_data_job.resource_name, offline_user_data_job.status, offline_user_data_job.failure_reason, offline_user_data_job.type FROM offline_user_data_job WHERE offline_user_data_job.resource_name = '${jobResourceName}'`;
+
+    const searchUrl = `${GOOGLE_ADS_BASE_URL}/customers/${credentials.customerId}/googleAds:searchStream`;
+    const response = await fetch(searchUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "developer-token": credentials.developerToken,
+        "Content-Type": "application/json",
+        "login-customer-id": credentials.customerId,
+      },
+      body: JSON.stringify({ query }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`[GoogleAds] Job status check failed: ${errorText}`);
+      return { status: "UNKNOWN", failureReason: `API error (${response.status})` };
+    }
+
+    const data = await response.json();
+    const results = Array.isArray(data) ? data : [data];
+    const job = results[0]?.results?.[0]?.offlineUserDataJob;
+
+    if (!job) {
+      return { status: "UNKNOWN", failureReason: "Job not found" };
+    }
+
+    return {
+      status: job.status || "UNKNOWN",
+      failureReason: job.failureReason !== "UNSPECIFIED" ? job.failureReason : undefined,
+    };
+  } catch (error: any) {
+    console.error(`[GoogleAds] Job status check error:`, error.message);
+    return { status: "UNKNOWN", failureReason: error.message };
+  }
 }
 
 import { adSpend, adLevelPerformance, adSearchTerms } from "@shared/schema";
