@@ -3,9 +3,11 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
 import { generateAdCopy, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
-import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema } from "@shared/schema";
+import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance } from "@shared/schema";
 import { z } from "zod";
 import crypto from "crypto";
+import { db } from "../db";
+import { eq, and, gte, sql, desc } from "drizzle-orm";
 
 function generateUtmContent(variantId: string): string {
   const shortHash = crypto.randomBytes(3).toString("hex");
@@ -580,6 +582,148 @@ export function registerAdsRoutes(app: Express) {
     } catch (error: any) {
       console.error("Failed to save ad builder:", error);
       res.status(500).json({ error: "Kunne ikke lagre kampanje" });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/match-external", requireAdmin, async (_req, res) => {
+    try {
+      const variants = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.status, "active"));
+      if (variants.length === 0) {
+        return res.json({ matched: 0, variants: [] });
+      }
+
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      const externalAds = await db.select().from(adLevelPerformance).where(gte(adLevelPerformance.date, thirtyDaysAgo));
+
+      let matched = 0;
+      for (const variant of variants) {
+        const utmMatch = externalAds.find(ad =>
+          ad.headline?.includes(variant.utmContent) ||
+          ad.adName?.includes(variant.utmContent) ||
+          (variant.headline && ad.headline?.toLowerCase().includes(variant.headline.toLowerCase()))
+        );
+
+        if (utmMatch) {
+          await db.update(adCreativeVariants)
+            .set({
+              impressions: (variant.impressions || 0) + (utmMatch.impressions || 0),
+              clicks: (variant.clicks || 0) + (utmMatch.clicks || 0),
+              spend: (variant.spend || 0) + (utmMatch.spend || 0),
+              conversions: (variant.conversions || 0) + (utmMatch.conversions || 0),
+              ctr: utmMatch.ctr || variant.ctr,
+              roas: utmMatch.roas || variant.roas,
+              cpa: utmMatch.cpa || variant.cpa,
+              updatedAt: new Date(),
+            })
+            .where(eq(adCreativeVariants.id, variant.id));
+          matched++;
+        }
+      }
+
+      res.json({ matched, total: variants.length });
+    } catch (error: any) {
+      console.error("A/B test match error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/check-significance", requireAdmin, async (req, res) => {
+    try {
+      const { creativeId } = req.body;
+      if (!creativeId) return res.status(400).json({ error: "creativeId kreves" });
+
+      const variants = await db.select().from(adCreativeVariants)
+        .where(and(
+          eq(adCreativeVariants.creativeId, creativeId),
+          eq(adCreativeVariants.status, "active"),
+        ));
+
+      if (variants.length < 2) {
+        return res.json({ significant: false, reason: "Trenger minst 2 varianter" });
+      }
+
+      const minImpressions = 1000;
+      const allHaveEnoughData = variants.every(v => (v.impressions || 0) >= minImpressions);
+      if (!allHaveEnoughData) {
+        return res.json({ significant: false, reason: `Alle varianter trenger minst ${minImpressions} visninger` });
+      }
+
+      const createdAt = new Date(Math.min(...variants.map(v => v.createdAt.getTime())));
+      const daysSinceStart = (Date.now() - createdAt.getTime()) / (1000 * 60 * 60 * 24);
+      if (daysSinceStart < 7) {
+        return res.json({ significant: false, reason: `Trenger minst 7 dager (nå: ${Math.floor(daysSinceStart)} dager)` });
+      }
+
+      const sorted = [...variants].sort((a, b) => {
+        const roasA = parseFloat(a.roas || "0");
+        const roasB = parseFloat(b.roas || "0");
+        return roasB - roasA;
+      });
+
+      const winner = sorted[0];
+      const winnerRoas = parseFloat(winner.roas || "0");
+      const runnerUpRoas = parseFloat(sorted[1].roas || "0");
+      const improvement = runnerUpRoas > 0 ? ((winnerRoas - runnerUpRoas) / runnerUpRoas) * 100 : 100;
+
+      res.json({
+        significant: improvement >= 10,
+        winner: {
+          id: winner.id,
+          label: winner.variantLabel,
+          headline: winner.headline,
+          roas: winnerRoas,
+          impressions: winner.impressions,
+          conversions: winner.conversions,
+        },
+        improvement: Math.round(improvement),
+        variants: sorted.map(v => ({
+          id: v.id,
+          label: v.variantLabel,
+          roas: parseFloat(v.roas || "0"),
+          impressions: v.impressions,
+          conversions: v.conversions,
+        })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/next-iteration", requireAdmin, async (req, res) => {
+    try {
+      const { winnerVariantId } = req.body;
+      if (!winnerVariantId) return res.status(400).json({ error: "winnerVariantId kreves" });
+
+      const winner = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.id, winnerVariantId));
+      if (winner.length === 0) return res.status(404).json({ error: "Variant ikke funnet" });
+
+      const w = winner[0];
+
+      const { generateAdCopy } = await import("../anthropic");
+      const newVariants = await generateAdCopy({
+        productName: "Royal Tan",
+        productDescription: "Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
+        targetAudience: "Kvinner 25-45, opptatt av sunn livsstil og naturlig skjønnhet",
+        tone: "Premium, naturlig, vitenskapelig",
+        platform: "facebook",
+        existingCopy: w.headline || "",
+      });
+
+      res.json({
+        basedOn: {
+          headline: w.headline,
+          primaryText: w.primaryText,
+          roas: parseFloat(w.roas || "0"),
+        },
+        suggestions: newVariants.slice(0, 3).map(v => ({
+          headline: v.headline,
+          primaryText: v.primaryText,
+          description: v.description,
+        })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 }

@@ -273,3 +273,31 @@ export async function sendAbandonedCartEmail(cart: {
     return false;
   }
 }
+
+export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, consecutiveErrors: number): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+    const adminEmail = process.env.ADMIN_EMAIL || 'andre@hefnerholdings.com';
+
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: adminEmail,
+      subject: `[Advarsel] ${platform} annonse-sync feilet ${consecutiveErrors}x`,
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px">
+          <h2 style="color:#dc2626">Annonse-sync feil: ${escapeHtml(platform)}</h2>
+          <p>Sync mot ${escapeHtml(platform)} har feilet <strong>${consecutiveErrors} ganger på rad</strong>.</p>
+          <p><strong>Feilmelding:</strong></p>
+          <pre style="background:#f5f5f5;padding:12px;border-radius:8px;font-size:13px;overflow-x:auto">${escapeHtml(errorMsg)}</pre>
+          <p style="color:#666;font-size:13px;margin-top:16px">Sjekk API-nøklene i admin-panelet under Markedsføring → Plattformtilkoblinger.</p>
+        </div>
+      `,
+    });
+
+    console.log(`[Email] Ad sync error alert sent for ${platform}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send ad sync error email:', error);
+    return false;
+  }
+}

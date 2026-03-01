@@ -7,7 +7,7 @@ import { generateArticleFeaturedImage } from "./image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, lte, isNull, sql, gte, inArray, lt } from "drizzle-orm";
-import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews } from "@shared/schema";
+import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews, adPlatformConnections, adSpend, adLevelPerformance, adSearchTerms, adOptimizationReports } from "@shared/schema";
 import crypto from "crypto";
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
@@ -736,6 +736,90 @@ let rankTrackingLastRun: Date | null = null;
 
 export { processRankTracking };
 
+let lastAdSyncHour: number | null = null;
+const AD_SYNC_HOURS = [7, 12, 19];
+
+async function processAdSync(force: boolean = false): Promise<{ synced: string[]; errors: string[] }> {
+  const synced: string[] = [];
+  const errors: string[] = [];
+
+  try {
+    const now = new Date();
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+
+    if (!force) {
+      if (!AD_SYNC_HOURS.includes(norwayHour)) return { synced, errors };
+      if (lastAdSyncHour === norwayHour) return { synced, errors };
+    }
+
+    const connections = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.status, "connected"));
+    if (connections.length === 0) return { synced, errors };
+
+    console.log(`[AdSync] Starting ad data sync for ${connections.length} platform(s)...`);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    for (const conn of connections) {
+      try {
+        if (conn.platform === "google") {
+          const { syncGoogleAdsData } = await import("./google-ads");
+          await syncGoogleAdsData(yesterday, today);
+          synced.push("google");
+        } else if (conn.platform === "meta") {
+          const { syncMetaAdsData } = await import("./meta-ads");
+          await syncMetaAdsData(conn.accountId || "", conn.accessToken || "", yesterday, today);
+          synced.push("meta");
+        }
+
+        await db.update(adPlatformConnections)
+          .set({
+            lastSyncAt: now,
+            lastSuccessfulSync: now,
+            consecutiveErrors: 0,
+            syncError: null,
+            updatedAt: now,
+          })
+          .where(eq(adPlatformConnections.id, conn.id));
+
+        console.log(`[AdSync] ${conn.platform} sync complete`);
+      } catch (err: any) {
+        const errorMsg = err?.message || "Unknown error";
+        errors.push(`${conn.platform}: ${errorMsg}`);
+        console.error(`[AdSync] ${conn.platform} sync error:`, errorMsg);
+
+        const newErrors = (conn.consecutiveErrors || 0) + 1;
+        await db.update(adPlatformConnections)
+          .set({
+            lastSyncAt: now,
+            consecutiveErrors: newErrors,
+            syncError: errorMsg,
+            updatedAt: now,
+          })
+          .where(eq(adPlatformConnections.id, conn.id));
+
+        if (newErrors >= 3) {
+          try {
+            const { sendAdSyncErrorEmail } = await import("./email");
+            await sendAdSyncErrorEmail(conn.platform, errorMsg, newErrors);
+          } catch {}
+        }
+      }
+    }
+
+    if (!force) lastAdSyncHour = norwayHour;
+    console.log(`[AdSync] Done. Synced: ${synced.join(", ") || "none"}. Errors: ${errors.join(", ") || "none"}`);
+  } catch (error) {
+    console.error("[AdSync] Fatal error:", error);
+  }
+
+  return { synced, errors };
+}
+
+export { processAdSync };
+
 async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -749,6 +833,7 @@ async function runQuickTasks(): Promise<void> {
     }
 
     await processAbandonedCarts();
+    await processAdSync();
   } catch (error) {
     console.error("[Scheduler] Quick tasks error:", error);
   }
@@ -1006,6 +1091,59 @@ async function processPerformanceMemory(): Promise<void> {
 
 export { processPerformanceMemory };
 
+let lastAdOptimizationRun: string | null = null;
+
+async function processWeeklyAdOptimization(): Promise<void> {
+  try {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    if (dayOfWeek !== 1) return;
+
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (norwayHour < 8 || norwayHour > 10) return;
+
+    const todayStr = now.toISOString().split("T")[0];
+    if (lastAdOptimizationRun === todayStr) return;
+
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    const allAds = await db.select().from(adLevelPerformance)
+      .where(gte(adLevelPerformance.date, thirtyDaysAgo));
+
+    if (allAds.length < 3) {
+      console.log("[Scheduler] Weekly ad optimization: not enough ad data yet");
+      return;
+    }
+
+    console.log("[Scheduler] Generating weekly ad optimization report...");
+
+    const sorted = [...allAds].sort((a, b) => parseFloat(String(b.roas || "0")) - parseFloat(String(a.roas || "0")));
+    const topAds = sorted.slice(0, 5);
+    const bottomAds = sorted.filter(a => (a.spend || 0) > 100).slice(-5);
+
+    const { generateAdOptimization } = await import("./anthropic");
+    const report = await generateAdOptimization(topAds, bottomAds);
+
+    await db.insert(adOptimizationReports).values({
+      reportJson: report,
+      periodStart: thirtyDaysAgo,
+      periodEnd: now,
+    });
+
+    lastAdOptimizationRun = todayStr;
+
+    try {
+      const { sendAdSyncErrorEmail } = await import("./email");
+      const { client, fromEmail } = await (await import("./email")).getResendClient?.() || { client: null, fromEmail: null };
+    } catch {}
+
+    console.log("[Scheduler] Weekly ad optimization report generated");
+  } catch (error) {
+    console.error("[Scheduler] Weekly ad optimization error:", error);
+  }
+}
+
 export async function runScheduler(): Promise<void> {
   try {
     await runQuickTasks();
@@ -1014,6 +1152,7 @@ export async function runScheduler(): Promise<void> {
     await processRankTracking();
     await processPerformanceMemory();
     await processContentRefresh();
+    await processWeeklyAdOptimization();
 
     const dueSchedules = await storage.getDueSchedules();
     
