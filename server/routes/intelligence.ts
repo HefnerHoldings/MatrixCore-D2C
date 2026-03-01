@@ -530,27 +530,73 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
       const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
       if (!segment) return res.status(404).json({ error: "Segment ikke funnet" });
 
+      const audienceName = `${segment.name} - ${new Date().toISOString().split("T")[0]}`;
       const [run] = await db.insert(audienceSyncRuns).values({
         segmentId: segment.id,
         platform,
         status: "running",
-        audienceName: `${segment.name} - ${new Date().toISOString().split("T")[0]}`,
+        audienceName,
       }).returning();
 
       const customers = await querySegmentCustomers(segment.rules as any);
-      const hashed = customers.map(c => ({
-        phoneHash: c.phone ? sha256Hash(c.phone) : null,
-        emailHash: c.email ? sha256Hash(c.email) : null,
-        firstNameHash: c.firstName ? sha256Hash(c.firstName) : null,
-        lastNameHash: c.lastName ? sha256Hash(c.lastName) : null,
-        countryHash: sha256Hash("NO"),
-        cityHash: c.city ? sha256Hash(c.city) : null,
-      }));
+      const userDataList = customers.map(c => ({
+        email: c.email || "",
+        phone: c.phone || "",
+        firstName: c.firstName || "",
+        lastName: c.lastName || "",
+        zipCode: c.zipCode || "",
+        city: c.city || "",
+        country: "NO",
+      })).filter(u => u.email || u.phone);
+
+      let remoteAudienceId: string | null = null;
+      let exported = 0;
+      const errors: string[] = [];
+
+      if (platform === "meta" || platform === "both") {
+        try {
+          const { createCustomAudience, uploadCustomAudienceUsers } = await import("../meta-ads");
+          const audience = await createCustomAudience(audienceName, segment.description || "");
+          if (audience.id) {
+            remoteAudienceId = audience.id;
+            const result = await uploadCustomAudienceUsers(audience.id, userDataList);
+            exported += result.numReceived || 0;
+            console.log(`[sync] Meta audience ${audience.id}: ${result.numReceived} users uploaded`);
+          }
+        } catch (err: any) {
+          console.error("[sync] Meta upload error:", err.message);
+          errors.push(`Meta: ${err.message}`);
+        }
+      }
+
+      if (platform === "google" || platform === "both") {
+        try {
+          const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("../google-ads");
+          const audience = await createCustomerMatchAudience(audienceName);
+          if (audience.userListResourceName) {
+            const hashedUsers = userDataList.map(u => hashUserDataForCustomerMatch({
+              email: u.email, phone: u.phone,
+              firstName: u.firstName, lastName: u.lastName,
+              zipCode: u.zipCode, countryCode: u.country,
+            }));
+            await uploadCustomerMatchList(audience.userListResourceName, hashedUsers);
+            exported += userDataList.length;
+            console.log(`[sync] Google audience ${audience.userListId}: ${userDataList.length} users uploaded`);
+          }
+        } catch (err: any) {
+          console.error("[sync] Google upload error:", err.message);
+          errors.push(`Google: ${err.message}`);
+        }
+      }
+
+      const status = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : "completed";
 
       await db.update(audienceSyncRuns).set({
-        status: "completed",
+        status,
+        audienceId: remoteAudienceId,
         matchedUsers: customers.length,
-        exportedUsers: hashed.length,
+        exportedUsers: exported,
+        errorMessage: errors.length > 0 ? errors.join("; ") : null,
         completedAt: new Date(),
       }).where(eq(audienceSyncRuns.id, run.id));
 
@@ -560,13 +606,30 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
         updatedAt: new Date(),
       }).where(eq(audienceSegments.id, segment.id));
 
+      try {
+        const { dropoutProfiles } = await import("@shared/schema");
+        const segmentRules = segment.rules as any;
+        if (segmentRules?.hypothesis_category) {
+          await db.update(dropoutProfiles).set({
+            treatmentDelivered: segment.name,
+            treatmentPlatform: platform,
+          }).where(
+            and(
+              eq(dropoutProfiles.hypothesisCategory, segmentRules.hypothesis_category),
+              isNull(dropoutProfiles.treatmentDelivered)
+            )
+          );
+        }
+      } catch {}
+
       res.json({
         runId: run.id,
         matched: customers.length,
-        exported: hashed.length,
+        exported,
         platform,
-        status: "completed",
-        note: "Data hashed med SHA256 og klar for plattformeksport. API-integrasjon krever plattformnøkler.",
+        status,
+        errors: errors.length > 0 ? errors : undefined,
+        remoteAudienceId,
       });
     } catch (error) {
       console.error("Segment sync error:", error);
@@ -633,6 +696,192 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
     } catch (error) {
       console.error("Retry WooCommerce order error:", error);
       res.status(500).json({ error: "Kunne ikke prøve på nytt" });
+    }
+  });
+
+  app.post("/api/admin/segments/seed-defaults", requireAdmin, async (req, res) => {
+    try {
+      const defaultSegments = [
+        {
+          name: "Mangel: Sosial bevis",
+          description: "Avhoppere som manglet sosiale bevis (anmeldelser, testimonials, influencer-innhold)",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "sosial_bevis",
+            recommended_ad_angle: "Vis kundeanmeldelser, influencer-resultater og antall fornøyde kunder",
+            recommended_landing_variant: "sosial_bevis",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "sosial_bevis" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Mangel: Pris-usikkerhet",
+          description: "Avhoppere som var usikre på pris/verdi-forholdet",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "pris_usikkerhet",
+            recommended_ad_angle: "Fremhev verdi per dag, sammenlign med alternativer, vis ingredienskvalitet",
+            recommended_landing_variant: "pris_usikkerhet",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "pris_usikkerhet" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Mangel: Troverdighet",
+          description: "Avhoppere som manglet tillit til merke eller produkt",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "troverdighet",
+            recommended_ad_angle: "Vis vitenskapelig dokumentasjon, EU-godkjenning, produksjonsfasiliteter",
+            recommended_landing_variant: "troverdighet",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "troverdighet" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Mangel: Resultat-tvil",
+          description: "Avhoppere som tvilte på om produktet faktisk virker",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "resultat_tvil",
+            recommended_ad_angle: "Før/etter-historier, tidslinjer for resultater, vitenskapelig mekanisme",
+            recommended_landing_variant: "resultat_tvil",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "resultat_tvil" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Mangel: Praktisk info",
+          description: "Avhoppere som manglet praktisk informasjon (dosering, levering, abonnement)",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "praktisk_info",
+            recommended_ad_angle: "Enkel daglig rutine, rask levering, fleksibelt abonnement",
+            recommended_landing_variant: "praktisk_info",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "praktisk_info" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Mangel: Generell",
+          description: "Avhoppere uten spesifikk identifisert mangel",
+          rules: {
+            type: "dropout_hypothesis",
+            hypothesis_category: "generell",
+            recommended_ad_angle: "Generell merkevarebygging med sterkeste USP-er og bred appell",
+            recommended_landing_variant: "generell",
+            conditions: [{ field: "hypothesis_category", operator: "equals", value: "generell" }],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Adferd: Hot leads",
+          description: "Besøkende med høy kjøpsintensjon (besøkt bestillingsside, CTA-klikk, lang tid)",
+          rules: {
+            type: "behavior_segment",
+            behavior: "hot_leads",
+            recommended_ad_angle: "Direkte CTA, tidsbegrenset tilbud, enkel bestillingsprosess",
+            recommended_landing_variant: "hot_leads",
+            conditions: [
+              { field: "status", operator: "equals", value: "pending" },
+              { field: "created_at", operator: "in_last_days", value: "7" },
+            ],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Adferd: Warm leads",
+          description: "Besøkende med moderat interesse (flere sidevisninger, scroll, men ingen bestilling)",
+          rules: {
+            type: "behavior_segment",
+            behavior: "warm_leads",
+            recommended_ad_angle: "Utdypende innhold, ingredienshistorie, sosiale bevis",
+            recommended_landing_variant: "warm_leads",
+            conditions: [
+              { field: "created_at", operator: "in_last_days", value: "14" },
+            ],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Adferd: Returnerende",
+          description: "Besøkende som har kommet tilbake etter dropout, men ikke konvertert ennå",
+          rules: {
+            type: "behavior_segment",
+            behavior: "returning",
+            recommended_ad_angle: "Velkommen tilbake, forsterket verdiargument, begrenset tilbud",
+            recommended_landing_variant: "returning",
+            conditions: [
+              { field: "created_at", operator: "in_last_days", value: "30" },
+            ],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "daily",
+        },
+        {
+          name: "Adferd: Konverterte",
+          description: "Kunder som har kjøpt — for lookalike-audiences og upsell",
+          rules: {
+            type: "behavior_segment",
+            behavior: "converted",
+            recommended_ad_angle: "Abonnement-fordeler, tilleggsprodukter, del-opplevelsen",
+            recommended_landing_variant: "converted",
+            conditions: [
+              { field: "status", operator: "equals", value: "woo_created" },
+            ],
+            match: "all",
+          },
+          platforms: ["meta", "google"],
+          syncFrequency: "weekly",
+        },
+      ];
+
+      const created = [];
+      for (const seg of defaultSegments) {
+        const existing = await db.select().from(audienceSegments)
+          .where(eq(audienceSegments.name, seg.name)).limit(1);
+        if (existing.length > 0) {
+          created.push({ ...existing[0], _skipped: true });
+          continue;
+        }
+        const estimated = await estimateSegmentSize(seg.rules);
+        const [inserted] = await db.insert(audienceSegments).values({
+          name: seg.name,
+          description: seg.description,
+          rules: seg.rules,
+          platforms: seg.platforms,
+          syncFrequency: seg.syncFrequency,
+          estimatedSize: estimated,
+          isActive: true,
+        }).returning();
+        created.push(inserted);
+      }
+
+      res.json({
+        total: created.length,
+        segments: created,
+        message: `${created.filter((c: any) => !c._skipped).length} nye segmenter opprettet, ${created.filter((c: any) => c._skipped).length} allerede eksisterende`,
+      });
+    } catch (error) {
+      console.error("Seed default segments error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette standard-segmenter" });
     }
   });
 

@@ -9,6 +9,7 @@ import { useEnhancedTracking } from "@/hooks/useEnhancedTracking";
 import { useAnalytics } from "@/hooks/useAnalytics";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
+import { ExitIntentChat } from "@/components/ExitIntentChat";
 
 const SupportPage = lazy(() => import("@/pages/support"));
 const HistorierPage = lazy(() => import("@/pages/historier"));
@@ -29,6 +30,7 @@ const BestillPage = lazy(() => import("@/pages/bestill"));
 const MaksimalOpptakPage = lazy(() => import("@/pages/maksimal-opptak"));
 const TakkPage = lazy(() => import("@/pages/takk"));
 const BlogPage = lazy(() => import("@/pages/blogg"));
+const RetargetPage = lazy(() => import("@/pages/retarget"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 
 function PageLoader() {
@@ -74,6 +76,7 @@ const STATIC_ROUTES = [
   "/integritetspolicy",
   "/angrerett-retur",
   "/blogg",
+  "/retarget",
 ];
 
 function Router() {
@@ -109,6 +112,7 @@ function Router() {
         <Route path="/vilkar" component={VilkarPage} />
         <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
         <Route path="/angrerett-retur" component={AngrerettReturPage} />
+        <Route path="/retarget" component={RetargetPage} />
         <Route path="/blogg" component={BlogPage} />
         <Route path="/blogg/:slug">
           {() => <ArticlePage />}
@@ -179,6 +183,7 @@ function App() {
         <Toaster />
         <AnalyticsWrapper>
           <Router />
+          <ExitIntentChat />
         </AnalyticsWrapper>
       </TooltipProvider>
     </QueryClientProvider>

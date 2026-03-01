@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { db } from "./db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
@@ -763,6 +764,345 @@ export function isGoogleAdsConfigured(): boolean {
     process.env.GOOGLE_ADS_CLIENT_SECRET &&
     process.env.GOOGLE_ADS_DEVELOPER_TOKEN
   );
+}
+
+export interface EnhancedConversionData {
+  orderId: string;
+  orderValue: number;
+  currency?: string;
+  conversionAction?: string;
+  conversionDateTime?: string;
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+  gclid?: string;
+}
+
+function sha256Hash(value: string): string {
+  return crypto.createHash("sha256").update(value.trim().toLowerCase()).digest("hex");
+}
+
+export async function uploadEnhancedConversion(orderData: EnhancedConversionData): Promise<{ success: boolean; error?: string }> {
+  try {
+    const credentials = getCredentials();
+    const accessToken = await refreshAccessToken(credentials);
+
+    const conversionAction = orderData.conversionAction || process.env.GOOGLE_ADS_CONVERSION_ACTION || "conversions/purchase";
+    const conversionActionResource = conversionAction.startsWith("customers/")
+      ? conversionAction
+      : `customers/${credentials.customerId}/conversionActions/${conversionAction}`;
+
+    const conversionDateTime = orderData.conversionDateTime || new Date().toISOString().replace("T", " ").replace("Z", "+00:00");
+
+    const userIdentifiers: any[] = [];
+
+    if (orderData.email) {
+      userIdentifiers.push({ hashedEmail: sha256Hash(orderData.email) });
+    }
+
+    if (orderData.phone) {
+      const normalizedPhone = orderData.phone.replace(/[\s\-()]/g, "");
+      userIdentifiers.push({ hashedPhoneNumber: sha256Hash(normalizedPhone) });
+    }
+
+    if (orderData.firstName && orderData.lastName) {
+      userIdentifiers.push({
+        addressInfo: {
+          hashedFirstName: sha256Hash(orderData.firstName),
+          hashedLastName: sha256Hash(orderData.lastName),
+          countryCode: "NO",
+        },
+      });
+    }
+
+    if (userIdentifiers.length === 0 && !orderData.gclid) {
+      return { success: false, error: "No user identifiers or GCLID provided for enhanced conversion" };
+    }
+
+    const conversion: any = {
+      conversionAction: conversionActionResource,
+      conversionDateTime,
+      orderId: orderData.orderId,
+      conversionValue: orderData.orderValue,
+      currencyCode: orderData.currency || "NOK",
+    };
+
+    if (orderData.gclid) {
+      conversion.gclid = orderData.gclid;
+    }
+
+    if (userIdentifiers.length > 0) {
+      conversion.userIdentifiers = userIdentifiers;
+    }
+
+    const url = `${GOOGLE_ADS_BASE_URL}/customers/${credentials.customerId}:uploadConversionAdjustments`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "developer-token": credentials.developerToken,
+        "Content-Type": "application/json",
+        "login-customer-id": credentials.customerId,
+      },
+      body: JSON.stringify({
+        conversionAdjustments: [
+          {
+            adjustmentType: "ENHANCEMENT",
+            conversionAction: conversionActionResource,
+            orderId: orderData.orderId,
+            adjustmentDateTime: conversionDateTime,
+            userIdentifiers,
+            userAgent: "Royal Tan Server/1.0",
+          },
+        ],
+        partialFailure: true,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+
+      if (errorText.includes("CONVERSION_NOT_FOUND") || errorText.includes("TOO_RECENT")) {
+        const uploadUrl = `${GOOGLE_ADS_BASE_URL}/customers/${credentials.customerId}:uploadClickConversions`;
+        const uploadResponse = await fetch(uploadUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "developer-token": credentials.developerToken,
+            "Content-Type": "application/json",
+            "login-customer-id": credentials.customerId,
+          },
+          body: JSON.stringify({
+            conversions: [conversion],
+            partialFailure: true,
+          }),
+        });
+
+        if (!uploadResponse.ok) {
+          const uploadError = await uploadResponse.text();
+          console.error(`[GoogleAds] Enhanced conversion upload failed: ${uploadError}`);
+          return { success: false, error: `Upload failed (${uploadResponse.status}): ${uploadError}` };
+        }
+
+        console.log(`[GoogleAds] Enhanced conversion uploaded via clickConversions for order ${orderData.orderId}`);
+        return { success: true };
+      }
+
+      console.error(`[GoogleAds] Conversion adjustment failed (${response.status}): ${errorText}`);
+      return { success: false, error: `API error (${response.status}): ${errorText}` };
+    }
+
+    const result = await response.json();
+
+    if (result.partialFailureError) {
+      console.warn(`[GoogleAds] Partial failure for order ${orderData.orderId}:`, JSON.stringify(result.partialFailureError));
+    }
+
+    console.log(`[GoogleAds] Enhanced conversion uploaded for order ${orderData.orderId}, value: ${orderData.orderValue} ${orderData.currency || "NOK"}`);
+    return { success: true };
+  } catch (error: any) {
+    console.error(`[GoogleAds] Enhanced conversion error:`, error.message);
+    return { success: false, error: error.message };
+  }
+}
+
+export interface HashedUserData {
+  hashedEmail?: string;
+  hashedPhone?: string;
+  hashedFirstName?: string;
+  hashedLastName?: string;
+  zipCode?: string;
+  countryCode?: string;
+}
+
+export function hashUserDataForCustomerMatch(user: {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+  zipCode?: string;
+  countryCode?: string;
+}): HashedUserData {
+  const result: HashedUserData = {};
+  if (user.email) result.hashedEmail = sha256Hash(user.email);
+  if (user.phone) {
+    const normalized = user.phone.replace(/[\s\-()]/g, "");
+    result.hashedPhone = sha256Hash(normalized);
+  }
+  if (user.firstName) result.hashedFirstName = sha256Hash(user.firstName);
+  if (user.lastName) result.hashedLastName = sha256Hash(user.lastName);
+  if (user.zipCode) result.zipCode = user.zipCode.trim();
+  if (user.countryCode) result.countryCode = user.countryCode.trim().toUpperCase();
+  return result;
+}
+
+export async function createCustomerMatchAudience(
+  name: string,
+  description?: string
+): Promise<{ userListResourceName: string; userListId: string }> {
+  const credentials = getCredentials();
+  const accessToken = await refreshAccessToken(credentials);
+
+  const url = `${GOOGLE_ADS_BASE_URL}/customers/${credentials.customerId}/userLists:mutate`;
+
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "developer-token": credentials.developerToken,
+      "Content-Type": "application/json",
+      "login-customer-id": credentials.customerId,
+    },
+    body: JSON.stringify({
+      operations: [
+        {
+          create: {
+            name,
+            description: description || `Customer Match audience: ${name}`,
+            membershipLifeSpan: 540,
+            membershipStatus: "OPEN",
+            crmBasedUserList: {
+              uploadKeyType: "CONTACT_INFO",
+              dataSourceType: "FIRST_PARTY",
+            },
+          },
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Google Ads create user list failed (${response.status}): ${errorText}`);
+  }
+
+  const data = await response.json();
+  const resourceName = data.results?.[0]?.resourceName;
+  if (!resourceName) {
+    throw new Error("Google Ads create user list: no resourceName in response");
+  }
+
+  const idMatch = resourceName.match(/userLists\/(\d+)/);
+  const userListId = idMatch ? idMatch[1] : resourceName;
+
+  console.log(`[GoogleAds] Created Customer Match audience "${name}" → ${resourceName}`);
+  return { userListResourceName: resourceName, userListId };
+}
+
+export async function uploadCustomerMatchList(
+  userListResourceName: string,
+  hashedUsers: HashedUserData[]
+): Promise<{ jobResourceName: string; uploadedCount: number }> {
+  if (hashedUsers.length === 0) {
+    return { jobResourceName: "", uploadedCount: 0 };
+  }
+
+  const credentials = getCredentials();
+  const accessToken = await refreshAccessToken(credentials);
+
+  const createJobUrl = `${GOOGLE_ADS_BASE_URL}/customers/${credentials.customerId}/offlineUserDataJobs:create`;
+
+  const createJobResponse = await fetch(createJobUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "developer-token": credentials.developerToken,
+      "Content-Type": "application/json",
+      "login-customer-id": credentials.customerId,
+    },
+    body: JSON.stringify({
+      job: {
+        type: "CUSTOMER_MATCH_USER_LIST",
+        customerMatchUserListMetadata: {
+          userList: userListResourceName,
+        },
+      },
+    }),
+  });
+
+  if (!createJobResponse.ok) {
+    const errorText = await createJobResponse.text();
+    throw new Error(`Google Ads create offline data job failed (${createJobResponse.status}): ${errorText}`);
+  }
+
+  const createJobData = await createJobResponse.json();
+  const jobResourceName = createJobData.resourceName;
+  if (!jobResourceName) {
+    throw new Error("Google Ads create offline data job: no resourceName in response");
+  }
+
+  const BATCH_SIZE = 10000;
+  for (let i = 0; i < hashedUsers.length; i += BATCH_SIZE) {
+    const batch = hashedUsers.slice(i, i + BATCH_SIZE);
+
+    const operations = batch.map((user) => {
+      const identifiers: any[] = [];
+
+      if (user.hashedEmail) {
+        identifiers.push({ hashedEmail: user.hashedEmail });
+      }
+      if (user.hashedPhone) {
+        identifiers.push({ hashedPhoneNumber: user.hashedPhone });
+      }
+      if (user.hashedFirstName || user.hashedLastName || user.zipCode || user.countryCode) {
+        const addressInfo: any = {};
+        if (user.hashedFirstName) addressInfo.hashedFirstName = user.hashedFirstName;
+        if (user.hashedLastName) addressInfo.hashedLastName = user.hashedLastName;
+        if (user.zipCode) addressInfo.zipCode = user.zipCode;
+        if (user.countryCode) addressInfo.countryCode = user.countryCode;
+        identifiers.push({ addressInfo });
+      }
+
+      return {
+        create: {
+          userIdentifiers: identifiers,
+        },
+      };
+    });
+
+    const addUrl = `${GOOGLE_ADS_BASE_URL}/${jobResourceName}:addOperations`;
+
+    const addResponse = await fetch(addUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "developer-token": credentials.developerToken,
+        "Content-Type": "application/json",
+        "login-customer-id": credentials.customerId,
+      },
+      body: JSON.stringify({
+        operations,
+        enablePartialFailure: true,
+      }),
+    });
+
+    if (!addResponse.ok) {
+      const errorText = await addResponse.text();
+      throw new Error(`Google Ads add operations failed (${addResponse.status}): ${errorText}`);
+    }
+  }
+
+  const runUrl = `${GOOGLE_ADS_BASE_URL}/${jobResourceName}:run`;
+
+  const runResponse = await fetch(runUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "developer-token": credentials.developerToken,
+      "Content-Type": "application/json",
+      "login-customer-id": credentials.customerId,
+    },
+  });
+
+  if (!runResponse.ok) {
+    const errorText = await runResponse.text();
+    throw new Error(`Google Ads run offline data job failed (${runResponse.status}): ${errorText}`);
+  }
+
+  console.log(`[GoogleAds] Uploaded ${hashedUsers.length} users to ${userListResourceName} (job: ${jobResourceName})`);
+  return { jobResourceName, uploadedCount: hashedUsers.length };
 }
 
 import { adSpend, adLevelPerformance, adSearchTerms } from "@shared/schema";

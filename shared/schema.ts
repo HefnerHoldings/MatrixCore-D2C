@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -1892,3 +1892,153 @@ export const adOptimizationReports = pgTable("ad_optimization_reports", {
 });
 
 export type AdOptimizationReport = typeof adOptimizationReports.$inferSelect;
+
+export const dropoutProfiles = pgTable("dropout_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  sessionId: text("session_id"),
+  pagesVisited: text("pages_visited").array().default(sql`'{}'::text[]`),
+  pagesMissing: text("pages_missing").array().default(sql`'{}'::text[]`),
+  totalTimeMs: integer("total_time_ms").default(0),
+  maxScrollDepth: integer("max_scroll_depth").default(0),
+  ctaClicks: text("cta_clicks").array().default(sql`'{}'::text[]`),
+  exitPage: text("exit_page"),
+  exitIntentCount: integer("exit_intent_count").default(0),
+  searchTerm: text("search_term"),
+  deviceType: text("device_type"),
+  contentCategoriesViewed: text("content_categories_viewed").array().default(sql`'{}'::text[]`),
+  funnelStageReached: text("funnel_stage_reached"),
+  hypothesisCategory: text("hypothesis_category"),
+  hypothesisConfidence: real("hypothesis_confidence").default(0),
+  hypothesisReasoning: text("hypothesis_reasoning"),
+  recommendedTreatment: text("recommended_treatment"),
+  treatmentDelivered: text("treatment_delivered"),
+  treatmentPlatform: text("treatment_platform"),
+  returned: boolean("returned").default(false),
+  returnedAt: timestamp("returned_at"),
+  returnedVia: text("returned_via"),
+  converted: boolean("converted").default(false),
+  convertedAt: timestamp("converted_at"),
+  convertedOrderId: text("converted_order_id"),
+  hypothesisConfirmed: boolean("hypothesis_confirmed"),
+  visitorCluster: integer("visitor_cluster"),
+  conversionProbability: real("conversion_probability"),
+  analyzedAt: timestamp("analyzed_at").defaultNow(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("dropout_profiles_visitor_idx").on(table.visitorId),
+  index("dropout_profiles_session_idx").on(table.sessionId),
+  index("dropout_profiles_hypothesis_idx").on(table.hypothesisCategory),
+  index("dropout_profiles_converted_idx").on(table.converted),
+  index("dropout_profiles_cluster_idx").on(table.visitorCluster),
+]);
+
+export const insertDropoutProfileSchema = createInsertSchema(dropoutProfiles).omit({
+  id: true,
+  analyzedAt: true,
+  createdAt: true,
+});
+
+export type InsertDropoutProfile = z.infer<typeof insertDropoutProfileSchema>;
+export type DropoutProfile = typeof dropoutProfiles.$inferSelect;
+
+export const hypothesisPerformance = pgTable("hypothesis_performance", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  hypothesisCategory: text("hypothesis_category").notNull(),
+  triggerPattern: jsonb("trigger_pattern"),
+  clusterId: integer("cluster_id"),
+  totalHypotheses: integer("total_hypotheses").default(0),
+  treatmentsDelivered: integer("treatments_delivered").default(0),
+  returned: integer("returned").default(0),
+  converted: integer("converted").default(0),
+  confirmed: integer("confirmed").default(0),
+  returnRate: real("return_rate").default(0),
+  conversionRate: real("conversion_rate").default(0),
+  confirmationRate: real("confirmation_rate").default(0),
+  avgTimeToReturnHours: real("avg_time_to_return_hours"),
+  bestTreatment: text("best_treatment"),
+  bestPlatform: text("best_platform"),
+  byDevice: jsonb("by_device"),
+  byChannel: jsonb("by_channel"),
+  lastComputedAt: timestamp("last_computed_at").defaultNow(),
+}, (table) => [
+  index("hypothesis_perf_category_idx").on(table.hypothesisCategory),
+  index("hypothesis_perf_cluster_idx").on(table.clusterId),
+]);
+
+export const insertHypothesisPerformanceSchema = createInsertSchema(hypothesisPerformance).omit({
+  id: true,
+  lastComputedAt: true,
+});
+export type InsertHypothesisPerformance = z.infer<typeof insertHypothesisPerformanceSchema>;
+export type HypothesisPerformance = typeof hypothesisPerformance.$inferSelect;
+
+export const visitorClusters = pgTable("visitor_clusters", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clusterId: integer("cluster_id").notNull(),
+  clusterName: text("cluster_name").notNull(),
+  centroid: jsonb("centroid"),
+  size: integer("size").default(0),
+  conversionRate: real("conversion_rate").default(0),
+  avgConversionProbability: real("avg_conversion_probability").default(0),
+  dominantHypothesis: text("dominant_hypothesis"),
+  bestTreatment: text("best_treatment"),
+  bestPlatform: text("best_platform"),
+  description: text("description"),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+}, (table) => [
+  index("visitor_clusters_cluster_id_idx").on(table.clusterId),
+]);
+
+export const insertVisitorClusterSchema = createInsertSchema(visitorClusters).omit({
+  id: true,
+  computedAt: true,
+});
+export type InsertVisitorCluster = z.infer<typeof insertVisitorClusterSchema>;
+export type VisitorCluster = typeof visitorClusters.$inferSelect;
+
+export const mlModelVersions = pgTable("ml_model_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  modelType: text("model_type").notNull(),
+  version: integer("version").notNull(),
+  accuracy: real("accuracy"),
+  samplesTrained: integer("samples_trained").default(0),
+  featureImportance: jsonb("feature_importance"),
+  trainedAt: timestamp("trained_at").defaultNow().notNull(),
+  active: boolean("active").default(true).notNull(),
+}, (table) => [
+  index("ml_model_versions_type_idx").on(table.modelType),
+  index("ml_model_versions_active_idx").on(table.active),
+]);
+
+export const insertMlModelVersionSchema = createInsertSchema(mlModelVersions).omit({
+  id: true,
+  trainedAt: true,
+});
+export type InsertMlModelVersion = z.infer<typeof insertMlModelVersionSchema>;
+export type MlModelVersion = typeof mlModelVersions.$inferSelect;
+
+export const exitIntentChats = pgTable("exit_intent_chats", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  sessionId: text("session_id"),
+  messages: jsonb("messages").default(sql`'[]'::jsonb`),
+  messagesCount: integer("messages_count").default(0),
+  userContext: jsonb("user_context"),
+  outcome: text("outcome").default("closed"),
+  converted: boolean("converted").default(false),
+  convertedOrderId: text("converted_order_id"),
+  dropoutCategory: text("dropout_category"),
+  openedAt: timestamp("opened_at").defaultNow().notNull(),
+  closedAt: timestamp("closed_at"),
+}, (table) => [
+  index("exit_intent_chats_visitor_idx").on(table.visitorId),
+  index("exit_intent_chats_outcome_idx").on(table.outcome),
+]);
+
+export const insertExitIntentChatSchema = createInsertSchema(exitIntentChats).omit({
+  id: true,
+  openedAt: true,
+});
+export type InsertExitIntentChat = z.infer<typeof insertExitIntentChatSchema>;
+export type ExitIntentChat = typeof exitIntentChats.$inferSelect;
