@@ -2,7 +2,7 @@ import { db } from "./db";
 import { adPlatformConnections } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
-const GOOGLE_ADS_API_VERSION = "v18";
+const GOOGLE_ADS_API_VERSION = "v23";
 const GOOGLE_ADS_BASE_URL = `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}`;
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
