@@ -7,6 +7,7 @@ import { useEffect, Suspense, lazy } from "react";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { useEnhancedTracking } from "@/hooks/useEnhancedTracking";
 import { useAnalytics } from "@/hooks/useAnalytics";
+import { VisitorScoreProvider } from "@/contexts/VisitorScoreContext";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import { ExitIntentChat } from "@/components/ExitIntentChat";
@@ -31,6 +32,10 @@ const MaksimalOpptakPage = lazy(() => import("@/pages/maksimal-opptak"));
 const TakkPage = lazy(() => import("@/pages/takk"));
 const BlogPage = lazy(() => import("@/pages/blogg"));
 const RetargetPage = lazy(() => import("@/pages/retarget"));
+const SolklarPage = lazy(() => import("@/pages/landing/SolklarPage"));
+const NaturligGlodPage = lazy(() => import("@/pages/landing/NaturligGlodPage"));
+const TilbudPage = lazy(() => import("@/pages/landing/TilbudPage"));
+const VitenskapPage = lazy(() => import("@/pages/landing/VitenskapPage"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 
 function PageLoader() {
@@ -77,6 +82,10 @@ const STATIC_ROUTES = [
   "/angrerett-retur",
   "/blogg",
   "/retarget",
+  "/lp/solklar",
+  "/lp/naturlig-glod",
+  "/lp/tilbud",
+  "/lp/vitenskap",
 ];
 
 function Router() {
@@ -113,6 +122,10 @@ function Router() {
         <Route path="/integritetspolicy" component={IntegritetspolicyPage} />
         <Route path="/angrerett-retur" component={AngrerettReturPage} />
         <Route path="/retarget" component={RetargetPage} />
+        <Route path="/lp/solklar" component={SolklarPage} />
+        <Route path="/lp/naturlig-glod" component={NaturligGlodPage} />
+        <Route path="/lp/tilbud" component={TilbudPage} />
+        <Route path="/lp/vitenskap" component={VitenskapPage} />
         <Route path="/blogg" component={BlogPage} />
         <Route path="/blogg/:slug">
           {() => <ArticlePage />}
@@ -179,12 +192,14 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <ScrollToTop />
-        <Toaster />
-        <AnalyticsWrapper>
-          <Router />
-          <ExitIntentChat />
-        </AnalyticsWrapper>
+        <VisitorScoreProvider>
+          <ScrollToTop />
+          <Toaster />
+          <AnalyticsWrapper>
+            <Router />
+            <ExitIntentChat />
+          </AnalyticsWrapper>
+        </VisitorScoreProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );
