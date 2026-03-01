@@ -3,6 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { trackingLimiter, publicLimiter, pageviewSchema, conversionSchema, fbTrackSchema, funnelSchema, touchpointSchema, clampInt } from "./shared";
 import { trackViewContent, trackInitiateCheckout, trackAddPaymentInfo, trackSubscribe, trackPurchase, trackLead, trackPageView, generateEventId } from "../facebook";
+import { uploadEnhancedConversion, isGoogleAdsConfigured } from "../google-ads";
+import { closeHypothesisLoop } from "../dropout-analyzer";
 import geoip from "geoip-lite";
 import { UAParser } from "ua-parser-js";
 import { db } from "../db";
@@ -237,6 +239,42 @@ export function registerTrackingRoutes(app: Express) {
             }
           }
           result = await trackPurchase(eventUrl, userData, value || 0, orderId || '', id);
+
+          if (isGoogleAdsConfigured() && orderId) {
+            try {
+              const googleOrder = await storage.getOrderById(orderId.toString()) || await storage.getOrderByWooOrderId(orderId.toString());
+              const googleResult = await uploadEnhancedConversion({
+                orderId: orderId.toString(),
+                orderValue: value || 0,
+                currency: 'NOK',
+                email: email || undefined,
+                phone: phone || undefined,
+                firstName: firstName || undefined,
+                lastName: lastName || undefined,
+                gclid: googleOrder?.gclid || undefined,
+              });
+              if (googleResult.success) {
+                console.log(`[Tracking] Google Enhanced Conversion sent for order ${orderId}`);
+              } else {
+                console.error(`[Tracking] Google Enhanced Conversion failed for order ${orderId}: ${googleResult.error}`);
+              }
+            } catch (googleErr) {
+              console.error(`[Tracking] Google Enhanced Conversion error for order ${orderId}:`, googleErr);
+            }
+          }
+
+          if (orderId) {
+            try {
+              const hypothesisOrder = await storage.getOrderById(orderId.toString()) || await storage.getOrderByWooOrderId(orderId.toString());
+              const hypothesisVisitorId = fbVisitorId || hypothesisOrder?.visitorId;
+              if (hypothesisVisitorId) {
+                await closeHypothesisLoop(hypothesisVisitorId, orderId.toString());
+                console.log(`[Tracking] Hypothesis loop closed for visitor ${hypothesisVisitorId}, order ${orderId}`);
+              }
+            } catch (hypothesisErr) {
+              console.error(`[Tracking] Hypothesis loop close error for order ${orderId}:`, hypothesisErr);
+            }
+          }
           break;
         case 'Lead':
           result = await trackLead(eventUrl, userData, id);

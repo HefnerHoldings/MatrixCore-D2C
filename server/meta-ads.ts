@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import type { InsertAdSpend, InsertAdLevelPerformance } from "@shared/schema";
 
 const META_API_VERSION = "v21.0";
@@ -548,6 +549,144 @@ export async function testMetaConnection(accessToken?: string, accountId?: strin
 }
 
 import { adSpend, adLevelPerformance } from "@shared/schema";
+
+function hashSha256(value: string | undefined | null): string | undefined {
+  if (!value) return undefined;
+  return crypto.createHash("sha256").update(value.toLowerCase().trim()).digest("hex");
+}
+
+export interface HashedUser {
+  email?: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
+  zipCode?: string;
+  country?: string;
+  city?: string;
+}
+
+async function metaApiPost<T>(endpoint: string, accessToken: string, body: Record<string, unknown>): Promise<T> {
+  const url = `${META_BASE_URL}${endpoint}`;
+
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      const response = await rateLimitedFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, access_token: accessToken }),
+      });
+
+      if (response.status === 429) {
+        const retryAfter = parseInt(response.headers.get("retry-after") || "60", 10);
+        console.warn(`[meta-ads] Rate limited (429). Waiting ${retryAfter}s before retry ${attempt + 1}/${MAX_RETRIES}`);
+        await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
+        continue;
+      }
+
+      if (response.status >= 500 && response.status < 600) {
+        console.warn(`[meta-ads] Server error (${response.status}). Retry ${attempt + 1}/${MAX_RETRIES}`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS * Math.pow(2, attempt)));
+        continue;
+      }
+
+      if (!response.ok) {
+        const errorBody = await response.text();
+        throw new Error(`Meta API error ${response.status}: ${errorBody}`);
+      }
+
+      return await response.json() as T;
+    } catch (error: any) {
+      lastError = error;
+      if (attempt < MAX_RETRIES - 1 && (error.code === "ECONNRESET" || error.code === "ETIMEDOUT")) {
+        console.warn(`[meta-ads] Connection error. Retry ${attempt + 1}/${MAX_RETRIES}: ${error.message}`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS * Math.pow(2, attempt)));
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  throw lastError || new Error("Meta API POST request failed after retries");
+}
+
+export async function createCustomAudience(
+  name: string,
+  description?: string
+): Promise<{ id: string; name: string }> {
+  const token = getAccessToken();
+  const actId = getAccountId();
+
+  const body: Record<string, unknown> = {
+    name,
+    subtype: "CUSTOM",
+    description: description || name,
+    customer_file_source: "USER_PROVIDED_ONLY",
+  };
+
+  const result = await metaApiPost<{ id: string }>(
+    `/${actId}/customaudiences`,
+    token,
+    body
+  );
+
+  console.log(`[meta-ads] Created Custom Audience "${name}" with ID: ${result.id}`);
+  return { id: result.id, name };
+}
+
+export async function uploadCustomAudienceUsers(
+  audienceId: string,
+  users: HashedUser[]
+): Promise<{ audienceId: string; numReceived: number; numInvalidEntries: number }> {
+  const token = getAccessToken();
+
+  const schema = ["EMAIL", "PHONE", "FN", "LN", "ZIP", "COUNTRY", "CT"];
+
+  const data: (string | undefined)[][] = users.map(u => [
+    hashSha256(u.email),
+    hashSha256(u.phone?.replace(/\D/g, "")),
+    hashSha256(u.firstName),
+    hashSha256(u.lastName),
+    hashSha256(u.zipCode),
+    hashSha256(u.country || "no"),
+    hashSha256(u.city),
+  ]);
+
+  const batchSize = 10000;
+  let totalReceived = 0;
+  let totalInvalid = 0;
+
+  for (let i = 0; i < data.length; i += batchSize) {
+    const batch = data.slice(i, i + batchSize);
+
+    const payload: Record<string, unknown> = {
+      payload: {
+        schema,
+        data: batch,
+      },
+    };
+
+    const result = await metaApiPost<{
+      audience_id: string;
+      num_received: number;
+      num_invalid_entries: number;
+      invalid_entry_samples?: Record<string, unknown>;
+    }>(
+      `/${audienceId}/users`,
+      token,
+      payload
+    );
+
+    totalReceived += result.num_received || 0;
+    totalInvalid += result.num_invalid_entries || 0;
+
+    console.log(`[meta-ads] Uploaded batch ${Math.floor(i / batchSize) + 1}: ${result.num_received} received, ${result.num_invalid_entries} invalid`);
+  }
+
+  console.log(`[meta-ads] Upload complete for audience ${audienceId}: ${totalReceived} received, ${totalInvalid} invalid`);
+  return { audienceId, numReceived: totalReceived, numInvalidEntries: totalInvalid };
+}
 
 export async function syncMetaAdsData(accountId: string, accessToken: string, startDate: Date, endDate: Date): Promise<{ campaigns: number; ads: number }> {
   if (accessToken) {

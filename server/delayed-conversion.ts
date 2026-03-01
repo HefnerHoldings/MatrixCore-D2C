@@ -1,5 +1,7 @@
 import { storage } from './storage';
 import { sendAndLogFacebookEvent, generateEventId } from './facebook';
+import { uploadEnhancedConversion, isGoogleAdsConfigured } from './google-ads';
+import { closeHypothesisLoop } from './dropout-analyzer';
 
 const BLOCKED_STATUSES = ['cancelled', 'refunded', 'failed', 'fraud_held'];
 const FIRE_STATUSES = ['processing', 'completed'];
@@ -177,7 +179,47 @@ async function firePurchaseEvent(pending: {
       if (pending.orderId) {
         await storage.updateOrderFbPurchase(pending.orderId, new Date());
       }
-      console.log(`[DelayedConversion] Purchase event FIRED for woo order ${pending.wooOrderId}, eventId=${pending.eventId}`);
+      console.log(`[DelayedConversion] Meta Purchase event FIRED for woo order ${pending.wooOrderId}, eventId=${pending.eventId}`);
+
+      if (isGoogleAdsConfigured()) {
+        try {
+          let gclid: string | undefined;
+          if (pending.orderId) {
+            const order = await storage.getOrderById(pending.orderId);
+            gclid = order?.gclid || undefined;
+          }
+          const googleResult = await uploadEnhancedConversion({
+            orderId: pending.wooOrderId || pending.orderId || '',
+            orderValue: pending.orderValue,
+            currency: pending.currency || 'NOK',
+            email: pending.email || undefined,
+            phone: pending.phone || undefined,
+            firstName: pending.firstName || undefined,
+            lastName: pending.lastName || undefined,
+            gclid,
+          });
+          if (googleResult.success) {
+            console.log(`[DelayedConversion] Google Enhanced Conversion sent for woo order ${pending.wooOrderId}`);
+          } else {
+            console.error(`[DelayedConversion] Google Enhanced Conversion failed for woo order ${pending.wooOrderId}: ${googleResult.error}`);
+          }
+        } catch (googleErr) {
+          console.error(`[DelayedConversion] Google Enhanced Conversion error for woo order ${pending.wooOrderId}:`, googleErr);
+        }
+      }
+
+      if (pending.orderId) {
+        try {
+          const order = await storage.getOrderById(pending.orderId);
+          if (order?.visitorId) {
+            await closeHypothesisLoop(order.visitorId, pending.orderId);
+            console.log(`[DelayedConversion] Hypothesis loop closed for visitor ${order.visitorId}, order ${pending.orderId}`);
+          }
+        } catch (hypothesisErr) {
+          console.error(`[DelayedConversion] Hypothesis loop close error:`, hypothesisErr);
+        }
+      }
+
       return { fired: true, blocked: false };
     } else {
       console.error(`[DelayedConversion] Failed to fire Purchase for woo order ${pending.wooOrderId}: ${result.error}`);

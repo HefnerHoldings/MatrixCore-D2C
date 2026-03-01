@@ -820,6 +820,185 @@ async function processAdSync(force: boolean = false): Promise<{ synced: string[]
 
 export { processAdSync };
 
+let lastDropoutAnalysisRun: string | null = null;
+let lastAudienceSyncRun: string | null = null;
+let lastHypothesisLoopRun: string | null = null;
+let lastModelRetrainingRun: string | null = null;
+
+async function processDropoutAnalysis(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const today = now.toISOString().split("T")[0];
+
+  if (hour !== 1 || lastDropoutAnalysisRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running dropout analysis...");
+    const { batchAnalyzeDropouts, recomputeHypothesisPerformance } = await import("./dropout-analyzer");
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const analyzed = await batchAnalyzeDropouts(since);
+    await recomputeHypothesisPerformance();
+    lastDropoutAnalysisRun = today;
+    console.log(`[Scheduler] Dropout analysis complete: ${analyzed} profiles created`);
+  } catch (error) {
+    console.error("[Scheduler] Dropout analysis error:", error);
+  }
+}
+
+async function processAutomatedAudienceSync(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const today = now.toISOString().split("T")[0];
+
+  if (hour !== 2 || lastAudienceSyncRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running audience sync...");
+    const { audienceSegments, audienceSyncRuns } = await import("@shared/schema");
+    const { eq, and, sql: sqlTag } = await import("drizzle-orm");
+    const { db: database } = await import("./db");
+
+    const activeSegments = await database.select().from(audienceSegments)
+      .where(eq(audienceSegments.isActive, true));
+
+    for (const segment of activeSegments) {
+      try {
+        const audienceName = `${segment.name} - ${today}`;
+        const [run] = await database.insert(audienceSyncRuns).values({
+          segmentId: segment.id,
+          platform: "both",
+          status: "running",
+          audienceName,
+        }).returning();
+
+        const customerRows = await database.execute(
+          sqlTag`SELECT email, phone, "firstName", "lastName", "zipCode", city FROM orders WHERE email IS NOT NULL OR phone IS NOT NULL GROUP BY email, phone, "firstName", "lastName", "zipCode", city`
+        );
+        const customers = (customerRows.rows || []) as Array<{email?: string; phone?: string; firstName?: string; lastName?: string; zipCode?: string; city?: string}>;
+        const userDataList = customers.map((c: any) => ({
+          email: c.email || "", phone: c.phone || "",
+          firstName: c.firstName || "", lastName: c.lastName || "",
+          zipCode: c.zipCode || "", city: c.city || "", country: "NO",
+        })).filter((u: any) => u.email || u.phone);
+
+        let exported = 0;
+        const errors: string[] = [];
+
+        try {
+          const { createCustomAudience, uploadCustomAudienceUsers } = await import("./meta-ads");
+          const audience = await createCustomAudience(audienceName, segment.description || "");
+          if (audience.id) {
+            const result = await uploadCustomAudienceUsers(audience.id, userDataList);
+            exported += result.numReceived || 0;
+          }
+        } catch (err: any) {
+          errors.push(`Meta: ${err.message}`);
+        }
+
+        try {
+          const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("./google-ads");
+          const audience = await createCustomerMatchAudience(audienceName);
+          if (audience.userListResourceName) {
+            const hashedUsers = userDataList.map((u: any) => hashUserDataForCustomerMatch({
+              email: u.email, phone: u.phone,
+              firstName: u.firstName, lastName: u.lastName,
+              zipCode: u.zipCode, countryCode: u.country,
+            }));
+            await uploadCustomerMatchList(audience.userListResourceName, hashedUsers);
+            exported += userDataList.length;
+          }
+        } catch (err: any) {
+          errors.push(`Google: ${err.message}`);
+        }
+
+        const status = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : "completed";
+        await database.update(audienceSyncRuns).set({
+          status,
+          matchedUsers: customers.length,
+          exportedUsers: exported,
+          errorMessage: errors.length > 0 ? errors.join("; ") : null,
+          completedAt: new Date(),
+        }).where(eq(audienceSyncRuns.id, run.id));
+
+        await database.update(audienceSegments).set({
+          lastSyncAt: new Date(),
+          estimatedSize: customers.length,
+          updatedAt: new Date(),
+        }).where(eq(audienceSegments.id, segment.id));
+
+        console.log(`[Scheduler] Synced segment: ${segment.name} (${exported} users, ${errors.length} errors)`);
+      } catch (err) {
+        console.error(`[Scheduler] Sync error for ${segment.name}:`, err);
+      }
+    }
+    lastAudienceSyncRun = today;
+  } catch (error) {
+    console.error("[Scheduler] Audience sync error:", error);
+  }
+}
+
+async function processHypothesisLoopClosing(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const today = now.toISOString().split("T")[0];
+
+  if (hour !== 3 || lastHypothesisLoopRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running hypothesis loop closing...");
+    const { closeHypothesisLoop } = await import("./dropout-analyzer");
+    const { db: database } = await import("./db");
+    const { orders, dropoutProfiles } = await import("@shared/schema");
+    const { sql } = await import("drizzle-orm");
+
+    const recentConversions = await database.execute(sql`
+      SELECT o.id as order_id, o.visitor_id
+      FROM orders o
+      WHERE o.status IN ('completed', 'processing')
+        AND o.created_at >= NOW() - INTERVAL '24 hours'
+        AND o.visitor_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM dropout_profiles dp
+          WHERE dp.visitor_id = o.visitor_id AND dp.converted = false
+        )
+    `);
+
+    const rows = (recentConversions.rows || recentConversions) as any[];
+    for (const row of rows) {
+      try {
+        await closeHypothesisLoop(row.visitor_id, row.order_id);
+      } catch {}
+    }
+
+    lastHypothesisLoopRun = today;
+    console.log(`[Scheduler] Hypothesis loop: closed ${rows.length} conversion(s)`);
+  } catch (error) {
+    console.error("[Scheduler] Hypothesis loop error:", error);
+  }
+}
+
+async function processModelRetraining(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const day = now.getUTCDay();
+  const today = now.toISOString().split("T")[0];
+
+  if (day !== 0 || hour !== 4 || lastModelRetrainingRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running weekly model retraining...");
+    const { trainConversionModel, discoverVisitorClusters } = await import("./prediction-engine");
+
+    const modelResult = await trainConversionModel();
+    const clusters = await discoverVisitorClusters();
+
+    lastModelRetrainingRun = today;
+    console.log(`[Scheduler] Model v${modelResult.version} trained (${(modelResult.accuracy * 100).toFixed(1)}% acc), ${clusters.length} clusters discovered`);
+  } catch (error) {
+    console.error("[Scheduler] Model retraining error:", error);
+  }
+}
+
 async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -834,6 +1013,10 @@ async function runQuickTasks(): Promise<void> {
 
     await processAbandonedCarts();
     await processAdSync();
+    await processDropoutAnalysis();
+    await processAutomatedAudienceSync();
+    await processHypothesisLoopClosing();
+    await processModelRetraining();
   } catch (error) {
     console.error("[Scheduler] Quick tasks error:", error);
   }
