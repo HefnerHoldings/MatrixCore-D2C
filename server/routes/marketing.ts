@@ -624,35 +624,58 @@ export function registerMarketingRoutes(app: Express) {
     }
   });
 
-  const oauthStates = new Map<string, { createdAt: number }>();
-
-  app.get("/api/auth/google-ads/authorize", requireAdmin, (_req: Request, res: Response) => {
+  app.get("/api/auth/google-ads/authorize", requireAdmin, async (_req: Request, res: Response) => {
     const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
     if (!clientId) {
       return res.status(500).json({ error: "GOOGLE_ADS_CLIENT_ID ikke konfigurert" });
     }
 
     const state = crypto.randomBytes(32).toString("hex");
-    oauthStates.set(state, { createdAt: Date.now() });
-    setTimeout(() => oauthStates.delete(state), 10 * 60 * 1000);
+    const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+    if (existing.length > 0) {
+      await db.update(adPlatformConnections)
+        .set({ syncError: `oauth_state:${state}:${Date.now()}`, updatedAt: new Date() })
+        .where(eq(adPlatformConnections.platform, "google"));
+    } else {
+      await db.insert(adPlatformConnections).values({
+        platform: "google",
+        status: "disconnected",
+        syncError: `oauth_state:${state}:${Date.now()}`,
+      });
+    }
 
     const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/google-ads/callback`;
     const scope = "https://www.googleapis.com/auth/adwords";
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=consent&state=${state}`;
 
+    console.log("[OAuth] Authorize URL generated, state saved to DB");
     res.json({ authUrl });
   });
 
   app.get("/api/auth/google-ads/callback", async (req: Request, res: Response) => {
     try {
-      const { code, state } = req.query;
+      const { code, state, error: oauthError } = req.query;
+      console.log("[OAuth] Callback received", { hasCode: !!code, hasState: !!state, error: oauthError });
+
+      if (oauthError) {
+        console.error("[OAuth] Google returned error:", oauthError);
+        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_error=${encodeURIComponent(String(oauthError))}`);
+      }
       if (!code || typeof code !== "string") {
         return res.status(400).send("Mangler autorisasjonskode");
       }
-      if (!state || typeof state !== "string" || !oauthStates.has(state)) {
-        return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter");
+
+      const googleConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+      const storedState = googleConn[0]?.syncError;
+      if (!state || typeof state !== "string" || !storedState?.startsWith(`oauth_state:${state}:`)) {
+        console.error("[OAuth] State mismatch", { receivedState: state, storedState });
+        return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter. Prøv å koble til på nytt.");
       }
-      oauthStates.delete(state);
+
+      const stateTimestamp = parseInt(storedState.split(":")[2]);
+      if (Date.now() - stateTimestamp > 10 * 60 * 1000) {
+        return res.status(403).send("OAuth state utløpt. Prøv igjen.");
+      }
 
       const clientId = process.env.GOOGLE_ADS_CLIENT_ID!;
       const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET!;
@@ -705,13 +728,8 @@ export function registerMarketingRoutes(app: Express) {
       }
 
       console.log("[OAuth] Google Ads refresh token saved successfully");
-      res.send(`
-        <html><body style="font-family:sans-serif;text-align:center;padding:60px;background:#1a1a2e;color:#e0e0e0">
-          <h1 style="color:#D4AF37">Google Ads tilkoblet!</h1>
-          <p>Refresh token er lagret. Du kan lukke dette vinduet og gå tilbake til admin-panelet.</p>
-          <script>setTimeout(() => window.close(), 3000)</script>
-        </body></html>
-      `);
+      const adminUrl = `${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_connected=1`;
+      res.redirect(adminUrl);
     } catch (error: any) {
       console.error("Google OAuth callback error:", error);
       res.status(500).send(`OAuth-feil: ${error.message}`);
