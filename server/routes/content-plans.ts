@@ -387,6 +387,15 @@ export function registerContentPlanRoutes(app: Express) {
           selectedKeyword = approvedKeywords[keywordIndex];
         }
 
+        const difficulty = selectedKeyword?.difficulty;
+        let competitionLabel: string | null = null;
+        if (difficulty != null) {
+          competitionLabel = difficulty < 30 ? "Lav" : difficulty <= 60 ? "Medium" : "Høy";
+        }
+        const estValue = selectedKeyword?.estimatedTraffic
+          ? Math.round(selectedKeyword.estimatedTraffic * 2.5)
+          : null;
+
         const [item] = await db.insert(contentPlanItems).values({
           planId: plan.id,
           keywordId: selectedKeyword?.id || null,
@@ -398,6 +407,8 @@ export function registerContentPlanRoutes(app: Express) {
           estimatedVolume: selectedKeyword?.searchVolume || null,
           estimatedTraffic: selectedKeyword?.estimatedTraffic || null,
           relevanceScore: selectedKeyword?.relevanceScore || null,
+          competition: competitionLabel,
+          estimatedValue: estValue,
         }).returning();
 
         items.push(item);
@@ -441,7 +452,7 @@ export function registerContentPlanRoutes(app: Express) {
         return res.status(404).json({ error: "Innholdsplan ikke funnet" });
       }
 
-      const items = await db.select({
+      const rawItems = await db.select({
         item: contentPlanItems,
         category: categories,
         keyword: keywordSuggestions,
@@ -451,6 +462,12 @@ export function registerContentPlanRoutes(app: Express) {
         .leftJoin(keywordSuggestions, eq(contentPlanItems.keywordId, keywordSuggestions.id))
         .where(eq(contentPlanItems.planId, id))
         .orderBy(contentPlanItems.publishDate);
+
+      const items = rawItems.map(row => ({
+        ...row.item,
+        competition: row.item.competition || row.keyword?.difficulty?.toString() || null,
+        estimatedValue: row.item.estimatedValue ?? (row.keyword?.estimatedTraffic ? Math.round(row.keyword.estimatedTraffic * 2.5) : null),
+      }));
 
       res.json({ plan, items });
     } catch (error) {
