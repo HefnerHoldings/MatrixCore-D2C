@@ -883,12 +883,18 @@ async function processAutomatedAudienceSync(): Promise<void> {
 
         let exported = 0;
         const errors: string[] = [];
+        let googleJobResourceName: string | null = null;
 
         try {
           const { createCustomAudience, uploadCustomAudienceUsers } = await import("./meta-ads");
-          const audience = await createCustomAudience(audienceName, segment.description || "");
-          if (audience.id) {
-            const result = await uploadCustomAudienceUsers(audience.id, userDataList);
+          let metaAudienceId = segment.remoteMetaAudienceId;
+          if (!metaAudienceId) {
+            const audience = await createCustomAudience(audienceName, segment.description || "");
+            metaAudienceId = audience.id;
+            await database.update(audienceSegments).set({ remoteMetaAudienceId: metaAudienceId }).where(eq(audienceSegments.id, segment.id));
+          }
+          if (metaAudienceId) {
+            const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList);
             exported += result.numReceived || 0;
           }
         } catch (err: any) {
@@ -897,27 +903,34 @@ async function processAutomatedAudienceSync(): Promise<void> {
 
         try {
           const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("./google-ads");
-          const audience = await createCustomerMatchAudience(audienceName);
-          if (audience.userListResourceName) {
+          let googleResourceName = segment.remoteGoogleAudienceId;
+          if (!googleResourceName) {
+            const audience = await createCustomerMatchAudience(audienceName);
+            googleResourceName = audience.userListResourceName;
+            await database.update(audienceSegments).set({ remoteGoogleAudienceId: googleResourceName }).where(eq(audienceSegments.id, segment.id));
+          }
+          if (googleResourceName) {
             const hashedUsers = userDataList.map((u: any) => hashUserDataForCustomerMatch({
               email: u.email, phone: u.phone,
               firstName: u.firstName, lastName: u.lastName,
               zipCode: u.zipCode, countryCode: u.country,
             }));
-            await uploadCustomerMatchList(audience.userListResourceName, hashedUsers);
+            const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers);
+            googleJobResourceName = uploadResult.jobResourceName;
             exported += userDataList.length;
           }
         } catch (err: any) {
           errors.push(`Google: ${err.message}`);
         }
 
-        const status = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : "completed";
+        const syncStatus = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : (googleJobResourceName ? "running" : "completed");
         await database.update(audienceSyncRuns).set({
-          status,
+          status: syncStatus,
           matchedUsers: customers.length,
           exportedUsers: exported,
           errorMessage: errors.length > 0 ? errors.join("; ") : null,
-          completedAt: new Date(),
+          remoteJobResourceName: googleJobResourceName,
+          completedAt: syncStatus === "running" ? null : new Date(),
         }).where(eq(audienceSyncRuns.id, run.id));
 
         await database.update(audienceSegments).set({
@@ -934,6 +947,48 @@ async function processAutomatedAudienceSync(): Promise<void> {
     lastAudienceSyncRun = today;
   } catch (error) {
     console.error("[Scheduler] Audience sync error:", error);
+  }
+}
+
+async function processCustomerMatchJobPolling(): Promise<void> {
+  try {
+    const { audienceSyncRuns } = await import("@shared/schema");
+    const { eq, and, isNotNull } = await import("drizzle-orm");
+    const { db: database } = await import("./db");
+
+    const pendingRuns = await database.select().from(audienceSyncRuns)
+      .where(and(
+        eq(audienceSyncRuns.status, "running"),
+        isNotNull(audienceSyncRuns.remoteJobResourceName)
+      ));
+
+    if (pendingRuns.length === 0) return;
+
+    const { checkCustomerMatchJobStatus } = await import("./google-ads");
+
+    for (const run of pendingRuns) {
+      try {
+        const jobStatus = await checkCustomerMatchJobStatus(run.remoteJobResourceName!);
+        if (jobStatus.status === "SUCCESS") {
+          await database.update(audienceSyncRuns).set({
+            status: "completed",
+            completedAt: new Date(),
+          }).where(eq(audienceSyncRuns.id, run.id));
+          console.log(`[Scheduler] Customer Match job completed: ${run.remoteJobResourceName}`);
+        } else if (jobStatus.status === "FAILED") {
+          await database.update(audienceSyncRuns).set({
+            status: "failed",
+            errorMessage: `Google job failed: ${jobStatus.failureReason || "unknown"}`,
+            completedAt: new Date(),
+          }).where(eq(audienceSyncRuns.id, run.id));
+          console.error(`[Scheduler] Customer Match job failed: ${run.remoteJobResourceName} — ${jobStatus.failureReason}`);
+        }
+      } catch (err: any) {
+        console.error(`[Scheduler] Job poll error for ${run.remoteJobResourceName}:`, err.message);
+      }
+    }
+  } catch (error) {
+    console.error("[Scheduler] Customer Match job polling error:", error);
   }
 }
 
@@ -1015,6 +1070,7 @@ async function runQuickTasks(): Promise<void> {
     await processAdSync();
     await processDropoutAnalysis();
     await processAutomatedAudienceSync();
+    await processCustomerMatchJobPolling();
     await processHypothesisLoopClosing();
     await processModelRetraining();
   } catch (error) {
