@@ -104,7 +104,7 @@ export function PlatformConnectionsSection() {
   });
 
   const syncNow = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/marketing/sync-now"),
+    mutationFn: () => apiRequest("/api/marketing/sync-now", { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
       queryClient.invalidateQueries({ queryKey: ["/api/marketing/ad-performance"] });
@@ -113,7 +113,10 @@ export function PlatformConnectionsSection() {
   });
 
   const connectMeta = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/marketing/connect/meta", { accessToken: metaToken, accountId: metaAccountId }),
+    mutationFn: () => apiRequest("/api/marketing/connect/meta", {
+      method: "POST",
+      body: JSON.stringify({ accessToken: metaToken, accountId: metaAccountId }),
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
       setMetaToken("");
@@ -123,14 +126,17 @@ export function PlatformConnectionsSection() {
 
   const connectGoogle = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("GET", "/api/auth/google-ads/authorize");
-      const data = await res.json();
-      if (data.authUrl) window.open(data.authUrl, "_blank", "width=600,height=700");
+      const data = await apiRequest<{ authUrl?: string; error?: string }>("/api/auth/google-ads/authorize");
+      if (data.authUrl) {
+        window.location.href = data.authUrl;
+      } else if (data.error) {
+        throw new Error(data.error);
+      }
     },
   });
 
   const disconnect = useMutation({
-    mutationFn: (platform: string) => apiRequest("POST", `/api/marketing/disconnect/${platform}`),
+    mutationFn: (platform: string) => apiRequest(`/api/marketing/disconnect/${platform}`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] }),
   });
 
@@ -448,7 +454,7 @@ export function AdPerformanceSection() {
   });
 
   const aiOptimize = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/marketing/ai-optimize", { days: 30 }).then(r => r.json()),
+    mutationFn: () => apiRequest("/api/marketing/ai-optimize", { method: "POST", body: JSON.stringify({ days: 30 }) }),
     onSuccess: () => setShowAiReport(true),
   });
 
