@@ -1,0 +1,342 @@
+{
+  "version": "2.0",
+  "generatedAt": "2026-03-01",
+  "events": [
+    {
+      "event": "order.created",
+      "description": "Ny ordre opprettet",
+      "category": "orders",
+      "payload": {
+        "id": "string",
+        "wooOrderId": "string",
+        "firstName": "string",
+        "lastName": "string",
+        "email": "string",
+        "phone": "string",
+        "orderValue": "integer (NOK)",
+        "status": "string (pending|processing|completed|cancelled)",
+        "utmSource": "string|null",
+        "utmMedium": "string|null",
+        "utmCampaign": "string|null",
+        "landingPage": "string|null",
+        "sessionId": "string|null",
+        "visitorId": "string|null",
+        "gclid": "string|null",
+        "fbclid": "string|null"
+      }
+    },
+    {
+      "event": "order.updated",
+      "description": "Ordre oppdatert",
+      "category": "orders",
+      "payload": {
+        "id": "string",
+        "status": "string",
+        "orderValue": "integer",
+        "updatedFields": "string[]"
+      }
+    },
+    {
+      "event": "order.completed",
+      "description": "Ordre fullført",
+      "category": "orders",
+      "payload": {
+        "id": "string",
+        "orderValue": "integer",
+        "customerId": "string"
+      }
+    },
+    {
+      "event": "article.created",
+      "description": "Ny artikkel opprettet",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "title": "string",
+        "slug": "string",
+        "status": "string",
+        "categoryId": "string|null",
+        "authorId": "string|null"
+      }
+    },
+    {
+      "event": "article.updated",
+      "description": "Artikkel oppdatert",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "title": "string",
+        "slug": "string",
+        "status": "string",
+        "updatedFields": "string[]"
+      }
+    },
+    {
+      "event": "article.published",
+      "description": "Artikkel publisert",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "title": "string",
+        "slug": "string",
+        "publishedAt": "timestamp"
+      }
+    },
+    {
+      "event": "article.deleted",
+      "description": "Artikkel slettet",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "title": "string"
+      }
+    },
+    {
+      "event": "subscriber.created",
+      "description": "Ny nyhetsbrev-abonnent",
+      "category": "contacts",
+      "payload": {
+        "id": "string",
+        "email": "string",
+        "firstName": "string|null",
+        "lastName": "string|null",
+        "source": "string"
+      }
+    },
+    {
+      "event": "subscriber.unsubscribed",
+      "description": "Abonnent avmeldt",
+      "category": "contacts",
+      "payload": {
+        "id": "string",
+        "email": "string",
+        "unsubscribeReason": "string|null"
+      }
+    },
+    {
+      "event": "conversion.tracked",
+      "description": "Konvertering registrert",
+      "category": "marketing",
+      "payload": {
+        "id": "string",
+        "visitorId": "string",
+        "value": "integer (NOK)",
+        "utmSource": "string|null",
+        "utmMedium": "string|null",
+        "utmCampaign": "string|null",
+        "landingPage": "string|null",
+        "sessionId": "string|null",
+        "orderId": "string|null"
+      }
+    },
+    {
+      "event": "session.completed",
+      "description": "Session avsluttet med full data",
+      "category": "analytics",
+      "payload": {
+        "id": "string",
+        "visitorId": "string",
+        "landingPage": "string",
+        "device": "string",
+        "browser": "string",
+        "pagesVisited": "string[]",
+        "duration": "integer (seconds)",
+        "utmSource": "string|null",
+        "utmCampaign": "string|null",
+        "converted": "boolean"
+      }
+    },
+    {
+      "event": "ml.prediction_updated",
+      "description": "Ny ML-prediksjon for besøkende",
+      "category": "ml",
+      "payload": {
+        "visitorId": "string",
+        "cluster": "integer",
+        "clusterName": "string",
+        "conversionProbability": "real (0-1)",
+        "hypothesis": "string",
+        "recommendedAction": "string"
+      }
+    },
+    {
+      "event": "experiment.result_added",
+      "description": "Daglig eksperiment-resultat",
+      "category": "experiments",
+      "payload": {
+        "experimentId": "string",
+        "date": "date",
+        "landingPage": "string",
+        "adType": "string",
+        "platform": "string",
+        "visits": "integer",
+        "conversions": "integer",
+        "spend": "integer (NOK)",
+        "revenue": "integer (NOK)"
+      }
+    },
+    {
+      "event": "experiment.completed",
+      "description": "Eksperiment avsluttet med innsikter",
+      "category": "experiments",
+      "payload": {
+        "id": "string",
+        "name": "string",
+        "status": "completed",
+        "startDate": "timestamp",
+        "endDate": "timestamp",
+        "insights": [
+          {
+            "insightType": "winner|loser|anomaly|opportunity|learning",
+            "title": "string",
+            "description": "string",
+            "confidence": "real (0-1)"
+          }
+        ],
+        "totalResults": {
+          "visits": "integer",
+          "conversions": "integer",
+          "spend": "integer",
+          "revenue": "integer"
+        }
+      }
+    },
+    {
+      "event": "ai.proposal_created",
+      "description": "AI-strategen har opprettet nytt forslag",
+      "category": "ai",
+      "payload": {
+        "id": "string",
+        "proposalType": "new_experiment|budget_change|new_landing_page|new_article|targeting_change|creative_test",
+        "title": "string",
+        "rationale": "string",
+        "priority": "low|medium|high|critical",
+        "status": "proposed",
+        "proposedAction": "object",
+        "supportingEvidence": "object"
+      }
+    },
+    {
+      "event": "ai.knowledge_updated",
+      "description": "Kunnskapsbasen har fått ny oppføring",
+      "category": "ai",
+      "payload": {
+        "id": "string",
+        "category": "string",
+        "title": "string",
+        "content": "string",
+        "source": "string",
+        "confidence": "real (0-1)",
+        "hypothesisStatus": "string|null",
+        "tags": "string[]"
+      }
+    },
+    {
+      "event": "fraud.alert",
+      "description": "Fraud detektert på ordre",
+      "category": "security",
+      "payload": {
+        "orderId": "string",
+        "fraudScore": "integer (0-100)",
+        "fraudFlags": "string",
+        "phone": "string",
+        "email": "string",
+        "ipAddress": "string|null"
+      }
+    },
+    {
+      "event": "cart.abandoned",
+      "description": "Handlekurv forlatt",
+      "category": "marketing",
+      "payload": {
+        "id": "string",
+        "email": "string|null",
+        "phone": "string|null",
+        "visitorId": "string",
+        "recoveryToken": "string",
+        "landingPage": "string|null",
+        "utmSource": "string|null"
+      }
+    },
+    {
+      "event": "review.submitted",
+      "description": "Ny anmeldelse sendt inn",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "name": "string",
+        "rating": "integer (1-5)",
+        "title": "string",
+        "content": "string",
+        "verified": "boolean",
+        "status": "pending"
+      }
+    },
+    {
+      "event": "marketing.performance_updated",
+      "description": "Daglig KPI-oppsummering",
+      "category": "marketing",
+      "payload": {
+        "date": "date",
+        "revenue": "integer (NOK)",
+        "conversions": "integer",
+        "visitors": "integer",
+        "conversionRate": "real",
+        "adSpend": "integer (NOK)",
+        "cpa": "real",
+        "roas": "real",
+        "activeExperiments": "integer"
+      }
+    },
+    {
+      "event": "content_plan.generated",
+      "description": "Ny innholdsplan klar for godkjennelse",
+      "category": "content",
+      "payload": {
+        "id": "string",
+        "items": [
+          {
+            "title": "string",
+            "targetKeyword": "string",
+            "scheduledDate": "date",
+            "status": "planned"
+          }
+        ],
+        "weeksPlanned": "integer"
+      }
+    },
+    {
+      "event": "seo.analysis_completed",
+      "description": "SEO-analyse av artikkel ferdig",
+      "category": "content",
+      "payload": {
+        "articleId": "string",
+        "articleTitle": "string",
+        "scores": {
+          "seoScore": "integer (0-100)",
+          "readabilityScore": "integer (0-100)",
+          "keywordDensity": "real"
+        }
+      }
+    },
+    {
+      "event": "audience.sync_completed",
+      "description": "Retargeting audience synkronisert",
+      "category": "marketing",
+      "payload": {
+        "segmentId": "string",
+        "platform": "meta|google",
+        "matchedUsers": "integer",
+        "totalUsers": "integer",
+        "syncDuration": "integer (ms)"
+      }
+    }
+  ],
+  "envelopeFormat": {
+    "event": "string (event name)",
+    "timestamp": "ISO 8601 timestamp",
+    "data": "object (event-specific payload above)"
+  },
+  "signatureHeader": "X-Webhook-Signature",
+  "signatureFormat": "sha256=<hmac_hex_digest>"
+}

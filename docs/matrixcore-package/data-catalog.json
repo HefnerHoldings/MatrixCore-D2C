@@ -1,0 +1,571 @@
+{
+  "version": "2.0",
+  "generatedAt": "2026-03-01",
+  "domains": [
+    {
+      "domain": "Kunder & RFM",
+      "table": "customers",
+      "apiEndpoint": "GET /api/v1/data/customers",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "phone", "type": "text", "unique": true},
+        {"name": "email", "type": "text"},
+        {"name": "firstName", "type": "text"},
+        {"name": "lastName", "type": "text"},
+        {"name": "totalOrders", "type": "integer", "default": 0},
+        {"name": "totalRevenue", "type": "integer", "default": 0},
+        {"name": "cancelledOrders", "type": "integer", "default": 0},
+        {"name": "clv", "type": "integer", "default": 0},
+        {"name": "fraudScore", "type": "integer", "default": 0},
+        {"name": "fraudFlags", "type": "text", "nullable": true},
+        {"name": "isBlocked", "type": "boolean", "default": false},
+        {"name": "firstUtmSource", "type": "text", "nullable": true},
+        {"name": "firstUtmMedium", "type": "text", "nullable": true},
+        {"name": "firstUtmCampaign", "type": "text", "nullable": true},
+        {"name": "lastUtmSource", "type": "text", "nullable": true},
+        {"name": "lastUtmMedium", "type": "text", "nullable": true},
+        {"name": "lastUtmCampaign", "type": "text", "nullable": true},
+        {"name": "rfmRecency", "type": "integer", "nullable": true},
+        {"name": "rfmFrequency", "type": "integer", "nullable": true},
+        {"name": "rfmMonetary", "type": "integer", "nullable": true},
+        {"name": "rfmSegment", "type": "text", "nullable": true},
+        {"name": "firstOrderAt", "type": "timestamp", "nullable": true},
+        {"name": "lastOrderAt", "type": "timestamp", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Ordrer & Attribusjon",
+      "table": "orders",
+      "apiEndpoint": "GET /api/v1/orders",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "wooOrderId", "type": "text", "nullable": true},
+        {"name": "firstName", "type": "text"},
+        {"name": "lastName", "type": "text"},
+        {"name": "email", "type": "text"},
+        {"name": "phone", "type": "text"},
+        {"name": "address", "type": "text", "nullable": true},
+        {"name": "zipCode", "type": "text", "nullable": true},
+        {"name": "city", "type": "text", "nullable": true},
+        {"name": "orderValue", "type": "integer"},
+        {"name": "status", "type": "text"},
+        {"name": "utmSource", "type": "text", "nullable": true},
+        {"name": "utmMedium", "type": "text", "nullable": true},
+        {"name": "utmCampaign", "type": "text", "nullable": true},
+        {"name": "utmTerm", "type": "text", "nullable": true},
+        {"name": "utmContent", "type": "text", "nullable": true},
+        {"name": "landingPage", "type": "text", "nullable": true},
+        {"name": "sessionId", "type": "text", "nullable": true},
+        {"name": "visitorId", "type": "text", "nullable": true},
+        {"name": "gclid", "type": "text", "nullable": true},
+        {"name": "fbclid", "type": "text", "nullable": true},
+        {"name": "fraudScore", "type": "integer", "default": 0},
+        {"name": "fraudFlags", "type": "text", "nullable": true},
+        {"name": "customerId", "type": "varchar", "fk": "customers.id"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Sessions & Atferd",
+      "table": "sessions",
+      "apiEndpoint": "GET /api/v1/data/sessions",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "visitorId", "type": "text"},
+        {"name": "utmSource", "type": "text", "nullable": true},
+        {"name": "utmMedium", "type": "text", "nullable": true},
+        {"name": "utmCampaign", "type": "text", "nullable": true},
+        {"name": "utmTerm", "type": "text", "nullable": true},
+        {"name": "utmContent", "type": "text", "nullable": true},
+        {"name": "referrer", "type": "text", "nullable": true},
+        {"name": "landingPage", "type": "text", "nullable": true},
+        {"name": "device", "type": "text", "nullable": true},
+        {"name": "browser", "type": "text", "nullable": true},
+        {"name": "country", "type": "text", "nullable": true},
+        {"name": "trafficType", "type": "text", "nullable": true},
+        {"name": "firstSeen", "type": "timestamp"},
+        {"name": "lastSeen", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Besøksprofiler",
+      "table": "visitor_profiles",
+      "apiEndpoint": "included in GET /api/v1/data/sessions",
+      "columns": [
+        {"name": "visitorId", "type": "text", "pk": true},
+        {"name": "language", "type": "text", "nullable": true},
+        {"name": "timezone", "type": "text", "nullable": true},
+        {"name": "os", "type": "text", "nullable": true},
+        {"name": "platform", "type": "text", "nullable": true},
+        {"name": "screenWidth", "type": "integer", "nullable": true},
+        {"name": "screenHeight", "type": "integer", "nullable": true},
+        {"name": "browserName", "type": "text", "nullable": true},
+        {"name": "browserVersion", "type": "text", "nullable": true},
+        {"name": "deviceBrand", "type": "text", "nullable": true},
+        {"name": "deviceModel", "type": "text", "nullable": true},
+        {"name": "connectionType", "type": "text", "nullable": true},
+        {"name": "adBlocker", "type": "boolean", "nullable": true},
+        {"name": "vpnSuspected", "type": "boolean", "nullable": true},
+        {"name": "ipCity", "type": "text", "nullable": true},
+        {"name": "ipRegion", "type": "text", "nullable": true},
+        {"name": "ipCountry", "type": "text", "nullable": true}
+      ]
+    },
+    {
+      "domain": "ML & Prediksjon — Klustere",
+      "table": "visitor_clusters",
+      "apiEndpoint": "GET /api/v1/data/ml-predictions",
+      "columns": [
+        {"name": "clusterId", "type": "integer", "pk": true},
+        {"name": "clusterName", "type": "text"},
+        {"name": "size", "type": "integer"},
+        {"name": "conversionRate", "type": "real"},
+        {"name": "avgConversionProbability", "type": "real"},
+        {"name": "dominantHypothesis", "type": "text"},
+        {"name": "bestTreatment", "type": "text"}
+      ]
+    },
+    {
+      "domain": "ML & Prediksjon — Dropout-profiler",
+      "table": "dropout_profiles",
+      "apiEndpoint": "GET /api/v1/data/ml-predictions",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "visitorId", "type": "text"},
+        {"name": "pagesVisited", "type": "text[]"},
+        {"name": "exitPage", "type": "text"},
+        {"name": "hypothesisCategory", "type": "text"},
+        {"name": "hypothesisConfidence", "type": "real"},
+        {"name": "conversionProbability", "type": "real"},
+        {"name": "visitorCluster", "type": "integer"},
+        {"name": "converted", "type": "boolean"}
+      ]
+    },
+    {
+      "domain": "ML & Prediksjon — Modellversjoner",
+      "table": "ml_model_versions",
+      "apiEndpoint": "GET /api/v1/data/ml-predictions",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "modelType", "type": "text"},
+        {"name": "version", "type": "integer"},
+        {"name": "accuracy", "type": "real"},
+        {"name": "samplesTrained", "type": "integer"},
+        {"name": "active", "type": "boolean"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Annonser",
+      "table": "ad_spend",
+      "apiEndpoint": "GET /api/v1/data/ads",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "platform", "type": "text"},
+        {"name": "campaignId", "type": "text"},
+        {"name": "campaignName", "type": "text"},
+        {"name": "adsetName", "type": "text", "nullable": true},
+        {"name": "date", "type": "timestamp"},
+        {"name": "spend", "type": "integer"},
+        {"name": "impressions", "type": "integer", "default": 0},
+        {"name": "clicks", "type": "integer", "default": 0},
+        {"name": "conversions", "type": "integer", "default": 0},
+        {"name": "reach", "type": "integer", "default": 0},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Annonseplattformer",
+      "table": "ad_platform_connections",
+      "apiEndpoint": "included in system config",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "platform", "type": "text"},
+        {"name": "accountId", "type": "text"},
+        {"name": "accountName", "type": "text"},
+        {"name": "status", "type": "text"},
+        {"name": "lastSyncAt", "type": "timestamp", "nullable": true},
+        {"name": "syncFrequency", "type": "text", "nullable": true}
+      ]
+    },
+    {
+      "domain": "Innhold & SEO — Artikler",
+      "table": "articles",
+      "apiEndpoint": "GET /api/v1/articles",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "title", "type": "text"},
+        {"name": "slug", "type": "text", "unique": true},
+        {"name": "excerpt", "type": "text", "nullable": true},
+        {"name": "content", "type": "text"},
+        {"name": "metaTitle", "type": "text", "nullable": true},
+        {"name": "metaDescription", "type": "text", "nullable": true},
+        {"name": "keywords", "type": "text", "nullable": true},
+        {"name": "categoryId", "type": "varchar", "fk": "categories.id"},
+        {"name": "status", "type": "text"},
+        {"name": "publishedAt", "type": "timestamp", "nullable": true},
+        {"name": "views", "type": "integer", "default": 0},
+        {"name": "seoScore", "type": "integer", "nullable": true},
+        {"name": "readabilityScore", "type": "integer", "nullable": true},
+        {"name": "aiQualityScore", "type": "integer", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"},
+        {"name": "updatedAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Innhold & SEO — Sider",
+      "table": "page_seo",
+      "apiEndpoint": "GET /api/v1/pages",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "path", "type": "text", "unique": true},
+        {"name": "title", "type": "text", "nullable": true},
+        {"name": "content", "type": "text", "nullable": true},
+        {"name": "metaTitle", "type": "text", "nullable": true},
+        {"name": "metaDescription", "type": "text", "nullable": true},
+        {"name": "keywords", "type": "text", "nullable": true},
+        {"name": "seoScore", "type": "integer", "nullable": true}
+      ]
+    },
+    {
+      "domain": "A/B-testing",
+      "table": "ab_tests",
+      "apiEndpoint": "GET /api/v1/data/ab-tests",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "name", "type": "text"},
+        {"name": "page", "type": "text"},
+        {"name": "element", "type": "text"},
+        {"name": "variants", "type": "text"},
+        {"name": "trafficSplit", "type": "integer"},
+        {"name": "status", "type": "text"},
+        {"name": "winnerVariant", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Anmeldelser — Produktanmeldelser",
+      "table": "product_reviews",
+      "apiEndpoint": "GET /api/v1/data/reviews",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "name", "type": "text"},
+        {"name": "email", "type": "text"},
+        {"name": "rating", "type": "integer"},
+        {"name": "title", "type": "text"},
+        {"name": "content", "type": "text"},
+        {"name": "verified", "type": "boolean"},
+        {"name": "status", "type": "text"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Anmeldelser — Videoanmeldelser",
+      "table": "video_reviews",
+      "apiEndpoint": "GET /api/v1/data/reviews",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "firstName", "type": "text"},
+        {"name": "lastName", "type": "text"},
+        {"name": "videoUrl", "type": "text"},
+        {"name": "status", "type": "text"},
+        {"name": "duration", "type": "integer", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Forlatte handlekurver",
+      "table": "abandoned_carts",
+      "apiEndpoint": "GET /api/v1/data/abandoned-carts",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "visitorId", "type": "text"},
+        {"name": "email", "type": "text", "nullable": true},
+        {"name": "phone", "type": "text", "nullable": true},
+        {"name": "recoveryToken", "type": "text"},
+        {"name": "emailSent", "type": "boolean", "default": false},
+        {"name": "smsSent", "type": "boolean", "default": false},
+        {"name": "recovered", "type": "boolean", "default": false},
+        {"name": "convertedOrderId", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Nyhetsbrev",
+      "table": "newsletter_subscribers",
+      "apiEndpoint": "GET /api/v1/subscribers",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "email", "type": "text", "unique": true},
+        {"name": "firstName", "type": "text", "nullable": true},
+        {"name": "lastName", "type": "text", "nullable": true},
+        {"name": "status", "type": "text"},
+        {"name": "source", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Fraud",
+      "table": "fraud_profiles",
+      "apiEndpoint": "GET /api/v1/data/fraud-profiles",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "phone", "type": "text", "nullable": true},
+        {"name": "email", "type": "text", "nullable": true},
+        {"name": "ipAddress", "type": "text", "nullable": true},
+        {"name": "addressHash", "type": "text", "nullable": true},
+        {"name": "riskType", "type": "text"},
+        {"name": "severity", "type": "text"},
+        {"name": "isActive", "type": "boolean"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "AI-pipeline — Forslag",
+      "table": "ai_strategy_proposals",
+      "apiEndpoint": "GET /api/v1/marketing/ai-proposals",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "proposalType", "type": "text"},
+        {"name": "title", "type": "text"},
+        {"name": "rationale", "type": "text"},
+        {"name": "proposedAction", "type": "jsonb"},
+        {"name": "supportingEvidence", "type": "jsonb"},
+        {"name": "priority", "type": "text"},
+        {"name": "status", "type": "text"},
+        {"name": "feedback", "type": "text", "nullable": true},
+        {"name": "proposedBy", "type": "text"},
+        {"name": "reviewedBy", "type": "text", "nullable": true},
+        {"name": "reviewedAt", "type": "timestamp", "nullable": true},
+        {"name": "implementedExperimentId", "type": "varchar", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"},
+        {"name": "updatedAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Eksperimenter",
+      "table": "marketing_experiments",
+      "apiEndpoint": "GET /api/v1/marketing/experiments",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "name", "type": "text"},
+        {"name": "description", "type": "text", "nullable": true},
+        {"name": "status", "type": "text"},
+        {"name": "productSlug", "type": "text", "nullable": true},
+        {"name": "platforms", "type": "text[]"},
+        {"name": "landingPages", "type": "text[]"},
+        {"name": "adTypes", "type": "text[]"},
+        {"name": "weeklyBudget", "type": "integer", "nullable": true},
+        {"name": "totalBudget", "type": "integer", "nullable": true},
+        {"name": "utmCampaign", "type": "text"},
+        {"name": "startDate", "type": "timestamp", "nullable": true},
+        {"name": "endDate", "type": "timestamp", "nullable": true},
+        {"name": "plannedDurationWeeks", "type": "integer", "nullable": true},
+        {"name": "goalDescription", "type": "text", "nullable": true},
+        {"name": "goalMetric", "type": "text", "nullable": true},
+        {"name": "goalTarget", "type": "real", "nullable": true},
+        {"name": "createdBy", "type": "text"},
+        {"name": "aiProposalId", "type": "integer", "nullable": true},
+        {"name": "approvedBy", "type": "text", "nullable": true},
+        {"name": "approvedAt", "type": "timestamp", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"},
+        {"name": "updatedAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Eksperiment-resultater",
+      "table": "experiment_results",
+      "apiEndpoint": "included in GET /api/v1/marketing/experiments/:id",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "experimentId", "type": "integer", "fk": "marketing_experiments.id"},
+        {"name": "date", "type": "timestamp"},
+        {"name": "landingPage", "type": "text"},
+        {"name": "adType", "type": "text"},
+        {"name": "platform", "type": "text"},
+        {"name": "visits", "type": "integer", "default": 0},
+        {"name": "conversions", "type": "integer", "default": 0},
+        {"name": "spend", "type": "integer", "default": 0},
+        {"name": "revenue", "type": "integer", "default": 0},
+        {"name": "conversionRate", "type": "real", "nullable": true},
+        {"name": "cpa", "type": "real", "nullable": true},
+        {"name": "roas", "type": "real", "nullable": true}
+      ]
+    },
+    {
+      "domain": "Eksperiment-innsikter",
+      "table": "experiment_insights",
+      "apiEndpoint": "included in GET /api/v1/marketing/experiments/:id",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "experimentId", "type": "integer", "fk": "marketing_experiments.id"},
+        {"name": "insightType", "type": "text"},
+        {"name": "title", "type": "text"},
+        {"name": "description", "type": "text"},
+        {"name": "confidence", "type": "real"},
+        {"name": "dataPoints", "type": "jsonb", "nullable": true},
+        {"name": "actionRecommendation", "type": "text", "nullable": true},
+        {"name": "acknowledged", "type": "boolean", "default": false},
+        {"name": "appliedToExperiment", "type": "integer", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Kunnskapsbase",
+      "table": "marketing_knowledge_base",
+      "apiEndpoint": "GET /api/v1/marketing/knowledge-base",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "category", "type": "text"},
+        {"name": "title", "type": "text"},
+        {"name": "content", "type": "text"},
+        {"name": "source", "type": "text"},
+        {"name": "sourceUrl", "type": "text", "nullable": true},
+        {"name": "sourceDate", "type": "timestamp", "nullable": true},
+        {"name": "tags", "type": "text[]"},
+        {"name": "confidence", "type": "real"},
+        {"name": "validUntil", "type": "timestamp", "nullable": true},
+        {"name": "isActive", "type": "boolean", "default": true},
+        {"name": "supersededBy", "type": "integer", "nullable": true},
+        {"name": "relatedEntries", "type": "integer[]", "nullable": true},
+        {"name": "hypothesisStatus", "type": "text", "nullable": true},
+        {"name": "linkedExperimentId", "type": "integer", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"},
+        {"name": "updatedAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Produktøkonomi",
+      "table": "product_economics",
+      "apiEndpoint": "GET /api/v1/data/product-economics",
+      "computedFields": ["ltv6m", "ltv12m", "breakEvenCpa", "targetCpa", "introMargin"],
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "productName", "type": "text"},
+        {"name": "productSlug", "type": "text", "unique": true},
+        {"name": "introPrice", "type": "integer"},
+        {"name": "monthlyPrice", "type": "integer"},
+        {"name": "shippingCostIntro", "type": "integer", "default": 0},
+        {"name": "shippingCostRecurring", "type": "integer", "default": 0},
+        {"name": "cogsPerUnit", "type": "integer", "default": 0},
+        {"name": "platformFeePercent", "type": "real", "default": 0},
+        {"name": "expectedRetentionMonths", "type": "integer", "default": 1},
+        {"name": "notes", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Konverteringer",
+      "table": "conversions",
+      "apiEndpoint": "GET /api/v1/analytics/conversions",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "sessionId", "type": "varchar", "fk": "sessions.id"},
+        {"name": "visitorId", "type": "text"},
+        {"name": "orderId", "type": "text", "nullable": true},
+        {"name": "value", "type": "integer"},
+        {"name": "currency", "type": "text", "default": "NOK"},
+        {"name": "utmSource", "type": "text", "nullable": true},
+        {"name": "utmMedium", "type": "text", "nullable": true},
+        {"name": "utmCampaign", "type": "text", "nullable": true},
+        {"name": "landingPage", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Media",
+      "table": "media_assets",
+      "apiEndpoint": "GET /api/v1/media",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "filename", "type": "text"},
+        {"name": "mimeType", "type": "text"},
+        {"name": "size", "type": "integer"},
+        {"name": "url", "type": "text"},
+        {"name": "alt", "type": "text", "nullable": true},
+        {"name": "title", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Exit-intent chats",
+      "table": "exit_intent_chats",
+      "apiEndpoint": "included in analytics",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "visitorId", "type": "text"},
+        {"name": "messages", "type": "jsonb"},
+        {"name": "outcome", "type": "text"},
+        {"name": "converted", "type": "boolean"},
+        {"name": "dropoutCategory", "type": "text", "nullable": true},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "System — Sites",
+      "table": "sites",
+      "apiEndpoint": "GET /api/v1/sites",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "name", "type": "text"},
+        {"name": "slug", "type": "text", "unique": true},
+        {"name": "domain", "type": "text"},
+        {"name": "type", "type": "text"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "System — Webhooks",
+      "table": "webhooks",
+      "apiEndpoint": "GET /api/v1/webhooks",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "url", "type": "text"},
+        {"name": "events", "type": "text[]"},
+        {"name": "secret", "type": "text"},
+        {"name": "active", "type": "boolean"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "System — API-nøkler",
+      "table": "api_keys",
+      "apiEndpoint": "GET /api/v1/api-keys",
+      "columns": [
+        {"name": "id", "type": "varchar", "pk": true},
+        {"name": "name", "type": "text"},
+        {"name": "keyPrefix", "type": "text"},
+        {"name": "keyHash", "type": "text"},
+        {"name": "permissions", "type": "text[]"},
+        {"name": "expiresAt", "type": "timestamp", "nullable": true},
+        {"name": "lastUsedAt", "type": "timestamp", "nullable": true},
+        {"name": "active", "type": "boolean"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    },
+    {
+      "domain": "Markedsresearch-logg",
+      "table": "marketing_research_log",
+      "apiEndpoint": "GET /api/admin/marketing/research-log",
+      "columns": [
+        {"name": "id", "type": "serial", "pk": true},
+        {"name": "researchDate", "type": "timestamp"},
+        {"name": "topicsSearched", "type": "text[]"},
+        {"name": "findingsSummary", "type": "text"},
+        {"name": "newKnowledgeEntries", "type": "integer"},
+        {"name": "sourcesChecked", "type": "jsonb"},
+        {"name": "createdAt", "type": "timestamp"}
+      ]
+    }
+  ],
+  "relationships": [
+    {"from": "orders.customerId", "to": "customers.id", "type": "many-to-one"},
+    {"from": "articles.categoryId", "to": "categories.id", "type": "many-to-one"},
+    {"from": "conversions.sessionId", "to": "sessions.id", "type": "many-to-one"},
+    {"from": "experiment_results.experimentId", "to": "marketing_experiments.id", "type": "many-to-one"},
+    {"from": "experiment_insights.experimentId", "to": "marketing_experiments.id", "type": "many-to-one"},
+    {"from": "marketing_knowledge_base.linkedExperimentId", "to": "marketing_experiments.id", "type": "many-to-one"},
+    {"from": "ai_strategy_proposals.implementedExperimentId", "to": "marketing_experiments.id", "type": "one-to-one"}
+  ]
+}

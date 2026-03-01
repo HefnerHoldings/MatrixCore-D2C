@@ -10,7 +10,21 @@ export type WebhookEvent =
   | 'article.published'
   | 'article.deleted'
   | 'subscriber.created'
-  | 'subscriber.unsubscribed';
+  | 'subscriber.unsubscribed'
+  | 'conversion.tracked'
+  | 'session.completed'
+  | 'ml.prediction_updated'
+  | 'experiment.result_added'
+  | 'experiment.completed'
+  | 'ai.proposal_created'
+  | 'ai.knowledge_updated'
+  | 'fraud.alert'
+  | 'cart.abandoned'
+  | 'review.submitted'
+  | 'marketing.performance_updated'
+  | 'content_plan.generated'
+  | 'seo.analysis_completed'
+  | 'audience.sync_completed';
 
 export const WEBHOOK_EVENTS: { value: WebhookEvent; label: string }[] = [
   { value: 'order.created', label: 'Ny ordre opprettet' },
@@ -22,6 +36,20 @@ export const WEBHOOK_EVENTS: { value: WebhookEvent; label: string }[] = [
   { value: 'article.deleted', label: 'Artikkel slettet' },
   { value: 'subscriber.created', label: 'Ny abonnent' },
   { value: 'subscriber.unsubscribed', label: 'Abonnent avmeldt' },
+  { value: 'conversion.tracked', label: 'Konvertering registrert' },
+  { value: 'session.completed', label: 'Session fullført' },
+  { value: 'ml.prediction_updated', label: 'ML-prediksjon oppdatert' },
+  { value: 'experiment.result_added', label: 'Eksperiment-resultat lagt til' },
+  { value: 'experiment.completed', label: 'Eksperiment fullført' },
+  { value: 'ai.proposal_created', label: 'Nytt AI-forslag' },
+  { value: 'ai.knowledge_updated', label: 'Kunnskapsbase oppdatert' },
+  { value: 'fraud.alert', label: 'Fraud-varsel' },
+  { value: 'cart.abandoned', label: 'Handlekurv forlatt' },
+  { value: 'review.submitted', label: 'Ny anmeldelse' },
+  { value: 'marketing.performance_updated', label: 'Daglig KPI-oppsummering' },
+  { value: 'content_plan.generated', label: 'Innholdsplan generert' },
+  { value: 'seo.analysis_completed', label: 'SEO-analyse fullført' },
+  { value: 'audience.sync_completed', label: 'Retargeting-sync ferdig' },
 ];
 
 function signPayload(payload: string, secret: string): string {

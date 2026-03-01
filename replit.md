@@ -128,6 +128,19 @@ Preferred communication style: Simple, everyday language.
   - **DB Tables**: `dropout_profiles`, `hypothesis_performance`, `visitor_clusters`, `ml_model_versions`, `exit_intent_chats`.
   - **ML Packages**: `ml-kmeans`, `@tensorflow/tfjs`.
   - **Frontend Hook**: `useVisitorScore` in `client/src/hooks/useVisitorScore.ts` scores visitors after 30s on page.
+  - **VisitorScoreContext**: `client/src/contexts/VisitorScoreContext.tsx` wraps the app with React Context for global access to visitor scoring.
+- **MarkedsføringsSenter**: Permanent marketing laboratory with 8 dashboard sections (Oversikt, Landingssider, Eksperimenter, Annonsetest, Artikler, Budsjett & Skalering, AI-strateg, Kunnskapsbase). New admin tab "MarkedsføringsSenter" (`client/src/components/admin/MarketingCenterTab.tsx`). All sections read-only — actions controlled from MatrixCORE.
+  - **Eksperiment-system**: Full lifecycle (planned→active→completed→archived). Schema: `marketing_experiments`, `experiment_results`, `experiment_insights`. CRUD: `server/routes/experiments.ts`. UTM auto-generation, AI-generated insights on completion.
+  - **AI-strateg**: Claude-powered marketing strategist with 4 roles (Analytiker, Strateg, Forsker, Teoribygger). Weekly analysis (Sunday) and market research (Monday) via scheduler. Chat interface for strategy discussions. Routes: `server/routes/marketing-ai.ts`, logic: `server/marketing-strategist.ts`.
+  - **Kunnskapsbase**: Permanent knowledge base (`marketing_knowledge_base` table) with categories, confidence scores, hypothesis status, supersession chains, related entries. Searchable, editable, exportable.
+  - **Produktøkonomi**: `product_economics` table with computed LTV/CPA. Seed: Royal Tan intro 179, mnd 299, frakt 49/0, COGS 45, retention 5. Routes: `server/routes/analytics.ts`.
+  - **Marketing Center Backend**: `server/routes/marketing-center.ts` — 10 endpoints for overview, landing pages, ad creatives, cross-matrix, articles, time periods, CPA scaling, target suggestions, budget recommendation, hypotheses.
+- **4 Marketing Landing Pages**: `/lp/solklar` (sommerklar), `/lp/naturlig-glod` (sammenligning), `/lp/tilbud` (prisankring), `/lp/vitenskap` (ingredienser). All with Royal Tan design system, UTM capture, OrderSection.
+- **MatrixCORE Integration (hub-and-spoke)**: betakaroten.plus is ONE SOURCE OF TRUTH, pushes all data to MatrixCORE. Matrix decides and sends instructions back. 23 webhook events (9 existing + 14 new). 30+ new API v1 endpoints for marketing, data, control. Spec: `docs/MATRIXCORE-MARKETING-CENTER-SPEC.md`. Package: `docs/matrixcore-package/`.
+  - **Data endpoints**: 10 data endpoints (customers, sessions, ml-predictions, ads, reviews, abandoned-carts, ab-tests, content-plans, fraud-profiles, product-economics)
+  - **Control endpoints**: 11 control endpoints (content-plan, ai-article, audience-sync, ab-test, pipeline-settings, seo-analyze, keyword-check, product-economics, pricing, matrix-instructions)
+  - **Pages endpoints**: Matrix can update static pages (vilkår, integritetspolicy, angrerett-retur, etc.)
+  - **MatrixCORE Package**: `docs/matrixcore-package/` — complete downloadable package with spec, build instructions, 6 code examples, OpenAPI v2, webhook events, data catalog, seed data, changelog.
 
 ## External Dependencies
 

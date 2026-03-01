@@ -70,6 +70,7 @@ import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
 import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
 import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
 import AdsManagerTab from "@/components/admin/AdsManagerTab";
+import { MarketingCenterTab } from "@/components/admin/MarketingCenterTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -104,7 +105,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager" | "marketing-center";
 
 export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialReviewArticleId ? "content-review" : "dashboard");
@@ -242,6 +243,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
         { id: "tracking", label: "UTM & Sporing", icon: Target },
         { id: "marketing", label: "Markedsføring", icon: Megaphone },
         { id: "ads-manager", label: "Annonser", icon: Target },
+        { id: "marketing-center", label: "MK-senter", icon: FlaskConical },
       ]
     },
     {
@@ -690,6 +692,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "ai-memory" && <AiMemoryTab />}
           {activeTab === "content-analytics" && <ContentAnalyticsTab />}
           {activeTab === "ads-manager" && <AdsManagerTab />}
+          {activeTab === "marketing-center" && <MarketingCenterTab />}
           {activeTab === "content-review" && reviewArticleId && (
             <ContentReviewPage
               articleId={reviewArticleId}

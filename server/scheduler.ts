@@ -1383,6 +1383,38 @@ async function processWeeklyAdOptimization(): Promise<void> {
   }
 }
 
+async function processMarketingAiScheduledJobs(): Promise<void> {
+  try {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const hour = now.getHours();
+
+    if (dayOfWeek === 0 && hour >= 5 && hour <= 7) {
+      console.log("[Scheduler] Running weekly AI strategy review (Sunday)");
+      try {
+        const { runWeeklyStrategyReview } = await import("./marketing-strategist");
+        const result = await runWeeklyStrategyReview();
+        console.log(`[Scheduler] AI strategy review: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
+      } catch (err) {
+        console.error("[Scheduler] AI strategy review failed:", err);
+      }
+    }
+
+    if (dayOfWeek === 1 && hour >= 7 && hour <= 9) {
+      console.log("[Scheduler] Running weekly market research (Monday)");
+      try {
+        const { runMarketResearch } = await import("./marketing-strategist");
+        const result = await runMarketResearch();
+        console.log(`[Scheduler] Market research: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
+      } catch (err) {
+        console.error("[Scheduler] Market research failed:", err);
+      }
+    }
+  } catch (error) {
+    console.error("[Scheduler] Marketing AI scheduled jobs error:", error);
+  }
+}
+
 export async function runScheduler(): Promise<void> {
   try {
     await runQuickTasks();
@@ -1392,6 +1424,7 @@ export async function runScheduler(): Promise<void> {
     await processPerformanceMemory();
     await processContentRefresh();
     await processWeeklyAdOptimization();
+    await processMarketingAiScheduledJobs();
 
     const dueSchedules = await storage.getDueSchedules();
     

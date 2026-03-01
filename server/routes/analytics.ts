@@ -3,10 +3,11 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
-import { pageViews, sessions, conversions, orders, funnelEvents } from "@shared/schema";
+import { pageViews, sessions, conversions, orders, funnelEvents, productEconomics } from "@shared/schema";
 import { eq, gte, and, sql, desc, count, lte, inArray } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML } from "../export";
 import { dashboardSettings } from "@shared/schema";
+import { z } from "zod";
 
 export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
@@ -1219,4 +1220,124 @@ export function registerAnalyticsRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke hente kundereise" });
     }
   });
+
+  const productEconomicsSchema = z.object({
+    productName: z.string().min(1).max(200),
+    productSlug: z.string().min(1).max(200),
+    introPrice: z.number().int().min(0),
+    monthlyPrice: z.number().int().min(0),
+    shippingCostIntro: z.number().int().min(0).default(0),
+    shippingCostRecurring: z.number().int().min(0).default(0),
+    cogsPerUnit: z.number().int().min(0).default(0),
+    platformFeePercent: z.number().min(0).max(100).default(0),
+    expectedRetentionMonths: z.number().int().min(1).default(1),
+    notes: z.string().max(2000).optional().nullable(),
+  });
+
+  function computeEconomics(row: typeof productEconomics.$inferSelect) {
+    const introRevenue = row.introPrice + row.shippingCostIntro;
+    const monthlyRevenue = row.monthlyPrice + row.shippingCostRecurring;
+    const platformFee = row.platformFeePercent / 100;
+
+    const introMargin = introRevenue * (1 - platformFee) - row.cogsPerUnit;
+
+    const calcLtv = (months: number) => {
+      const recurringMonths = Math.max(0, Math.min(months, row.expectedRetentionMonths) - 1);
+      const totalRevenue = introRevenue + (monthlyRevenue * recurringMonths);
+      const totalCogs = row.cogsPerUnit * (1 + recurringMonths);
+      const totalPlatformFees = totalRevenue * platformFee;
+      return Math.round(totalRevenue - totalCogs - totalPlatformFees);
+    };
+
+    const ltv6m = calcLtv(6);
+    const ltv12m = calcLtv(12);
+
+    const fullLtvMonths = row.expectedRetentionMonths;
+    const fullLtv = calcLtv(fullLtvMonths);
+    const breakEvenCpa = Math.max(0, fullLtv);
+    const targetCpa = Math.round(breakEvenCpa * 0.8);
+
+    return {
+      ...row,
+      ltv6m,
+      ltv12m,
+      breakEvenCpa,
+      targetCpa,
+      introMargin: Math.round(introMargin),
+    };
+  }
+
+  app.get("/api/admin/product-economics", requireAdmin, async (_req, res) => {
+    try {
+      const rows = await db.select().from(productEconomics).orderBy(productEconomics.productName);
+      res.json(rows.map(computeEconomics));
+    } catch (error) {
+      console.error("Product economics list error:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktregnskap" });
+    }
+  });
+
+  app.post("/api/admin/product-economics", requireAdmin, async (req, res) => {
+    try {
+      const parsed = productEconomicsSchema.parse(req.body);
+      const [row] = await db.insert(productEconomics).values(parsed).returning();
+      res.status(201).json(computeEconomics(row));
+    } catch (error: any) {
+      if (error?.name === "ZodError") {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      if (error?.code === "23505") {
+        return res.status(409).json({ error: "Produkt med denne slug finnes allerede" });
+      }
+      console.error("Product economics create error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette produktregnskap" });
+    }
+  });
+
+  app.put("/api/admin/product-economics/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const parsed = productEconomicsSchema.partial().parse(req.body);
+      const [existing] = await db.select().from(productEconomics).where(eq(productEconomics.id, id));
+      if (!existing) {
+        return res.status(404).json({ error: "Produktregnskap ikke funnet" });
+      }
+      const [updated] = await db.update(productEconomics).set(parsed).where(eq(productEconomics.id, id)).returning();
+      res.json(computeEconomics(updated));
+    } catch (error: any) {
+      if (error?.name === "ZodError") {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      if (error?.code === "23505") {
+        return res.status(409).json({ error: "Produkt med denne slug finnes allerede" });
+      }
+      console.error("Product economics update error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere produktregnskap" });
+    }
+  });
+
+  seedProductEconomics();
+}
+
+async function seedProductEconomics() {
+  try {
+    const [existing] = await db.select().from(productEconomics).where(eq(productEconomics.productSlug, "royal-tan"));
+    if (!existing) {
+      await db.insert(productEconomics).values({
+        productName: "Royal Tan",
+        productSlug: "royal-tan",
+        introPrice: 179,
+        monthlyPrice: 299,
+        shippingCostIntro: 49,
+        shippingCostRecurring: 0,
+        cogsPerUnit: 45,
+        platformFeePercent: 3.5,
+        expectedRetentionMonths: 5,
+        notes: "Standard Royal Tan abonnement. Intro-tilbud 179kr + 49kr frakt, deretter 299kr/mnd fri frakt.",
+      });
+      console.log("[Seed] Royal Tan product economics seeded");
+    }
+  } catch (error) {
+    console.error("[Seed] Product economics seed error:", error);
+  }
 }

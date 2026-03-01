@@ -686,9 +686,102 @@ async function loggedRequest(method, endpoint, body) {
 
 ---
 
+## Nye endepunkter (MarkedsføringsSenter + Data + Drift)
+
+Se komplett spesifikasjon: [`/docs/MATRIXCORE-MARKETING-CENTER-SPEC.md`](../MATRIXCORE-MARKETING-CENTER-SPEC.md)
+
+### Marketing Performance & Eksperimenter
+
+```http
+GET /marketing/performance?days=30
+GET /marketing/experiments?status=active
+GET /marketing/experiments/:id
+PUT /marketing/experiments/:id
+POST /marketing/experiments/:id/activate
+POST /marketing/experiments/:id/complete
+```
+
+### Kunnskapsbase & AI-forslag
+
+```http
+GET /marketing/knowledge-base?category=best_practice
+POST /marketing/knowledge-base
+PUT /marketing/knowledge-base/:id
+GET /marketing/ai-proposals?status=proposed
+PUT /marketing/ai-proposals/:id/review
+POST /marketing/ai-proposals/:id/implement
+POST /marketing/ad-spend
+```
+
+### Data-endepunkter (rådata)
+
+```http
+GET /data/customers?limit=100
+GET /data/sessions?startDate=2026-01-01
+GET /data/ml-predictions?limit=50
+GET /data/ads?days=30
+GET /data/reviews?limit=100
+GET /data/abandoned-carts?limit=100
+GET /data/ab-tests
+GET /data/content-plans
+GET /data/fraud-profiles?active=true
+GET /data/product-economics
+```
+
+### Drift-endepunkter (Matrix styrer betakaroten)
+
+```http
+POST /control/content-plan/generate
+PUT /control/content-plan/:id/approve
+POST /control/ai/generate-article
+POST /control/audience-sync/:segmentId
+POST /control/ab-test
+PUT /control/ab-test/:id
+PUT /control/pipeline-settings
+POST /control/seo/analyze/:articleId
+POST /control/keyword-check
+PUT /control/product-economics/:slug
+PUT /control/pricing
+POST /matrix/instructions
+```
+
+### Sider (Matrix kontrollerer statiske sider)
+
+```http
+GET /pages
+GET /pages/:path
+PUT /pages/:path
+```
+
+---
+
+## Nye webhooks
+
+I tillegg til de 9 eksisterende webhook-hendelsene:
+
+| Hendelse | Beskrivelse |
+|---|---|
+| `conversion.tracked` | Konvertering registrert |
+| `session.completed` | Session fullført |
+| `ml.prediction_updated` | ML-prediksjon oppdatert |
+| `experiment.result_added` | Eksperiment-resultat lagt til |
+| `experiment.completed` | Eksperiment fullført |
+| `ai.proposal_created` | Nytt AI-forslag |
+| `ai.knowledge_updated` | Kunnskapsbase oppdatert |
+| `fraud.alert` | Fraud-varsel |
+| `cart.abandoned` | Handlekurv forlatt |
+| `review.submitted` | Ny anmeldelse |
+| `marketing.performance_updated` | Daglig KPI-oppsummering |
+| `content_plan.generated` | Innholdsplan generert |
+| `seo.analysis_completed` | SEO-analyse fullført |
+| `audience.sync_completed` | Retargeting-sync ferdig |
+
+---
+
 ## Support
 
 Ved spørsmål om integrasjonen:
+- Komplett spesifikasjon: `/docs/MATRIXCORE-MARKETING-CENTER-SPEC.md`
 - Sjekk API-dokumentasjonen: `/docs/api/README.md`
 - Se eksempelkode: `/docs/api/examples/`
 - OpenAPI spec: `/docs/api/openapi.yaml`
