@@ -1,0 +1,130 @@
+Her er det jeg kan levere uten å ha repoet ditt lastet opp: et **patch‑kit** (nye filer + integrasjonssnutter) som du kan lime inn i prosjektet ditt.
+
+📦 **Last ned patch‑pakken:** [cross-platform-predictive-system-patch.zip](sandbox:/mnt/data/cross-platform-predictive-system-patch.zip)
+
+Det er ikke en PR (jeg har ingen repo-filer å flette mot), men alt er skrevet for å være mest mulig “drop‑in”.
+
+---
+
+## Hva du får i patch‑pakken
+
+### Server
+
+* **Google Ads**
+
+  * Enhanced conversions (server) via **ConversionAdjustment ENHANCEMENT** (order_id + hashed identifiers)
+  * Customer Match via **OfflineUserDataJob** (create list + upload users)
+  * Fil: `server/google-ads.enhanced.ts`
+* **Meta Ads**
+
+  * Create custom audience + upload users (`/{ad_account}/customaudiences`, `/{audience}/users`)
+  * Fil: `server/meta-ads.audiences.ts`
+* **Identity-normalisering**
+
+  * SHA256 + email/telefon-normalisering (Gmail-regler for Google EC)
+  * Fil: `server/identity.ts`
+* **Dropout-profil + hypotese + closed-loop**
+
+  * Analyzer + batch + close loop + enkel hypotese-motor
+  * Fil: `server/dropout-analyzer.ts`
+* **ML: clustering + konverteringsprediksjon**
+
+  * `ml-kmeans` + `@tensorflow/tfjs-node`, caching i minnet, feature importance (grov, men fungerer)
+  * Fil: `server/prediction-engine.ts`
+* **API-routes**
+
+  * Visitor scoring: `/api/visitor/score`
+  * Admin: modellstatus/feature-importance/retrain
+  * Hypotese performance endpoints (minimum)
+  * Exit-intent chat backend (`/api/chat/exit-intent`)
+  * Filer: `server/routes/prediction.ts`, `server/routes/hypothesis.ts`, `server/routes/chat.ts`
+* **Conversion hook**
+
+  * Ett sted å samle “Purchase → send til begge + close loop”
+  * Fil: `server/conversion-hooks.ts`
+* **Audience sync kjerne**
+
+  * Sync segment → Google + Meta (du må mappe hvor dere henter users/identifiers)
+  * Fil: `server/audience-sync.ts`
+* **Scheduler-snutter**
+
+  * Natt-pipeline + ukentlig retrain (du må koble inn i din scheduler)
+  * Fil: `server/scheduler.jobs.ts`
+
+### DB
+
+* SQL-migrasjon med:
+
+  * `dropout_profiles`
+  * `visitor_clusters`
+  * `ml_model_versions`
+  * `hypothesis_performance`
+  * `exit_intent_chats`
+* Fil: `sql/001_add_dropout_ml_hypothesis_tables.sql`
+* Drizzle-additions (hvis dere bruker Drizzle schema):
+
+  * Fil: `shared/schema.additions.ts`
+
+### Frontend (minimum)
+
+* Hook for scoring: `client/src/hooks/useVisitorScore.ts`
+* Exit-intent chat UI: `client/src/components/ExitIntentChat.tsx` (slide-in, “royal tan-ish”)
+* Retarget landing: `client/src/pages/retarget.tsx` (6 varianter via query `?m=...`)
+
+---
+
+## Hva du må gjøre selv (fordi jeg ikke har repoet ditt)
+
+Dette står også i `README_INTEGRATION.md` i zip’en.
+
+1. **Installer deps**
+
+```bash
+npm i ml-kmeans @tensorflow/tfjs-node
+npm i @anthropic-ai/sdk
+```
+
+2. **Kjør DB-migrasjonen**
+
+* Kjør `sql/001_add_dropout_ml_hypothesis_tables.sql`
+
+3. **Flett schema**
+
+* Hvis dere har `shared/schema.ts`: copy/paste tabell-definisjonene fra `shared/schema.additions.ts`
+
+4. **Monter routene**
+   I server init:
+
+```ts
+app.use(predictionRouter);
+app.use(hypothesisRouter);
+app.use(chatRouter);
+```
+
+5. **Warm cache ved oppstart**
+   I server startup:
+
+```ts
+await warmPredictionEngine();
+```
+
+6. **Koble inn conversion-hook**
+   I dine eksisterende purchase-flows (Woo status update / tracking purchase):
+
+* kall `handleCompletedOrder(order)` fra `server/conversion-hooks.ts`
+
+7. **Audience sync**
+
+* Bruk `server/audience-sync.ts` som kjerne, men du må definere hvordan dere henter “members” (hvor hashed epost/telefon ligger for dropouts).
+
+---
+
+## Realiteten (som du bør ta på alvor)
+
+* **Customer Match er asynkront**. Du får jobResourceName, ikke “ferdig publikum” der og da. Derfor må du logge jobber og sjekke senere.
+* **Dropouts uten epost/telefon kan ikke matches**. Du må ha en lead-capture (abandoned cart / form) for å ha noe å hashe og laste opp.
+* **Feature-settet** i ML må kobles til dine faktiske tabeller. I patch’en er `fetchVisitorsWithFeatures()` en TODO med skeleton, fordi jeg ikke vet dine eksakte kolonnenavn.
+
+---
+
+Hvis du vil at jeg skal gjøre dette til en **ekte repo-flette** (så det faktisk compiles uten TODOer): last opp repoet (eller minst filene som er nevnt: `server/google-ads.ts`, `server/meta-ads.ts`, `shared/schema.ts`, `server/routes/intelligence.ts`, `server/scheduler.ts`, `server/routes/tracking.ts`, `server/delayed-conversion.ts`, samt DB-tabellene for sessions/page_views/touchpoints/orders). Da kan jeg skrive en konkret, konfliktfri patch direkte mot din faktiske kodebase.
