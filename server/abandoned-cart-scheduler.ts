@@ -2,11 +2,7 @@ import { storage } from './storage';
 import { sendAbandonedCartEmail } from './email';
 import { sendAbandonedCartSMS } from './sms';
 
-const BASE_URL = process.env.REPLIT_DEV_DOMAIN 
-  ? `https://${process.env.REPLIT_DEV_DOMAIN}` 
-  : process.env.REPL_SLUG 
-    ? `https://${process.env.REPL_SLUG}.${process.env.REPL_OWNER}.repl.co`
-    : 'https://betakaroten.plus';
+const BASE_URL = process.env.SITE_URL || 'https://betakaroten.plus';
 
 export async function processAbandonedCarts(): Promise<{ emailsSent: number; smsSent: number }> {
   let emailsSent = 0;
