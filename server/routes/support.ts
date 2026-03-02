@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { faqs, topicToCategoryMap, calculateFaqMatchScore, type FaqItem } from "../../shared/faq-data";
 
 const LOCAL_MATCH_THRESHOLD = 0.35;
@@ -29,27 +29,30 @@ async function aiMatchFaq(question: string, topic: string): Promise<{
   faqIndex: number | null;
   aiSuggestion: string | null;
 }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     return { matched: false, faqIndex: null, aiSuggestion: "Vi fant ikke et eksakt svar i FAQ-en vår. Kontakt oss gjerne direkte, så hjelper vi deg." };
   }
 
-  const anthropic = new Anthropic({ apiKey });
+  const openai = new OpenAI({ apiKey });
 
   const faqList = faqs
     .map((faq, i) => `[${i}] Spørsmål: "${faq.question}" — Svar: "${faq.answer}" (kategori: ${faq.category})`)
     .join("\n");
 
   try {
-    const response = await anthropic.messages.create({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 300,
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_completion_tokens: 300,
+      response_format: { type: "json_object" },
       messages: [
         {
+          role: "system",
+          content: "Du er en kundeservice-assistent for Vita Pura (Royal Tan betakaroten-tilskudd). Svar alltid på norsk. Svar KUN med JSON."
+        },
+        {
           role: "user",
-          content: `Du er en kundeservice-assistent for Vita Pura (Royal Tan betakaroten-tilskudd).
-
-En kunde spør: "${question}"
+          content: `En kunde spør: "${question}"
 Kundens valgte tema: ${topic}
 
 Her er FAQ-svarene våre:
@@ -59,14 +62,12 @@ Oppgave: Finn det mest relevante FAQ-svaret for kundens spørsmål.
 
 Svar i JSON-format:
 - Hvis et FAQ-svar er relevant: {"matched": true, "faqIndex": <nummer>, "aiSuggestion": "<kort, vennlig melding på norsk som forklarer at dette svaret kan hjelpe>"}
-- Hvis ingen FAQ-svar passer: {"matched": false, "faqIndex": null, "aiSuggestion": "<kort, vennlig melding på norsk om at vi ikke fant svar i FAQ>"}
-
-Svar KUN med JSON, ingen annen tekst.`
+- Hvis ingen FAQ-svar passer: {"matched": false, "faqIndex": null, "aiSuggestion": "<kort, vennlig melding på norsk om at vi ikke fant svar i FAQ>"}`
         }
       ]
     });
 
-    const text = response.content[0].type === "text" ? response.content[0].text : "";
+    const text = response.choices[0]?.message?.content || "";
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       const parsed = JSON.parse(jsonMatch[0]);
@@ -77,7 +78,7 @@ Svar KUN med JSON, ingen annen tekst.`
       };
     }
   } catch (err: any) {
-    console.error("[FAQ-AI] Error:", err.message);
+    console.error("[FAQ-AI] OpenAI Error:", err.message);
   }
 
   return { matched: false, faqIndex: null, aiSuggestion: null };
