@@ -18,7 +18,8 @@ export function formatDateTime(date: string | null): string {
   });
 }
 
-export function formatCurrency(value: number): string {
+export function formatCurrency(value: number | undefined | null): string {
+  if (value == null || isNaN(value)) return "0 kr";
   return value.toLocaleString("nb-NO") + " kr";
 }
 

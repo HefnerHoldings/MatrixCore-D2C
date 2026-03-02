@@ -1345,7 +1345,7 @@ function platformIcon(platform: string): string {
 }
 
 function AnnonsetestSection({ days }: { days: number }) {
-  const [selectedExperiment, setSelectedExperiment] = useState<string>("");
+  const [selectedExperiment, setSelectedExperiment] = useState<string>("all");
   const [matrixView, setMatrixView] = useState<"matrix" | "creatives" | "targeting">("matrix");
 
   const { data: experiments } = useQuery<ExperimentListItem[]>({
@@ -1360,7 +1360,7 @@ function AnnonsetestSection({ days }: { days: number }) {
     queryKey: ["mc-cross-matrix", days, selectedExperiment],
     queryFn: () => {
       const params = new URLSearchParams({ days: String(days) });
-      if (selectedExperiment) params.set("experimentId", selectedExperiment);
+      if (selectedExperiment && selectedExperiment !== "all") params.set("experimentId", selectedExperiment);
       return apiRequest<CrossMatrixData>(`/api/admin/marketing-center/cross-matrix?${params}`);
     },
     refetchInterval: 60000,
@@ -1370,7 +1370,7 @@ function AnnonsetestSection({ days }: { days: number }) {
     queryKey: ["mc-ad-creatives", days, selectedExperiment],
     queryFn: () => {
       const params = new URLSearchParams({ days: String(days) });
-      if (selectedExperiment) params.set("experimentId", selectedExperiment);
+      if (selectedExperiment && selectedExperiment !== "all") params.set("experimentId", selectedExperiment);
       return apiRequest<AdCreativeData>(`/api/admin/marketing-center/ad-creatives?${params}`);
     },
     refetchInterval: 60000,
@@ -1445,7 +1445,7 @@ function AnnonsetestSection({ days }: { days: number }) {
               <SelectValue placeholder="Alle eksperimenter" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Alle eksperimenter</SelectItem>
+              <SelectItem value="all">Alle eksperimenter</SelectItem>
               {experiments?.map((e) => (
                 <SelectItem key={e.id} value={e.id}>
                   {e.name}
@@ -1462,7 +1462,7 @@ function AnnonsetestSection({ days }: { days: number }) {
             <div className="flex items-center justify-center py-16">
               <Loader2 className="w-6 h-6 animate-spin text-stone-400" />
             </div>
-          ) : !selectedExperiment ? (
+          ) : selectedExperiment === "all" ? (
             <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded" data-testid="info-select-experiment">
               <Target size={24} className="text-stone-400 mx-auto mb-3" />
               <p className="text-sm font-medium text-stone-700">Velg et eksperiment for å se kryssmatrise</p>
@@ -1602,14 +1602,14 @@ function AnnonsetestSection({ days }: { days: number }) {
               <table className="w-full text-[12px]" data-testid="table-creatives">
                 <thead>
                   <tr className="border-b border-stone-200 text-stone-500">
-                    <th className="text-left py-3 px-3 font-medium">{selectedExperiment ? "Annonsetype" : "Kampanje"}</th>
+                    <th className="text-left py-3 px-3 font-medium">{selectedExperiment !== "all" ? "Annonsetype" : "Kampanje"}</th>
                     <th className="text-left py-3 px-3 font-medium">Plattform</th>
                     <th className="text-right py-3 px-3 font-medium">Kostnad</th>
                     <th className="text-right py-3 px-3 font-medium">Klikk</th>
                     <th className="text-right py-3 px-3 font-medium">Konv.</th>
                     <th className="text-right py-3 px-3 font-medium">CPA</th>
                     <th className="text-right py-3 px-3 font-medium">CTR</th>
-                    {selectedExperiment && <th className="text-right py-3 px-3 font-medium">ROAS</th>}
+                    {selectedExperiment !== "all" && <th className="text-right py-3 px-3 font-medium">ROAS</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1646,7 +1646,7 @@ function AnnonsetestSection({ days }: { days: number }) {
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-600">{c.ctr != null ? `${c.ctr}%` : c.conversionRate != null ? `${c.conversionRate}%` : "—"}</td>
-                      {selectedExperiment && (
+                      {selectedExperiment !== "all" && (
                         <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{c.roas != null ? `${c.roas}x` : "—"}</td>
                       )}
                     </tr>
