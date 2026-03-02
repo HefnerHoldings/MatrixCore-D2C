@@ -166,6 +166,12 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         console.log(`[startup] Prediction engine warm-up skipped: ${err.message}`);
       }
+      try {
+        const { runOreMigration } = await import("./ore-to-kroner-migration");
+        await runOreMigration();
+      } catch (err: any) {
+        console.log(`[startup] Øre-migration skipped: ${err.message}`);
+      }
     },
   );
 })();
