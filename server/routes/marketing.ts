@@ -506,7 +506,7 @@ export function registerMarketingRoutes(app: Express) {
 
   app.post("/api/marketing/sync-now", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const { processAdSync } = await import("../scheduler");
+      const { processAdSync } = await import("../scheduler/index");
       const result = await processAdSync(true);
       res.json({ success: true, ...result });
     } catch (error: any) {

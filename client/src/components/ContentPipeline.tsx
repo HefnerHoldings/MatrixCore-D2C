@@ -12,7 +12,6 @@ import {
   Clock,
   Eye,
   Calendar,
-  Settings,
   RefreshCw,
   Trash2,
   Send,
@@ -133,7 +132,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 const PIPELINE_STEPS = ["suggested", "approved", "structured", "written", "published"];
 
-type PipelineView = "inbox" | "keywords" | "calendar" | "settings";
+type PipelineView = "inbox" | "keywords" | "calendar";
 
 export function ContentPipeline() {
   const queryClient = useQueryClient();
@@ -334,7 +333,6 @@ export function ContentPipeline() {
             { key: "inbox" as const, label: "Pipeline", icon: Zap },
             { key: "keywords" as const, label: "Søkeord", icon: Search },
             { key: "calendar" as const, label: "Kalender", icon: Calendar },
-            { key: "settings" as const, label: "Innstillinger", icon: Settings },
           ]).map(tab => (
             <button
               key={tab.key}
@@ -416,10 +414,6 @@ export function ContentPipeline() {
           calendarMonth={calendarMonth}
           setCalendarMonth={setCalendarMonth}
         />
-      )}
-
-      {activeView === "settings" && (
-        <SettingsView settings={settings} />
       )}
 
       {detailProposal && (
@@ -1151,97 +1145,6 @@ function CalendarView({
   );
 }
 
-function SettingsView({ settings }: { settings?: PipelineSettings }) {
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState({
-    articlesPerWeek: 3,
-    focusKeywords: "",
-    focusTopics: "",
-    defaultTone: "informativ",
-    defaultAudience: "Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet",
-    defaultLength: "medium",
-    autoGenerateProposals: true,
-  });
-
-  useEffect(() => {
-    if (settings) {
-      setForm({
-        articlesPerWeek: settings.articlesPerWeek || 3,
-        focusKeywords: settings.focusKeywords || "",
-        focusTopics: settings.focusTopics || "",
-        defaultTone: settings.defaultTone || "informativ",
-        defaultAudience: settings.defaultAudience || "Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet",
-        defaultLength: settings.defaultLength || "medium",
-        autoGenerateProposals: settings.autoGenerateProposals ?? true,
-      });
-    }
-  }, [settings]);
-
-  const saveMutation = useMutation({
-    mutationFn: (data: typeof form) =>
-      apiRequest("/api/admin/pipeline/settings", {
-        method: "PUT",
-        body: JSON.stringify(data),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pipeline-settings"] });
-    },
-  });
-
-  return (
-    <div className="border-t border-stone-200 pt-5 max-w-2xl">
-      <h3 className="text-lg font-bold text-stone-900 mb-6">Pipeline-innstillinger</h3>
-      <div className="space-y-5">
-        <div>
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Artikler per uke</label>
-          <Input type="number" min={1} max={14} value={form.articlesPerWeek} onChange={e => setForm({ ...form, articlesPerWeek: parseInt(e.target.value) || 3 })} className="border-stone-200 rounded-none" data-testid="input-articles-per-week" />
-        </div>
-        <div className="border-t border-stone-100 pt-5">
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Fokussøkeord (kommaseparert)</label>
-          <Textarea value={form.focusKeywords} onChange={e => setForm({ ...form, focusKeywords: e.target.value })} placeholder="betakaroten, solbrun, hudpleie, vitamin A" rows={2} className="border-stone-200 rounded-none" data-testid="input-focus-keywords" />
-        </div>
-        <div>
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Fokustemaer (kommaseparert)</label>
-          <Textarea value={form.focusTopics} onChange={e => setForm({ ...form, focusTopics: e.target.value })} placeholder="solbrunhet, hudpleie, ernæring" rows={2} className="border-stone-200 rounded-none" data-testid="input-focus-topics" />
-        </div>
-        <div className="border-t border-stone-100 pt-5">
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Standard tone</label>
-          <Select value={form.defaultTone} onValueChange={v => setForm({ ...form, defaultTone: v })}>
-            <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-default-tone"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="informativ">Informativ</SelectItem>
-              <SelectItem value="profesjonell">Profesjonell</SelectItem>
-              <SelectItem value="uformell">Uformell</SelectItem>
-              <SelectItem value="vitenskapelig">Vitenskapelig</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Målgruppe</label>
-          <Input value={form.defaultAudience} onChange={e => setForm({ ...form, defaultAudience: e.target.value })} className="border-stone-200 rounded-none" data-testid="input-default-audience" />
-        </div>
-        <div>
-          <label className="text-sm font-medium text-stone-600 mb-1.5 block">Standard lengde</label>
-          <Select value={form.defaultLength} onValueChange={v => setForm({ ...form, defaultLength: v })}>
-            <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-default-length"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="short">Kort (800-1200 ord)</SelectItem>
-              <SelectItem value="medium">Medium (1500-2000 ord)</SelectItem>
-              <SelectItem value="long">Lang (2500-3500 ord)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="border-t border-stone-100 pt-5">
-          <Button onClick={() => saveMutation.mutate(form)} disabled={saveMutation.isPending} className="bg-stone-900 hover:bg-stone-800 text-white rounded-none" data-testid="button-save-settings">
-            {saveMutation.isPending ? <RefreshCw size={16} className="mr-2 animate-spin" /> : <Save size={16} className="mr-2" />}
-            Lagre innstillinger
-          </Button>
-          {saveMutation.isSuccess && <p className="text-sm text-green-600 mt-2">Innstillinger lagret!</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 const GOAL_OPTIONS = [
   { value: "informasjon", label: "Informasjon", desc: "Utdanne leseren" },

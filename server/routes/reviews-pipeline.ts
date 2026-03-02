@@ -851,7 +851,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
 
   app.post("/api/admin/pipeline/autopilot/run-now", requireAdmin, async (_req, res) => {
     try {
-      const { processAutoPipeline } = await import("../scheduler");
+      const { processAutoPipeline } = await import("../scheduler/index");
       await processAutoPipeline(true);
       res.json({ success: true, message: "Auto-pipeline kjørt manuelt" });
     } catch (error: any) {

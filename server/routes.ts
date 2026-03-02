@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin } from "./auth";
@@ -8,6 +8,7 @@ import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
 import { db, pool } from "./db";
 import { sql } from "drizzle-orm";
+import { logger } from "./logger";
 
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
@@ -148,7 +149,7 @@ export async function registerRoutes(
   registerSupportRoutes(app);
   registerContentIntelligenceRoutes(app);
 
-  const { startScheduler } = await import("./scheduler");
+  const { startScheduler } = await import("./scheduler/index");
   startScheduler(180);
 
   let isCleanupRunning = false;
@@ -176,11 +177,33 @@ export async function registerRoutes(
     try {
       await retryFailedWooOrders();
     } catch (error) {
-      console.error("[WooRetry] Error in retry interval:", error);
+      logger.error("WooRetry", "Error in retry interval", { error: String(error) });
     } finally {
       isRetryRunning = false;
     }
   }, 2 * 60 * 1000);
 
+  app.use(globalErrorHandler);
+
   return httpServer;
+}
+
+function globalErrorHandler(err: any, req: Request, res: Response, _next: NextFunction) {
+  if (res.headersSent) {
+    return;
+  }
+
+  const status = err.status || err.statusCode || 500;
+  const isServerError = status >= 500;
+
+  logger.error("ErrorHandler", err.message || "Unknown error", {
+    method: req.method,
+    path: req.path,
+    status,
+    ...(isServerError ? { stack: err.stack } : {}),
+  });
+
+  res.status(status).json({
+    error: isServerError ? "Internal Server Error" : (err.message || "An error occurred"),
+  });
 }

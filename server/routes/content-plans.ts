@@ -14,6 +14,23 @@ import {
   articles,
 } from "@shared/schema";
 import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { logger } from "../logger";
+
+const pipelineSettingsSchema = z.object({
+  articlesPerWeek: z.number().int().min(1).max(20).optional(),
+  publishDays: z.string().max(500).optional(),
+  categoryDistribution: z.string().max(2000).optional(),
+  autoPublish: z.boolean().optional(),
+  defaultTone: z.string().max(100).optional(),
+  defaultLength: z.string().max(50).optional(),
+  targetAudience: z.string().max(500).optional(),
+  brandVoice: z.string().max(2000).optional(),
+  autoGenerateImages: z.boolean().optional(),
+  imageStyle: z.string().max(200).optional(),
+  seoMinScore: z.number().int().min(0).max(100).optional(),
+  readabilityMinScore: z.number().int().min(0).max(100).optional(),
+}).passthrough();
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -101,21 +118,25 @@ export function registerContentPlanRoutes(app: Express) {
 
   app.put("/api/admin/pipeline-settings", requireAdmin, async (req, res) => {
     try {
+      const parsed = pipelineSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const [existing] = await db.select().from(pipelineSettings).limit(1);
       if (!existing) {
         const [created] = await db.insert(pipelineSettings).values({
-          ...req.body,
+          ...parsed.data,
           updatedAt: new Date(),
         }).returning();
         return res.json(created);
       }
       const [updated] = await db.update(pipelineSettings)
-        .set({ ...req.body, updatedAt: new Date() })
+        .set({ ...parsed.data, updatedAt: new Date() })
         .where(eq(pipelineSettings.id, existing.id))
         .returning();
       res.json(updated);
     } catch (error) {
-      console.error("Update pipeline settings error:", error);
+      logger.error("ContentPlans", "Update pipeline settings error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere innstillinger" });
     }
   });

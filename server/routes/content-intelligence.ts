@@ -7,6 +7,28 @@ import {
   systemEvents, dashboardGoals
 } from "@shared/schema";
 import { eq, and, gte, lte, sql, desc, asc, count, sum, avg, ne, isNotNull, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { logger } from "../logger";
+
+const systemEventSchema = z.object({
+  type: z.string().min(1, "type er påkrevd").max(100),
+  title: z.string().min(1, "title er påkrevd").max(500),
+  detail: z.string().max(5000).optional().nullable(),
+  severity: z.enum(["info", "warning", "error", "critical"]).optional().nullable(),
+});
+
+const createGoalSchema = z.object({
+  name: z.string().min(1, "name er påkrevd").max(200),
+  metric: z.string().min(1, "metric er påkrevd").max(100),
+  targetValue: z.union([z.number(), z.string().transform(v => parseFloat(v))]).refine(v => !isNaN(v), "targetValue må være et tall"),
+  period: z.enum(["daily", "weekly", "monthly", "quarterly"]).optional().default("monthly"),
+});
+
+const updateGoalSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  targetValue: z.union([z.number(), z.string().transform(v => parseFloat(v))]).optional(),
+  active: z.boolean().optional(),
+});
 
 interface StructureInsight {
   pattern: string;
@@ -293,12 +315,14 @@ export function registerContentIntelligenceRoutes(app: Express) {
 
   app.post("/api/admin/system-events", requireAdmin, async (req, res) => {
     try {
-      const { type, title, detail, severity } = req.body;
-      if (!type || !title) return res.status(400).json({ error: "type og title er påkrevd" });
-      const [event] = await db.insert(systemEvents).values({ type, title, detail, severity }).returning();
+      const parsed = systemEventSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const [event] = await db.insert(systemEvents).values(parsed.data).returning();
       res.json(event);
     } catch (error) {
-      console.error("Create system event error:", error);
+      logger.error("ContentIntelligence", "Create system event error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette hendelse" });
     }
   });
@@ -315,29 +339,37 @@ export function registerContentIntelligenceRoutes(app: Express) {
 
   app.post("/api/admin/dashboard-goals", requireAdmin, async (req, res) => {
     try {
-      const { name, metric, targetValue, period } = req.body;
-      if (!name || !metric || !targetValue) return res.status(400).json({ error: "name, metric og targetValue er påkrevd" });
+      const parsed = createGoalSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const [goal] = await db.insert(dashboardGoals).values({
-        name, metric, targetValue: parseFloat(targetValue), period: period || "monthly",
+        name: parsed.data.name,
+        metric: parsed.data.metric,
+        targetValue: parsed.data.targetValue as number,
+        period: parsed.data.period,
       }).returning();
       res.json(goal);
     } catch (error) {
-      console.error("Create goal error:", error);
+      logger.error("ContentIntelligence", "Create goal error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette mål" });
     }
   });
 
   app.put("/api/admin/dashboard-goals/:id", requireAdmin, async (req, res) => {
     try {
-      const { name, targetValue, active } = req.body;
+      const parsed = updateGoalSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const updates: Record<string, any> = {};
-      if (name !== undefined) updates.name = name;
-      if (targetValue !== undefined) updates.targetValue = parseFloat(targetValue);
-      if (active !== undefined) updates.active = active;
+      if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+      if (parsed.data.targetValue !== undefined) updates.targetValue = parsed.data.targetValue;
+      if (parsed.data.active !== undefined) updates.active = parsed.data.active;
       const [goal] = await db.update(dashboardGoals).set(updates).where(eq(dashboardGoals.id, req.params.id)).returning();
       res.json(goal);
     } catch (error) {
-      console.error("Update goal error:", error);
+      logger.error("ContentIntelligence", "Update goal error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere mål" });
     }
   });
