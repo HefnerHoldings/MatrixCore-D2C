@@ -6,6 +6,10 @@ import { lookupCustomerByPhone, createSubscriptionOrder } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
 import { sendFraudAlert } from "../email";
+import { db } from "../db";
+import { orders, customers, conversions, pendingConversions } from "@shared/schema";
+import { sql, eq, gt } from "drizzle-orm";
+import { logger } from "../logger";
 
 export function registerOrderRoutes(app: Express) {
   app.post("/api/order/lookup", orderLimiter, async (req, res) => {
@@ -375,6 +379,104 @@ export function registerOrderRoutes(app: Express) {
     } catch (error) {
       console.error("Kunne ikke hente statistikk:", error);
       res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  app.get("/api/admin/fix-ore-to-kroner/preview", requireAdmin, async (_req, res) => {
+    try {
+      const badOrders = await db.select({
+        id: orders.id,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        orderValue: orders.orderValue,
+        correctedValue: sql<number>`${orders.orderValue} / 100`,
+        status: orders.status,
+        createdAt: orders.createdAt,
+      }).from(orders).where(gt(orders.orderValue, 1000));
+
+      const badConversions = await db.select({
+        id: conversions.id,
+        value: conversions.value,
+      }).from(conversions).where(gt(conversions.value, 1000));
+
+      const allCustomers = await db.select({
+        id: customers.id,
+        firstName: customers.firstName,
+        lastName: customers.lastName,
+        totalRevenue: customers.totalRevenue,
+        totalOrders: customers.totalOrders,
+      }).from(customers);
+
+      res.json({
+        ordersToFix: badOrders.length,
+        conversionsToFix: badConversions.length,
+        customersToRecalc: allCustomers.length,
+        orders: badOrders,
+        conversions: badConversions,
+        customers: allCustomers,
+      });
+    } catch (error) {
+      logger.error("FixOreTilKroner", "Preview error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente forhåndsvisning" });
+    }
+  });
+
+  app.post("/api/admin/fix-ore-to-kroner", requireAdmin, async (_req, res) => {
+    try {
+      const fixedOrders = await db.execute(sql`
+        UPDATE orders SET order_value = order_value / 100
+        WHERE order_value > 1000
+        RETURNING id, first_name, last_name, order_value
+      `);
+
+      const fixedConversions = await db.execute(sql`
+        UPDATE conversions SET value = value / 100
+        WHERE value IS NOT NULL AND value > 1000
+        RETURNING id, value
+      `);
+
+      const fixedPending = await db.execute(sql`
+        UPDATE pending_conversions SET order_value = order_value / 100
+        WHERE order_value > 1000
+        RETURNING id, order_value
+      `);
+
+      const recalcCustomers = await db.execute(sql`
+        UPDATE customers SET
+          total_revenue = COALESCE(
+            (SELECT SUM(o.order_value) FROM orders o
+             WHERE o.phone = customers.phone
+             AND o.status IN ('completed')),
+            0
+          ),
+          total_orders = COALESCE(
+            (SELECT COUNT(*) FROM orders o
+             WHERE o.phone = customers.phone
+             AND o.status NOT IN ('cancelled', 'refunded', 'failed', 'woo_failed', 'woo_failed_permanent')),
+            0
+          )
+        RETURNING id, first_name, last_name, total_revenue, total_orders
+      `);
+
+      logger.info("FixOreTilKroner", "Migration completed", {
+        ordersFixed: fixedOrders.length,
+        conversionsFixed: fixedConversions.length,
+        pendingFixed: fixedPending.length,
+        customersRecalculated: recalcCustomers.length,
+      });
+
+      res.json({
+        success: true,
+        ordersFixed: fixedOrders.length,
+        conversionsFixed: fixedConversions.length,
+        pendingConversionsFixed: fixedPending.length,
+        customersRecalculated: recalcCustomers.length,
+        fixedOrders: fixedOrders,
+        recalcCustomers: recalcCustomers,
+      });
+    } catch (error) {
+      logger.error("FixOreTilKroner", "Fix error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke fikse verdier" });
     }
   });
 }
