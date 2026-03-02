@@ -43,10 +43,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Input } from "@/components/ui/input";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import {
-  fmt,
-  fmtCurrency,
   SectionSkeleton,
-  KpiSkeleton,
   EmptyState,
   Sparkline,
   TrendsChart,
@@ -62,6 +59,11 @@ import type {
   PagePerformance,
   PurchaseJourneys,
 } from "./dashboard-charts";
+import { KPICard, KPIGrid, KPISkeleton } from "./shared/KPICard";
+import { StatusDot } from "./shared/StatusBadge";
+import { SectionHeader } from "./shared/SectionHeader";
+import { fmt, fmtCurrency, pctChange } from "./shared/formatters";
+import { useArticleSummary } from "@/contexts/AdminDataContext";
 
 interface AnalyticsOverview {
   totalPageViews: number;
@@ -150,11 +152,6 @@ interface DashboardGoal {
   active: boolean;
 }
 
-function pctChange(current: number, previous: number): number | null {
-  if (previous === 0) return current > 0 ? 100 : null;
-  return Math.round(((current - previous) / previous) * 1000) / 10;
-}
-
 function ChangeIndicator({ current, previous, invert = false }: { current: number; previous: number; invert?: boolean }) {
   const change = pctChange(current, previous);
   if (change === null) return null;
@@ -168,11 +165,6 @@ function ChangeIndicator({ current, previous, invert = false }: { current: numbe
       {change > 0 ? "+" : ""}{change}%
     </span>
   );
-}
-
-function StatusDot({ status }: { status: string }) {
-  const color = status === "ok" ? "bg-emerald-500" : status === "warning" ? "bg-amber-500" : "bg-stone-300";
-  return <span className={`w-2 h-2 ${color} ${status === "ok" ? "animate-pulse" : ""}`} />;
 }
 
 interface DashboardTabProps {
@@ -276,10 +268,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     queryFn: () => apiRequest<PurchaseJourneys>(`/api/analytics/purchase-journeys?${queryParams}`),
   });
 
-  const { data: articles } = useQuery<ArticleSummary[]>({
-    queryKey: ["articles"],
-    queryFn: () => apiRequest<ArticleSummary[]>("/api/articles"),
-  });
+  const { articles } = useArticleSummary();
 
   const { data: systemHealth } = useQuery<SystemHealth>({
     queryKey: ["system-health"],
@@ -404,7 +393,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           <div className="h-8 w-36 bg-stone-200 animate-pulse" />
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
-          {[1, 2, 3, 4, 5].map((i) => <KpiSkeleton key={i} />)}
+          {[1, 2, 3, 4, 5].map((i) => <KPISkeleton key={i} />)}
         </div>
         <SectionSkeleton />
         <SectionSkeleton />

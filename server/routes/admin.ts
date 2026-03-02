@@ -9,6 +9,91 @@ import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { generateApiKey } from "../api-v1";
 import { z } from "zod";
+import { logger } from "../logger";
+
+const createUserSchema = z.object({
+  email: z.string().email("Ugyldig e-postadresse"),
+  password: z.string().min(6, "Passord må være minst 6 tegn"),
+  displayName: z.string().max(100).optional(),
+  role: z.enum(["admin", "editor", "viewer"]).optional().default("admin"),
+});
+
+const updateUserSchema = z.object({
+  displayName: z.string().max(100).optional(),
+  role: z.enum(["admin", "editor", "viewer", "superadmin"]).optional(),
+  active: z.boolean().optional(),
+  password: z.string().min(6, "Passord må være minst 6 tegn").optional(),
+});
+
+const createApiKeySchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  permissions: z.array(z.string()).optional().default(["*"]),
+  rateLimit: z.number().int().min(1).max(100000).optional().default(1000),
+  expiresAt: z.string().nullable().optional().transform(v => v ? new Date(v) : null),
+});
+
+const updateApiKeySchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  permissions: z.array(z.string()).optional(),
+  rateLimit: z.number().int().min(1).max(100000).optional(),
+  isActive: z.boolean().optional(),
+  expiresAt: z.string().nullable().optional().transform(v => v ? new Date(v) : null),
+});
+
+const createWebhookSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  url: z.string().url("Ugyldig URL"),
+  events: z.array(z.string()).optional().default([]),
+  isActive: z.boolean().optional().default(true),
+});
+
+const updateWebhookSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  url: z.string().url("Ugyldig URL").optional(),
+  events: z.array(z.string()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const createSiteSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  baseUrl: z.string().url("Ugyldig URL").min(1, "URL er påkrevd"),
+  displayName: z.string().max(200).optional().nullable(),
+  siteType: z.string().max(50).optional(),
+  wooConsumerKey: z.string().optional().nullable(),
+  wooConsumerSecret: z.string().optional().nullable(),
+  themeColor: z.string().max(20).optional(),
+  logoUrl: z.string().max(2000).optional().nullable(),
+  stripeEnabled: z.boolean().optional(),
+  stripePublishableKey: z.string().optional().nullable(),
+  stripeSecretKey: z.string().optional().nullable(),
+  stripeWebhookSecret: z.string().optional().nullable(),
+  isActive: z.boolean().optional().default(true),
+});
+
+const updateSiteSchema = createSiteSchema.partial();
+
+const seoUpsertSchema = z.object({
+  path: z.string().min(1, "Sidebane er påkrevd").max(500),
+  title: z.string().max(200).optional().nullable(),
+  content: z.string().optional().nullable(),
+  metaTitle: z.string().max(200).optional().nullable(),
+  metaDescription: z.string().max(500).optional().nullable(),
+  keywords: z.string().max(1000).optional().nullable(),
+  canonicalUrl: z.string().max(2000).optional().nullable(),
+  ogTitle: z.string().max(200).optional().nullable(),
+  ogDescription: z.string().max(500).optional().nullable(),
+  ogImage: z.string().max(2000).optional().nullable(),
+  seoScore: z.number().int().min(0).max(100).optional().nullable(),
+  issues: z.string().optional().nullable(),
+}).passthrough();
+
+const templateSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  description: z.string().max(1000).optional().nullable(),
+  content: z.string().min(1, "Innhold er påkrevd"),
+  category: z.string().max(100).optional().nullable(),
+  tags: z.string().max(500).optional().nullable(),
+});
 
 export function registerAdminRoutes(app: Express) {
   // User management (superadmin only)
@@ -33,13 +118,11 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/users", requireSuperAdmin, async (req, res) => {
     try {
-      const { email, password, displayName, role } = req.body;
-      if (!email || !password) {
-        return res.status(400).json({ error: "E-post og passord er påkrevd" });
+      const parsed = createUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
       }
-      if (role === "superadmin") {
-        return res.status(403).json({ error: "Kan ikke opprette superadmin" });
-      }
+      const { email, password, displayName, role } = parsed.data;
       const existing = await db.select().from(users).where(eq(users.email, email)).limit(1);
       if (existing.length > 0) {
         return res.status(409).json({ error: "E-postadressen er allerede i bruk" });
@@ -70,7 +153,11 @@ export function registerAdminRoutes(app: Express) {
   app.put("/api/admin/users/:id", requireSuperAdmin, async (req, res) => {
     try {
       const { id } = req.params;
-      const { displayName, role, active, password } = req.body;
+      const parsed = updateUserSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { displayName, role, active, password } = parsed.data;
       const [targetUser] = await db.select().from(users).where(eq(users.id, id)).limit(1);
       if (!targetUser) {
         return res.status(404).json({ error: "Bruker ikke funnet" });
@@ -156,10 +243,14 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/seo", requireAdmin, async (req, res) => {
     try {
-      const seo = await storage.upsertPageSeo(req.body);
+      const parsed = seoUpsertSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const seo = await storage.upsertPageSeo(parsed.data);
       res.json(seo);
     } catch (error) {
-      console.error("SEO upsert error:", error);
+      logger.error("Admin", "SEO upsert error", { error: String(error) });
       res.status(500).json({ error: "Could not save SEO data" });
     }
   });
@@ -374,23 +465,31 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/templates", requireAdmin, async (req, res) => {
     try {
-      const template = await storage.createArticleTemplate(req.body);
+      const parsed = templateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const template = await storage.createArticleTemplate(parsed.data);
       res.json(template);
     } catch (error) {
-      console.error("Kunne ikke opprette mal:", error);
+      logger.error("Admin", "Kunne ikke opprette mal", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette mal" });
     }
   });
 
   app.put("/api/templates/:id", requireAdmin, async (req, res) => {
     try {
-      const template = await storage.updateArticleTemplate(req.params.id, req.body);
+      const parsed = templateSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const template = await storage.updateArticleTemplate(req.params.id, parsed.data);
       if (!template) {
         return res.status(404).json({ error: "Mal ikke funnet" });
       }
       res.json(template);
     } catch (error) {
-      console.error("Kunne ikke oppdatere mal:", error);
+      logger.error("Admin", "Kunne ikke oppdatere mal", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere mal" });
     }
   });
@@ -446,15 +545,19 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/api-keys", requireAdmin, async (req, res) => {
     try {
+      const parsed = createApiKeySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const { key, prefix, hash } = generateApiKey();
       const apiKeyRecord = await storage.createApiKey({
-        name: req.body.name,
+        name: parsed.data.name,
         keyHash: hash,
         keyPrefix: prefix,
-        permissions: req.body.permissions || ['*'],
-        rateLimit: req.body.rateLimit || 1000,
+        permissions: parsed.data.permissions,
+        rateLimit: parsed.data.rateLimit,
         isActive: true,
-        expiresAt: req.body.expiresAt || null,
+        expiresAt: parsed.data.expiresAt || null,
       });
       res.status(201).json({ 
         ...apiKeyRecord,
@@ -462,26 +565,30 @@ export function registerAdminRoutes(app: Express) {
         message: 'Lagre denne API-nøkkelen - den vises ikke igjen'
       });
     } catch (error) {
-      console.error("Kunne ikke opprette API-nøkkel:", error);
+      logger.error("Admin", "Kunne ikke opprette API-nøkkel", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette API-nøkkel" });
     }
   });
 
   app.put("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
     try {
+      const parsed = updateApiKeySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const apiKeyRecord = await storage.updateApiKey(req.params.id, {
-        name: req.body.name,
-        permissions: req.body.permissions,
-        rateLimit: req.body.rateLimit,
-        isActive: req.body.isActive,
-        expiresAt: req.body.expiresAt,
+        name: parsed.data.name,
+        permissions: parsed.data.permissions,
+        rateLimit: parsed.data.rateLimit,
+        isActive: parsed.data.isActive,
+        expiresAt: parsed.data.expiresAt,
       });
       if (!apiKeyRecord) {
         return res.status(404).json({ error: "API-nøkkel ikke funnet" });
       }
       res.json(apiKeyRecord);
     } catch (error) {
-      console.error("Kunne ikke oppdatere API-nøkkel:", error);
+      logger.error("Admin", "Kunne ikke oppdatere API-nøkkel", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere API-nøkkel" });
     }
   });
@@ -516,26 +623,33 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/webhooks", requireAdmin, async (req, res) => {
     try {
+      const parsed = createWebhookSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
       const { randomBytes } = await import('crypto');
       const secret = randomBytes(32).toString('hex');
-      const webhook = await storage.createWebhook({ ...req.body, secret });
+      const webhook = await storage.createWebhook({ ...parsed.data, secret });
       res.status(201).json(webhook);
     } catch (error) {
-      console.error("Kunne ikke opprette webhook:", error);
+      logger.error("Admin", "Kunne ikke opprette webhook", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette webhook" });
     }
   });
 
   app.put("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
     try {
-      const { secret, ...rest } = req.body;
-      const webhook = await storage.updateWebhook(req.params.id, rest);
+      const parsed = updateWebhookSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const webhook = await storage.updateWebhook(req.params.id, parsed.data);
       if (!webhook) {
         return res.status(404).json({ error: "Webhook ikke funnet" });
       }
       res.json({ ...webhook, secret: '••••••••' });
     } catch (error) {
-      console.error("Kunne ikke oppdatere webhook:", error);
+      logger.error("Admin", "Kunne ikke oppdatere webhook", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere webhook" });
     }
   });
@@ -601,23 +715,31 @@ export function registerAdminRoutes(app: Express) {
 
   app.post("/api/admin/sites", requireAdmin, async (req, res) => {
     try {
-      const site = await storage.createSite(req.body);
+      const parsed = createSiteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const site = await storage.createSite(parsed.data);
       res.status(201).json(site);
     } catch (error) {
-      console.error("Kunne ikke opprette side:", error);
+      logger.error("Admin", "Kunne ikke opprette side", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke opprette side" });
     }
   });
 
   app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
     try {
-      const site = await storage.updateSite(req.params.id, req.body);
+      const parsed = updateSiteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const site = await storage.updateSite(req.params.id, parsed.data);
       if (!site) {
         return res.status(404).json({ error: "Side ikke funnet" });
       }
       res.json(site);
     } catch (error) {
-      console.error("Kunne ikke oppdatere side:", error);
+      logger.error("Admin", "Kunne ikke oppdatere side", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke oppdatere side" });
     }
   });

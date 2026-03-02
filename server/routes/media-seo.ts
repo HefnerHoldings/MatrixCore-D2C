@@ -4,7 +4,7 @@ import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { insertMediaAssetSchema } from "@shared/schema";
 import { generateSitemap, generateRobotsTxt } from "../sitemap";
-import { runScheduleNow } from "../scheduler";
+import { runScheduleNow } from "../scheduler/index";
 import Anthropic from "@anthropic-ai/sdk";
 
 export function registerMediaSeoRoutes(app: Express) {
@@ -77,7 +77,7 @@ export function registerMediaSeoRoutes(app: Express) {
 
   app.post("/api/keyword-rankings/check-now", requireAdmin, async (req, res) => {
     try {
-      const { processRankTracking } = await import("../scheduler");
+      const { processRankTracking } = await import("../scheduler/index");
       processRankTracking().catch(err => console.error("Manual rank check failed:", err));
       res.json({ message: "Rank-sjekk startet i bakgrunnen" });
     } catch (error) {

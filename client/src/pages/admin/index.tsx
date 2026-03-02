@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { AdminDataProvider } from "@/contexts/AdminDataContext";
 import { motion } from "framer-motion";
 import { 
   LayoutDashboard, 
@@ -12,7 +13,6 @@ import {
   CheckCircle,
   Edit,
   Trash2,
-  Search,
   LogOut,
   BarChart3,
   Users,
@@ -50,7 +50,6 @@ import { TemplatesTab } from "@/components/TemplatesTab";
 import { ContentCalendar } from "@/components/ContentCalendar";
 import { IntegrationsTab } from "@/components/IntegrationsTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
-import { ContentPipeline } from "@/components/ContentPipeline";
 import { DashboardTab } from "@/components/admin/DashboardTab";
 import { OrdersTab as EnhancedOrdersTab } from "@/components/admin/OrdersTab";
 import { PagesTab as EnhancedPagesTab } from "@/components/admin/PagesTab";
@@ -67,14 +66,13 @@ import { UsersTab } from "@/components/admin/UsersTab";
 import { CategoriesTab } from "@/components/admin/CategoriesTab";
 import { AdvancedAnalyticsTab } from "@/components/admin/AdvancedAnalyticsTab";
 import { AudiencesTab } from "@/components/admin/AudiencesTab";
-import { ContentSettingsTab } from "@/components/admin/ContentSettingsTab";
-import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
+import { ContentWorkspace } from "@/components/admin/ContentWorkspace";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
 import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
 import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
 import AdsManagerTab from "@/components/admin/AdsManagerTab";
-import { MarketingCenterTab } from "@/components/admin/MarketingCenterTab";
+import { MarketingCenterTab } from "@/components/admin/marketing-center";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 
 interface Article {
@@ -109,7 +107,7 @@ interface Stats {
   totalViews: number;
 }
 
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager" | "marketing-center";
+type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager" | "marketing-center";
 
 
 export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
@@ -248,8 +246,6 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       label: "Produksjon",
       items: [
         { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
-        { id: "content-plans", label: "Planer & Søkeord", icon: Search },
-        { id: "content-settings", label: "Innstillinger", icon: FileStack },
         { id: "ai-memory", label: "AI-minne", icon: Sparkles },
         { id: "content-budget", label: "Budget & ROI", icon: Wallet },
         { id: "content-analytics", label: "Innholdsanalyse", icon: PieChart },
@@ -326,6 +322,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
   }
 
   return (
+    <AdminDataProvider>
     <div className="admin-panel min-h-screen bg-stone-100 font-sans">
       <div className="flex">
         <button
@@ -651,7 +648,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
 
           {activeTab === "pipeline" && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <ContentPipeline />
+              <ContentWorkspace />
             </motion.div>
           )}
 
@@ -702,8 +699,6 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "integrations" && <IntegrationsTab />}
           {activeTab === "reviews" && <ReviewsTab />}
           {activeTab === "users" && isSuperAdmin && <UsersTab />}
-          {activeTab === "content-settings" && <ContentSettingsTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
-          {activeTab === "content-plans" && <ContentPlanTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
           {activeTab === "content-budget" && <ContentBudgetTab />}
           {activeTab === "ai-memory" && <AiMemoryTab />}
           {activeTab === "content-analytics" && <ContentAnalyticsTab />}
@@ -718,5 +713,6 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
         </main>
       </div>
     </div>
+    </AdminDataProvider>
   );
 }
