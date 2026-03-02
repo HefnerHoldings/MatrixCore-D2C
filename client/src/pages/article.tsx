@@ -7,9 +7,9 @@ import { SEOHead } from "@/components/SEOHead";
 import {
   Calendar, Clock, Eye, ChevronRight, Home, Share2, Copy, Check,
   Facebook, Linkedin, ArrowRight, BookOpen, Quote, List, ExternalLink,
-  Lightbulb, MessageSquare,
+  Lightbulb, MessageSquare, Pencil,
 } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 
@@ -81,10 +81,16 @@ function addIdsToHeadings(html: string): string {
 export default function ArticlePage() {
   const [, params] = useRoute("/:slug");
   const slug = params?.slug;
+  const [, navigate] = useLocation();
   const [readingProgress, setReadingProgress] = useState(0);
   const [copied, setCopied] = useState(false);
   const [activeTocId, setActiveTocId] = useState<string | null>(null);
   const articleRef = useRef<HTMLDivElement>(null);
+
+  const { data: adminSession } = useQuery<{ authenticated: boolean }>({
+    queryKey: ["/api/admin/session"],
+    retry: false,
+  });
 
   const { data: article, isLoading, error } = useQuery<Article>({
     queryKey: ["/api/articles/by-slug", slug],
@@ -279,6 +285,22 @@ export default function ArticlePage() {
         />
       ))}
 
+      <style dangerouslySetInnerHTML={{ __html: `
+        .article-content-styles table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
+        .article-content-styles th { background: #fafaf9; font-weight: 600; color: #1C1C1C; font-family: 'Playfair Display', serif; font-size: 0.875rem; padding: 0.75rem 1rem; text-align: left; border: 1px solid #e7e5e4; }
+        .article-content-styles td { padding: 0.75rem 1rem; font-size: 0.875rem; color: #44403c; border: 1px solid #e7e5e4; }
+        .article-content-styles .column-layout { display: grid; gap: 1.5rem; margin: 2rem 0; }
+        .article-content-styles .column-layout-2 { grid-template-columns: 1fr 1fr; }
+        .article-content-styles .column-layout-3 { grid-template-columns: 1fr 1fr 1fr; }
+        @media (max-width: 768px) {
+          .article-content-styles .column-layout-2,
+          .article-content-styles .column-layout-3 { grid-template-columns: 1fr; }
+        }
+        .article-content-styles .embed-wrapper { margin: 1.5rem 0; }
+        .article-content-styles .aspect-video { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; border-radius: 12px; }
+        .article-content-styles .aspect-video iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+      `}} />
+
       <div
         className="fixed top-0 left-0 h-[2px] bg-[#B8965A] z-[100] transition-all duration-150"
         style={{ width: `${readingProgress}%` }}
@@ -286,6 +308,18 @@ export default function ArticlePage() {
       />
 
       <Header />
+
+      {adminSession?.authenticated && article.id && (
+        <button
+          onClick={() => navigate(`/admin?studio=${article.id}`)}
+          className="fixed top-20 right-4 z-50 flex items-center gap-2 bg-[#1C1C1C] text-white px-3 py-2 rounded-lg shadow-lg hover:bg-[#2C2C2C] transition-all hover:scale-105 group"
+          data-testid="button-inline-edit"
+          title="Rediger artikkel"
+        >
+          <Pencil size={14} />
+          <span className="text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity max-w-0 group-hover:max-w-[100px] overflow-hidden whitespace-nowrap">Rediger</span>
+        </button>
+      )}
 
       {article.featuredImageUrl && (
         <div className="w-full mt-[104px]">
@@ -469,7 +503,8 @@ export default function ArticlePage() {
                     prose-li:text-stone-700 prose-li:text-[16.5px]
                     prose-img:w-full
                     prose-hr:border-stone-200
-                    prose-ul:list-disc prose-ol:list-decimal"
+                    prose-ul:list-disc prose-ol:list-decimal
+                    article-content-styles"
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(processedContent) }}
                   data-testid="content-article-body"
                 />

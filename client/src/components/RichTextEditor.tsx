@@ -7,6 +7,13 @@ import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import Highlight from "@tiptap/extension-highlight";
 import TextAlign from "@tiptap/extension-text-align";
+import Table from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableHeader from "@tiptap/extension-table-header";
+import TableCell from "@tiptap/extension-table-cell";
+import Dropcursor from "@tiptap/extension-dropcursor";
+import Superscript from "@tiptap/extension-superscript";
+import Subscript from "@tiptap/extension-subscript";
 import { 
   Bold, 
   Italic, 
@@ -35,6 +42,19 @@ import {
   MessageSquare,
   ListCollapse,
   Megaphone,
+  Wand2,
+  Superscript as SuperscriptIcon,
+  Subscript as SubscriptIcon,
+  Table2,
+  Play,
+  Columns2,
+  RowsIcon,
+  Trash2,
+  Plus,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
 } from "lucide-react";
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
 import type { Editor } from "@tiptap/react";
@@ -44,7 +64,10 @@ import {
   CTAExtension, 
   TOCExtension, 
   RelatedContentExtension,
-  SlashCommandExtension 
+  SlashCommandExtension,
+  EmbedExtension,
+  ColumnLayoutExtension,
+  ColumnItemExtension,
 } from "./editor-widgets";
 
 export interface RichTextEditorHandle {
@@ -88,6 +111,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         heading: {
           levels: [1, 2, 3, 4],
         },
+        dropcursor: false,
       }),
       Image.configure({
         HTMLAttributes: {
@@ -112,12 +136,31 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       TextAlign.configure({
         types: ["heading", "paragraph"],
       }),
+      Table.configure({
+        resizable: true,
+        HTMLAttributes: {
+          class: "editor-table",
+        },
+      }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Dropcursor.configure({
+        color: "#D4AF37",
+        width: 3,
+        class: "dropcursor",
+      }),
+      Superscript,
+      Subscript,
       CalloutExtension,
       AccordionExtension,
       CTAExtension,
       TOCExtension,
       RelatedContentExtension,
       SlashCommandExtension,
+      EmbedExtension,
+      ColumnLayoutExtension,
+      ColumnItemExtension,
     ],
     content,
     onUpdate: ({ editor }) => {
@@ -195,16 +238,19 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
 
   const currentStyleLabel = TEXT_STYLES.find(s => s.value === getCurrentStyle())?.label || "Brødtekst";
 
+  const isInTable = editor.isActive("table");
+
   const BubbleToolbar = () => (
     <BubbleMenu 
       editor={editor} 
-      className="flex items-center gap-0.5 bg-[#1C1C1C] rounded-lg shadow-xl border border-stone-700 p-1"
+      className="flex items-center gap-0.5 bg-[#1C1C1C] rounded-xl shadow-2xl border border-stone-700/50 p-1 backdrop-blur-sm"
+      tippyOptions={{ maxWidth: 500 }}
     >
       <div className="relative" ref={styleDropdownRef}>
         <button
           type="button"
           onClick={() => setShowStyleDropdown(!showStyleDropdown)}
-          className="flex items-center gap-1 px-2 py-1.5 rounded text-sm text-white hover:bg-white/10 transition-colors min-w-[100px]"
+          className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-sm text-white hover:bg-white/10 transition-colors min-w-[100px]"
           data-testid="button-style-selector"
         >
           <Type size={14} />
@@ -212,7 +258,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           <ChevronDown size={12} />
         </button>
         {showStyleDropdown && (
-          <div className="absolute top-full left-0 mt-1 bg-[#1C1C1C] border border-stone-700 rounded-lg shadow-xl py-1 min-w-[160px] z-50">
+          <div className="absolute top-full left-0 mt-1 bg-[#1C1C1C] border border-stone-700 rounded-xl shadow-2xl py-1 min-w-[160px] z-50">
             {TEXT_STYLES.map((style) => {
               const Icon = style.icon;
               const isActive = getCurrentStyle() === style.value;
@@ -235,7 +281,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         )}
       </div>
 
-      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+      <Separator />
 
       <ToolBtn
         onClick={() => editor.chain().focus().toggleBold().run()}
@@ -265,8 +311,22 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       >
         <Highlighter size={14} />
       </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleSuperscript().run()}
+        isActive={editor.isActive("superscript")}
+        title="Hevet skrift"
+      >
+        <SuperscriptIcon size={14} />
+      </ToolBtn>
+      <ToolBtn
+        onClick={() => editor.chain().focus().toggleSubscript().run()}
+        isActive={editor.isActive("subscript")}
+        title="Senket skrift"
+      >
+        <SubscriptIcon size={14} />
+      </ToolBtn>
 
-      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+      <Separator />
 
       <div className="relative" ref={linkInputRef}>
         <ToolBtn
@@ -278,24 +338,24 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             }
           }}
           isActive={editor.isActive("link")}
-          title="Lenke"
+          title="Lenke (Ctrl+K)"
         >
           <LinkIcon size={14} />
         </ToolBtn>
         {showLinkInput && (
-          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 p-2 bg-[#1C1C1C] border border-stone-700 rounded-lg shadow-xl z-50 flex gap-2">
+          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 p-2 bg-[#1C1C1C] border border-stone-700 rounded-xl shadow-2xl z-50 flex gap-2">
             <input
               type="url"
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://..."
-              className="px-2 py-1 text-sm bg-stone-800 text-white border border-stone-600 rounded w-48 outline-none focus:border-[#D4AF37]"
+              className="px-3 py-1.5 text-sm bg-stone-800 text-white border border-stone-600 rounded-lg w-52 outline-none focus:border-[#D4AF37] transition-colors"
               onKeyDown={(e) => e.key === "Enter" && addLink()}
               autoFocus
             />
             <button 
               onClick={addLink}
-              className="px-2 py-1 text-xs bg-[#D4AF37] text-black rounded font-medium hover:bg-[#C4A030]"
+              className="px-3 py-1.5 text-xs bg-[#D4AF37] text-black rounded-lg font-medium hover:bg-[#C4A030] transition-colors"
             >
               OK
             </button>
@@ -303,7 +363,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         )}
       </div>
 
-      <div className="w-px h-5 bg-stone-600 mx-0.5" />
+      <Separator />
 
       <ToolBtn
         onClick={() => editor.chain().focus().setTextAlign("left").run()}
@@ -329,10 +389,45 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     </BubbleMenu>
   );
 
+  const TableToolbar = () => {
+    if (!isInTable) return null;
+    return (
+      <div className="flex items-center gap-1 px-3 py-1.5 bg-stone-50 border-b border-stone-200 text-xs">
+        <span className="text-stone-500 font-medium mr-2">Tabell:</span>
+        <button onClick={() => editor.chain().focus().addColumnBefore().run()} className="px-2 py-1 hover:bg-stone-200 rounded transition-colors text-stone-600" title="Kolonne foran" data-testid="table-add-col-before">
+          <ArrowLeft size={12} className="inline mr-1" />Kol
+        </button>
+        <button onClick={() => editor.chain().focus().addColumnAfter().run()} className="px-2 py-1 hover:bg-stone-200 rounded transition-colors text-stone-600" title="Kolonne etter" data-testid="table-add-col-after">
+          Kol<ArrowRight size={12} className="inline ml-1" />
+        </button>
+        <button onClick={() => editor.chain().focus().addRowBefore().run()} className="px-2 py-1 hover:bg-stone-200 rounded transition-colors text-stone-600" title="Rad over" data-testid="table-add-row-before">
+          <ArrowUp size={12} className="inline mr-1" />Rad
+        </button>
+        <button onClick={() => editor.chain().focus().addRowAfter().run()} className="px-2 py-1 hover:bg-stone-200 rounded transition-colors text-stone-600" title="Rad under" data-testid="table-add-row-after">
+          Rad<ArrowDown size={12} className="inline ml-1" />
+        </button>
+        <div className="w-px h-4 bg-stone-300 mx-1" />
+        <button onClick={() => editor.chain().focus().deleteColumn().run()} className="px-2 py-1 hover:bg-red-50 hover:text-red-600 rounded transition-colors text-stone-500" title="Slett kolonne" data-testid="table-delete-col">
+          <Trash2 size={12} className="inline mr-1" />Kol
+        </button>
+        <button onClick={() => editor.chain().focus().deleteRow().run()} className="px-2 py-1 hover:bg-red-50 hover:text-red-600 rounded transition-colors text-stone-500" title="Slett rad" data-testid="table-delete-row">
+          <Trash2 size={12} className="inline mr-1" />Rad
+        </button>
+        <button onClick={() => editor.chain().focus().deleteTable().run()} className="px-2 py-1 hover:bg-red-50 hover:text-red-600 rounded transition-colors text-stone-500" title="Slett tabell" data-testid="table-delete">
+          <Trash2 size={12} className="inline mr-1" />Tabell
+        </button>
+        <button onClick={() => editor.chain().focus().toggleHeaderRow().run()} className="px-2 py-1 hover:bg-stone-200 rounded transition-colors text-stone-600" title="Topptekstrad" data-testid="table-toggle-header">
+          <RowsIcon size={12} className="inline mr-1" />Header
+        </button>
+      </div>
+    );
+  };
+
   if (inline) {
     return (
       <>
         <BubbleToolbar />
+        {isInTable && <TableToolbar />}
         <EditorContent 
           editor={editor} 
           className="prose prose-lg prose-stone max-w-none focus:outline-none
@@ -349,48 +444,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             prose-img:rounded-xl prose-img:shadow-lg"
           style={{ color: '#44403c' }}
         />
-        <style>{`
-          .ProseMirror {
-            outline: none;
-            min-height: 200px;
-            color: #44403c;
-          }
-          .ProseMirror p {
-            color: #44403c;
-          }
-          .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
-            color: #1C1C1C;
-            font-family: 'Playfair Display', serif;
-          }
-          .ProseMirror h2, .ProseMirror h3 {
-            color: #B8860B;
-          }
-          .ProseMirror blockquote {
-            color: #57534e;
-          }
-          .ProseMirror strong {
-            color: #1C1C1C;
-          }
-          .ProseMirror li {
-            color: #44403c;
-          }
-          .ProseMirror p.is-editor-empty:first-child::before {
-            content: attr(data-placeholder);
-            float: left;
-            color: #adb5bd;
-            pointer-events: none;
-            height: 0;
-          }
-          .ProseMirror img {
-            max-width: 100%;
-            height: auto;
-            border-radius: 12px;
-            margin: 1.5rem 0;
-          }
-          .ProseMirror:focus {
-            outline: none;
-          }
-        `}</style>
+        <style>{editorCSS}</style>
       </>
     );
   }
@@ -500,6 +554,14 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         )}
 
         <ToolBtn
+          onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
+          title="Sett inn tabell"
+          light
+        >
+          <Table2 size={16} />
+        </ToolBtn>
+
+        <ToolBtn
           onClick={() => editor.chain().focus().insertContent({
             type: "callout",
             attrs: { type: "info", title: "", content: "" },
@@ -543,6 +605,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       </div>
 
       <BubbleToolbar />
+      {isInTable && <TableToolbar />}
 
       <EditorContent 
         editor={editor} 
@@ -550,38 +613,14 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         style={{ color: '#44403c' }}
       />
 
-      <style>{`
-        .ProseMirror {
-          min-height: 300px;
-          outline: none;
-          color: #44403c;
-        }
-        .ProseMirror p {
-          color: #44403c;
-        }
-        .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
-          color: #1C1C1C;
-        }
-        .ProseMirror strong {
-          color: #1C1C1C;
-        }
-        .ProseMirror p.is-editor-empty:first-child::before {
-          content: attr(data-placeholder);
-          float: left;
-          color: #adb5bd;
-          pointer-events: none;
-          height: 0;
-        }
-        .ProseMirror img {
-          max-width: 100%;
-          height: auto;
-          border-radius: 8px;
-          margin: 1rem 0;
-        }
-      `}</style>
+      <style>{editorCSS}</style>
     </div>
   );
 });
+
+function Separator() {
+  return <div className="w-px h-5 bg-stone-600 mx-0.5" />;
+}
 
 function ToolBtn({ 
   onClick, 
@@ -615,7 +654,7 @@ function ToolBtn({
     <button
       type="button"
       onClick={onClick}
-      className={`p-1.5 rounded transition-colors ${
+      className={`p-1.5 rounded-lg transition-colors ${
         isActive ? "bg-white/20 text-[#D4AF37]" : "text-white/80 hover:text-white hover:bg-white/10"
       }`}
       title={title}
@@ -624,5 +663,163 @@ function ToolBtn({
     </button>
   );
 }
+
+const editorCSS = `
+  .ProseMirror {
+    outline: none;
+    min-height: 200px;
+    color: #44403c;
+  }
+  .ProseMirror p {
+    color: #44403c;
+  }
+  .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
+    color: #1C1C1C;
+    font-family: 'Playfair Display', serif;
+  }
+  .ProseMirror h2, .ProseMirror h3 {
+    color: #B8860B;
+  }
+  .ProseMirror blockquote {
+    color: #57534e;
+  }
+  .ProseMirror strong {
+    color: #1C1C1C;
+  }
+  .ProseMirror li {
+    color: #44403c;
+  }
+  .ProseMirror p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    color: #adb5bd;
+    pointer-events: none;
+    height: 0;
+  }
+  .ProseMirror img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    margin: 1.5rem 0;
+  }
+  .ProseMirror:focus {
+    outline: none;
+  }
+
+  /* Drag handle styling */
+  .ProseMirror .drag-handle {
+    position: absolute;
+    left: -28px;
+    top: 2px;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    color: #a8a29e;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    border-radius: 4px;
+  }
+  .ProseMirror .drag-handle:hover {
+    color: #78716c;
+    background: #f5f5f4;
+  }
+
+  /* Drop cursor */
+  .dropcursor {
+    color: #D4AF37 !important;
+  }
+
+  /* Table styles */
+  .ProseMirror .editor-table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1.5rem 0;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .ProseMirror table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1.5rem 0;
+  }
+  .ProseMirror th,
+  .ProseMirror td {
+    border: 1px solid #e7e5e4;
+    padding: 0.75rem 1rem;
+    text-align: left;
+    vertical-align: top;
+    position: relative;
+  }
+  .ProseMirror th {
+    background: #fafaf9;
+    font-weight: 600;
+    color: #1C1C1C;
+    font-family: 'Playfair Display', serif;
+    font-size: 0.875rem;
+  }
+  .ProseMirror td {
+    color: #44403c;
+    font-size: 0.875rem;
+  }
+  .ProseMirror tr:hover td {
+    background: #fafaf9;
+  }
+  .ProseMirror .selectedCell {
+    background: rgba(212, 175, 55, 0.1) !important;
+    border-color: #D4AF37;
+  }
+  .ProseMirror .column-resize-handle {
+    position: absolute;
+    right: -2px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background-color: #D4AF37;
+    pointer-events: none;
+  }
+  .ProseMirror.resize-cursor {
+    cursor: col-resize;
+  }
+
+  /* Column layout */
+  .ProseMirror .column-layout {
+    display: grid;
+    gap: 1.5rem;
+    margin: 1.5rem 0;
+  }
+  .ProseMirror .column-layout-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ProseMirror .column-layout-3 {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  .ProseMirror .column-item {
+    min-height: 40px;
+  }
+  .ProseMirror .column-item-content {
+    min-height: 40px;
+  }
+
+  /* Embed wrapper */
+  .ProseMirror .embed-wrapper {
+    margin: 1.5rem 0;
+  }
+  .ProseMirror .aspect-video {
+    position: relative;
+    padding-bottom: 56.25%;
+    height: 0;
+    overflow: hidden;
+  }
+  .ProseMirror .aspect-video iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+`;
 
 export default RichTextEditor;

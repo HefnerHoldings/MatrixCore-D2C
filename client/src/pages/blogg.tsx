@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, Pencil } from "lucide-react";
 import { Link } from "wouter";
 
 interface Article {
@@ -55,6 +55,11 @@ const fadeUp = {
 export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
+
+  const { data: adminSession } = useQuery<{ authenticated: boolean }>({
+    queryKey: ["/api/admin/session"],
+    retry: false,
+  });
 
   const { data: allArticles = [], isLoading: articlesLoading, error: articlesError } = useQuery<Article[]>({
     queryKey: ["/api/articles", { status: "published", limit: 200 }],
@@ -160,7 +165,18 @@ export default function BlogPage() {
                   transition={{ duration: 0.6 }}
                 >
                   <Link href={`/${featuredArticle.slug}`}>
-                    <div className="group cursor-pointer" data-testid={`card-featured-${featuredArticle.id}`}>
+                    <div className="group cursor-pointer relative" data-testid={`card-featured-${featuredArticle.id}`}>
+                      {adminSession?.authenticated && (
+                        <a
+                          href={`/admin?studio=${featuredArticle.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute top-4 right-4 z-10 bg-[#1C1C1C]/80 text-white p-2 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[#1C1C1C]"
+                          data-testid={`button-edit-featured-${featuredArticle.id}`}
+                          title="Rediger"
+                        >
+                          <Pencil size={14} />
+                        </a>
+                      )}
                       <div className="grid md:grid-cols-2 gap-0">
                         <div className="relative aspect-[4/3] md:aspect-auto overflow-hidden bg-stone-100">
                           {featuredArticle.featuredImageUrl ? (
@@ -226,9 +242,20 @@ export default function BlogPage() {
                     >
                       <Link href={`/${article.slug}`}>
                         <article
-                          className="group cursor-pointer h-full flex flex-col"
+                          className="group cursor-pointer h-full flex flex-col relative"
                           data-testid={`card-article-${article.id}`}
                         >
+                          {adminSession?.authenticated && (
+                            <a
+                              href={`/admin?studio=${article.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute top-2 right-2 z-10 bg-[#1C1C1C]/80 text-white p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[#1C1C1C]"
+                              data-testid={`button-edit-${article.id}`}
+                              title="Rediger"
+                            >
+                              <Pencil size={12} />
+                            </a>
+                          )}
                           <div className="relative aspect-[3/2] overflow-hidden bg-stone-100 mb-4">
                             {article.featuredImageUrl ? (
                               <img

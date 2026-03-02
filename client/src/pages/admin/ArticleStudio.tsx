@@ -10,7 +10,8 @@ import {
   Heading1, Heading2, Heading3, Pilcrow, Quote, List, ListOrdered,
   Minus, ImageIcon, MessageSquare, ListCollapse, Megaphone,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
-  Globe, Share2, Target
+  Globe, Share2, Target, Maximize, Minimize, Keyboard, Table2, Play,
+  Columns2, Columns3, LayoutTemplate
 } from "lucide-react";
 import { SEOScorePanel } from "@/components/admin/SEOScorePanel";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,8 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor, RichTextEditorHandle } from "@/components/RichTextEditor";
 import { AICopilotChat } from "@/components/AICopilotChat";
+import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
+import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
 
 interface ArticleInput {
@@ -158,6 +161,9 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [showImageModal, setShowImageModal] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
+  const [leftPanelTab, setLeftPanelTab] = useState<"blocks" | "patterns">("blocks");
   const [mediaPage, setMediaPage] = useState(0);
   const MEDIA_PER_PAGE = 12;
   
@@ -200,6 +206,33 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       setSlug(generateSlug(title));
     }
   }, [title, article, slug]);
+
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === "s") {
+          e.preventDefault();
+          handleSaveRef.current();
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          handleSaveRef.current("published");
+        }
+        if (e.shiftKey && e.key === "F") {
+          e.preventDefault();
+          setFocusMode(prev => !prev);
+        }
+      }
+      if (e.key === "Escape" && focusMode) {
+        setFocusMode(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [focusMode]);
 
   useEffect(() => {
     setHasUnsavedChanges(true);
@@ -575,8 +608,12 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     { icon: ImageIcon, label: "Bilde", action: () => setShowImageModal(true) },
     { icon: Quote, label: "Sitat", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run(); } },
     { icon: List, label: "Punktliste", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run(); } },
-    { icon: ListOrdered, label: "Nummerert liste", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
+    { icon: ListOrdered, label: "Nummerert", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
     { icon: Minus, label: "Skillelinje", action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
+    { icon: Table2, label: "Tabell", action: () => { editorRef.current?.getEditor()?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
+    { icon: Play, label: "Video", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src: null, provider: null, originalUrl: null } }).run(); } },
+    { icon: Columns2, label: "2 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(2)).run(); } },
+    { icon: Columns3, label: "3 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(3)).run(); } },
     { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
     { icon: ListCollapse, label: "Accordion", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
     { icon: Megaphone, label: "CTA-blokk", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run(); } },
@@ -599,9 +636,18 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     );
   };
 
+  const wordCount = content.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(w => w.length > 0).length;
+
   return (
     <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col">
       {/* Top Bar */}
+      <AnimatePresence>
+      {!focusMode && (
+      <motion.div
+        initial={{ height: 48, opacity: 1 }}
+        exit={{ height: 0, opacity: 0 }}
+        transition={{ duration: 0.2 }}
+      >
       <div className="h-12 bg-[#1C1C1C] text-white flex items-center justify-between px-3 shrink-0">
         <div className="flex items-center gap-2">
           <Button 
@@ -746,6 +792,28 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           <Button 
             variant="outline" 
             size="sm"
+            onClick={() => setFocusMode(!focusMode)}
+            className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${focusMode ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
+            data-testid="button-focus-mode"
+            title="Fokus-modus (Ctrl+Shift+F)"
+          >
+            {focusMode ? <Minimize size={14} /> : <Maximize size={14} />}
+          </Button>
+
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => setShowKeyboardHelp(true)}
+            className="border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0"
+            data-testid="button-keyboard-help"
+            title="Tastatursnarveier"
+          >
+            <Keyboard size={14} />
+          </Button>
+
+          <Button 
+            variant="outline" 
+            size="sm"
             onClick={() => setShowCopilot(!showCopilot)}
             className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
             data-testid="button-toggle-copilot"
@@ -766,76 +834,145 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           </Button>
         </div>
       </div>
+      </motion.div>
+      )}
+      </AnimatePresence>
+
+      {/* Focus mode top bar */}
+      {focusMode && (
+        <div className="h-10 bg-white border-b border-stone-100 flex items-center justify-between px-4 shrink-0">
+          <button onClick={() => setFocusMode(false)} className="text-xs text-stone-400 hover:text-stone-600 transition-colors flex items-center gap-1" data-testid="button-exit-focus">
+            <Minimize size={12} />
+            Avslutt fokus (Esc)
+          </button>
+          <div className="flex items-center gap-3 text-xs text-stone-400">
+            <span>{wordCount} ord</span>
+            <span>{Math.max(1, Math.ceil(wordCount / 200))} min lesing</span>
+            {hasUnsavedChanges && <span className="text-yellow-500">Ulagret</span>}
+          </div>
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={() => handleSave()} disabled={isSaving} className="h-7 px-2 text-xs text-stone-500">
+              <Save size={12} className="mr-1" />Lagre
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left Panel - Block Inserter */}
         <AnimatePresence>
-          {showLeftPanel && (
+          {showLeftPanel && !focusMode && (
             <motion.aside
               initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 220, opacity: 1 }}
+              animate={{ width: 240, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="bg-white border-r border-stone-200 flex flex-col overflow-hidden shrink-0"
             >
-              <div className="p-3 border-b border-stone-100">
-                <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Blokker</h3>
+              <div className="flex border-b border-stone-200 shrink-0">
+                <button
+                  onClick={() => setLeftPanelTab("blocks")}
+                  className={`flex-1 py-2 text-xs font-medium transition-colors border-b-2 ${leftPanelTab === "blocks" ? "border-[#D4AF37] text-[#D4AF37]" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+                  data-testid="tab-blocks"
+                >
+                  Blokker
+                </button>
+                <button
+                  onClick={() => setLeftPanelTab("patterns")}
+                  className={`flex-1 py-2 text-xs font-medium transition-colors border-b-2 flex items-center justify-center gap-1 ${leftPanelTab === "patterns" ? "border-[#D4AF37] text-[#D4AF37]" : "border-transparent text-stone-500 hover:text-stone-700"}`}
+                  data-testid="tab-patterns"
+                >
+                  <LayoutTemplate size={12} />
+                  Mønstre
+                </button>
               </div>
               <div className="p-2 overflow-y-auto flex-1">
-                <div className="grid grid-cols-2 gap-1">
-                  {BLOCK_ITEMS.map((item, i) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={i}
-                        onClick={item.action}
-                        className="flex flex-col items-center gap-1.5 p-3 rounded-lg hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
-                        title={item.label}
-                        data-testid={`button-block-${item.label.toLowerCase().replace(/\s/g, '-')}`}
-                      >
-                        <Icon size={18} />
-                        <span className="text-[10px] leading-tight text-center">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {leftPanelTab === "blocks" && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1">
+                      {BLOCK_ITEMS.map((item, i) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={i}
+                            onClick={item.action}
+                            className="flex flex-col items-center gap-1 p-2.5 rounded-lg hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
+                            title={item.label}
+                            data-testid={`button-block-${item.label.toLowerCase().replace(/\s/g, '-')}`}
+                          >
+                            <Icon size={16} />
+                            <span className="text-[9px] leading-tight text-center">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                <div className="mt-4 pt-3 border-t border-stone-100">
-                  <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
-                  <div className="grid grid-cols-3 gap-1">
-                    {paginatedMedia.slice(0, 9).map((asset: any) => (
+                    <div className="mt-3 pt-3 border-t border-stone-100">
+                      <h4 className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 px-1">Media</h4>
+                      <div className="grid grid-cols-3 gap-1">
+                        {paginatedMedia.slice(0, 9).map((asset: any) => (
+                          <button
+                            key={asset.id}
+                            className="aspect-square rounded border border-stone-200 overflow-hidden hover:border-[#D4AF37] transition-colors"
+                            onClick={() => {
+                              setFeaturedImageUrl(asset.url);
+                              setFeaturedImageAlt(asset.altText || "");
+                            }}
+                            data-testid={`button-select-media-${asset.id}`}
+                          >
+                            <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                      {mediaAssets.length > 9 && (
+                        <button
+                          onClick={() => setShowImageModal(true)}
+                          className="w-full mt-2 text-xs text-[#D4AF37] hover:underline text-center py-1"
+                        >
+                          Se alle ({mediaAssets.length})
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {leftPanelTab === "patterns" && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] text-stone-400 px-1 mb-2">Klikk for å sette inn ferdige seksjoner</p>
+                    {blockPatterns.map((pattern) => (
                       <button
-                        key={asset.id}
-                        className="aspect-square rounded border border-stone-200 overflow-hidden hover:border-[#D4AF37] transition-colors"
+                        key={pattern.id}
                         onClick={() => {
-                          setFeaturedImageUrl(asset.url);
-                          setFeaturedImageAlt(asset.altText || "");
+                          const ed = editorRef.current?.getEditor();
+                          if (ed) {
+                            ed.chain().focus().insertContent(pattern.content).run();
+                            toast({ title: "Mønster satt inn", description: pattern.label });
+                          }
                         }}
-                        data-testid={`button-select-media-${asset.id}`}
+                        className="w-full flex items-start gap-2.5 p-2.5 rounded-lg hover:bg-stone-50 text-left transition-colors border border-transparent hover:border-stone-200 group"
+                        data-testid={`button-pattern-${pattern.id}`}
                       >
-                        <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
+                        <div className="w-8 h-8 rounded-lg bg-stone-100 group-hover:bg-[#D4AF37]/10 flex items-center justify-center shrink-0">
+                          <LayoutTemplate size={14} className="text-stone-400 group-hover:text-[#D4AF37]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-stone-700 group-hover:text-[#D4AF37]">{pattern.label}</p>
+                          <p className="text-[10px] text-stone-400 truncate">{pattern.description}</p>
+                        </div>
                       </button>
                     ))}
                   </div>
-                  {mediaAssets.length > 9 && (
-                    <button
-                      onClick={() => setShowImageModal(true)}
-                      className="w-full mt-2 text-xs text-[#D4AF37] hover:underline text-center py-1"
-                    >
-                      Se alle ({mediaAssets.length})
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
             </motion.aside>
           )}
         </AnimatePresence>
 
         {/* Center - Article Editor */}
-        <main className="flex-1 bg-stone-100 flex flex-col overflow-hidden">
+        <main className={`flex-1 bg-stone-100 flex flex-col overflow-hidden transition-all ${focusMode ? "bg-white" : ""}`}>
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-3xl mx-auto py-8 px-6">
+            <div className={`mx-auto py-8 px-6 transition-all ${focusMode ? "max-w-2xl" : "max-w-3xl"}`}>
               <article className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
                 <div className="p-8 sm:p-12 text-[#1C1C1C]" style={{ color: '#1C1C1C' }}>
                   {/* Category Badge */}
@@ -963,7 +1100,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
 
         {/* Right Panel - Tabs */}
         <AnimatePresence>
-          {showRightPanel && (
+          {showRightPanel && !focusMode && (
             <motion.aside
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: 280, opacity: 1 }}
@@ -1492,6 +1629,63 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Keyboard Shortcuts Dialog */}
+      <Dialog open={showKeyboardHelp} onOpenChange={setShowKeyboardHelp}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Keyboard size={18} />
+              Tastatursnarveier
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            {[
+              { group: "Redigering", shortcuts: [
+                { keys: "Ctrl + B", label: "Fet skrift" },
+                { keys: "Ctrl + I", label: "Kursiv" },
+                { keys: "Ctrl + U", label: "Understreking" },
+                { keys: "Ctrl + K", label: "Sett inn lenke" },
+                { keys: "Ctrl + Z", label: "Angre" },
+                { keys: "Ctrl + Y", label: "Gjør om" },
+              ]},
+              { group: "Overskrifter", shortcuts: [
+                { keys: "Ctrl + Shift + 1", label: "Overskrift 1" },
+                { keys: "Ctrl + Shift + 2", label: "Overskrift 2" },
+                { keys: "Ctrl + Shift + 3", label: "Overskrift 3" },
+              ]},
+              { group: "Blokker", shortcuts: [
+                { keys: "/", label: "Åpne slash-meny" },
+                { keys: "Ctrl + Shift + 8", label: "Punktliste" },
+                { keys: "Ctrl + Shift + 9", label: "Nummerert liste" },
+                { keys: "Ctrl + Shift + B", label: "Sitat" },
+              ]},
+              { group: "Studio", shortcuts: [
+                { keys: "Ctrl + S", label: "Lagre utkast" },
+                { keys: "Ctrl + Enter", label: "Publiser" },
+                { keys: "Ctrl + Shift + F", label: "Fokus-modus" },
+                { keys: "Esc", label: "Avslutt fokus-modus" },
+              ]},
+            ].map((group) => (
+              <div key={group.group}>
+                <h4 className="text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">{group.group}</h4>
+                <div className="space-y-1">
+                  {group.shortcuts.map((s) => (
+                    <div key={s.keys} className="flex items-center justify-between py-1">
+                      <span className="text-sm text-stone-700">{s.label}</span>
+                      <div className="flex gap-1">
+                        {s.keys.split(" + ").map((k, i) => (
+                          <kbd key={i} className="px-1.5 py-0.5 text-[10px] font-mono bg-stone-100 border border-stone-200 rounded text-stone-600">{k}</kbd>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
