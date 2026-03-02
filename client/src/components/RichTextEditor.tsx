@@ -92,6 +92,161 @@ const TEXT_STYLES = [
   { label: "Kode", value: "codeBlock", icon: Code },
 ];
 
+function BlockHandleControls({ editor }: { editor: Editor }) {
+  const [position, setPosition] = useState<{ top: number; show: boolean }>({ top: 0, show: false });
+  const [showInsertMenu, setShowInsertMenu] = useState(false);
+  const [hoveredBlockPos, setHoveredBlockPos] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const editorElement = editor.view.dom;
+    const handleMouseMove = (e: MouseEvent) => {
+      if (dragging) return;
+      const editorRect = editorElement.getBoundingClientRect();
+      const parentRect = editorElement.parentElement?.getBoundingClientRect();
+      if (!parentRect) return;
+
+      const pos = editor.view.posAtCoords({ left: editorRect.left + 10, top: e.clientY });
+      if (!pos) {
+        setPosition(p => ({ ...p, show: false }));
+        return;
+      }
+
+      const resolvedPos = editor.view.state.doc.resolve(pos.pos);
+      const blockNode = resolvedPos.node(1) || resolvedPos.parent;
+      const blockStart = resolvedPos.start(1) || resolvedPos.start(0);
+
+      if (blockNode) {
+        const dom = editor.view.nodeDOM(blockStart - 1);
+        if (dom && dom instanceof HTMLElement) {
+          const domRect = dom.getBoundingClientRect();
+          const top = domRect.top - parentRect.top;
+          setPosition({ top, show: true });
+          setHoveredBlockPos(blockStart - 1);
+        }
+      }
+    };
+
+    const handleMouseLeave = () => {
+      if (!showInsertMenu) {
+        setPosition(p => ({ ...p, show: false }));
+      }
+    };
+
+    editorElement.addEventListener("mousemove", handleMouseMove);
+    editorElement.addEventListener("mouseleave", handleMouseLeave);
+    return () => {
+      editorElement.removeEventListener("mousemove", handleMouseMove);
+      editorElement.removeEventListener("mouseleave", handleMouseLeave);
+    };
+  }, [editor, dragging, showInsertMenu]);
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowInsertMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const handleDragStart = (e: React.DragEvent) => {
+    if (hoveredBlockPos === null) return;
+    setDragging(true);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(hoveredBlockPos));
+    const resolvedPos = editor.view.state.doc.resolve(hoveredBlockPos + 1);
+    const blockNode = resolvedPos.node(1) || resolvedPos.parent;
+    if (blockNode) {
+      const dom = editor.view.nodeDOM(hoveredBlockPos);
+      if (dom instanceof HTMLElement) {
+        dom.style.opacity = "0.4";
+      }
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDragging(false);
+    editor.view.dom.querySelectorAll("[style*='opacity']").forEach((el) => {
+      (el as HTMLElement).style.opacity = "";
+    });
+  };
+
+  const INSERT_ITEMS = [
+    { icon: Heading2, label: "Overskrift", action: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
+    { icon: ImageIcon, label: "Bilde", action: () => editor.chain().focus().insertContent({ type: "image", attrs: { src: "" } }).run() },
+    { icon: Table2, label: "Tabell", action: () => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    { icon: Minus, label: "Skillelinje", action: () => editor.chain().focus().setHorizontalRule().run() },
+    { icon: MessageSquare, label: "Callout", action: () => editor.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run() },
+    { icon: Megaphone, label: "CTA", action: () => editor.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run() },
+    { icon: ListCollapse, label: "Accordion", action: () => editor.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run() },
+  ];
+
+  return (
+    <div ref={containerRef} className="absolute left-0 top-0 w-8 h-full pointer-events-none z-10">
+      <div
+        className={`absolute -left-1 flex items-center gap-0 transition-all duration-150 pointer-events-auto ${
+          position.show ? "opacity-100" : "opacity-0"
+        }`}
+        style={{ top: position.top + 2 }}
+      >
+        <button
+          onClick={() => setShowInsertMenu(!showInsertMenu)}
+          className="w-5 h-5 flex items-center justify-center rounded hover:bg-stone-100 text-stone-300 hover:text-stone-500 transition-colors"
+          title="Sett inn blokk"
+          data-testid="button-block-insert-plus"
+        >
+          <Plus size={14} />
+        </button>
+        <div
+          draggable
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          className="w-5 h-5 flex items-center justify-center rounded hover:bg-stone-100 text-stone-300 hover:text-stone-500 transition-colors cursor-grab active:cursor-grabbing"
+          title="Dra for å flytte"
+          data-testid="button-block-drag-handle"
+        >
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+            <circle cx="2.5" cy="2" r="1.2" /><circle cx="7.5" cy="2" r="1.2" />
+            <circle cx="2.5" cy="7" r="1.2" /><circle cx="7.5" cy="7" r="1.2" />
+            <circle cx="2.5" cy="12" r="1.2" /><circle cx="7.5" cy="12" r="1.2" />
+          </svg>
+        </div>
+      </div>
+
+      {showInsertMenu && (
+        <div
+          ref={menuRef}
+          className="absolute left-0 bg-white rounded-xl shadow-xl border border-stone-200 py-1.5 w-44 pointer-events-auto z-50"
+          style={{ top: position.top + 28 }}
+        >
+          <p className="px-3 py-1 text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Sett inn</p>
+          {INSERT_ITEMS.map((item, i) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={i}
+                onClick={() => {
+                  item.action();
+                  setShowInsertMenu(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-50 hover:text-stone-900 transition-colors"
+                data-testid={`button-insert-${item.label.toLowerCase()}`}
+              >
+                <Icon size={14} className="text-stone-400" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorProps>(function RichTextEditor({ 
   content, 
   onChange, 
@@ -607,11 +762,14 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       <BubbleToolbar />
       {isInTable && <TableToolbar />}
 
-      <EditorContent 
-        editor={editor} 
-        className="prose prose-stone max-w-none p-4 min-h-[300px] focus:outline-none"
-        style={{ color: '#44403c' }}
-      />
+      <div className="relative">
+        <BlockHandleControls editor={editor} />
+        <EditorContent 
+          editor={editor} 
+          className="prose prose-stone max-w-none p-4 pl-10 min-h-[300px] focus:outline-none"
+          style={{ color: '#44403c' }}
+        />
+      </div>
 
       <style>{editorCSS}</style>
     </div>
