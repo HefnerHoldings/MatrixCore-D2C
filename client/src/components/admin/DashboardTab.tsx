@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
@@ -141,6 +141,19 @@ interface SystemEvent {
   createdAt: string;
 }
 
+interface GoalTactic {
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+}
+
+interface GoalMilestone {
+  value: number;
+  label: string;
+  reached: boolean;
+}
+
 interface DashboardGoal {
   id: string;
   name: string;
@@ -149,6 +162,47 @@ interface DashboardGoal {
   currentValue: number;
   period: string;
   active: boolean;
+  deadline: string | null;
+  description: string | null;
+  category: string | null;
+  aiSuggested: boolean;
+  aiAnalysis: string | null;
+  aiAnalysisDate: string | null;
+  milestones: GoalMilestone[] | null;
+  tactics: GoalTactic[] | null;
+}
+
+interface AiGoalSuggestion {
+  name: string;
+  metric: string;
+  targetValue: number;
+  category: string;
+  period: string;
+  description: string;
+  deadline: string;
+  tactics: GoalTactic[];
+  milestones: GoalMilestone[];
+}
+
+interface AiGoalAnalysis {
+  status: string;
+  statusLabel: string;
+  summary: string;
+  forecast: string;
+  tactics: GoalTactic[];
+  risks: string[];
+  weeklyTarget: string;
+  currentValue: number;
+  progress: number;
+  daysRemaining: number | null;
+}
+
+interface AiStrategyPlan {
+  overallStatus: string;
+  synergies: string[];
+  prioritizedActions: Array<{ title: string; description: string; impact: string; priority: string; timeframe: string }>;
+  weeklyPlan: Array<{ week: string; focus: string; actions: string[] }>;
+  risks: string[];
 }
 
 interface DashboardTabProps {
@@ -161,8 +215,12 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [convSettingsOpen, setConvSettingsOpen] = useState(false);
   const [goalDialogOpen, setGoalDialogOpen] = useState(false);
+  const [goalDialogMode, setGoalDialogMode] = useState<"choose" | "manual" | "ai">("choose");
+  const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
+  const [strategyPlan, setStrategyPlan] = useState<AiStrategyPlan | null>(null);
+  const [strategyOpen, setStrategyOpen] = useState(false);
   const [newStep, setNewStep] = useState("");
-  const [newGoal, setNewGoal] = useState({ name: "", metric: "revenue", targetValue: "" });
+  const [newGoal, setNewGoal] = useState({ name: "", metric: "revenue", targetValue: "", deadline: "", description: "", category: "revenue" });
   const queryClient = useQueryClient();
 
   const { data: convSettings } = useQuery<{ key: string; value: string[] | null }>({
@@ -295,7 +353,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
   });
 
   const createGoalMutation = useMutation({
-    mutationFn: (data: { name: string; metric: string; targetValue: string }) =>
+    mutationFn: (data: Record<string, unknown>) =>
       apiRequest("/api/admin/dashboard-goals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -304,7 +362,8 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard-goals"] });
       setGoalDialogOpen(false);
-      setNewGoal({ name: "", metric: "revenue", targetValue: "" });
+      setGoalDialogMode("choose");
+      setNewGoal({ name: "", metric: "revenue", targetValue: "", deadline: "", description: "", category: "revenue" });
     },
   });
 
@@ -314,6 +373,65 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       queryClient.invalidateQueries({ queryKey: ["dashboard-goals"] });
     },
   });
+
+  const [aiSuggestions, setAiSuggestions] = useState<AiGoalSuggestion[]>([]);
+  const [aiSuggestLoading, setAiSuggestLoading] = useState(false);
+  const [aiSuggestError, setAiSuggestError] = useState<string | null>(null);
+  const [goalAnalyses, setGoalAnalyses] = useState<Record<string, AiGoalAnalysis>>({});
+  const [analyzingGoalId, setAnalyzingGoalId] = useState<string | null>(null);
+  const [strategyLoading, setStrategyLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!goals.length) return;
+    const parsed: Record<string, AiGoalAnalysis> = {};
+    goals.forEach((g) => {
+      if (g.aiAnalysis && !goalAnalyses[g.id]) {
+        try { parsed[g.id] = JSON.parse(g.aiAnalysis); } catch { /* skip */ }
+      }
+    });
+    if (Object.keys(parsed).length > 0) {
+      setGoalAnalyses(prev => ({ ...parsed, ...prev }));
+    }
+  }, [goals]);
+
+  const fetchAiSuggestions = async () => {
+    setAiSuggestLoading(true);
+    setAiSuggestError(null);
+    try {
+      const res = await apiRequest<{ goals: AiGoalSuggestion[] }>("/api/admin/goals/ai-suggest", { method: "POST" });
+      setAiSuggestions(res.goals || []);
+    } catch {
+      setAiSuggestError("Kunne ikke hente AI-forslag. Prøv igjen.");
+      setAiSuggestions([]);
+    }
+    setAiSuggestLoading(false);
+  };
+
+  const analyzeGoal = async (goalId: string) => {
+    setAnalyzingGoalId(goalId);
+    setAiError(null);
+    try {
+      const res = await apiRequest<AiGoalAnalysis>(`/api/admin/goals/${goalId}/ai-analyze`, { method: "POST" });
+      setGoalAnalyses(prev => ({ ...prev, [goalId]: res }));
+    } catch {
+      setAiError("Kunne ikke analysere mål. Prøv igjen.");
+    }
+    setAnalyzingGoalId(null);
+  };
+
+  const fetchStrategy = async () => {
+    setStrategyLoading(true);
+    setAiError(null);
+    try {
+      const res = await apiRequest<AiStrategyPlan>("/api/admin/goals/ai-strategy", { method: "POST" });
+      setStrategyPlan(res);
+      setStrategyOpen(true);
+    } catch {
+      setAiError("Kunne ikke generere strategiplan. Prøv igjen.");
+    }
+    setStrategyLoading(false);
+  };
 
   const { data: recommendations = [] } = useQuery<AiRecommendation[]>({
     queryKey: ["ai-recommendations", "dashboard"],
@@ -357,17 +475,60 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     if (orderStats) {
       map.revenue = orderStats.totalRevenue;
       map.orders = orderStats.totalOrders;
+      map.avg_order_value = orderStats.averageOrderValue;
     }
     if (overview) {
       map.visitors = overview.uniqueVisitors;
       map.conversions = overview.totalConversions;
       map.conversion_rate = overview.conversionRate;
+      map.page_views = overview.totalPageViews;
     }
     if (articles) {
       map.articles = articles.filter(a => a.status === "published").length;
+      map.content_velocity = map.articles;
     }
+    map.organic_traffic = organicSessions;
+    map.ltv = (orderStats?.averageOrderValue || 0) * 4;
+    map.seo_score = 0;
+    map.repeat_rate = 0;
     return map;
-  }, [orderStats, overview, articles]);
+  }, [orderStats, overview, articles, organicSessions]);
+
+  const metricLabels: Record<string, string> = {
+    revenue: "Omsetning", orders: "Ordrer", visitors: "Besøkende", conversions: "Konverteringer",
+    articles: "Artikler", conversion_rate: "Konv.rate", avg_order_value: "Snitt ordreverdi",
+    repeat_rate: "Gjenkjøpsrate", organic_traffic: "Organisk trafikk", seo_score: "SEO-score",
+    content_velocity: "Innholdstempo", page_views: "Sidevisninger", ltv: "Livstidsverdi",
+  };
+
+  const metricUnits: Record<string, string> = {
+    revenue: "kr", avg_order_value: "kr", ltv: "kr", conversion_rate: "%", repeat_rate: "%", seo_score: "%",
+  };
+
+  const formatMetricValue = (metric: string, value: number) => {
+    if (metricUnits[metric] === "kr") return formatCurrency(value);
+    if (metricUnits[metric] === "%") return `${Math.round(value * 10) / 10}%`;
+    return fmt(value);
+  };
+
+  const categoryLabels: Record<string, string> = {
+    revenue: "Inntekt", traffic: "Trafikk", conversion: "Konvertering", content: "Innhold", growth: "Vekst", custom: "Egendefinert",
+  };
+
+  const paceStatus = (goal: DashboardGoal, currentVal: number) => {
+    if (!goal.deadline) return null;
+    const deadlineMs = new Date(goal.deadline).getTime();
+    if (isNaN(deadlineMs)) return null;
+    const daysLeft = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 86400000));
+    const valueProgress = goal.targetValue > 0 ? (currentVal / goal.targetValue) * 100 : 0;
+    if (valueProgress >= 100) return { label: "Mål nådd", color: "text-emerald-600", bg: "bg-emerald-50", daysLeft };
+    if (daysLeft === 0) return { label: "Frist utløpt", color: "text-red-600", bg: "bg-red-50", daysLeft: 0 };
+    const totalDays = Math.max(30, daysLeft + 30);
+    const timeProgress = ((totalDays - daysLeft) / totalDays) * 100;
+    if (valueProgress >= timeProgress * 0.9) return { label: "I rute", color: "text-emerald-600", bg: "bg-emerald-50", daysLeft };
+    if (valueProgress >= timeProgress * 0.6) return { label: "Litt bak", color: "text-amber-600", bg: "bg-amber-50", daysLeft };
+    return { label: "Bak skjema", color: "text-red-600", bg: "bg-red-50", daysLeft };
+  };
 
   if (isLoading) {
     return (
@@ -649,71 +810,233 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </div>
       </motion.div>
 
-      {goals.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
-          className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-stone-900">Mål & progresjon</h3>
-            <Button variant="ghost" size="sm" onClick={() => setGoalDialogOpen(true)} className="h-7 text-xs text-stone-500" data-testid="button-add-goal">
+      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
+        className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-stone-900">Mål & progresjon</h3>
+          <div className="flex items-center gap-2">
+            {goals.length >= 2 && (
+              <Button variant="ghost" size="sm" onClick={fetchStrategy} disabled={strategyLoading}
+                className="h-7 text-xs text-stone-500 gap-1" data-testid="button-ai-strategy">
+                {strategyLoading ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                Strategiplan
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }}
+              className="h-7 text-xs text-stone-500" data-testid="button-add-goal">
               <Plus size={12} className="mr-1" /> Nytt mål
             </Button>
           </div>
-          <div className="space-y-3">
-            {goals.map((goal) => {
-              const currentVal = goalCurrentValues[goal.metric] ?? goal.currentValue ?? 0;
-              const progress = goal.targetValue > 0 ? Math.min((currentVal / goal.targetValue) * 100, 100) : 0;
-              return (
-                <div key={goal.id} className="group" data-testid={`goal-${goal.id}`}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <Target size={12} className="text-stone-400" />
-                      <span className="text-[13px] font-medium text-stone-700">{goal.name}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-stone-500 tabular-nums">
-                        {goal.metric === "revenue" ? formatCurrency(currentVal) : fmt(currentVal)} / {goal.metric === "revenue" ? formatCurrency(goal.targetValue) : fmt(goal.targetValue)}
-                      </span>
-                      <button onClick={() => deleteGoalMutation.mutate(goal.id)} className="opacity-0 group-hover:opacity-100 text-stone-400 hover:text-red-500 transition-all" data-testid={`button-delete-goal-${goal.id}`}>
-                        <X size={12} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="w-full h-2 bg-stone-100 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`}
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                  <p className="text-[10px] text-stone-400 mt-1">
-                    {progress >= 100 ? "Mål nådd!" : `${Math.round(progress)}% av målet`}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </motion.div>
-      )}
+        </div>
 
-      {goals.length === 0 && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
-          className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals-empty">
-          <div className="flex items-center justify-between">
+        {aiError && (
+          <div className="flex items-center justify-between px-3 py-2 mb-3 border border-red-200 bg-red-50 text-red-700 text-[11px]">
+            <span>{aiError}</span>
+            <button onClick={() => setAiError(null)} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+          </div>
+        )}
+
+        {goals.length === 0 ? (
+          <div className="flex items-center justify-between" data-testid="panel-goals-empty">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
                 <Target size={14} className="text-stone-500" />
               </div>
               <div>
                 <p className="text-sm font-medium text-stone-700">Sett mål</p>
-                <p className="text-[11px] text-stone-500">Definer omsetnings- og vekstmål for å spore progresjon</p>
+                <p className="text-[11px] text-stone-500">Definer mål manuelt eller la AI foreslå basert på data</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setGoalDialogOpen(true)} className="text-xs border-stone-200 text-stone-600 h-8" data-testid="button-add-goal-first">
-              <Plus size={12} className="mr-1" />
-              Opprett mål
+            <Button variant="outline" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }}
+              className="text-xs border-stone-200 text-stone-600 h-8" data-testid="button-add-goal-first">
+              <Plus size={12} className="mr-1" /> Opprett mål
             </Button>
           </div>
-        </motion.div>
-      )}
+        ) : (
+          <div className="space-y-3">
+            {goals.map((goal) => {
+              const currentVal = goalCurrentValues[goal.metric] ?? goal.currentValue ?? 0;
+              const progress = goal.targetValue > 0 ? Math.min((currentVal / goal.targetValue) * 100, 100) : 0;
+              const pace = paceStatus(goal, currentVal);
+              const isExpanded = expandedGoalId === goal.id;
+              const analysis = goalAnalyses[goal.id];
+              const isAnalyzing = analyzingGoalId === goal.id;
+              return (
+                <div key={goal.id} className="border border-stone-200 bg-white" data-testid={`goal-${goal.id}`}>
+                  <div className="p-3 cursor-pointer" onClick={() => setExpandedGoalId(isExpanded ? null : goal.id)}>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Target size={13} className="text-stone-400 shrink-0" />
+                        <span className="text-[13px] font-medium text-stone-800 truncate">{goal.name}</span>
+                        {goal.aiSuggested && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-stone-100 text-stone-500 shrink-0">AI</span>
+                        )}
+                        {goal.category && goal.category !== "custom" && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 shrink-0">{categoryLabels[goal.category] || goal.category}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {pace && (
+                          <span className={`text-[10px] px-1.5 py-0.5 ${pace.bg} ${pace.color} font-medium`}>
+                            {pace.label}
+                          </span>
+                        )}
+                        {pace && (
+                          <span className="text-[10px] text-stone-400 tabular-nums">
+                            {pace.daysLeft}d igjen
+                          </span>
+                        )}
+                        <button onClick={(e) => { e.stopPropagation(); deleteGoalMutation.mutate(goal.id); }}
+                          className="text-stone-300 hover:text-red-500 transition-colors" data-testid={`button-delete-goal-${goal.id}`}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 mb-1.5">
+                      <div className="flex-1 h-2 bg-stone-100 overflow-hidden relative">
+                        {goal.milestones && goal.milestones.length > 0 && goal.milestones.map((ms, i) => {
+                          const msPos = goal.targetValue > 0 ? (ms.value / goal.targetValue) * 100 : 0;
+                          return (
+                            <div key={i} className="absolute top-0 bottom-0 w-px bg-stone-300" style={{ left: `${msPos}%` }}
+                              title={ms.label} />
+                          );
+                        })}
+                        <div
+                          className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`}
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] text-stone-600 tabular-nums font-medium shrink-0 w-10 text-right">
+                        {Math.round(progress)}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-stone-500">
+                        {metricLabels[goal.metric] || goal.metric}: {formatMetricValue(goal.metric, currentVal)} / {formatMetricValue(goal.metric, goal.targetValue)}
+                      </span>
+                      {goal.deadline && (
+                        <span className="text-[10px] text-stone-400">
+                          Frist: {format(new Date(goal.deadline), "d. MMM yyyy", { locale: nb })}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t border-stone-100 p-3 bg-stone-50/50 space-y-3">
+                      {goal.description && (
+                        <p className="text-[12px] text-stone-600">{goal.description}</p>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); analyzeGoal(goal.id); }}
+                          disabled={isAnalyzing} className="h-7 text-[11px] border-stone-200 text-stone-600 gap-1"
+                          data-testid={`button-analyze-goal-${goal.id}`}>
+                          {isAnalyzing ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                          {analysis ? "Oppdater analyse" : "AI-analyse"}
+                        </Button>
+                      </div>
+
+                      {analysis && (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center gap-2 mb-2">
+                            <span className={`text-[11px] font-medium px-2 py-0.5 ${
+                              analysis.status === "ahead" ? "bg-emerald-50 text-emerald-700" :
+                              analysis.status === "on_track" ? "bg-emerald-50 text-emerald-600" :
+                              analysis.status === "behind" ? "bg-amber-50 text-amber-700" :
+                              "bg-red-50 text-red-600"
+                            }`}>
+                              {analysis.statusLabel}
+                            </span>
+                            {analysis.daysRemaining !== null && (
+                              <span className="text-[10px] text-stone-400">{analysis.daysRemaining} dager igjen</span>
+                            )}
+                          </div>
+                          <p className="text-[12px] text-stone-600 leading-relaxed">{analysis.summary}</p>
+                          <p className="text-[11px] text-stone-500 italic">{analysis.forecast}</p>
+                          {analysis.weeklyTarget && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-stone-600">
+                              <Clock size={11} className="text-stone-400" />
+                              <span>Ukentlig mål: {analysis.weeklyTarget}</span>
+                            </div>
+                          )}
+
+                          {analysis.tactics && analysis.tactics.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-medium text-stone-700 mb-1.5">Anbefalte tiltak</p>
+                              <div className="space-y-1.5">
+                                {analysis.tactics.map((tactic, i) => (
+                                  <div key={i} className="flex items-start gap-2 text-[11px]">
+                                    <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${
+                                      tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"
+                                    }`} />
+                                    <div className="min-w-0">
+                                      <span className="font-medium text-stone-700">{tactic.title}</span>
+                                      <span className="text-stone-500 ml-1">{tactic.description}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {analysis.risks && analysis.risks.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-medium text-stone-700 mb-1">Risikoer</p>
+                              {analysis.risks.map((risk, i) => (
+                                <div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-500">
+                                  <AlertCircle size={10} className="text-stone-400 mt-0.5 shrink-0" />
+                                  <span>{risk}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {goal.tactics && goal.tactics.length > 0 && !analysis && (
+                        <div>
+                          <p className="text-[11px] font-medium text-stone-700 mb-1.5">Tiltak</p>
+                          <div className="space-y-1">
+                            {goal.tactics.map((tactic, i) => (
+                              <div key={i} className="flex items-start gap-2 text-[11px]">
+                                <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${
+                                  tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"
+                                }`} />
+                                <div>
+                                  <span className="font-medium text-stone-700">{tactic.title}</span>
+                                  {tactic.description && <span className="text-stone-500 ml-1">{tactic.description}</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {goal.milestones && goal.milestones.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-medium text-stone-700 mb-1">Milepæler</p>
+                          <div className="flex items-center gap-3">
+                            {goal.milestones.map((ms, i) => {
+                              const reached = currentVal >= ms.value;
+                              return (
+                                <div key={i} className="flex items-center gap-1 text-[10px]">
+                                  {reached ? <CheckCircle2 size={10} className="text-emerald-500" /> : <div className="w-2.5 h-2.5 border border-stone-300 rounded-full" />}
+                                  <span className={reached ? "text-emerald-600" : "text-stone-400"}>{ms.label}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </motion.div>
 
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-8 pb-6 border-b border-stone-200">
         <div className="flex items-center justify-between mb-5">
@@ -935,9 +1258,9 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       )}
 
       <Dialog open={convSettingsOpen} onOpenChange={setConvSettingsOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md bg-white text-stone-900">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Konverteringsdefinisjoner</DialogTitle>
+            <DialogTitle className="text-sm font-semibold text-stone-900">Konverteringsdefinisjoner</DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
               Velg hvilke trinn i trakten som teller som konverteringer i kildetabellen.
             </DialogDescription>
@@ -991,65 +1314,272 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={goalDialogOpen} onOpenChange={setGoalDialogOpen}>
-        <DialogContent className="max-w-sm">
+      <Dialog open={goalDialogOpen} onOpenChange={(open) => { setGoalDialogOpen(open); if (!open) { setGoalDialogMode("choose"); setAiSuggestions([]); } }}>
+        <DialogContent className="max-w-md bg-white text-stone-900">
           <DialogHeader>
-            <DialogTitle className="text-sm font-semibold">Nytt mål</DialogTitle>
+            <DialogTitle className="text-sm font-semibold text-stone-900">
+              {goalDialogMode === "choose" ? "Nytt mål" : goalDialogMode === "ai" ? "AI-foreslåtte mål" : "Opprett mål manuelt"}
+            </DialogTitle>
             <DialogDescription className="text-[11px] text-stone-500">
-              Definer et mål for å spore progresjon.
+              {goalDialogMode === "choose" ? "Velg hvordan du vil opprette mål." : goalDialogMode === "ai" ? "Basert på nåværende data og ytelse." : "Definer mål, metrikk og frist."}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 py-3">
-            <div>
-              <label className="text-xs font-medium text-stone-600">Navn</label>
-              <Input
-                value={newGoal.name}
-                onChange={(e) => setNewGoal(prev => ({ ...prev, name: e.target.value }))}
-                placeholder="f.eks. Omsetning mars"
-                className="text-sm h-8 mt-1"
-                data-testid="input-goal-name"
-              />
+
+          {goalDialogMode === "choose" && (
+            <div className="grid grid-cols-2 gap-3 py-3">
+              <button onClick={() => setGoalDialogMode("manual")}
+                className="border border-stone-200 p-4 text-left hover:border-stone-400 transition-colors"
+                data-testid="button-goal-manual">
+                <Target size={16} className="text-stone-500 mb-2" />
+                <p className="text-[13px] font-medium text-stone-800">Sett mål selv</p>
+                <p className="text-[11px] text-stone-500 mt-1">Velg metrikk, målverdi og frist</p>
+              </button>
+              <button onClick={() => { setGoalDialogMode("ai"); fetchAiSuggestions(); }}
+                className="border border-stone-200 p-4 text-left hover:border-[#D4AF37] transition-colors"
+                data-testid="button-goal-ai">
+                <Sparkles size={16} className="text-[#D4AF37] mb-2" />
+                <p className="text-[13px] font-medium text-stone-800">AI-forslag</p>
+                <p className="text-[11px] text-stone-500 mt-1">La AI analysere data og foreslå mål</p>
+              </button>
             </div>
-            <div>
-              <label className="text-xs font-medium text-stone-600">Måling</label>
-              <select
-                value={newGoal.metric}
-                onChange={(e) => setNewGoal(prev => ({ ...prev, metric: e.target.value }))}
-                className="w-full h-8 text-sm border border-stone-200 px-2 mt-1 bg-white"
-                data-testid="select-goal-metric"
-              >
-                <option value="revenue">Omsetning (kr)</option>
-                <option value="orders">Antall ordrer</option>
-                <option value="visitors">Besøkende</option>
-                <option value="conversions">Konverteringer</option>
-                <option value="articles">Publiserte artikler</option>
-              </select>
+          )}
+
+          {goalDialogMode === "manual" && (
+            <div className="space-y-3 py-3">
+              <div>
+                <label className="text-xs font-medium text-stone-600">Navn</label>
+                <Input value={newGoal.name} onChange={(e) => setNewGoal(prev => ({ ...prev, name: e.target.value }))}
+                  placeholder="f.eks. Omsetning mars" className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-name" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600">Kategori</label>
+                <select value={newGoal.category} onChange={(e) => setNewGoal(prev => ({ ...prev, category: e.target.value }))}
+                  className="w-full h-8 text-sm border border-stone-200 px-2 mt-1 bg-white text-stone-900" data-testid="select-goal-category">
+                  <option value="revenue">Inntekt</option>
+                  <option value="traffic">Trafikk</option>
+                  <option value="conversion">Konvertering</option>
+                  <option value="content">Innhold</option>
+                  <option value="growth">Vekst</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600">Måling</label>
+                <select value={newGoal.metric} onChange={(e) => setNewGoal(prev => ({ ...prev, metric: e.target.value }))}
+                  className="w-full h-8 text-sm border border-stone-200 px-2 mt-1 bg-white text-stone-900" data-testid="select-goal-metric">
+                  <optgroup label="Inntekt">
+                    <option value="revenue">Omsetning (kr)</option>
+                    <option value="orders">Antall ordrer</option>
+                    <option value="avg_order_value">Snitt ordreverdi (kr)</option>
+                  </optgroup>
+                  <optgroup label="Trafikk">
+                    <option value="visitors">Besøkende</option>
+                    <option value="page_views">Sidevisninger</option>
+                    <option value="organic_traffic">Organisk trafikk</option>
+                  </optgroup>
+                  <optgroup label="Konvertering">
+                    <option value="conversions">Konverteringer</option>
+                    <option value="conversion_rate">Konverteringsrate (%)</option>
+                  </optgroup>
+                  <optgroup label="Innhold">
+                    <option value="articles">Publiserte artikler</option>
+                    <option value="seo_score">SEO-score</option>
+                    <option value="content_velocity">Innholdstempo</option>
+                  </optgroup>
+                  <optgroup label="Vekst">
+                    <option value="ltv">Livstidsverdi (kr)</option>
+                    <option value="repeat_rate">Gjenkjøpsrate (%)</option>
+                  </optgroup>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600">Målverdi</label>
+                <Input type="number" value={newGoal.targetValue}
+                  onChange={(e) => setNewGoal(prev => ({ ...prev, targetValue: e.target.value }))}
+                  placeholder="f.eks. 50000" className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-target" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600">Frist (valgfritt)</label>
+                <Input type="date" value={newGoal.deadline}
+                  onChange={(e) => setNewGoal(prev => ({ ...prev, deadline: e.target.value }))}
+                  className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-deadline" />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-stone-600">Beskrivelse (valgfritt)</label>
+                <Input value={newGoal.description}
+                  onChange={(e) => setNewGoal(prev => ({ ...prev, description: e.target.value }))}
+                  placeholder="Kort beskrivelse av målet" className="text-sm h-8 mt-1 bg-white text-stone-900" data-testid="input-goal-description" />
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-medium text-stone-600">Målverdi</label>
-              <Input
-                type="number"
-                value={newGoal.targetValue}
-                onChange={(e) => setNewGoal(prev => ({ ...prev, targetValue: e.target.value }))}
-                placeholder="f.eks. 50000"
-                className="text-sm h-8 mt-1"
-                data-testid="input-goal-target"
-              />
+          )}
+
+          {goalDialogMode === "ai" && (
+            <div className="py-3 space-y-3">
+              {aiSuggestLoading ? (
+                <div className="flex items-center justify-center py-8 gap-2 text-stone-500">
+                  <RefreshCw size={14} className="animate-spin" />
+                  <span className="text-sm">Analyserer data...</span>
+                </div>
+              ) : aiSuggestions.length === 0 ? (
+                <div className="text-center py-8">
+                  {aiSuggestError ? (
+                    <>
+                      <AlertCircle size={16} className="mx-auto text-red-400 mb-2" />
+                      <p className="text-sm text-red-600">{aiSuggestError}</p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-stone-500">Ingen forslag tilgjengelig</p>
+                  )}
+                  <Button variant="outline" size="sm" onClick={fetchAiSuggestions} className="mt-2 text-xs">
+                    Prøv igjen
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {aiSuggestions.map((suggestion, i) => (
+                    <div key={i} className="border border-stone-200 p-3 hover:border-stone-300 transition-colors" data-testid={`ai-suggestion-${i}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-stone-800">{suggestion.name}</p>
+                          <p className="text-[11px] text-stone-500 mt-0.5">
+                            {metricLabels[suggestion.metric] || suggestion.metric}: {formatMetricValue(suggestion.metric, suggestion.targetValue)}
+                            {suggestion.deadline && ` · Frist: ${format(new Date(suggestion.deadline), "d. MMM", { locale: nb })}`}
+                          </p>
+                          {suggestion.description && (
+                            <p className="text-[11px] text-stone-500 mt-1">{suggestion.description}</p>
+                          )}
+                        </div>
+                        <Button size="sm" variant="outline" className="shrink-0 h-7 text-[11px] border-stone-200 text-stone-600"
+                          disabled={createGoalMutation.isPending}
+                          onClick={() => createGoalMutation.mutate({
+                            name: suggestion.name, metric: suggestion.metric, targetValue: String(suggestion.targetValue),
+                            category: suggestion.category, period: suggestion.period, deadline: suggestion.deadline,
+                            description: suggestion.description, aiSuggested: true,
+                            tactics: suggestion.tactics, milestones: suggestion.milestones,
+                          })}
+                          data-testid={`button-accept-suggestion-${i}`}>
+                          <Plus size={10} className="mr-1" /> Legg til
+                        </Button>
+                      </div>
+                      {suggestion.tactics && suggestion.tactics.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-stone-100">
+                          {suggestion.tactics.slice(0, 2).map((t, j) => (
+                            <div key={j} className="flex items-start gap-1.5 text-[10px] text-stone-500">
+                              <span className={`mt-0.5 w-1 h-1 rounded-full shrink-0 ${t.priority === "high" ? "bg-red-400" : t.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                              <span>{t.title}</span>
+                            </div>
+                          ))}
+                          {suggestion.tactics.length > 2 && (
+                            <p className="text-[10px] text-stone-400 mt-0.5">+{suggestion.tactics.length - 2} flere tiltak</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+          )}
+
           <DialogFooter>
+            {goalDialogMode !== "choose" && (
+              <Button variant="ghost" size="sm" onClick={() => { setGoalDialogMode("choose"); setAiSuggestions([]); }} className="mr-auto text-xs text-stone-500">
+                Tilbake
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => setGoalDialogOpen(false)}>
-              Avbryt
+              {goalDialogMode === "ai" ? "Lukk" : "Avbryt"}
             </Button>
-            <Button
-              size="sm"
-              onClick={() => createGoalMutation.mutate(newGoal)}
-              disabled={!newGoal.name || !newGoal.targetValue || createGoalMutation.isPending}
-              className="bg-[#D4AF37] hover:bg-[#B4941F]"
-              data-testid="button-create-goal"
-            >
-              {createGoalMutation.isPending ? "Oppretter..." : "Opprett"}
-            </Button>
+            {goalDialogMode === "manual" && (
+              <Button size="sm" onClick={() => createGoalMutation.mutate({
+                ...newGoal, deadline: newGoal.deadline || undefined, description: newGoal.description || undefined,
+              })}
+                disabled={!newGoal.name || !newGoal.targetValue || createGoalMutation.isPending}
+                className="bg-[#D4AF37] hover:bg-[#B4941F] text-white" data-testid="button-create-goal">
+                {createGoalMutation.isPending ? "Oppretter..." : "Opprett"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={strategyOpen} onOpenChange={setStrategyOpen}>
+        <DialogContent className="max-w-lg bg-white text-stone-900">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold text-stone-900">AI Strategiplan</DialogTitle>
+            <DialogDescription className="text-[11px] text-stone-500">
+              Helhetlig analyse og handlingsplan basert på alle aktive mål.
+            </DialogDescription>
+          </DialogHeader>
+          {strategyPlan && (
+            <div className="space-y-4 py-3 max-h-[60vh] overflow-y-auto">
+              <div>
+                <p className="text-[12px] text-stone-700 leading-relaxed">{strategyPlan.overallStatus}</p>
+              </div>
+
+              {strategyPlan.synergies.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium text-stone-800 mb-1.5">Synergier mellom mål</p>
+                  {strategyPlan.synergies.map((s, i) => (
+                    <div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-600 mb-1">
+                      <Zap size={10} className="text-[#D4AF37] mt-0.5 shrink-0" />
+                      <span>{s}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {strategyPlan.prioritizedActions.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium text-stone-800 mb-1.5">Prioriterte handlinger</p>
+                  <div className="space-y-2">
+                    {strategyPlan.prioritizedActions.map((action, i) => (
+                      <div key={i} className="border border-stone-100 p-2.5">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`w-1.5 h-1.5 rounded-full ${action.priority === "high" ? "bg-red-400" : action.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                          <span className="text-[12px] font-medium text-stone-700">{action.title}</span>
+                          <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 ml-auto">{action.timeframe}</span>
+                        </div>
+                        <p className="text-[11px] text-stone-500">{action.description}</p>
+                        <p className="text-[10px] text-stone-400 mt-1">Påvirker: {action.impact}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {strategyPlan.weeklyPlan.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium text-stone-800 mb-1.5">Ukesplan</p>
+                  <div className="space-y-2">
+                    {strategyPlan.weeklyPlan.map((week, i) => (
+                      <div key={i} className="border-l-2 border-stone-200 pl-3">
+                        <p className="text-[11px] font-medium text-stone-700">{week.week}: {week.focus}</p>
+                        <div className="mt-1 space-y-0.5">
+                          {week.actions.map((a, j) => (
+                            <p key={j} className="text-[10px] text-stone-500">• {a}</p>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {strategyPlan.risks.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-medium text-stone-800 mb-1">Risikoer</p>
+                  {strategyPlan.risks.map((r, i) => (
+                    <div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-500 mb-1">
+                      <AlertCircle size={10} className="text-stone-400 mt-0.5 shrink-0" />
+                      <span>{r}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setStrategyOpen(false)}>Lukk</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
