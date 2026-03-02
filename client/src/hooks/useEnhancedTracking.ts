@@ -5,6 +5,7 @@ import { getVisitorId, getSessionId, getDeviceType } from "@/lib/visitor";
 const globalCtaClicks: string[] = [];
 
 export function trackCTA(ctaName: string) {
+  if (window.location.pathname.startsWith("/admin")) return;
   globalCtaClicks.push(ctaName);
 }
 
@@ -42,6 +43,7 @@ export function useEnhancedTracking() {
   const hasSentTouchpoint = useRef<boolean>(false);
 
   const sendTouchpoint = useCallback((page: string, data: TouchpointData, useBeacon = false) => {
+    if (page.startsWith("/admin")) return;
     const payload = {
       visitorId: getVisitorId(),
       sessionId: getSessionId(),

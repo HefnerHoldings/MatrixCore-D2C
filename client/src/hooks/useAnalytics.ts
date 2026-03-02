@@ -3,8 +3,14 @@ import { useLocation } from "wouter";
 import { fbTrackPageView, generateEventId } from "@/lib/fbTracking";
 import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName, getEnrichedVisitorData, incrementVisitCount, detectAdBlocker } from "@/lib/visitor";
 
+function isAdminPath(path?: string): boolean {
+  const p = path || window.location.pathname;
+  return p.startsWith("/admin");
+}
+
 function sendDuration(url: string, durationMs: number) {
   if (durationMs < 1000 || durationMs > 1800000) return;
+  if (isAdminPath(url)) return;
   const payload = JSON.stringify({
     url,
     duration: Math.round(durationMs / 1000),
@@ -33,6 +39,8 @@ export function usePageTracking() {
 
     lastTrackedPath.current = location;
     pageEnteredAt.current = Date.now();
+
+    if (isAdminPath(location)) return;
 
     incrementVisitCount();
 
@@ -121,6 +129,7 @@ function mapPageToFunnelStep(path: string): string | null {
 
 export function useFunnelTracking() {
   const trackFunnel = useCallback((step: string, page?: string) => {
+    if (isAdminPath()) return;
     const visitorId = getVisitorId();
     const sessionId = getSessionId();
     const utm = getUtmParams();
@@ -146,6 +155,7 @@ export function useFunnelTracking() {
 export function useConversionTracking() {
   const trackConversion = useCallback(
     (type: string, metadata?: Record<string, unknown>, orderId?: string, value?: number) => {
+      if (isAdminPath()) return;
       const visitorId = getVisitorId();
       const sessionId = getSessionId();
       const utm = getUtmParams();

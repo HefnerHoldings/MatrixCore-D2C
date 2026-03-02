@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Loader2,
+  Unplug,
 } from "lucide-react";
 import type { OverviewData } from "./types";
 import { fmt, fmtCurrency } from "./utils";
@@ -53,8 +54,9 @@ export function OverviewSection({ days }: { days: number }) {
   }
 
   const kpis = data.kpis;
+  const hasAdPlatform = data.connectionStatus?.connected;
 
-  const kpiCards: { label: string; value: string; suffix?: string; trend: number; icon: any; iconBg: string; iconColor: string; invert?: boolean }[] = [
+  const kpiCards: { label: string; value: string; suffix?: string; trend: number; icon: any; iconBg: string; iconColor: string; invert?: boolean; disabled?: boolean }[] = [
     {
       label: "Omsetning",
       value: fmtCurrency(kpis.revenue.current),
@@ -86,42 +88,52 @@ export function OverviewSection({ days }: { days: number }) {
       suffix: "%",
       trend: kpis.conversionRate.trend,
       icon: Activity,
-      iconBg: "bg-blue-50",
-      iconColor: "text-blue-600",
+      iconBg: "bg-stone-100",
+      iconColor: "text-stone-600",
     },
     {
       label: "Annonsekost",
-      value: fmtCurrency(kpis.adSpend.current),
-      suffix: "kr",
-      trend: kpis.adSpend.trend,
+      value: hasAdPlatform ? fmtCurrency(kpis.adSpend.current) : "—",
+      suffix: hasAdPlatform ? "kr" : undefined,
+      trend: hasAdPlatform ? kpis.adSpend.trend : 0,
       icon: Megaphone,
       iconBg: "bg-red-50",
       iconColor: "text-red-500",
       invert: true,
+      disabled: !hasAdPlatform,
     },
     {
       label: "CPA",
-      value: fmtCurrency(kpis.cpa.current),
-      suffix: "kr",
-      trend: kpis.cpa.trend,
+      value: hasAdPlatform ? fmtCurrency(kpis.cpa.current) : "—",
+      suffix: hasAdPlatform ? "kr" : undefined,
+      trend: hasAdPlatform ? kpis.cpa.trend : 0,
       icon: Target,
       iconBg: "bg-orange-50",
       iconColor: "text-orange-600",
       invert: true,
+      disabled: !hasAdPlatform,
     },
     {
       label: "ROAS",
-      value: `${kpis.roas.current}`,
-      suffix: "x",
-      trend: kpis.roas.trend,
+      value: hasAdPlatform ? `${kpis.roas.current}` : "—",
+      suffix: hasAdPlatform ? "x" : undefined,
+      trend: hasAdPlatform ? kpis.roas.trend : 0,
       icon: TrendingUp,
       iconBg: "bg-emerald-50",
       iconColor: "text-emerald-700",
+      disabled: !hasAdPlatform,
     },
   ];
 
   return (
     <div className="space-y-6" data-testid="mc-overview">
+      {!hasAdPlatform && (
+        <div className="flex items-center gap-2 px-3 py-2.5 bg-stone-50 border border-stone-200 text-stone-600 text-xs" data-testid="banner-no-ad-platforms">
+          <Unplug size={14} className="flex-shrink-0 text-stone-400" />
+          <span>Ingen annonseplattformer koblet til — annonsekost, CPA og ROAS er utilgjengelig. Koble til via Integrasjoner-fanen.</span>
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="text-xs text-stone-500">
@@ -136,7 +148,9 @@ export function OverviewSection({ days }: { days: number }) {
         </div>
         <span className="text-[10px] text-stone-400 flex items-center gap-1" data-testid="text-data-freshness">
           <Clock size={10} />
-          Oppdatert {new Date(data.dataFreshness).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}
+          {data.dataFreshness
+            ? `Sist synkronisert ${new Date(data.dataFreshness).toLocaleString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+            : "Ingen synkronisering"}
         </span>
       </div>
 
@@ -147,14 +161,14 @@ export function OverviewSection({ days }: { days: number }) {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.04 }}
-            className="bg-white p-4"
+            className={`bg-white p-4 ${kpi.disabled ? "opacity-50" : ""}`}
             data-testid={`card-mc-kpi-${kpi.label.toLowerCase().replace(/[^a-z]/g, "")}`}
           >
             <div className="flex items-center justify-between mb-2">
               <div className={`w-7 h-7 ${kpi.iconBg} flex items-center justify-center`}>
                 <kpi.icon size={13} className={kpi.iconColor} />
               </div>
-              <TrendBadge value={kpi.trend} invert={kpi.invert} />
+              {!kpi.disabled && <TrendBadge value={kpi.trend} invert={kpi.invert} />}
             </div>
             <p className="text-xl font-bold text-stone-900 tabular-nums leading-none" data-testid={`text-mc-kpi-${kpi.label.toLowerCase().replace(/[^a-z]/g, "")}`}>
               {kpi.value}

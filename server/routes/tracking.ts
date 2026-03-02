@@ -15,6 +15,7 @@ import { classifyTraffic } from "../traffic-classifier";
 export function registerTrackingRoutes(app: Express) {
   app.post("/api/analytics/pageview", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = pageviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, gclid, fbclid, device, browser } = parsed.data;
@@ -149,6 +150,7 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/conversion", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = conversionSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { sessionId, visitorId, orderId, value, utmSource, utmMedium, utmCampaign, landingPage } = parsed.data;
@@ -173,6 +175,7 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/fb/track", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = fbTrackSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid event data" });
       const { eventName, eventId, url, email, phone, firstName, lastName, city, zipCode, gender, value, orderId, subscriptionId, fbc, fbp } = parsed.data;
@@ -332,6 +335,7 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/funnel", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = funnelSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { step, visitorId, sessionId, page, utmSource, utmMedium, utmCampaign } = parsed.data;
@@ -353,6 +357,7 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/analytics/duration", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const { url, duration, visitorId, sessionId } = req.body;
       if (!url || typeof duration !== 'number' || duration < 1 || duration > 1800) {
         return res.status(400).json({ error: "Invalid data" });
@@ -378,6 +383,7 @@ export function registerTrackingRoutes(app: Express) {
 
   app.post("/api/touchpoint", trackingLimiter, async (req, res) => {
     try {
+      if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = touchpointSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
       const { visitorId, sessionId, page, scrollDepthMax, scrollDepthAvg, timeOnPageMs, ctaClicks, ctaClickCount, formInteractions, exitIntent, exitIntentCount, bounced, screenWidth, screenHeight, deviceType } = parsed.data;

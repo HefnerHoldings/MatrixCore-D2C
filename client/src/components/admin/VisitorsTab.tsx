@@ -17,8 +17,10 @@ import {
   ShieldAlert,
   BarChart3,
   Signal,
+  Search,
 } from "lucide-react";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface VisitorProfile {
@@ -217,16 +219,18 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
   );
 }
 
-export function VisitorsTab() {
+export function VisitorsTab({ initialSearch }: { initialSearch?: string } = {}) {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedVisitorId, setExpandedVisitorId] = useState<string | null>(null);
   const [showDistributions, setShowDistributions] = useState(true);
+  const [searchFilter, setSearchFilter] = useState(initialSearch || "");
 
   const { data, isLoading, error } = useQuery<{ visitors: VisitorProfile[]; total: number }>({
-    queryKey: ["admin-visitor-profiles", currentPage],
+    queryKey: ["admin-visitor-profiles", currentPage, searchFilter],
     queryFn: async () => {
       const offset = (currentPage - 1) * PAGE_SIZE;
-      return apiRequest<{ visitors: VisitorProfile[]; total: number }>(`/api/admin/visitor-profiles?limit=${PAGE_SIZE}&offset=${offset}`);
+      const searchParam = searchFilter ? `&search=${encodeURIComponent(searchFilter)}` : "";
+      return apiRequest<{ visitors: VisitorProfile[]; total: number }>(`/api/admin/visitor-profiles?limit=${PAGE_SIZE}&offset=${offset}${searchParam}`);
     },
   });
 
@@ -365,6 +369,18 @@ export function VisitorsTab() {
       </div>
 
       <div className="border border-stone-200 bg-white" data-testid="panel-visitors-table">
+        <div className="flex items-center gap-3 px-5 py-3 border-b border-stone-200">
+          <div className="relative flex-1 max-w-xs">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
+            <Input
+              placeholder="Søk på IP, by, nettleser..."
+              value={searchFilter}
+              onChange={(e) => { setSearchFilter(e.target.value); setCurrentPage(1); }}
+              className="pl-9 rounded-none border-stone-200"
+              data-testid="input-search-visitors"
+            />
+          </div>
+        </div>
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin w-6 h-6 border-2 border-stone-400 border-t-transparent rounded-full" />

@@ -329,9 +329,9 @@ function CustomerDetailDialog({
   );
 }
 
-export function CustomersTab() {
+export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch || "");
   const [rfmFilter, setRfmFilter] = useState("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);

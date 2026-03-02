@@ -38,6 +38,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { KPICard, KPIGrid } from "@/components/admin/shared/KPICard";
+import { SubNav } from "@/components/admin/shared/SubNav";
 
 interface ApiKey {
   id: string;
@@ -268,18 +270,17 @@ export function IntegrationsTab() {
   const activeIntegrations = integrationStatus?.activeCount ?? 0;
   const activeWebhooks = webhooks.filter((w: WebhookItem) => w.isActive).length;
   const totalFailures = webhooks.reduce((sum: number, w: WebhookItem) => sum + w.failureCount, 0);
-  const failureRate = webhooks.length > 0 ? Math.round((totalFailures / Math.max(webhooks.length, 1)) * 100) / 100 : 0;
 
   const baseUrl = integrationStatus?.siteUrl || "https://betakaroten.pro";
   const curlExample = `curl -X GET "${baseUrl}/api/v1/articles" \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json"`;
 
-  const sections: { key: SectionKey; label: string; icon: React.ElementType }[] = [
-    { key: "overview", label: "Oversikt", icon: Globe },
-    { key: "api-keys", label: "API-nøkler", icon: Key },
-    { key: "webhooks", label: "Webhooks", icon: Webhook },
-    { key: "matrixcore", label: "MatrixCORE", icon: Zap },
+  const subNavItems = [
+    { key: "overview", label: "Oversikt", icon: <Globe className="w-3.5 h-3.5" /> },
+    { key: "api-keys", label: "API-nøkler", icon: <Key className="w-3.5 h-3.5" /> },
+    { key: "webhooks", label: "Webhooks", icon: <Webhook className="w-3.5 h-3.5" /> },
+    { key: "matrixcore", label: "MatrixCORE", icon: <Zap className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -287,7 +288,7 @@ export function IntegrationsTab() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-integrations-title">Integrasjoner</h2>
-          <p className="text-sm text-gray-500 mt-1">MatrixCORE-hub — tilkoblinger, API og webhooks</p>
+          <p className="text-sm text-stone-500 mt-1">MatrixCORE-hub — tilkoblinger, API og webhooks</p>
         </div>
         <Button
           variant="outline"
@@ -300,70 +301,55 @@ export function IntegrationsTab() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white rounded-xl border p-4" data-testid="kpi-active-integrations">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-            <Link2 className="w-4 h-4" />
-            Aktive integrasjoner
-          </div>
-          <div className="text-2xl font-bold text-[#1C1C1C]">
-            {activeIntegrations}
-            <span className="text-sm font-normal text-gray-400 ml-1">/ {integrationStatus?.totalCount ?? 0}</span>
-          </div>
-        </div>
-        <div className="bg-white rounded-xl border p-4" data-testid="kpi-api-calls">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-            <Activity className="w-4 h-4" />
-            API-kall (24t)
-          </div>
-          <div className="text-2xl font-bold text-[#1C1C1C]">
-            {apiKeys.length > 0 ? "—" : "0"}
-          </div>
-        </div>
-        <div className="bg-white rounded-xl border p-4" data-testid="kpi-active-webhooks">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-            <Webhook className="w-4 h-4" />
-            Aktive webhooks
-          </div>
-          <div className="text-2xl font-bold text-[#1C1C1C]">{activeWebhooks}</div>
-        </div>
-        <div className="bg-white rounded-xl border p-4" data-testid="kpi-failure-rate">
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
-            <AlertTriangle className="w-4 h-4" />
-            Leveringsfeil
-          </div>
-          <div className={`text-2xl font-bold ${totalFailures > 0 ? "text-red-600" : "text-green-600"}`}>
-            {totalFailures}
-          </div>
-        </div>
-      </div>
+      <KPIGrid cols={4}>
+        <KPICard
+          icon={<Link2 className="w-4 h-4" />}
+          label="Aktive integrasjoner"
+          value={activeIntegrations}
+          subValue={`/ ${integrationStatus?.totalCount ?? 0}`}
+          testId="kpi-active-integrations"
+        />
+        <KPICard
+          icon={<Activity className="w-4 h-4" />}
+          label="API-kall (24t)"
+          value={apiKeys.length > 0 ? "—" : "0"}
+          testId="kpi-api-calls"
+        />
+        <KPICard
+          icon={<Webhook className="w-4 h-4" />}
+          label="Aktive webhooks"
+          value={activeWebhooks}
+          testId="kpi-active-webhooks"
+        />
+        <KPICard
+          icon={<AlertTriangle className="w-4 h-4" />}
+          label="Leveringsfeil"
+          value={totalFailures}
+          iconBg={totalFailures > 0 ? "bg-red-50" : "bg-emerald-50"}
+          iconColor={totalFailures > 0 ? "text-red-500" : "text-emerald-600"}
+          testId="kpi-failure-rate"
+        />
+      </KPIGrid>
 
-      <div className="flex gap-2 mb-6 border-b pb-3 overflow-x-auto">
-        {sections.map(sec => (
-          <Button
-            key={sec.key}
-            variant={activeSection === sec.key ? "default" : "ghost"}
-            onClick={() => setActiveSection(sec.key)}
-            className={activeSection === sec.key ? "bg-[#D4AF37] hover:bg-[#B4941F]" : ""}
-            data-testid={`button-section-${sec.key}`}
-          >
-            <sec.icon className="w-4 h-4 mr-2" />
-            {sec.label}
-          </Button>
-        ))}
+      <div className="my-6">
+        <SubNav
+          items={subNavItems}
+          activeKey={activeSection}
+          onSelect={(key) => setActiveSection(key as SectionKey)}
+        />
       </div>
 
       {activeSection === "overview" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border p-5">
+          <div className="bg-white border border-stone-200 p-5">
             <h3 className="font-semibold text-lg mb-1" data-testid="text-domain-heading">Domene</h3>
             <div className="flex items-center gap-3 mt-3">
               <Globe className="w-5 h-5 text-[#D4AF37]" />
               <div>
                 <p className="font-mono text-sm" data-testid="text-domain-value">{integrationStatus?.domain || "—"}</p>
-                <p className="text-xs text-gray-500">{integrationStatus?.siteUrl || "—"}</p>
+                <p className="text-xs text-stone-500">{integrationStatus?.siteUrl || "—"}</p>
               </div>
-              <span className="ml-auto text-xs px-2 py-1 rounded-full bg-green-100 text-green-700">Aktiv</span>
+              <span className="ml-auto text-xs px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200">Aktiv</span>
             </div>
           </div>
 
@@ -373,26 +359,26 @@ export function IntegrationsTab() {
               {(integrationStatus?.services || []).map((service: ServiceStatus) => (
                 <div
                   key={service.key}
-                  className="bg-white rounded-xl border p-4 flex items-start gap-3"
+                  className="bg-white border border-stone-200 p-4 flex items-start gap-3"
                   data-testid={`card-service-${service.key}`}
                 >
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${service.configured ? "bg-green-50" : "bg-gray-50"}`}>
+                  <div className={`w-10 h-10 flex items-center justify-center ${service.configured ? "bg-emerald-50" : "bg-stone-50"}`}>
                     {service.configured ? (
-                      <CheckCircle className="w-5 h-5 text-green-600" />
+                      <CheckCircle className="w-5 h-5 text-emerald-600" />
                     ) : (
-                      <XCircle className="w-5 h-5 text-gray-400" />
+                      <XCircle className="w-5 h-5 text-stone-400" />
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-sm">{service.name}</p>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${
-                        service.configured ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
+                      <span className={`text-xs px-2 py-0.5 ${
+                        service.configured ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-stone-100 text-stone-500 border border-stone-200"
                       }`}>
                         {service.configured ? "Tilkoblet" : "Ikke konfigurert"}
                       </span>
                     </div>
-                    <p className="text-xs text-gray-500 mt-1">{service.description}</p>
+                    <p className="text-xs text-stone-500 mt-1">{service.description}</p>
                   </div>
                 </div>
               ))}
@@ -403,10 +389,10 @@ export function IntegrationsTab() {
 
       {activeSection === "api-keys" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border p-5">
+          <div className="bg-white border border-stone-200 p-5">
             <h3 className="font-semibold text-sm mb-2">Base-URL</h3>
             <div className="flex items-center gap-2">
-              <code className="bg-gray-100 px-3 py-1.5 rounded text-sm font-mono flex-1" data-testid="text-base-url">
+              <code className="bg-stone-100 px-3 py-1.5 text-sm font-mono flex-1" data-testid="text-base-url">
                 {baseUrl}/api/v1
               </code>
               <Button
@@ -421,13 +407,13 @@ export function IntegrationsTab() {
 
             <h3 className="font-semibold text-sm mt-4 mb-2">cURL-eksempel</h3>
             <div className="relative">
-              <pre className="bg-gray-900 text-green-400 text-xs rounded-lg p-4 overflow-x-auto" data-testid="text-curl-example">
+              <pre className="bg-stone-900 text-emerald-400 text-xs p-4 overflow-x-auto" data-testid="text-curl-example">
                 {curlExample}
               </pre>
               <Button
                 variant="ghost"
                 size="sm"
-                className="absolute top-2 right-2 text-gray-400 hover:text-white"
+                className="absolute top-2 right-2 text-stone-400 hover:text-white"
                 onClick={() => copyToClipboard(curlExample, "curl")}
                 data-testid="button-copy-curl"
               >
@@ -451,7 +437,7 @@ export function IntegrationsTab() {
                 </DialogHeader>
                 {newKeySecret ? (
                   <div className="space-y-4">
-                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                    <div className="bg-amber-50 border border-amber-200 p-4">
                       <div className="flex items-start gap-2">
                         <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5" />
                         <div>
@@ -462,7 +448,7 @@ export function IntegrationsTab() {
                         </div>
                       </div>
                     </div>
-                    <div className="bg-gray-100 rounded-lg p-3 font-mono text-sm break-all">
+                    <div className="bg-stone-100 p-3 font-mono text-sm break-all">
                       {newKeySecret}
                     </div>
                     <Button
@@ -500,13 +486,12 @@ export function IntegrationsTab() {
                         {AVAILABLE_PERMISSIONS.map(perm => (
                           <label
                             key={perm.value}
-                            className="flex items-center gap-2 p-2 border rounded cursor-pointer hover:bg-gray-50"
+                            className="flex items-center gap-2 p-2 border border-stone-200 cursor-pointer hover:bg-stone-50"
                           >
                             <input
                               type="checkbox"
                               checked={newKeyForm.permissions.includes(perm.value)}
                               onChange={() => togglePermission(perm.value)}
-                              className="rounded"
                             />
                             <span className="text-sm">{perm.label}</span>
                           </label>
@@ -536,32 +521,32 @@ export function IntegrationsTab() {
           </div>
 
           {loadingKeys ? (
-            <div className="text-center py-8 text-gray-500">Laster...</div>
+            <div className="text-center py-8 text-stone-500">Laster...</div>
           ) : apiKeys.length === 0 ? (
-            <div className="text-center py-12 bg-gray-50 rounded-xl">
-              <Key className="w-12 h-12 mx-auto text-gray-400 mb-4" />
-              <p className="text-gray-500">Ingen API-nøkler ennå</p>
-              <p className="text-sm text-gray-400 mt-1">Opprett din første nøkkel for å komme i gang</p>
+            <div className="text-center py-12 bg-stone-50">
+              <Key className="w-12 h-12 mx-auto text-stone-400 mb-4" />
+              <p className="text-stone-500">Ingen API-nøkler ennå</p>
+              <p className="text-sm text-stone-400 mt-1">Opprett din første nøkkel for å komme i gang</p>
             </div>
           ) : (
             <div className="space-y-3">
               {apiKeys.map((key: ApiKey) => (
                 <div
                   key={key.id}
-                  className="bg-white rounded-xl border p-4 flex items-center justify-between"
+                  className="bg-white border border-stone-200 p-4 flex items-center justify-between"
                   data-testid={`card-api-key-${key.id}`}
                 >
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <h3 className="font-medium">{key.name}</h3>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${
-                        key.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
+                      <span className={`text-xs px-2 py-0.5 ${
+                        key.isActive ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-stone-100 text-stone-500 border border-stone-200"
                       }`}>
                         {key.isActive ? "Aktiv" : "Inaktiv"}
                       </span>
                     </div>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
-                      <span className="font-mono bg-gray-100 px-2 py-0.5 rounded">
+                    <div className="flex items-center gap-4 mt-1 text-sm text-stone-500">
+                      <span className="font-mono bg-stone-100 px-2 py-0.5">
                         {key.keyPrefix}...
                       </span>
                       <span>{key.permissions.join(", ")}</span>
@@ -633,13 +618,12 @@ export function IntegrationsTab() {
                       {WEBHOOK_EVENTS.map(event => (
                         <label
                           key={event.value}
-                          className="flex items-center gap-2 p-2 border rounded cursor-pointer hover:bg-gray-50"
+                          className="flex items-center gap-2 p-2 border border-stone-200 cursor-pointer hover:bg-stone-50"
                         >
                           <input
                             type="checkbox"
                             checked={newWebhookForm.events.includes(event.value)}
                             onChange={() => toggleWebhookEvent(event.value)}
-                            className="rounded"
                           />
                           <span className="text-sm">{event.label}</span>
                         </label>
@@ -660,37 +644,37 @@ export function IntegrationsTab() {
           </div>
 
           {loadingWebhooks ? (
-            <div className="text-center py-8 text-gray-500">Laster...</div>
+            <div className="text-center py-8 text-stone-500">Laster...</div>
           ) : webhooks.length === 0 ? (
-            <div className="text-center py-12 bg-gray-50 rounded-xl">
-              <Webhook className="w-12 h-12 mx-auto text-gray-400 mb-4" />
-              <p className="text-gray-500">Ingen webhooks ennå</p>
-              <p className="text-sm text-gray-400 mt-1">Opprett en webhook for å motta sanntidsvarsler</p>
+            <div className="text-center py-12 bg-stone-50">
+              <Webhook className="w-12 h-12 mx-auto text-stone-400 mb-4" />
+              <p className="text-stone-500">Ingen webhooks ennå</p>
+              <p className="text-sm text-stone-400 mt-1">Opprett en webhook for å motta sanntidsvarsler</p>
             </div>
           ) : (
             <div className="space-y-3">
               {webhooks.map((webhook: WebhookItem) => (
                 <div
                   key={webhook.id}
-                  className="bg-white rounded-xl border p-4"
+                  className="bg-white border border-stone-200 p-4"
                   data-testid={`card-webhook-${webhook.id}`}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="font-medium">{webhook.name}</h3>
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${
-                          webhook.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
+                        <span className={`text-xs px-2 py-0.5 ${
+                          webhook.isActive ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-stone-100 text-stone-500 border border-stone-200"
                         }`}>
                           {webhook.isActive ? "Aktiv" : "Inaktiv"}
                         </span>
                         {webhook.failureCount > 0 && (
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                          <span className="text-xs px-2 py-0.5 bg-red-50 text-red-700 border border-red-200">
                             {webhook.failureCount} feil
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-gray-500 font-mono mt-1">{webhook.url}</p>
+                      <p className="text-sm text-stone-500 font-mono mt-1">{webhook.url}</p>
                     </div>
                     <div className="flex items-center gap-1">
                       <Button
@@ -698,7 +682,7 @@ export function IntegrationsTab() {
                         size="sm"
                         onClick={() => testWebhook.mutate(webhook.id)}
                         disabled={testWebhook.isPending}
-                        className="text-blue-600 hover:text-blue-800 hover:bg-blue-50"
+                        className="text-[#D4AF37] hover:text-[#B4941F] hover:bg-amber-50"
                         data-testid={`button-test-webhook-${webhook.id}`}
                       >
                         <Send className="w-3.5 h-3.5 mr-1" />
@@ -723,14 +707,14 @@ export function IntegrationsTab() {
                     {webhook.events.map((event: string) => (
                       <span
                         key={event}
-                        className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded"
+                        className="text-xs bg-stone-100 text-stone-600 px-2 py-1"
                       >
                         {event}
                       </span>
                     ))}
                   </div>
                   {webhook.lastTriggeredAt && (
-                    <p className="text-xs text-gray-500 mt-2 flex items-center gap-1">
+                    <p className="text-xs text-stone-500 mt-2 flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       Sist utløst: {new Date(webhook.lastTriggeredAt).toLocaleString("nb-NO")}
                     </p>
@@ -744,17 +728,17 @@ export function IntegrationsTab() {
 
       {activeSection === "matrixcore" && (
         <div className="space-y-6">
-          <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2C2C2C] rounded-xl p-6 text-white">
+          <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2C2C2C] p-6 text-white">
             <div className="flex items-center gap-3 mb-2">
-              <div className="w-10 h-10 rounded-lg bg-[#D4AF37]/20 flex items-center justify-center">
+              <div className="w-10 h-10 bg-[#D4AF37]/20 flex items-center justify-center">
                 <Zap className="w-5 h-5 text-[#D4AF37]" />
               </div>
               <div>
                 <h3 className="font-semibold text-lg" data-testid="text-matrixcore-heading">MatrixCORE</h3>
-                <p className="text-sm text-gray-400">Intelligent innholdsplattform</p>
+                <p className="text-sm text-stone-400">Intelligent innholdsplattform</p>
               </div>
             </div>
-            <p className="text-sm text-gray-300 mt-3">
+            <p className="text-sm text-stone-300 mt-3">
               MatrixCORE driver automatisert innholdsproduksjon, SEO-optimalisering, søkeordsporing og konverteringsanalyse. Alle moduler jobber sammen for å maksimere organisk vekst.
             </p>
           </div>
@@ -763,78 +747,78 @@ export function IntegrationsTab() {
             <h3 className="font-semibold text-lg mb-3" data-testid="text-capabilities-heading">Kapabiliteter</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {MATRIXCORE_CAPABILITIES.map(cap => (
-                <div key={cap.name} className="bg-white rounded-xl border p-4" data-testid={`card-capability-${cap.name}`}>
+                <div key={cap.name} className="bg-white border border-stone-200 p-4" data-testid={`card-capability-${cap.name}`}>
                   <div className="flex items-center gap-3 mb-2">
-                    <div className="w-8 h-8 rounded-lg bg-[#D4AF37]/10 flex items-center justify-center">
+                    <div className="w-8 h-8 bg-[#D4AF37]/10 flex items-center justify-center">
                       <cap.icon className="w-4 h-4 text-[#D4AF37]" />
                     </div>
                     <p className="font-medium text-sm">{cap.name}</p>
                   </div>
-                  <p className="text-xs text-gray-500">{cap.description}</p>
+                  <p className="text-xs text-stone-500">{cap.description}</p>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border p-5">
+          <div className="bg-white border border-stone-200 p-5">
             <h3 className="font-semibold text-lg mb-3" data-testid="text-docs-heading">Dokumentasjon</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <a
                 href="/docs/api/README.md"
                 target="_blank"
-                className="flex items-center gap-3 p-3 border rounded-lg hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-3 p-3 border border-stone-200 hover:bg-stone-50 transition-colors"
                 data-testid="link-api-docs"
               >
                 <BookOpen className="w-5 h-5 text-[#D4AF37]" />
                 <div>
                   <p className="font-medium text-sm">API-referanse</p>
-                  <p className="text-xs text-gray-500">REST API dokumentasjon</p>
+                  <p className="text-xs text-stone-500">REST API dokumentasjon</p>
                 </div>
-                <ExternalLink className="w-4 h-4 ml-auto text-gray-400" />
+                <ExternalLink className="w-4 h-4 ml-auto text-stone-400" />
               </a>
               <a
                 href="/docs/api/openapi.yaml"
                 target="_blank"
-                className="flex items-center gap-3 p-3 border rounded-lg hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-3 p-3 border border-stone-200 hover:bg-stone-50 transition-colors"
                 data-testid="link-openapi"
               >
                 <Terminal className="w-5 h-5 text-[#D4AF37]" />
                 <div>
                   <p className="font-medium text-sm">OpenAPI-spec</p>
-                  <p className="text-xs text-gray-500">YAML-spesifikasjon</p>
+                  <p className="text-xs text-stone-500">YAML-spesifikasjon</p>
                 </div>
-                <ExternalLink className="w-4 h-4 ml-auto text-gray-400" />
+                <ExternalLink className="w-4 h-4 ml-auto text-stone-400" />
               </a>
               <a
                 href="/docs/api/MATRIX-INTEGRATION.md"
                 target="_blank"
-                className="flex items-center gap-3 p-3 border rounded-lg hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-3 p-3 border border-stone-200 hover:bg-stone-50 transition-colors"
                 data-testid="link-matrix-integration"
               >
                 <Server className="w-5 h-5 text-[#D4AF37]" />
                 <div>
                   <p className="font-medium text-sm">Integrasjonsguide</p>
-                  <p className="text-xs text-gray-500">Kom i gang med MatrixCORE</p>
+                  <p className="text-xs text-stone-500">Kom i gang med MatrixCORE</p>
                 </div>
-                <ExternalLink className="w-4 h-4 ml-auto text-gray-400" />
+                <ExternalLink className="w-4 h-4 ml-auto text-stone-400" />
               </a>
             </div>
           </div>
 
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+          <div className="bg-amber-50/50 border border-[#D4AF37]/20 p-4">
             <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center mt-0.5">
-                <ArrowRight className="w-4 h-4 text-blue-600" />
+              <div className="w-8 h-8 bg-[#D4AF37]/10 flex items-center justify-center mt-0.5">
+                <ArrowRight className="w-4 h-4 text-[#D4AF37]" />
               </div>
               <div>
-                <h4 className="font-medium text-blue-800">Kom i gang</h4>
-                <p className="text-sm text-blue-700 mt-1">
+                <h4 className="font-medium text-stone-800">Kom i gang</h4>
+                <p className="text-sm text-stone-600 mt-1">
                   Opprett en API-nøkkel under «API-nøkler»-fanen, konfigurer webhooks for sanntidsvarsler, og koble til MatrixCORE for automatisert innholdsproduksjon.
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-3 border-blue-300 text-blue-700 hover:bg-blue-100"
+                  className="mt-3 border-stone-300 text-stone-700 hover:bg-stone-100"
                   onClick={() => setActiveSection("api-keys")}
                   data-testid="button-goto-api-keys"
                 >
