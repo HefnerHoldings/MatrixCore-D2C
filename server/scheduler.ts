@@ -381,7 +381,7 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
         const monthNames = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"];
         const targetMonth = uncoveredDates[0].getMonth();
         const targetYear = uncoveredDates[0].getFullYear();
-        const domain = process.env.REPLIT_DEV_DOMAIN || process.env.REPL_SLUG + ".replit.app";
+        const domain = process.env.SITE_DOMAIN || "betakaroten.plus";
         await sendContentPlanReadyEmail({
           adminEmail: settings.reviewerEmail,
           monthName: monthNames[targetMonth],
@@ -635,11 +635,7 @@ async function processContentPlanAutoGeneration(): Promise<void> {
             reviewTokenExpires: expiresAt,
           });
 
-          const baseUrl = process.env.REPLIT_DEV_DOMAIN
-            ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-            : process.env.REPL_SLUG
-            ? `https://${process.env.REPL_SLUG}.replit.app`
-            : "http://localhost:5000";
+          const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
           const articleContent = fullArticle.content || "";
           const sectionCount = (articleContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
@@ -1249,11 +1245,7 @@ async function processContentRefresh(): Promise<void> {
               reviewTokenExpires: expiresAt,
             }).where(eq(articles.id, article.id));
 
-            const baseUrl = process.env.REPLIT_DEV_DOMAIN
-              ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-              : process.env.REPL_SLUG
-              ? `https://${process.env.REPL_SLUG}.replit.app`
-              : "http://localhost:5000";
+            const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
             const refreshedContent = refreshResult.content || "";
             const sectionCount = (refreshedContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
