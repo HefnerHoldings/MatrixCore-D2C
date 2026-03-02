@@ -7,11 +7,45 @@ import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
 import { db } from "../db";
 import { contentPlanItems, pipelineSettings, keywordSuggestions } from "@shared/schema";
 import { eq, and, gte, lte, inArray, sql, desc } from "drizzle-orm";
+import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 
 export function registerReviewsPipelineRoutes(app: Express) {
 
+  const objectStorageService = new ObjectStorageService();
+
   // ============ PRODUCT REVIEWS ============
-  
+
+  const ALLOWED_REVIEW_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4"];
+  const MAX_REVIEW_FILE_SIZE = 10 * 1024 * 1024;
+
+  app.post("/api/reviews/upload", publicLimiter, async (req, res) => {
+    try {
+      const { name, size, contentType } = req.body;
+      if (!name || !contentType) {
+        return res.status(400).json({ error: "Filnavn og type er påkrevd" });
+      }
+      if (!ALLOWED_REVIEW_MEDIA_TYPES.includes(contentType)) {
+        return res.status(400).json({ error: "Kun JPG, PNG, WebP og MP4 er tillatt" });
+      }
+      if (size && size > MAX_REVIEW_FILE_SIZE) {
+        return res.status(400).json({ error: "Filen er for stor (maks 10MB)" });
+      }
+
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+
+      res.json({
+        uploadURL,
+        objectPath,
+        url: `/objects${objectPath}`,
+        metadata: { name, size, contentType },
+      });
+    } catch (error) {
+      console.error("Review upload URL error:", error);
+      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+    }
+  });
+
   // Get approved reviews for public display
   app.get("/api/reviews", async (req, res) => {
     try {
@@ -31,6 +65,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
         generellEffekt: r.generellEffekt,
         verifiedPurchase: r.verifiedPurchase,
         helpfulCount: r.helpfulCount,
+        images: r.images ? JSON.parse(r.images) : [],
         createdAt: r.createdAt,
       }));
       res.json(publicReviews);
@@ -115,12 +150,13 @@ export function registerReviewsPipelineRoutes(app: Express) {
     try {
       const parsed = reviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const { name, email, ...rest } = parsed.data;
+      const { name, email, images, ...rest } = parsed.data;
       const review = await storage.createProductReview({
         ...rest,
         customerName: name,
         customerEmail: email || "",
         title: rest.title || "",
+        images: images && images.length > 0 ? JSON.stringify(images) : null,
       });
       res.status(201).json(review);
     } catch (error) {

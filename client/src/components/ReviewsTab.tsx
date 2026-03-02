@@ -493,6 +493,30 @@ export function ReviewsTab() {
                     <h4 className="font-medium text-[#1C1C1C] mb-1">{review.title}</h4>
                     <p className="text-stone-600 text-sm mb-3">{review.content}</p>
 
+                    {review.images && (() => {
+                      try {
+                        const imgs: string[] = JSON.parse(review.images);
+                        if (imgs.length > 0) {
+                          return (
+                            <div className="flex flex-wrap gap-2 mb-3" data-testid={`review-images-${review.id}`}>
+                              {imgs.map((url, idx) => (
+                                <div key={idx} className="relative w-16 h-16 rounded-lg overflow-hidden border border-stone-200">
+                                  {url.endsWith(".mp4") ? (
+                                    <div className="w-full h-full bg-stone-100 flex items-center justify-center">
+                                      <Play size={16} className="text-stone-500" />
+                                    </div>
+                                  ) : (
+                                    <img src={url} alt={`Bilde ${idx + 1}`} className="w-full h-full object-cover" />
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        }
+                      } catch {}
+                      return null;
+                    })()}
+
                     {/* Attribute Ratings */}
                     <div className="grid grid-cols-2 gap-2 mb-3">
                       <AttributeBar label="Solbrun glød" value={review.solbrunGlod} />
