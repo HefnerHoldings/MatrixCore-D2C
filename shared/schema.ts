@@ -414,8 +414,12 @@ export const keywordRankings = pgTable("keyword_rankings", {
   searchVolume: integer("search_volume"),
   difficulty: integer("difficulty"),
   url: text("url"),
+  articleId: varchar("article_id"),
   checkedAt: timestamp("checked_at").defaultNow().notNull(),
-});
+}, (table) => [
+  index("keyword_rankings_article_idx").on(table.articleId),
+  index("keyword_rankings_checked_at_idx").on(table.checkedAt),
+]);
 
 export const insertKeywordRankingSchema = createInsertSchema(keywordRankings).omit({
   id: true,
@@ -728,6 +732,7 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   pillarFrequency: integer("pillar_frequency").default(2),
   lastResearchRunAt: timestamp("last_research_run_at"),
   lastKeywordIndex: integer("last_keyword_index").default(0),
+  contentPhase: text("content_phase").default("mofu"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -1570,6 +1575,8 @@ export const contentPlanItems = pgTable("content_plan_items", {
   relevanceScore: integer("relevance_score"),
   estimatedValue: integer("estimated_value"),
   notes: text("notes"),
+  searchIntent: text("search_intent"),
+  articleTemplate: text("article_template"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
@@ -1729,7 +1736,7 @@ export const adCreatives = pgTable("ad_creatives", {
   callToAction: text("call_to_action").default("SHOP_NOW"),
   imageUrl: text("image_url"),
   imagePath: text("image_path"),
-  landingPageUrl: text("landing_page_url").default("https://betakaroten.plus"),
+  landingPageUrl: text("landing_page_url").default("https://betakaroten.pro"),
   status: text("status").notNull().default("draft"),
   aiGenerated: boolean("ai_generated").default(false),
   generationPrompt: text("generation_prompt"),
@@ -2238,3 +2245,60 @@ export const insertProductEconomicsSchema = createInsertSchema(productEconomics)
 });
 export type InsertProductEconomics = z.infer<typeof insertProductEconomicsSchema>;
 export type ProductEconomics = typeof productEconomics.$inferSelect;
+
+export const contentTuningLog = pgTable("content_tuning_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phase: text("phase").notNull(),
+  adjustmentType: text("adjustment_type").notNull(),
+  field: text("field").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  reason: text("reason"),
+  confidence: real("confidence"),
+  dataPoints: integer("data_points").default(0),
+  appliedAt: timestamp("applied_at").defaultNow().notNull(),
+});
+
+export const insertContentTuningLogSchema = createInsertSchema(contentTuningLog).omit({
+  id: true,
+  appliedAt: true,
+});
+export type InsertContentTuningLog = z.infer<typeof insertContentTuningLogSchema>;
+export type ContentTuningLog = typeof contentTuningLog.$inferSelect;
+
+export const dashboardGoals = pgTable("dashboard_goals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  metric: text("metric").notNull(),
+  targetValue: real("target_value").notNull(),
+  currentValue: real("current_value").default(0),
+  period: text("period").notNull().default("monthly"),
+  active: boolean("active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertDashboardGoalSchema = createInsertSchema(dashboardGoals).omit({
+  id: true,
+  currentValue: true,
+  createdAt: true,
+});
+export type InsertDashboardGoal = z.infer<typeof insertDashboardGoalSchema>;
+export type DashboardGoal = typeof dashboardGoals.$inferSelect;
+
+export const systemEvents = pgTable("system_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  detail: text("detail"),
+  severity: text("severity").default("info"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("system_events_created_at_idx").on(table.createdAt),
+]);
+
+export const insertSystemEventSchema = createInsertSchema(systemEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSystemEvent = z.infer<typeof insertSystemEventSchema>;
+export type SystemEvent = typeof systemEvents.$inferSelect;

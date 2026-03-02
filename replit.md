@@ -1,8 +1,8 @@
-# Betakaroten.plus - Royal Tan Landing Page
+# Betakaroten.pro - Royal Tan Command Center
 
 ## Overview
 
-This project is a high-converting e-commerce landing page for Royal Tan, a premium beta-carotene dietary supplement targeting the Norwegian market. It operates as a single-product funnel with a luxury dark/gold aesthetic, focusing on subscription-based sales. The site emphasizes skin health benefits while adhering to strict regulatory compliance for health claims. A key feature is the integrated AI Content Management System, which uses Anthropic Claude for automated, SEO-optimized Norwegian article generation to enhance organic traffic. The project aims for high market penetration in Norway for dietary supplements.
+Full-stack web application (Express + React/Vite) for Royal Tan betakaroten subscription. The live site is betakaroten.pro (ONE SOURCE OF TRUTH). Features a luxury dark/gold aesthetic with comprehensive admin panel ("MatrixCORE") covering content production, analytics, marketing, and e-commerce. Key systems include: AI Content Production Pipeline with cold start strategy, self-learning analytics with daily rank tracking and auto-tuning, Content Intelligence Engine, and intent-based article templates.
 
 ## User Preferences
 
@@ -53,7 +53,7 @@ Preferred communication style: Simple, everyday language.
 - **Admin Panel Contrast Fix**: Global `.admin-panel` CSS scope overrides the dark theme's off-white text for the light admin backgrounds. All inputs/selects/textareas forced to dark text. Sidebar preserved with light text. Radix portal dialogs also patched. All `text-stone-300/400` upgraded to `text-stone-500` across every admin component. Gold buttons use `text-[#1C1C1C]` instead of `text-white` for proper contrast ratio.
 - **InfoTooltip Component**: `client/src/components/ui/info-tooltip.tsx` — Info icon with hover tooltip (Radix). Added to all KPIs in DashboardTab, OrdersTab, FraudTab, CustomersTab, and AdvancedAnalyticsTab with Norwegian explanations.
 - **Customer Detail Dialog Redesign**: Light/stylish design with gold left border header, rounded-xl KPI cards with soft colored backgrounds, alternating row order table, pill badges, hover effects on address cards.
-- **WooCommerce Product Attribution**: Orders include `created_via: "betakaroten.plus"`, product name `"Royal Tan Betakaroten+"`, and customer note with UTM attribution summary.
+- **WooCommerce Product Attribution**: Orders include `created_via: "betakaroten.pro"`, product name `"Royal Tan Betakaroten+"`, and customer note with UTM attribution summary.
 - **Content Cost Auto-Tracking**: Claude API usage (input/output tokens) recorded after every article generation. Cost estimated at Sonnet pricing ($3/$15 per MTK), converted to NOK. Budget & ROI tab now populates automatically.
 - **Backend Bug Fixes**: Removed non-existent `country`/`subscriptionType` from segment builder ALLOWED_FIELDS. Fixed behavioral analytics queries to use actual touchpoints columns. Fraud approve returns 400 if phone missing.
 - **Fraud Engine v2**: Threshold lowered to 31 (from 60). Customer blocking enforcement (+100pts for blocked customers). Subscription velocity checks (30d/60d/90d, non-stacking highest-only). FB Purchase events blocked for fraud-held orders (both client-side and server-side CAPI). Fraud-held orders receive customer-friendly "processing" email (no mention of fraud). Admin FraudTab shows per-rule point breakdown, blocking badges, and updated threshold UI.
@@ -138,11 +138,20 @@ Preferred communication style: Simple, everyday language.
   - **Produktøkonomi**: `product_economics` table with computed LTV/CPA. Seed: Royal Tan intro 179, mnd 299, frakt 49/0, COGS 45, retention 5. Routes: `server/routes/analytics.ts`.
   - **Marketing Center Backend**: `server/routes/marketing-center.ts` — 10 endpoints for overview, landing pages, ad creatives, cross-matrix, articles, time periods, CPA scaling, target suggestions, budget recommendation, hypotheses.
 - **4 Marketing Landing Pages**: `/lp/solklar` (sommerklar), `/lp/naturlig-glod` (sammenligning), `/lp/tilbud` (prisankring), `/lp/vitenskap` (ingredienser). All with Royal Tan design system, UTM capture, OrderSection.
-- **MatrixCORE Integration (hub-and-spoke)**: betakaroten.plus is ONE SOURCE OF TRUTH, pushes all data to MatrixCORE. Matrix decides and sends instructions back. 23 webhook events (9 existing + 14 new). 30+ new API v1 endpoints for marketing, data, control. Spec: `docs/MATRIXCORE-MARKETING-CENTER-SPEC.md`. Package: `docs/matrixcore-package/`.
+- **MatrixCORE Integration (hub-and-spoke)**: betakaroten.pro is ONE SOURCE OF TRUTH, pushes all data to MatrixCORE. Matrix decides and sends instructions back. 23 webhook events (9 existing + 14 new). 30+ new API v1 endpoints for marketing, data, control. Spec: `docs/MATRIXCORE-MARKETING-CENTER-SPEC.md`. Package: `docs/matrixcore-package/`.
   - **Data endpoints**: 10 data endpoints (customers, sessions, ml-predictions, ads, reviews, abandoned-carts, ab-tests, content-plans, fraud-profiles, product-economics)
   - **Control endpoints**: 11 control endpoints (content-plan, ai-article, audience-sync, ab-test, pipeline-settings, seo-analyze, keyword-check, product-economics, pricing, matrix-instructions)
   - **Pages endpoints**: Matrix can update static pages (vilkår, integritetspolicy, angrerett-retur, etc.)
   - **MatrixCORE Package**: `docs/matrixcore-package/` — complete downloadable package with spec, build instructions, 6 code examples, OpenAPI v2, webhook events, data catalog, seed data, changelog.
+- **Domain Configuration**: `SITE_URL=https://betakaroten.pro`, `SITE_DOMAIN=betakaroten.pro`. All hardcoded fallbacks updated from betakaroten.plus to betakaroten.pro.
+- **Dashboard Command Center (T002)**: 5-KPI stripe (Revenue, Organic Visitors, Conversion Rate, LTV/CAC, Subscriptions/MRR), System Health strip (WooCommerce sync, article generation, DataForSEO, scheduler), Event Stream (last 5 events), Goals & Progress with dialog-based CRUD. Component: `client/src/components/admin/DashboardTab.tsx`.
+- **Admin Navigation Restructuring (T003)**: 7 logical groups (Oversikt, Innhold, Produksjon, E-handel, Markedsføring, Analyse, Innstillinger) with unique icons per tab, Kalender restored.
+- **IntegrationsTab MatrixCORE Hub (T004)**: KPI-stripe (active integrations, API calls, webhooks, error rate), 4 sub-sections (Oversikt/Tilkoblinger, API-nøkler, Webhooks, MatrixCORE). Component: `client/src/components/IntegrationsTab.tsx`.
+- **Content Intelligence Engine (T005)**: `GET /api/admin/pipeline/content-intelligence` — phase detection (cold_start/learning/optimizing), structure/topic insights, weaknesses. Plus system-health, system-events, dashboard-goals CRUD, integration-status, content-tuning-log endpoints. Routes: `server/routes/content-intelligence.ts`.
+- **Cold Start Strategy (T006)**: 3 phases — Phase 1 (Wk 1-4) MOFU, Phase 2 (Wk 5-12) TOFU, Phase 3 (Wk 13+) data-driven. 4 intent-based article templates: informational (1800-2500w), comparison (1200-1600w), problem→solution (1400-1800w), E-E-A-T (1600-2000w). Schema fields: `search_intent`, `article_template` in `content_plan_items`; `content_phase` in `pipeline_settings`.
+- **Daily Rank Tracking (T007)**: Changed from weekly to daily. Batch 20 keywords per API call. `articleId` FK in `keyword_rankings`. New endpoints: `/api/admin/keyword-rankings/article/:id`, `/api/admin/keyword-rankings/daily-summary`.
+- **Auto-Tuning System (T008)**: `server/auto-tuning.ts` — weekly auto-tuning with phase-based rules. Adjusts article templates, category distribution, tone, keywords. New tables: `content_tuning_log`, `dashboard_goals`, `system_events`. Integrated into scheduler.
+- **ContentSettingsTab Redesign (T009)**: Phase indicator with 3-step progress bar, 3 presets (Aggressiv/Balansert/Kvalitetsfokus), AI insight panel with weaknesses + topic performance, auto-tuning toggle + history, intent-based article template display. Component: `client/src/components/admin/ContentSettingsTab.tsx`.
 
 ## External Dependencies
 

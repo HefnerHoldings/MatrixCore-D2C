@@ -6,8 +6,8 @@ import { sendReviewEmail } from "./email";
 import { generateArticleFeaturedImage } from "./image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, lte, isNull, sql, gte, inArray, lt } from "drizzle-orm";
-import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews, adPlatformConnections, adSpend, adLevelPerformance, adSearchTerms, adOptimizationReports } from "@shared/schema";
+import { eq, and, lte, isNull, sql, gte, inArray, lt, count } from "drizzle-orm";
+import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews, adPlatformConnections, adSpend, adLevelPerformance, adSearchTerms, adOptimizationReports, keywordRankings } from "@shared/schema";
 import crypto from "crypto";
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
@@ -352,6 +352,19 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
       const categoryId = await selectCategoryByDistribution(settings);
       const kwScore = scoredPillarKeywords.get(keyword) || scoredResearchKeywords.get(keyword);
 
+      let assignedTemplate: string | null = null;
+      let assignedIntent: string | null = null;
+      try {
+        const { assignTemplateAndIntent, detectCurrentPhase } = await import("./cold-start-strategy");
+        const phase = await detectCurrentPhase();
+        const kwSuggestion = scoredResearchKeywords.get(keyword) || scoredPillarKeywords.get(keyword);
+        const result = assignTemplateAndIntent(keyword, undefined, phase);
+        assignedTemplate = result.template;
+        assignedIntent = result.intent;
+      } catch (err) {
+        console.error("[Scheduler] Cold start template assignment failed:", err);
+      }
+
       await db.insert(contentPlanItems).values({
         planId: plan.id,
         searchPhrase: keyword,
@@ -361,6 +374,8 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
         status: "planned",
         track,
         estimatedValue: kwScore?.estimatedValue ?? null,
+        searchIntent: assignedIntent,
+        articleTemplate: assignedTemplate,
       });
 
       await db.update(contentPlans)
@@ -375,13 +390,25 @@ async function processAutoPipeline(forceRun = false): Promise<void> {
 
     console.log(`[Scheduler] Auto-pipeline: opprettet ${pillarCreated} kjerneord + ${researchCreated} research plan-elementer`);
 
+    try {
+      const { evaluatePhaseTransition, transitionPhase } = await import("./cold-start-strategy");
+      const transition = await evaluatePhaseTransition();
+      console.log(`[Scheduler] Content phase: ${transition.currentPhase} — ${transition.reason}`);
+      if (transition.shouldTransition && transition.nextPhase) {
+        await transitionPhase(transition.nextPhase);
+        console.log(`[Scheduler] Phase transitioned: ${transition.currentPhase} → ${transition.nextPhase}`);
+      }
+    } catch (phaseErr) {
+      console.error("[Scheduler] Phase evaluation failed:", phaseErr);
+    }
+
     if ((pillarCreated + researchCreated) > 0 && settings.reviewerEmail) {
       try {
         const { sendContentPlanReadyEmail } = await import("./email");
         const monthNames = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"];
         const targetMonth = uncoveredDates[0].getMonth();
         const targetYear = uncoveredDates[0].getFullYear();
-        const domain = process.env.SITE_DOMAIN || "betakaroten.plus";
+        const domain = process.env.SITE_DOMAIN || "betakaroten.pro";
         await sendContentPlanReadyEmail({
           adminEmail: settings.reviewerEmail,
           monthName: monthNames[targetMonth],
@@ -554,14 +581,25 @@ async function processContentPlanAutoGeneration(): Promise<void> {
           item.notes || undefined,
         );
 
+        let effectiveLength = articleLength;
+        if (item.articleTemplate) {
+          try {
+            const { getTemplateConfig } = await import("./cold-start-strategy");
+            const tmplConfig = getTemplateConfig(item.articleTemplate as any);
+            effectiveLength = tmplConfig.lengthSetting;
+          } catch {}
+        }
+
         const fullArticle = await generateFullArticleFromOutline(
           keyword,
           title,
           outline,
-          articleLength,
+          effectiveLength,
           targetAudience,
           tone,
           item.notes || undefined,
+          undefined,
+          item.articleTemplate || undefined,
         );
 
         const article = await storage.createArticle({
@@ -635,7 +673,7 @@ async function processContentPlanAutoGeneration(): Promise<void> {
             reviewTokenExpires: expiresAt,
           });
 
-          const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
+          const baseUrl = process.env.SITE_URL || "https://betakaroten.pro";
 
           const articleContent = fullArticle.content || "";
           const sectionCount = (articleContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
@@ -665,9 +703,9 @@ async function processRankTracking(): Promise<void> {
   try {
     const lastRankCheck = rankTrackingLastRun;
     const now = new Date();
-    const oneWeekMs = 7 * 24 * 60 * 60 * 1000;
+    const oneDayMs = 24 * 60 * 60 * 1000;
 
-    if (lastRankCheck && (now.getTime() - lastRankCheck.getTime()) < oneWeekMs) {
+    if (lastRankCheck && (now.getTime() - lastRankCheck.getTime()) < oneDayMs) {
       return;
     }
 
@@ -677,28 +715,41 @@ async function processRankTracking(): Promise<void> {
     }
 
     const publishedArticles = await db
-      .select({ keywords: articles.keywords, searchPhrase: articles.searchPhrase })
+      .select({
+        id: articles.id,
+        slug: articles.slug,
+        keywords: articles.keywords,
+        searchPhrase: articles.searchPhrase,
+      })
       .from(articles)
       .where(eq(articles.status, "published"));
 
+    const keywordToArticle = new Map<string, string>();
     const keywordSet = new Set<string>();
     for (const a of publishedArticles) {
-      if (a.searchPhrase) keywordSet.add(a.searchPhrase.trim().toLowerCase());
+      if (a.searchPhrase) {
+        const kw = a.searchPhrase.trim().toLowerCase();
+        keywordSet.add(kw);
+        keywordToArticle.set(kw, a.id);
+      }
       if (a.keywords) {
         for (const kw of a.keywords.split(",")) {
           const trimmed = kw.trim().toLowerCase();
-          if (trimmed.length > 0) keywordSet.add(trimmed);
+          if (trimmed.length > 0) {
+            keywordSet.add(trimmed);
+            if (!keywordToArticle.has(trimmed)) keywordToArticle.set(trimmed, a.id);
+          }
         }
       }
     }
 
-    const allKeywords = Array.from(keywordSet).slice(0, 50);
+    const allKeywords = Array.from(keywordSet).slice(0, 100);
     if (allKeywords.length === 0) {
       console.log("[Scheduler] Rank tracking: no keywords to check");
       return;
     }
 
-    console.log(`[Scheduler] Rank tracking: checking ${allKeywords.length} keywords`);
+    console.log(`[Scheduler] Daily rank tracking: checking ${allKeywords.length} keywords`);
 
     const existingRankings = await storage.getKeywordRankings();
     const previousPositions = new Map<string, number | null>();
@@ -708,21 +759,47 @@ async function processRankTracking(): Promise<void> {
       }
     }
 
-    const results = await checkKeywordRankings(allKeywords);
+    const BATCH_SIZE = 20;
+    let savedCount = 0;
+    for (let i = 0; i < allKeywords.length; i += BATCH_SIZE) {
+      const batch = allKeywords.slice(i, i + BATCH_SIZE);
+      const results = await checkKeywordRankings(batch);
 
-    for (const result of results) {
-      const prevPos = previousPositions.get(result.keyword.toLowerCase()) ?? null;
-      await storage.createKeywordRanking({
-        keyword: result.keyword,
-        position: result.position,
-        previousPosition: prevPos,
-        url: result.url,
-        searchVolume: result.searchVolume,
-      });
+      for (const result of results) {
+        const prevPos = previousPositions.get(result.keyword.toLowerCase()) ?? null;
+        const articleId = keywordToArticle.get(result.keyword.toLowerCase()) || null;
+        await storage.createKeywordRanking({
+          keyword: result.keyword,
+          position: result.position,
+          previousPosition: prevPos,
+          url: result.url,
+          searchVolume: result.searchVolume,
+          articleId,
+        });
+        savedCount++;
+      }
+
+      if (i + BATCH_SIZE < allKeywords.length) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
     }
 
+    const { systemEvents: sysEventsTable } = await import("@shared/schema");
+    const improved = savedCount > 0 ? await db.select({ cnt: count() }).from(keywordRankings)
+      .where(and(
+        gte(keywordRankings.checkedAt, new Date(now.getTime() - 60000)),
+        sql`${keywordRankings.position} < ${keywordRankings.previousPosition}`
+      )) : [{ cnt: 0 }];
+
+    await db.insert(sysEventsTable).values({
+      type: "rank_check",
+      title: `Søkeordsjekk fullført: ${savedCount} søkeord`,
+      detail: `${Number(improved[0]?.cnt || 0)} forbedret`,
+      severity: "info",
+    });
+
     rankTrackingLastRun = now;
-    console.log(`[Scheduler] Rank tracking: saved ${results.length} ranking results`);
+    console.log(`[Scheduler] Daily rank tracking: saved ${savedCount} ranking results`);
   } catch (error) {
     console.error("[Scheduler] Rank tracking error:", error);
   }
@@ -730,7 +807,25 @@ async function processRankTracking(): Promise<void> {
 
 let rankTrackingLastRun: Date | null = null;
 
-export { processRankTracking };
+async function processAutoTuning(): Promise<void> {
+  try {
+    const now = new Date();
+    if (autoTuningLastRun && (now.getTime() - autoTuningLastRun.getTime()) < 7 * 24 * 60 * 60 * 1000) {
+      return;
+    }
+
+    const { runAutoTuning } = await import("./auto-tuning");
+    const result = await runAutoTuning();
+    autoTuningLastRun = now;
+    console.log(`[Scheduler] Auto-tuning: ${result.adjustments} adjustments (phase: ${result.phase})`);
+  } catch (error) {
+    console.error("[Scheduler] Auto-tuning error:", error);
+  }
+}
+
+let autoTuningLastRun: Date | null = null;
+
+export { processRankTracking, processAutoTuning };
 
 let lastAdSyncHour: number | null = null;
 const AD_SYNC_HOURS = [7, 12, 19];
@@ -1245,7 +1340,7 @@ async function processContentRefresh(): Promise<void> {
               reviewTokenExpires: expiresAt,
             }).where(eq(articles.id, article.id));
 
-            const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
+            const baseUrl = process.env.SITE_URL || "https://betakaroten.pro";
 
             const refreshedContent = refreshResult.content || "";
             const sectionCount = (refreshedContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
@@ -1413,6 +1508,7 @@ export async function runScheduler(): Promise<void> {
     await processAutoPipeline();
     await processContentPlanAutoGeneration();
     await processRankTracking();
+    await processAutoTuning();
     await processPerformanceMemory();
     await processContentRefresh();
     await processWeeklyAdOptimization();

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, Fragment } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -187,7 +187,7 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
       className="overflow-hidden"
     >
       <div className="px-5 pb-4 pl-9 border-t border-stone-100">
-        <div className="grid lg:grid-cols-2 gap-4 pt-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3">
           {sections.map(section => {
             const Icon = section.icon;
             return (
@@ -195,7 +195,7 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
                 <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
                   <Icon size={10} /> {section.title}
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {section.fields.map(f => (
                     <DetailField key={f.label} label={f.label} value={f.value} />
                   ))}
@@ -296,34 +296,36 @@ export function VisitorsTab() {
         <p className="text-stone-500 text-sm mt-1">38+ datapunkter per besøkende – fingeravtrykk, enhetsdata og nettverksinformasjon</p>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="visitor-kpis">
-        <div className="px-4 py-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px border border-stone-200 bg-stone-200 mb-6" data-testid="visitor-kpis">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Fingerprint size={10} /> Totalt</div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{total.toLocaleString("nb-NO")}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5" data-testid="text-visitors-total">{total.toLocaleString("nb-NO")}</p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Smartphone size={10} /> Mobil</div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.mobileCount}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5" data-testid="text-visitors-mobile">{distributions.mobileCount}</p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Monitor size={10} /> Desktop</div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.desktopCount}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5" data-testid="text-visitors-desktop">{distributions.desktopCount}</p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Tablet size={10} /> Tablet</div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{distributions.tabletCount}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5" data-testid="text-visitors-tablet">{distributions.tabletCount}</p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><ShieldAlert size={10} /> Annonseblokkerer</div>
-          <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-amber-600" : "text-stone-900"}`}>
+          <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-amber-600" : "text-stone-900"}`} data-testid="text-visitors-adblocker">
             {adBlockerStats?.percentage ?? 0}%
           </p>
+          <p className="text-[10px] text-stone-400 mt-0.5">{adBlockerStats?.withAdBlocker ?? 0} av {adBlockerStats?.total ?? 0}</p>
         </div>
-        <div className="px-4 py-3">
+        <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Wifi size={10} /> VPN mistenkt</div>
-          <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-amber-600" : "text-stone-900"}`}>
+          <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-amber-600" : "text-stone-900"}`} data-testid="text-visitors-vpn">
             {vpnStats?.vpnSuspected ?? 0}
           </p>
+          <p className="text-[10px] text-stone-400 mt-0.5">{vpnStats?.percentage ?? 0}% av besøkende</p>
         </div>
       </div>
 
@@ -341,7 +343,7 @@ export function VisitorsTab() {
         </button>
 
         {showDistributions && (
-          <div className="p-5 grid lg:grid-cols-4 gap-5">
+          <div className="p-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div>
               <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-3">Nettlesere</p>
               <DistributionBar items={distributions.browsers} total={visitors.length} />
@@ -389,32 +391,38 @@ export function VisitorsTab() {
                     const DeviceIcon = getDeviceIcon(visitor.deviceType);
                     const isExpanded = expandedVisitorId === visitor.visitorId;
                     return (
-                      <tr key={visitor.visitorId} className="contents" data-testid={`row-visitor-${visitor.visitorId}`}>
-                        <td colSpan={9} className="p-0">
-                          <div
-                            className={`flex items-center cursor-pointer hover:bg-stone-50 transition-colors ${isExpanded ? "bg-stone-50" : ""}`}
-                            onClick={() => setExpandedVisitorId(isExpanded ? null : visitor.visitorId)}
-                            data-testid={`button-expand-visitor-${visitor.visitorId}`}
-                          >
-                            <div className="py-2.5 px-4 font-mono text-xs text-stone-700 flex items-center gap-1">
-                              {isExpanded ? <ChevronDown size={12} className="text-stone-500" /> : <Eye size={12} className="text-stone-500" />}
+                      <Fragment key={visitor.visitorId}>
+                        <tr
+                          className={`cursor-pointer hover:bg-stone-50 transition-colors ${isExpanded ? "bg-stone-50" : ""}`}
+                          onClick={() => setExpandedVisitorId(isExpanded ? null : visitor.visitorId)}
+                          data-testid={`row-visitor-${visitor.visitorId}`}
+                        >
+                          <td className="py-2.5 px-4 font-mono text-xs text-stone-700 whitespace-nowrap">
+                            <span className="flex items-center gap-1">
+                              {isExpanded ? <ChevronDown size={12} className="text-stone-500 shrink-0" /> : <Eye size={12} className="text-stone-500 shrink-0" />}
                               {truncateId(visitor.visitorId)}
-                            </div>
-                            <div className="py-2.5 px-4 flex items-center gap-1.5">
-                              <DeviceIcon size={13} className="text-stone-500" />
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 whitespace-nowrap">
+                            <span className="flex items-center gap-1.5">
+                              <DeviceIcon size={13} className="text-stone-500 shrink-0" />
                               <span className="text-stone-700 text-xs">{visitor.deviceType || "—"}</span>
-                            </div>
-                            <div className="py-2.5 px-4 text-stone-700 text-xs">{visitor.osName || "—"}</div>
-                            <div className="py-2.5 px-4 text-stone-700 text-xs">{visitor.browserName || "—"}</div>
-                            <div className="py-2.5 px-4 text-stone-700 text-xs">
-                              {[visitor.city, visitor.country].filter(Boolean).join(", ") || "—"}
-                            </div>
-                            <div className="py-2.5 px-4 text-stone-700 text-xs flex items-center gap-1">
-                              {visitor.connectionType ? (
-                                <><Signal size={10} className="text-stone-500" /> {visitor.connectionType}</>
-                              ) : "—"}
-                            </div>
-                            <div className="py-2.5 px-4 text-center flex items-center gap-1.5 justify-center">
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-stone-700 text-xs whitespace-nowrap">{visitor.osName || "—"}</td>
+                          <td className="py-2.5 px-4 text-stone-700 text-xs whitespace-nowrap">{visitor.browserName || "—"}</td>
+                          <td className="py-2.5 px-4 text-stone-700 text-xs whitespace-nowrap">
+                            {[visitor.city, visitor.country].filter(Boolean).join(", ") || "—"}
+                          </td>
+                          <td className="py-2.5 px-4 text-stone-700 text-xs whitespace-nowrap">
+                            {visitor.connectionType ? (
+                              <span className="flex items-center gap-1">
+                                <Signal size={10} className="text-stone-500 shrink-0" /> {visitor.connectionType}
+                              </span>
+                            ) : "—"}
+                          </td>
+                          <td className="py-2.5 px-4 text-center whitespace-nowrap">
+                            <span className="flex items-center gap-1.5 justify-center">
                               {visitor.vpnSuspected && (
                                 <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-700" title={visitor.vpnReason || ""}>VPN</span>
                               )}
@@ -424,15 +432,21 @@ export function VisitorsTab() {
                               {!visitor.vpnSuspected && !visitor.adBlocker && (
                                 <span className="text-[10px] text-stone-500">—</span>
                               )}
-                            </div>
-                            <div className="py-2.5 px-4 text-right text-stone-700 tabular-nums text-xs">{visitor.visitCount ?? "—"}</div>
-                            <div className="py-2.5 px-4 text-right text-stone-500 text-[11px]">{formatDate(visitor.lastSeenAt)}</div>
-                          </div>
-                          <AnimatePresence>
-                            {isExpanded && <VisitorDetailPanel visitor={visitor} />}
-                          </AnimatePresence>
-                        </td>
-                      </tr>
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums text-xs whitespace-nowrap">{visitor.visitCount ?? "—"}</td>
+                          <td className="py-2.5 px-4 text-right text-stone-500 text-[11px] whitespace-nowrap">{formatDate(visitor.lastSeenAt)}</td>
+                        </tr>
+                        {isExpanded && (
+                          <tr data-testid={`detail-visitor-${visitor.visitorId}`}>
+                            <td colSpan={9} className="p-0">
+                              <AnimatePresence>
+                                <VisitorDetailPanel visitor={visitor} />
+                              </AnimatePresence>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                   {visitors.length === 0 && (

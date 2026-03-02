@@ -35,6 +35,10 @@ import {
   Megaphone,
   TrendingUp,
   UsersRound,
+  CalendarDays,
+  PieChart,
+  Wallet,
+  SplitSquareVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link, useLocation } from "wouter";
@@ -106,6 +110,7 @@ interface Stats {
 }
 
 type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-settings" | "content-plans" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager" | "marketing-center";
+
 
 export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialReviewArticleId ? "content-review" : "dashboard");
@@ -224,9 +229,15 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
 
   const menuGroups: { label: string; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [
     {
-      label: "Innhold",
+      label: "Oversikt",
       items: [
         { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+        { id: "calendar", label: "Kalender", icon: CalendarDays },
+      ]
+    },
+    {
+      label: "Innhold",
+      items: [
         { id: "articles", label: "Artikler", icon: FileText },
         { id: "pages", label: "Sider", icon: FileCode },
         { id: "categories", label: "Kategorier", icon: Tag },
@@ -234,39 +245,44 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       ]
     },
     {
+      label: "Produksjon",
+      items: [
+        { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
+        { id: "content-plans", label: "Planer & Søkeord", icon: Search },
+        { id: "content-settings", label: "Innstillinger", icon: FileStack },
+        { id: "ai-memory", label: "AI-minne", icon: Sparkles },
+        { id: "content-budget", label: "Budget & ROI", icon: Wallet },
+        { id: "content-analytics", label: "Innholdsanalyse", icon: PieChart },
+      ]
+    },
+    {
       label: "E-handel",
       items: [
         { id: "orders", label: "Ordre", icon: ShoppingCart, badge: "orders" },
         { id: "customers", label: "Kunder", icon: Users, badge: "customers" },
-        { id: "fraud", label: "Svindel", icon: AlertTriangle, badge: "fraud" },
         { id: "woocommerce", label: "WooCommerce", icon: Webhook },
-        { id: "tracking", label: "UTM & Sporing", icon: Target },
-        { id: "marketing", label: "Markedsføring", icon: Megaphone },
-        { id: "ads-manager", label: "Annonser", icon: Target },
-        { id: "marketing-center", label: "MK-senter", icon: FlaskConical },
+        { id: "fraud", label: "Svindel", icon: AlertTriangle, badge: "fraud" },
       ]
     },
     {
-      label: "Produksjon",
+      label: "Markedsføring",
       items: [
-        { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
-        { id: "content-plans", label: "Planer & Søkeord", icon: Target },
-        { id: "content-budget", label: "Budget & ROI", icon: TrendingUp },
-        { id: "ai-memory", label: "AI-minne", icon: Sparkles },
-        { id: "content-settings", label: "Innstillinger", icon: FileStack },
+        { id: "marketing", label: "Markedsføring", icon: Target },
+        { id: "ads-manager", label: "Annonser", icon: Megaphone },
+        { id: "marketing-center", label: "MarkedsføringsSenter", icon: FlaskConical },
+        { id: "ab-testing", label: "A/B-testing", icon: SplitSquareVertical },
+        { id: "newsletter", label: "Nyhetsbrev", icon: Mail },
+        { id: "audiences", label: "Målgrupper", icon: UsersRound },
       ]
     },
     {
       label: "Analyse",
       items: [
         { id: "analytics", label: "Analytikk", icon: BarChart3 },
-        { id: "content-analytics", label: "Innholdsanalyse", icon: BarChart3 },
         { id: "advanced-analytics", label: "Avansert analyse", icon: TrendingUp },
-        { id: "audiences", label: "Målgrupper", icon: UsersRound },
-        { id: "ab-testing", label: "A/B-testing", icon: FlaskConical },
+        { id: "tracking", label: "UTM & Sporing", icon: Fingerprint },
+        { id: "visitors", label: "Besøkerprofiler", icon: Eye },
         { id: "reviews", label: "Anmeldelser", icon: Star },
-        { id: "newsletter", label: "Nyhetsbrev", icon: Mail },
-        { id: "visitors", label: "Besøkerprofiler", icon: Fingerprint },
       ]
     },
     {
@@ -686,8 +702,8 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "integrations" && <IntegrationsTab />}
           {activeTab === "reviews" && <ReviewsTab />}
           {activeTab === "users" && isSuperAdmin && <UsersTab />}
-          {activeTab === "content-settings" && <ContentSettingsTab />}
-          {activeTab === "content-plans" && <ContentPlanTab />}
+          {activeTab === "content-settings" && <ContentSettingsTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
+          {activeTab === "content-plans" && <ContentPlanTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
           {activeTab === "content-budget" && <ContentBudgetTab />}
           {activeTab === "ai-memory" && <AiMemoryTab />}
           {activeTab === "content-analytics" && <ContentAnalyticsTab />}
