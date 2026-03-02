@@ -426,7 +426,8 @@ export async function generateFullArticleFromOutline(
   targetAudience?: string,
   tone?: string,
   editorialNotes?: string,
-  contentGoals?: string[]
+  contentGoals?: string[],
+  articleTemplate?: string
 ): Promise<FullArticleGeneration> {
   const lengthGuide = { short: "800-1200 ord", medium: "1500-2000 ord", long: "2500-3500 ord" };
 
@@ -447,6 +448,14 @@ export async function generateFullArticleFromOutline(
   </div>`
     : "";
 
+  let templateInstructions = "";
+  if (articleTemplate) {
+    try {
+      const { getTemplatePromptInstructions } = await import("./cold-start-strategy");
+      templateInstructions = getTemplatePromptInstructions(articleTemplate as any);
+    } catch {}
+  }
+
   const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
 
 Skriv en komplett, høykvalitets artikkel basert på følgende plan:
@@ -455,7 +464,7 @@ Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 **Tittel:** ${title}
 **Lengde:** ${lengthGuide[length]}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
-**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${styleGuide}${memoryContext}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${templateInstructions}${styleGuide}${memoryContext}
 
 **Artikkelstruktur:**
 ${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}

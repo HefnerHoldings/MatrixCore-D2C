@@ -44,12 +44,55 @@ interface PipelineSettings {
   researchFrequency: number;
   pillarFrequency: number;
   lastResearchRunAt: string | null;
+  contentPhase: string;
 }
 
 interface Category {
   id: string;
   name: string;
   slug: string;
+}
+
+interface ContentIntelligence {
+  phase: string;
+  weeksActive: number;
+  publishedCount: number;
+  totalArticles: number;
+  structureInsights: {
+    pattern: string;
+    avgConversionRate: number;
+    articleCount: number;
+    recommendation: string;
+  }[];
+  topicInsights: {
+    category: string;
+    avgSeoScore: number;
+    avgLlmScore: number;
+    avgReadability: number;
+    articleCount: number;
+    totalViews: number;
+    avgConversion: number;
+  }[];
+  weaknesses: {
+    type: string;
+    severity: "critical" | "high" | "medium" | "low";
+    description: string;
+    affectedArticles: number;
+    suggestion: string;
+  }[];
+}
+
+interface TuningLogEntry {
+  id: string;
+  phase: string;
+  adjustmentType: string;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  reason: string | null;
+  confidence: number | null;
+  dataPoints: number;
+  appliedAt: string;
 }
 
 const DAYS_OF_WEEK = [
@@ -62,10 +105,153 @@ const DAYS_OF_WEEK = [
   { key: "sunday", label: "Søndag" },
 ];
 
-export function ContentSettingsTab() {
+const PHASE_INFO: Record<string, { name: string; description: string; color: string; bgColor: string; borderColor: string; icon: string }> = {
+  mofu: {
+    name: "Fase 1: MOFU",
+    description: "Konverteringsfokus — Bygg kommersielle artikler som fanger kjøpsklare søk",
+    color: "text-amber-800",
+    bgColor: "bg-amber-50",
+    borderColor: "border-amber-200",
+    icon: "🎯",
+  },
+  cold_start: {
+    name: "Fase 1: Cold Start",
+    description: "Oppstartsfase — Bygger grunnleggende innhold og autoritet",
+    color: "text-blue-800",
+    bgColor: "bg-blue-50",
+    borderColor: "border-blue-200",
+    icon: "🚀",
+  },
+  tofu: {
+    name: "Fase 2: TOFU",
+    description: "Autoritet og trafikk — Bygg tematisk autoritet med dybdeguider",
+    color: "text-blue-800",
+    bgColor: "bg-blue-50",
+    borderColor: "border-blue-200",
+    icon: "📚",
+  },
+  learning: {
+    name: "Fase 2: Læring",
+    description: "Samler data — Analyserer hva som fungerer for din nisje",
+    color: "text-blue-800",
+    bgColor: "bg-blue-50",
+    borderColor: "border-blue-200",
+    icon: "🔬",
+  },
+  data_driven: {
+    name: "Fase 3: Datadrevet",
+    description: "Auto-tuning — Systemet optimaliserer basert på ytelsesdata",
+    color: "text-emerald-800",
+    bgColor: "bg-emerald-50",
+    borderColor: "border-emerald-200",
+    icon: "⚡",
+  },
+  optimizing: {
+    name: "Fase 3: Optimalisering",
+    description: "Full auto-tuning basert på akkumulerte ytelsesdata",
+    color: "text-emerald-800",
+    bgColor: "bg-emerald-50",
+    borderColor: "border-emerald-200",
+    icon: "⚡",
+  },
+};
+
+const ARTICLE_TEMPLATES = [
+  {
+    id: "informational_deep_guide",
+    name: "Informasjonell dybdeguide",
+    intent: "Informasjonell",
+    wordRange: "1800–2500 ord",
+    h2Count: "7–8 H2",
+    elements: ["FAQ-seksjon (5+ spørsmål)", "Sammenlignings-/fakta-tabeller", "Definisjoner", "Callout-bokser"],
+    ctaStyle: "Subtil",
+    color: "bg-blue-50 border-blue-200",
+    iconColor: "text-blue-600",
+  },
+  {
+    id: "commercial_comparison",
+    name: "Kommersiell sammenligning",
+    intent: "Kommersiell",
+    wordRange: "1200–1600 ord",
+    h2Count: "5–6 H2",
+    elements: ["Obligatorisk sammenligningstabell", "Fordeler/ulemper", "Kjøpskriterier", "Tydelig anbefaling"],
+    ctaStyle: "Direkte",
+    color: "bg-amber-50 border-amber-200",
+    iconColor: "text-amber-600",
+  },
+  {
+    id: "problem_solution",
+    name: "Problem → Løsning",
+    intent: "Transaksjonell",
+    wordRange: "1400–1800 ord",
+    h2Count: "5–7 H2",
+    elements: ["Storytelling-åpning", "Konsekvenser", "Vitenskap", "Steg-for-steg"],
+    ctaStyle: "Empatisk",
+    color: "bg-purple-50 border-purple-200",
+    iconColor: "text-purple-600",
+  },
+  {
+    id: "eeat_trust",
+    name: "E-E-A-T tillit",
+    intent: "Navigasjonell",
+    wordRange: "1600–2000 ord",
+    h2Count: "6–7 H2",
+    elements: ["8+ kildehenvisninger", "Ekspertsitater", "Forfatterinfo", "Balansert fremstilling"],
+    ctaStyle: "Tillitsbasert",
+    color: "bg-emerald-50 border-emerald-200",
+    iconColor: "text-emerald-600",
+  },
+];
+
+const PRESETS: Record<string, { label: string; description: string; values: Record<string, any> }> = {
+  aggressive: {
+    label: "Aggressiv vekst",
+    description: "Høy frekvens, bred dekning, direkte merkevareplassering",
+    values: {
+      articlesPerWeek: 7,
+      defaultTone: "selgende",
+      defaultLength: "medium",
+      brandMentionLevel: "fremtredende",
+      researchEnabled: true,
+      researchFrequency: 3,
+      pillarFrequency: 4,
+      daysBeforePublish: 1,
+    },
+  },
+  balanced: {
+    label: "Balansert",
+    description: "Jevn produksjon med kvalitetsfokus og subtil merkevare",
+    values: {
+      articlesPerWeek: 3,
+      defaultTone: "informativ",
+      defaultLength: "medium",
+      brandMentionLevel: "subtil",
+      researchEnabled: true,
+      researchFrequency: 1,
+      pillarFrequency: 2,
+      daysBeforePublish: 3,
+    },
+  },
+  quality: {
+    label: "Kvalitetsfokus",
+    description: "Færre, dypere artikler med høy E-E-A-T og kildebruk",
+    values: {
+      articlesPerWeek: 2,
+      defaultTone: "autoritativ",
+      defaultLength: "long",
+      brandMentionLevel: "ingen",
+      researchEnabled: false,
+      researchFrequency: 0,
+      pillarFrequency: 2,
+      daysBeforePublish: 5,
+    },
+  },
+};
+
+export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [activeSection, setActiveSection] = useState("schedule");
+  const [activeSection, setActiveSection] = useState("overview");
 
   const [articlesPerWeek, setArticlesPerWeek] = useState(3);
   const [publishDays, setPublishDays] = useState<string[]>([]);
@@ -101,6 +287,17 @@ export function ContentSettingsTab() {
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["categories"],
     queryFn: () => apiRequest<Category[]>("/api/categories"),
+  });
+
+  const { data: intelligence } = useQuery<ContentIntelligence>({
+    queryKey: ["content-intelligence"],
+    queryFn: () => apiRequest<ContentIntelligence>("/api/admin/pipeline/content-intelligence"),
+    refetchInterval: 60000,
+  });
+
+  const { data: tuningLog = [] } = useQuery<TuningLogEntry[]>({
+    queryKey: ["content-tuning-log"],
+    queryFn: () => apiRequest<TuningLogEntry[]>("/api/admin/content-tuning-log?limit=20"),
   });
 
   useEffect(() => {
@@ -206,6 +403,21 @@ export function ContentSettingsTab() {
     });
   };
 
+  const applyPreset = (presetKey: string) => {
+    const preset = PRESETS[presetKey];
+    if (!preset) return;
+    const v = preset.values;
+    setArticlesPerWeek(v.articlesPerWeek);
+    setDefaultTone(v.defaultTone);
+    setDefaultLength(v.defaultLength);
+    setBrandMentionLevel(v.brandMentionLevel);
+    setResearchEnabled(v.researchEnabled);
+    setResearchFrequency(v.researchFrequency);
+    setPillarFrequency(v.pillarFrequency);
+    setDaysBeforePublish(v.daysBeforePublish);
+    toast({ title: `Preset «${preset.label}» brukt`, description: "Husk å lagre innstillingene." });
+  };
+
   const toggleDay = (day: string) => {
     setPublishDays((prev) =>
       prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
@@ -222,6 +434,8 @@ export function ContentSettingsTab() {
   };
 
   const sections = [
+    { id: "overview", label: "Oversikt" },
+    { id: "templates", label: "Artikkelmaler" },
     { id: "schedule", label: "Publiseringsplan" },
     { id: "content", label: "Innholdsinnstillinger" },
     { id: "categories", label: "Kategorifordeling" },
@@ -229,6 +443,7 @@ export function ContentSettingsTab() {
     { id: "styleguide", label: "Stilguide" },
     { id: "focus", label: "Fokusområder" },
     { id: "research", label: "Research & Strategi" },
+    { id: "autotuning", label: "Auto-tuning" },
   ];
 
   if (isLoading) {
@@ -246,6 +461,16 @@ export function ContentSettingsTab() {
   const autopilotActive = autopilotStatus?.active ?? false;
   const criticalMissing = (autopilotStatus?.missingRequirements ?? []).filter(r => !r.includes("valgfritt"));
   const isReady = autopilotActive && criticalMissing.length === 0;
+
+  const currentPhase = intelligence?.phase || settings?.contentPhase || "mofu";
+  const phaseInfo = PHASE_INFO[currentPhase] || PHASE_INFO.mofu;
+
+  const sevColors: Record<string, string> = {
+    critical: "bg-red-100 text-red-800 border-red-200",
+    high: "bg-orange-100 text-orange-800 border-orange-200",
+    medium: "bg-amber-100 text-amber-800 border-amber-200",
+    low: "bg-stone-100 text-stone-600 border-stone-200",
+  };
 
   return (
     <div data-testid="panel-content-settings">
@@ -328,6 +553,34 @@ export function ContentSettingsTab() {
         </div>
       )}
 
+      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 rounded-xl text-sm" data-testid="panel-settings-crosslinks">
+        <span className="text-stone-500">Relatert:</span>
+        <button
+          onClick={() => onNavigate?.("content-plans")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-content-plans"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          Planer & Søkeord
+        </button>
+        <button
+          onClick={() => onNavigate?.("pipeline")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-pipeline"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"/></svg>
+          Innholdsproduksjon
+        </button>
+        <button
+          onClick={() => onNavigate?.("content-analytics")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-content-analytics"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          Innholdsanalyse
+        </button>
+      </div>
+
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsproduksjon – Innstillinger</h2>
@@ -361,6 +614,210 @@ export function ContentSettingsTab() {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm p-6">
+        {activeSection === "overview" && (
+          <div data-testid="section-overview" className="space-y-6">
+            <div className={`rounded-xl border p-5 ${phaseInfo.bgColor} ${phaseInfo.borderColor}`} data-testid="panel-phase-indicator">
+              <div className="flex items-start gap-4">
+                <span className="text-3xl">{phaseInfo.icon}</span>
+                <div className="flex-1">
+                  <h3 className={`text-lg font-serif font-semibold ${phaseInfo.color}`} data-testid="text-current-phase">{phaseInfo.name}</h3>
+                  <p className={`text-sm mt-1 ${phaseInfo.color} opacity-80`}>{phaseInfo.description}</p>
+                  <div className="flex items-center gap-6 mt-3 text-sm">
+                    <span className={phaseInfo.color}>
+                      <strong>{intelligence?.publishedCount ?? 0}</strong> publiserte artikler
+                    </span>
+                    <span className={phaseInfo.color}>
+                      <strong>{intelligence?.weeksActive ?? 0}</strong> uker aktiv
+                    </span>
+                    <span className={phaseInfo.color}>
+                      <strong>{intelligence?.totalArticles ?? 0}</strong> totalt
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-4 flex gap-2">
+                {["mofu", "tofu", "data_driven"].map((p, i) => {
+                  const isActive = currentPhase === p || (currentPhase === "cold_start" && p === "mofu") || (currentPhase === "learning" && p === "tofu") || (currentPhase === "optimizing" && p === "data_driven");
+                  const isPast = (p === "mofu" && (["tofu", "data_driven", "learning", "optimizing"].includes(currentPhase))) ||
+                    (p === "tofu" && (["data_driven", "optimizing"].includes(currentPhase)));
+                  return (
+                    <div key={p} className="flex-1 flex items-center gap-2">
+                      <div className={`w-full h-2 rounded-full ${isActive ? "bg-[#D4AF37]" : isPast ? "bg-[#D4AF37]/40" : "bg-stone-200"}`} />
+                      <span className={`text-xs whitespace-nowrap ${isActive ? "font-semibold text-stone-800" : "text-stone-400"}`}>
+                        {i + 1}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div data-testid="panel-presets">
+              <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">Hurtig-presets</h3>
+              <div className="grid md:grid-cols-3 gap-4">
+                {Object.entries(PRESETS).map(([key, preset]) => (
+                  <button
+                    key={key}
+                    onClick={() => applyPreset(key)}
+                    className="text-left p-4 rounded-xl border border-stone-200 hover:border-[#D4AF37] hover:bg-amber-50/30 transition-all group"
+                    data-testid={`button-preset-${key}`}
+                  >
+                    <h4 className="text-sm font-semibold text-stone-800 group-hover:text-[#D4AF37] transition-colors">{preset.label}</h4>
+                    <p className="text-xs text-stone-500 mt-1">{preset.description}</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.articlesPerWeek}/uke</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.defaultTone}</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.brandMentionLevel}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {intelligence && intelligence.weaknesses.length > 0 && (
+              <div data-testid="panel-ai-insights">
+                <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">AI-innsikt</h3>
+                <div className="space-y-3">
+                  {intelligence.weaknesses.map((w, i) => (
+                    <div key={i} className={`p-4 rounded-xl border ${sevColors[w.severity]}`} data-testid={`insight-weakness-${i}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-xs font-bold uppercase tracking-wide">
+                              {w.severity === "critical" ? "Kritisk" : w.severity === "high" ? "Viktig" : w.severity === "medium" ? "Moderat" : "Lav"}
+                            </span>
+                            <span className="text-xs opacity-60">· {w.affectedArticles} artikler</span>
+                          </div>
+                          <p className="text-sm font-medium">{w.description}</p>
+                          <p className="text-xs mt-1 opacity-75">{w.suggestion}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {intelligence && intelligence.topicInsights.length > 0 && (
+              <div data-testid="panel-topic-insights">
+                <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">Ytelse per kategori</h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-left">
+                        <th className="pb-2 font-medium text-stone-500">Kategori</th>
+                        <th className="pb-2 font-medium text-stone-500 text-center">Artikler</th>
+                        <th className="pb-2 font-medium text-stone-500 text-center">SEO</th>
+                        <th className="pb-2 font-medium text-stone-500 text-center">LLM</th>
+                        <th className="pb-2 font-medium text-stone-500 text-center">Visninger</th>
+                        <th className="pb-2 font-medium text-stone-500 text-center">Konv. %</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {intelligence.topicInsights.map((t, i) => (
+                        <tr key={i} className="border-b border-stone-50" data-testid={`row-topic-${i}`}>
+                          <td className="py-2.5 font-medium text-stone-800">{t.category}</td>
+                          <td className="py-2.5 text-center text-stone-600">{t.articleCount}</td>
+                          <td className="py-2.5 text-center">
+                            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${t.avgSeoScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgSeoScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                              {t.avgSeoScore}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-center">
+                            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${t.avgLlmScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgLlmScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                              {t.avgLlmScore}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-center text-stone-600">{t.totalViews.toLocaleString("nb-NO")}</td>
+                          <td className="py-2.5 text-center font-medium text-stone-800">{t.avgConversion}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {intelligence && intelligence.structureInsights.length > 0 && (
+              <div data-testid="panel-structure-insights">
+                <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">Strukturanalyse</h3>
+                <div className="grid md:grid-cols-2 gap-3">
+                  {intelligence.structureInsights.map((s, i) => (
+                    <div key={i} className="p-4 rounded-xl border border-stone-200 bg-stone-50" data-testid={`structure-insight-${i}`}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-sm font-medium text-stone-800">{s.pattern}</span>
+                        <span className="text-xs font-semibold text-[#D4AF37]">{s.avgConversionRate}% konv.</span>
+                      </div>
+                      <p className="text-xs text-stone-500">{s.articleCount} artikler</p>
+                      <p className="text-xs text-stone-600 mt-2">{s.recommendation}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeSection === "templates" && (
+          <div data-testid="section-templates" className="space-y-6">
+            <div>
+              <h3 className="text-lg font-serif text-[#1C1C1C] mb-1">Intent-baserte artikkelmaler</h3>
+              <p className="text-sm text-stone-500 mb-4">
+                Systemet velger automatisk mal basert på søkeintensjon og gjeldende fase. Malene sikrer konsistent kvalitet og optimal CTA-plassering.
+              </p>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              {ARTICLE_TEMPLATES.map((tpl) => (
+                <div key={tpl.id} className={`rounded-xl border p-5 ${tpl.color}`} data-testid={`template-card-${tpl.id}`}>
+                  <div className="flex items-start justify-between mb-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-stone-800">{tpl.name}</h4>
+                      <span className={`text-xs font-medium ${tpl.iconColor}`}>{tpl.intent} intent</span>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs font-medium text-stone-600">{tpl.wordRange}</p>
+                      <p className="text-xs text-stone-500">{tpl.h2Count}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 mb-3">
+                    {tpl.elements.map((el, i) => (
+                      <div key={i} className="flex items-center gap-2 text-xs text-stone-600">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={tpl.iconColor}><polyline points="20 6 9 17 4 12"/></svg>
+                        {el}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="border-t border-stone-200/50 pt-2">
+                    <p className="text-xs text-stone-500">CTA-stil: <strong>{tpl.ctaStyle}</strong></p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50">
+              <h4 className="text-sm font-medium text-stone-700 mb-2">Malfordeling per fase</h4>
+              <div className="grid md:grid-cols-3 gap-4 text-xs">
+                <div>
+                  <p className="font-semibold text-amber-700 mb-1">MOFU (Fase 1)</p>
+                  <p className="text-stone-600">Sammenligning: 40% · Problem→Løsning: 40%</p>
+                  <p className="text-stone-600">Dybdeguide: 10% · E-E-A-T: 10%</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-blue-700 mb-1">TOFU (Fase 2)</p>
+                  <p className="text-stone-600">Dybdeguide: 40% · E-E-A-T: 25%</p>
+                  <p className="text-stone-600">Problem→Løsning: 20% · Sammenligning: 15%</p>
+                </div>
+                <div>
+                  <p className="font-semibold text-emerald-700 mb-1">Datadrevet (Fase 3)</p>
+                  <p className="text-stone-600">Jevnt fordelt: 25% per mal</p>
+                  <p className="text-stone-600">Justeres automatisk av auto-tuning</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeSection === "schedule" && (
           <div data-testid="section-schedule">
             <h3 className="text-lg font-serif text-[#1C1C1C] mb-4">Publiseringsplan</h3>
@@ -625,7 +1082,17 @@ export function ContentSettingsTab() {
 
         {activeSection === "focus" && (
           <div data-testid="section-focus">
-            <h3 className="text-lg font-serif text-[#1C1C1C] mb-4">Fokusområder</h3>
+            <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">Fokusområder</h3>
+            <p className="text-sm text-stone-500 mb-4">
+              Definer kjerneord her. For detaljert søkeordadministrasjon, bruk{" "}
+              <button
+                onClick={() => onNavigate?.("content-plans")}
+                className="text-[#D4AF37] hover:underline font-medium"
+                data-testid="link-focus-to-plans"
+              >
+                Planer & Søkeord
+              </button>.
+            </p>
 
             <div className="space-y-6">
               <div>
@@ -661,6 +1128,14 @@ export function ContentSettingsTab() {
             <h3 className="text-lg font-serif text-[#1C1C1C] mb-2">Research & Nøkkelord-strategi</h3>
             <p className="text-sm text-stone-500 mb-6">
               Systemet har to spor for innholdsproduksjon: <strong>Kjerneord (Pillar)</strong> produserer artikler for dine viktigste søkeord, mens <strong>Research</strong> automatisk oppdager nye muligheter med høyt potensial og lav konkurranse.
+              {" "}Se oppdagede søkeord i{" "}
+              <button
+                onClick={() => onNavigate?.("content-plans")}
+                className="text-[#D4AF37] hover:underline font-medium"
+                data-testid="link-research-to-plans"
+              >
+                Planer & Søkeord
+              </button>.
             </p>
 
             <div className="space-y-6">
@@ -741,6 +1216,88 @@ export function ContentSettingsTab() {
                   <p className="text-xs text-amber-600 mt-2">Legg inn kjerneord under «Fokusområder» for å kunne kjøre research</p>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeSection === "autotuning" && (
+          <div data-testid="section-autotuning" className="space-y-6">
+            <div>
+              <h3 className="text-lg font-serif text-[#1C1C1C] mb-1">Auto-tuning</h3>
+              <p className="text-sm text-stone-500 mb-4">
+                Ukentlig automatisk justering av innholdsstrategi basert på ytelsesdata. Aktiveres i Fase 3 (datadrevet) eller manuelt.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-stone-800">Auto-tuning status</p>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    {currentPhase === "data_driven" || currentPhase === "optimizing"
+                      ? "Aktiv — systemet justerer automatisk basert på data"
+                      : `Tilgjengelig i Fase 3. Nåværende fase: ${phaseInfo.name}`}
+                  </p>
+                </div>
+                <div className={`px-3 py-1 rounded-full text-xs font-medium ${
+                  currentPhase === "data_driven" || currentPhase === "optimizing"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-stone-200 text-stone-600"
+                }`} data-testid="badge-autotuning-status">
+                  {currentPhase === "data_driven" || currentPhase === "optimizing" ? "Aktiv" : "Venter"}
+                </div>
+              </div>
+            </div>
+
+            <div data-testid="panel-tuning-history">
+              <h4 className="text-sm font-medium text-stone-700 mb-3">Justeringshistorikk</h4>
+              {tuningLog.length === 0 ? (
+                <div className="text-center py-8 text-stone-400">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mx-auto mb-2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <p className="text-sm">Ingen justeringer ennå</p>
+                  <p className="text-xs mt-1">Auto-tuning-loggen vises her når systemet gjør justeringer</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {tuningLog.map((entry) => (
+                    <div key={entry.id} className="p-4 rounded-xl border border-stone-200 bg-white" data-testid={`tuning-log-${entry.id}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide">{entry.adjustmentType}</span>
+                            <span className="text-xs text-stone-400">·</span>
+                            <span className="text-xs text-stone-500">{entry.field}</span>
+                            {entry.confidence != null && (
+                              <>
+                                <span className="text-xs text-stone-400">·</span>
+                                <span className={`text-xs font-medium ${entry.confidence >= 0.7 ? "text-emerald-600" : entry.confidence >= 0.4 ? "text-amber-600" : "text-stone-500"}`}>
+                                  {Math.round(entry.confidence * 100)}% konfidens
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          {entry.reason && (
+                            <p className="text-xs text-stone-600">{entry.reason}</p>
+                          )}
+                          <div className="flex items-center gap-2 mt-2 text-xs text-stone-500">
+                            {entry.oldValue && <span className="line-through">{entry.oldValue}</span>}
+                            {entry.oldValue && entry.newValue && <span>→</span>}
+                            {entry.newValue && <span className="font-medium text-stone-700">{entry.newValue}</span>}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-xs text-stone-400">
+                            {new Date(entry.appliedAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })}
+                          </p>
+                          <p className="text-[10px] text-stone-400 mt-0.5">
+                            {entry.dataPoints} datapunkter
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -555,7 +555,7 @@ export function registerAdsRoutes(app: Express) {
       for (const v of variants) {
         const utmContent = generateUtmContent(crypto.randomBytes(4).toString("hex"));
         const trackingUrl = buildTrackingUrl(
-          "https://betakaroten.plus",
+          "https://betakaroten.pro",
           campaignSlug,
           utmContent
         );

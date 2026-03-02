@@ -1472,7 +1472,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                             <div className="p-2">
                               <p className="font-medium text-xs text-stone-800">{ogTitle || metaTitle || title || "Tittel"}</p>
                               <p className="text-[10px] text-stone-500 line-clamp-2 mt-0.5">{ogDescription || metaDescription || excerpt || "Beskrivelse..."}</p>
-                              <p className="text-[10px] text-stone-500 mt-0.5">betakaroten.plus</p>
+                              <p className="text-[10px] text-stone-500 mt-0.5">betakaroten.pro</p>
                             </div>
                           </div>
                         </div>

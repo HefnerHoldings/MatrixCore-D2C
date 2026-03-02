@@ -129,13 +129,44 @@ function getPlanStatusBadge(status: string) {
   }
 }
 
-export function ContentPlanTab() {
+export function ContentPlanTab({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const [subTab, setSubTab] = useState<"keywords" | "plans">("keywords");
 
   return (
     <div data-testid="panel-content-plan-tab">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsplan</h2>
+        <div>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]">Planer & Søkeord</h2>
+          <p className="text-sm text-stone-500 mt-1">Administrer søkeord og publiseringsplaner for innholdsproduksjon</p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 rounded-xl text-sm" data-testid="panel-plan-crosslinks">
+        <span className="text-stone-500">Relatert:</span>
+        <button
+          onClick={() => onNavigate?.("content-settings")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-content-settings"
+        >
+          <FileText size={14} />
+          Innstillinger
+        </button>
+        <button
+          onClick={() => onNavigate?.("pipeline")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-pipeline"
+        >
+          <Sparkles size={14} />
+          Innholdsproduksjon
+        </button>
+        <button
+          onClick={() => onNavigate?.("content-analytics")}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          data-testid="link-to-content-analytics"
+        >
+          <Search size={14} />
+          Innholdsanalyse
+        </button>
       </div>
 
       <div className="flex gap-2 mb-6">

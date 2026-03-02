@@ -702,8 +702,8 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "integrations" && <IntegrationsTab />}
           {activeTab === "reviews" && <ReviewsTab />}
           {activeTab === "users" && isSuperAdmin && <UsersTab />}
-          {activeTab === "content-settings" && <ContentSettingsTab />}
-          {activeTab === "content-plans" && <ContentPlanTab />}
+          {activeTab === "content-settings" && <ContentSettingsTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
+          {activeTab === "content-plans" && <ContentPlanTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
           {activeTab === "content-budget" && <ContentBudgetTab />}
           {activeTab === "ai-memory" && <AiMemoryTab />}
           {activeTab === "content-analytics" && <ContentAnalyticsTab />}

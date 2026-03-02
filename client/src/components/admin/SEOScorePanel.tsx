@@ -176,7 +176,7 @@ export function SEOScorePanel({
 
   const serpTitle = (metaTitle || title || "").slice(0, 60);
   const serpDesc = (metaDescription || "").slice(0, 160);
-  const serpUrl = `betakaroten.plus/blogg/${title ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : ""}`;
+  const serpUrl = `betakaroten.pro/blogg/${title ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") : ""}`;
 
   const lixInTarget = result ? result.readabilityScore >= 30 && result.readabilityScore <= 40 : false;
 
