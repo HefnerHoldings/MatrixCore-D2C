@@ -9,7 +9,6 @@ import {
   X,
   RefreshCw,
   ArrowUpRight,
-  ArrowDownRight,
   Activity,
   ShoppingBag,
   BarChart3,
@@ -150,21 +149,6 @@ interface DashboardGoal {
   currentValue: number;
   period: string;
   active: boolean;
-}
-
-function ChangeIndicator({ current, previous, invert = false }: { current: number; previous: number; invert?: boolean }) {
-  const change = pctChange(current, previous);
-  if (change === null) return null;
-  const positive = invert ? change < 0 : change > 0;
-  const neutral = change === 0;
-  return (
-    <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
-      neutral ? "text-stone-500" : positive ? "text-emerald-600" : "text-red-500"
-    }`} data-testid="indicator-change">
-      {!neutral && (change > 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />)}
-      {change > 0 ? "+" : ""}{change}%
-    </span>
-  );
 }
 
 interface DashboardTabProps {
@@ -480,120 +464,72 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-kpi-cards">
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-revenue">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
-                <DollarSign size={15} className="text-[#D4AF37]" />
-              </div>
-              <InfoTooltip text="Total omsetning fra fullførte ordrer i valgt periode." />
-            </div>
-            <Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-revenue">
-              {fmtCurrency(orderStats?.totalRevenue || 0)} <span className="text-sm font-medium text-stone-500">kr</span>
-            </p>
-            {comparison && <ChangeIndicator current={comparison.current.revenue} previous={comparison.previous.revenue} />}
-          </div>
-          <p className="text-[11px] text-stone-500 mt-2">
-            {orderStats?.completedOrders || 0} ordre &middot; snitt {formatCurrency(orderStats?.averageOrderValue || 0)}
-          </p>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white p-5" data-testid="card-kpi-organic">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-8 h-8 bg-emerald-50 flex items-center justify-center">
-                <Search size={15} className="text-emerald-600" />
-              </div>
-              <InfoTooltip text="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." />
-            </div>
-            <Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-organic">
-              {fmt(organicSessions)}
-            </p>
-            {comparison && <ChangeIndicator current={comparison.current.visitors} previous={comparison.previous.visitors} />}
-          </div>
-          <p className="text-[11px] text-stone-500 mt-2">
-            {fmt(overview?.uniqueVisitors || 0)} totalt besøkende
-            {pagePerformance?.siteMetrics && (
-              <> &middot; {pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon</>
-            )}
-          </p>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="bg-white p-5" data-testid="card-kpi-conversions">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-8 h-8 bg-blue-50 flex items-center justify-center">
-                <TrendingUp size={15} className="text-blue-600" />
-              </div>
-              <InfoTooltip text="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." />
-            </div>
-            <Sparkline data={convTrend} color="#2563eb" height={28} width={64} />
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-conversions">
-              {overview?.conversionRate || 0}<span className="text-sm font-medium text-stone-500">%</span>
-            </p>
-            {comparison && <ChangeIndicator current={comparison.current.conversionRate} previous={comparison.previous.conversionRate} />}
-          </div>
-          <p className="text-[11px] text-stone-500 mt-2">
-            {fmt(overview?.totalConversions || 0)} konverteringer
-            {pagePerformance?.siteMetrics && (
-              <> &middot; {pagePerformance.siteMetrics.bounceRate}% bounce</>
-            )}
-          </p>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white p-5" data-testid="card-kpi-ltv">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-8 h-8 bg-purple-50 flex items-center justify-center">
-                <Heart size={15} className="text-purple-600" />
-              </div>
-              <InfoTooltip text="Livstidsverdi (LTV) og kundeanskaffelseskostnad (CAC). LTV:CAC ratio > 3 er sunt." />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-ltv">
-              {fmtCurrency((orderStats?.averageOrderValue || 0) * 4)} <span className="text-sm font-medium text-stone-500">kr</span>
-            </p>
-          </div>
-          <p className="text-[11px] text-stone-500 mt-2">
-            LTV &middot; AOV × snitt 4 mnd
-          </p>
-          <p className="text-[11px] text-purple-600 mt-0.5 font-medium" data-testid="text-kpi-ltv-ratio">
-            LTV:CAC estimat
-          </p>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="bg-white p-5" data-testid="card-kpi-subscriptions">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
-                <Repeat size={15} className="text-[#D4AF37]" />
-              </div>
-              <InfoTooltip text="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." />
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none" data-testid="text-kpi-mrr">
-              {fmt(orderStats?.completedOrders || 0)}
-            </p>
-          </div>
-          <p className="text-[11px] text-stone-500 mt-2">
-            {publishedCount} artikler live
-          </p>
-          <p className="text-[11px] text-stone-500 mt-0.5">
-            {orderStats?.pendingOrders || 0} venter
-          </p>
-        </motion.div>
-      </div>
+      <KPIGrid cols={5} data-testid="panel-kpi-cards">
+        <KPICard
+          icon={<DollarSign size={15} />}
+          iconBg="bg-amber-50"
+          iconColor="text-[#D4AF37]"
+          label="Omsetning"
+          value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`}
+          subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`}
+          current={comparison?.current.revenue}
+          previous={comparison?.previous.revenue}
+          tooltip="Total omsetning fra fullførte ordrer i valgt periode."
+          sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />}
+          delay={0.05}
+          testId="card-kpi-revenue"
+        />
+        <KPICard
+          icon={<Search size={15} />}
+          iconBg="bg-emerald-50"
+          iconColor="text-emerald-600"
+          label="Organisk"
+          value={fmt(organicSessions)}
+          subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`}
+          current={comparison?.current.visitors}
+          previous={comparison?.previous.visitors}
+          tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler."
+          sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />}
+          delay={0.1}
+          testId="card-kpi-organic"
+        />
+        <KPICard
+          icon={<TrendingUp size={15} />}
+          iconBg="bg-blue-50"
+          iconColor="text-blue-600"
+          label="Konvertering"
+          value={`${overview?.conversionRate || 0}%`}
+          subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`}
+          current={comparison?.current.conversionRate}
+          previous={comparison?.previous.conversionRate}
+          tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100."
+          sparkline={<Sparkline data={convTrend} color="#2563eb" height={28} width={64} />}
+          delay={0.15}
+          testId="card-kpi-conversions"
+        />
+        <KPICard
+          icon={<Heart size={15} />}
+          iconBg="bg-purple-50"
+          iconColor="text-purple-600"
+          label="LTV"
+          value={`${fmtCurrency((orderStats?.averageOrderValue || 0) * 4)} kr`}
+          subValue={`LTV · AOV × snitt 4 mnd · LTV:CAC estimat`}
+          tooltip="Livstidsverdi (LTV) og kundeanskaffelseskostnad (CAC). LTV:CAC ratio > 3 er sunt."
+          delay={0.2}
+          testId="card-kpi-ltv"
+        />
+        <KPICard
+          icon={<Repeat size={15} />}
+          iconBg="bg-amber-50"
+          iconColor="text-[#D4AF37]"
+          label="Abonnement"
+          value={fmt(orderStats?.completedOrders || 0)}
+          subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`}
+          tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt."
+          delay={0.25}
+          testId="card-kpi-subscriptions"
+        />
+      </KPIGrid>
 
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }}
         className="pt-4 pb-4 border-b border-stone-200" data-testid="panel-system-health">
