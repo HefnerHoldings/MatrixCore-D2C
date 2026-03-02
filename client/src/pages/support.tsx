@@ -24,7 +24,10 @@ import {
   Clock,
   Package,
   Ban,
-  ExternalLink
+  ExternalLink,
+  Loader2,
+  Send,
+  Lightbulb
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
@@ -32,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import supportVideo1 from "@/assets/videos/support-hero-1.mp4";
 import supportVideo2 from "@/assets/videos/support-hero-2.mp4";
 import { PageContentSection } from "@/components/PageContentSection";
+import { faqs } from "@shared/faq-data";
 import supportVideo3 from "@/assets/videos/support-hero-3.mp4";
 import supportVideo4 from "@/assets/videos/support-hero-4.mp4";
 
@@ -78,11 +82,20 @@ export default function SupportPage() {
     }
   }, [currentVideoIndex]);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
-  const [contactStep, setContactStep] = useState<"hidden" | "topic" | "revealed">("hidden");
+  const [contactStep, setContactStep] = useState<"hidden" | "topic" | "question" | "revealed">("hidden");
   const [contactTopic, setContactTopic] = useState<string | null>(null);
   const [faqHelpful, setFaqHelpful] = useState<Record<number, boolean | null>>({});
   const [faqsOpened, setFaqsOpened] = useState(0);
   const contactRef = useRef<HTMLDivElement>(null);
+  const [userQuestion, setUserQuestion] = useState("");
+  const [isSearchingFaq, setIsSearchingFaq] = useState(false);
+  const [faqMatchResult, setFaqMatchResult] = useState<{
+    matched: boolean;
+    faqIndex: number | null;
+    faqQuestion: string | null;
+    faqAnswer: string | null;
+    aiSuggestion: string | null;
+  } | null>(null);
 
   const categories = [
     { id: "all", label: "Alle temaer", icon: HelpCircle },
@@ -90,69 +103,6 @@ export default function SupportPage() {
     { id: "shipping", label: "Levering & Retur", icon: Truck },
     { id: "payment", label: "Betaling", icon: CreditCard },
     { id: "product", label: "Produktet", icon: FileText },
-  ];
-
-  const faqs = [
-    {
-      question: "Kan jeg bestille enkeltprodukt uten abonnement?",
-      answer: "Produktene selges kun som abonnement, men uten bindingstid. Hvis du ikke ønsker flere pakker etter første bestilling, må du si opp innen 14 dager fra fakturadato.",
-      category: "subscription"
-    },
-    {
-      question: "Hvordan sier jeg opp abonnementet?",
-      answer: "Oppsigelse må skje innen 14 dager etter fakturadato. Du kan si opp ved å sende e-post til support@vitapura.com. Ved for sen oppsigelse forplikter du deg til å motta neste planlagte levering før abonnementet opphører.",
-      category: "subscription"
-    },
-    {
-      question: "Jeg bestilte samme produkt to ganger, har jeg to abonnement?",
-      answer: "Nei, det er kun mulig å ha ett abonnement per kunde, per produkt. Hvis du har registrert lik informasjon (navn, adresse, e-post, tlf) på begge bestillingene, vil systemet kun registrere ett aktivt abonnement.",
-      category: "subscription"
-    },
-    {
-      question: "Hvorfor fikk jeg en pakke etter jeg sa opp?",
-      answer: "Vi har en oppsigelsesfrist på 14 dager etter fakturadato. Hvis oppsigelsen kom etter denne fristen, eller ordren allerede var klargjort for utsendelse, kan du motta en siste leveranse. Denne leveransen må betales i henhold til vilkårene.",
-      category: "subscription"
-    },
-    {
-      question: "Hvor lang er leveringstiden?",
-      answer: "Første pakke har inntil 2 ukers leveringstid. Påfølgende pakker i abonnementet sendes ut med 80-90 dagers mellomrom (da hver pakke inneholder 90 dagers forbruk), slik at du mottar ny pakke før du går tom. Normal leveringstid etter utsendelse er 3-10 dager.",
-      category: "shipping"
-    },
-    {
-      question: "Jeg har ikke mottatt ordrebekreftelse?",
-      answer: "Ordrebekreftelse sendes automatisk til e-posten du oppga. Sjekk spam/søppelpost. Hvis du kom til 'takk for kjøpet'-siden, er bestillingen registrert. Kontakt oss hvis du trenger en ny kopi.",
-      category: "shipping"
-    },
-    {
-      question: "Pakken kommer ikke frem, hva gjør jeg?",
-      answer: "Hvis pakken ikke dukker opp, kan det skyldes at postkassen var full, låst eller dårlig merket. Du plikter å gi beskjed til oss om savnet leveranse innen rimelig tid, ellers vil betalingskravet opprettholdes. Sjekk også at du har registrert korrekt adresse.",
-      category: "shipping"
-    },
-    {
-      question: "Kan jeg angre kjøpet?",
-      answer: "Du har 14 dagers ubetinget angrerett på den første forsendelsen. Pakken må returneres intakt i original emballasje, og du må dekke returporto. Angreretten gjelder kun ved avtaleinngåelse (første pakke), ikke på videre abonnementspakker.",
-      category: "subscription"
-    },
-    {
-      question: "Hvor sender jeg retur?",
-      answer: "Returer sendes til: Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. Husk at retur av pakker utenfor angrerett (f.eks. ved nektet mottak eller uavhentet pakke) medfører et returgebyr på 150 kr.",
-      category: "shipping"
-    },
-    {
-      question: "Hvordan betaler jeg?",
-      answer: "Faktura sendes alltid sammen med produktet. Betal innen forfallsdato for å unngå gebyrer.",
-      category: "payment"
-    },
-    {
-      question: "Adresseendring",
-      answer: "Du må melde adresseendring til oss så raskt som mulig på support@vitapura.com. Kostnader ved forsendelser sendt til feil adresse (f.eks. portogebyr på 79 kr for ny utsendelse) må dekkes av deg som kunde.",
-      category: "shipping"
-    },
-    {
-      question: "Jeg har ikke fått svar på e-posten min?",
-      answer: "Kundeservice svarer normalt innen 1-3 virkedager (mandag til fredag, kl. 09:00–15:00). Henvendelser registreres fra dato og tid de mottas, ikke når de blir besvart. Hvis du ikke har fått svar, vennligst sjekk følgende: 1) At du har sendt til riktig e-postadresse (support@vitapura.com) uten skrivefeil. 2) Sjekk spam- og søppelpostmappen din, da vårt svar kan ha havnet der. 3) Legg til support@vitapura.com som en godkjent avsender i din e-postklient.",
-      category: "subscription"
-    }
   ];
 
   const filteredFaqs = faqs.filter(faq => {
@@ -448,7 +398,9 @@ export default function SupportPage() {
                         key={topic.id}
                         onClick={() => {
                           setContactTopic(topic.id);
-                          setContactStep("revealed");
+                          setContactStep("question");
+                          setFaqMatchResult(null);
+                          setUserQuestion("");
                         }}
                         className="bg-white p-5 rounded-2xl border border-stone-200 hover:border-[#D4AF37]/40 hover:shadow-md transition-all text-left group flex flex-col gap-2"
                         data-testid={`button-topic-${topic.id}`}
@@ -465,7 +417,197 @@ export default function SupportPage() {
               </motion.div>
             )}
 
-            {/* Step 2: Reveal contact info — topic-specific */}
+            {/* Step 2: Smart question form */}
+            {contactStep === "question" && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-white border border-stone-200 rounded-3xl p-8 md:p-12"
+              >
+                <div className="max-w-2xl mx-auto">
+                  <div className="text-center mb-8">
+                    <div className="w-14 h-14 bg-[#D4AF37]/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                      <Lightbulb size={24} className="text-[#D4AF37]" />
+                    </div>
+                    <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-question-step-title">
+                      Beskriv hva du trenger hjelp med
+                    </h2>
+                    <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                      Skriv spørsmålet ditt, så sjekker vi om vi allerede har et svar til deg.
+                    </p>
+                  </div>
+
+                  <div className="space-y-4">
+                    <textarea
+                      value={userQuestion}
+                      onChange={(e) => setUserQuestion(e.target.value)}
+                      placeholder="F.eks. «Hvordan sier jeg opp abonnementet?» eller «Pakken min har ikke kommet»..."
+                      className="w-full min-h-[120px] p-4 border border-stone-200 rounded-2xl text-[#1C1C1C] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/30 focus:border-[#D4AF37]/50 resize-none text-sm leading-relaxed"
+                      data-testid="textarea-user-question"
+                    />
+
+                    <div className="flex items-center justify-between gap-4">
+                      <button
+                        onClick={() => {
+                          setContactStep("revealed");
+                        }}
+                        className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+                        data-testid="button-skip-to-contact"
+                      >
+                        Gå direkte til kontaktinfo →
+                      </button>
+
+                      <Button
+                        onClick={async () => {
+                          if (userQuestion.trim().length < 3) return;
+                          setIsSearchingFaq(true);
+                          setFaqMatchResult(null);
+                          try {
+                            const res = await fetch("/api/support/faq-match", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ question: userQuestion.trim(), topic: contactTopic }),
+                            });
+                            const data = await res.json();
+                            setFaqMatchResult(data);
+                          } catch {
+                            setFaqMatchResult({
+                              matched: false,
+                              faqIndex: null,
+                              faqQuestion: null,
+                              faqAnswer: null,
+                              aiSuggestion: "Noe gikk galt. Du kan kontakte oss direkte nedenfor.",
+                            });
+                          } finally {
+                            setIsSearchingFaq(false);
+                          }
+                        }}
+                        disabled={userQuestion.trim().length < 3 || isSearchingFaq}
+                        className="bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white rounded-full px-6 py-3 font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+                        data-testid="button-search-faq"
+                      >
+                        {isSearchingFaq ? (
+                          <>
+                            <Loader2 size={16} className="mr-2 animate-spin" />
+                            Søker...
+                          </>
+                        ) : (
+                          <>
+                            <Send size={16} className="mr-2" />
+                            Søk svar
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <AnimatePresence mode="wait">
+                    {isSearchingFaq && (
+                      <motion.div
+                        key="searching"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        className="mt-8 text-center py-8"
+                      >
+                        <Loader2 size={32} className="animate-spin text-[#D4AF37] mx-auto mb-3" />
+                        <p className="text-stone-500 text-sm">Sjekker FAQ-en vår...</p>
+                      </motion.div>
+                    )}
+
+                    {!isSearchingFaq && faqMatchResult?.matched && (
+                      <motion.div
+                        key="match-found"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        className="mt-8"
+                      >
+                        <div className="bg-green-50 border border-green-200 rounded-2xl p-6">
+                          <div className="flex gap-3 mb-4">
+                            <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={20} />
+                            <div>
+                              <h3 className="font-bold text-green-900 text-sm mb-1">
+                                {faqMatchResult.aiSuggestion || "Vi fant et svar som kan hjelpe deg!"}
+                              </h3>
+                            </div>
+                          </div>
+                          <div className="bg-white rounded-xl p-5 border border-green-100">
+                            <h4 className="font-bold text-[#1C1C1C] mb-2 text-sm">{faqMatchResult.faqQuestion}</h4>
+                            <p className="text-stone-600 text-sm leading-relaxed">{faqMatchResult.faqAnswer}</p>
+                          </div>
+                          <div className="flex items-center justify-between mt-5 pt-4 border-t border-green-100">
+                            <span className="text-xs text-stone-500">Løste dette spørsmålet ditt?</span>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => {
+                                  setFaqMatchResult(null);
+                                  setUserQuestion("");
+                                  setContactTopic(null);
+                                  setContactStep("hidden");
+                                  window.scrollTo({ top: 0, behavior: "smooth" });
+                                }}
+                                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
+                                data-testid="button-faq-match-helpful"
+                              >
+                                <ThumbsUp size={14} />
+                                Ja, takk!
+                              </button>
+                              <button
+                                onClick={() => setContactStep("revealed")}
+                                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium bg-stone-100 text-stone-600 hover:bg-stone-200 transition-colors"
+                                data-testid="button-faq-match-not-helpful"
+                              >
+                                Nei, kontakt oss
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {!isSearchingFaq && faqMatchResult && !faqMatchResult.matched && (
+                      <motion.div
+                        key="no-match"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        className="mt-8"
+                      >
+                        <div className="bg-stone-50 border border-stone-200 rounded-2xl p-6 text-center">
+                          <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-3">
+                            <MessageCircle size={20} className="text-stone-400" />
+                          </div>
+                          <p className="text-stone-600 text-sm mb-4">
+                            {faqMatchResult.aiSuggestion || "Vi fant dessverre ikke svar på dette i vår FAQ."}
+                          </p>
+                          <Button
+                            onClick={() => setContactStep("revealed")}
+                            className="bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white rounded-full px-6 py-3 font-medium text-sm"
+                            data-testid="button-go-to-contact"
+                          >
+                            Se kontaktinformasjon
+                            <ArrowRight size={14} className="ml-2" />
+                          </Button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <div className="mt-6 text-center">
+                    <button
+                      onClick={() => { setContactStep("topic"); setContactTopic(null); setFaqMatchResult(null); setUserQuestion(""); }}
+                      className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+                      data-testid="button-back-to-topic"
+                    >
+                      ← Endre tema
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 3: Reveal contact info — topic-specific */}
             {contactStep === "revealed" && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
