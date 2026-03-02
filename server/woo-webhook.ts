@@ -89,6 +89,19 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
   if (localOrder) {
     await storage.updateOrderWooStatus(localOrder.id, newStatus);
     console.log(`[WooWebhook] Updated order ${localOrder.id} wooStatus → ${newStatus}`);
+
+    const LOCAL_SYNC_STATUSES: Record<string, string> = {
+      'completed': 'completed',
+      'processing': 'processing',
+      'cancelled': 'cancelled',
+      'refunded': 'cancelled',
+      'failed': 'failed',
+    };
+    const mappedLocalStatus = LOCAL_SYNC_STATUSES[newStatus];
+    if (mappedLocalStatus && localOrder.status !== 'fraud_held' && localOrder.status !== mappedLocalStatus) {
+      await storage.updateOrderStatus(localOrder.id, mappedLocalStatus);
+      console.log(`[WooWebhook] Synced local status ${localOrder.id}: ${localOrder.status} → ${mappedLocalStatus}`);
+    }
   }
 
   const convResult = await processWooStatusChange(wooOrderId, newStatus);
