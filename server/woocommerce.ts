@@ -311,14 +311,14 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
     if (orderData.landingPage) attributionParts.push(`Landingsside: ${orderData.landingPage}`);
 
     const customerNote = attributionParts.length > 0
-      ? `Bestilling via betakaroten.plus | ${attributionParts.join(' | ')}`
-      : 'Bestilling via betakaroten.plus';
+      ? `Bestilling via betakaroten.pro | ${attributionParts.join(' | ')}`
+      : 'Bestilling via betakaroten.pro';
 
     const order = await wooFetch("/orders", {
       method: "POST",
       body: JSON.stringify({
         status: "processing",
-        created_via: "betakaroten.plus",
+        created_via: "betakaroten.pro",
         payment_method: "invoice",
         payment_method_title: "Faktura",
         set_paid: false,
@@ -362,7 +362,7 @@ export async function createSubscriptionOrder(orderData: OrderData): Promise<{
           },
           {
             key: "_order_source",
-            value: "betakaroten.plus",
+            value: "betakaroten.pro",
           },
           ...(orderData.utmSource ? [{ key: "_utm_source", value: orderData.utmSource }] : []),
           ...(orderData.utmMedium ? [{ key: "_utm_medium", value: orderData.utmMedium }] : []),

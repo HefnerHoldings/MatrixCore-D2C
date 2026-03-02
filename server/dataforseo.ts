@@ -165,7 +165,7 @@ export interface RankingResult {
   checkedAt: Date;
 }
 
-export async function checkKeywordRankings(keywords: string[], domain: string = "betakaroten.plus"): Promise<RankingResult[]> {
+export async function checkKeywordRankings(keywords: string[], domain: string = "betakaroten.pro"): Promise<RankingResult[]> {
   if (!isDataForSEOConfigured()) {
     console.log("[DataForSEO] Not configured, skipping rank check");
     return [];

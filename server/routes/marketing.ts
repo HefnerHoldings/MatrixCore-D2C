@@ -645,7 +645,7 @@ export function registerMarketingRoutes(app: Express) {
       });
     }
 
-    const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/google-ads/callback`;
+    const redirectUri = `${process.env.BASE_URL || "https://betakaroten.pro"}/api/auth/google-ads/callback`;
     const scope = "https://www.googleapis.com/auth/adwords";
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=consent&state=${state}`;
 
@@ -660,7 +660,7 @@ export function registerMarketingRoutes(app: Express) {
 
       if (oauthError) {
         console.error("[OAuth] Google returned error:", oauthError);
-        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_error=${encodeURIComponent(String(oauthError))}`);
+        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.pro"}/admin?google_ads_error=${encodeURIComponent(String(oauthError))}`);
       }
       if (!code || typeof code !== "string") {
         return res.status(400).send("Mangler autorisasjonskode");
@@ -680,7 +680,7 @@ export function registerMarketingRoutes(app: Express) {
 
       const clientId = process.env.GOOGLE_ADS_CLIENT_ID!;
       const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET!;
-      const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/google-ads/callback`;
+      const redirectUri = `${process.env.BASE_URL || "https://betakaroten.pro"}/api/auth/google-ads/callback`;
 
       const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
@@ -730,7 +730,7 @@ export function registerMarketingRoutes(app: Express) {
       }
 
       console.log("[OAuth] Google Ads refresh token saved successfully");
-      const adminUrl = `${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_connected=1`;
+      const adminUrl = `${process.env.BASE_URL || "https://betakaroten.pro"}/admin?google_ads_connected=1`;
       res.redirect(adminUrl);
     } catch (error: any) {
       console.error("Google OAuth callback error:", error);

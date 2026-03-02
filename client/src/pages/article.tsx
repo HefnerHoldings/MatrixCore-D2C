@@ -229,23 +229,23 @@ export default function ArticlePage() {
       description: article.excerpt || article.metaDescription || "",
       image: article.featuredImageUrl || undefined,
       datePublished: article.publishedAt || undefined,
-      url: `https://betakaroten.plus/${article.slug}`,
+      url: `https://betakaroten.pro/${article.slug}`,
       publisher: {
         "@type": "Organization",
         name: "Royal Tan by Vita Pura",
-        url: "https://betakaroten.plus",
+        url: "https://betakaroten.pro",
       },
     },
     {
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
       itemListElement: [
-        { "@type": "ListItem", position: 1, name: "Hjem", item: "https://betakaroten.plus/" },
-        { "@type": "ListItem", position: 2, name: "Magasin", item: "https://betakaroten.plus/blogg" },
+        { "@type": "ListItem", position: 1, name: "Hjem", item: "https://betakaroten.pro/" },
+        { "@type": "ListItem", position: 2, name: "Magasin", item: "https://betakaroten.pro/blogg" },
         ...(category
-          ? [{ "@type": "ListItem", position: 3, name: category.name, item: `https://betakaroten.plus/${category.slug}` }]
+          ? [{ "@type": "ListItem", position: 3, name: category.name, item: `https://betakaroten.pro/${category.slug}` }]
           : []),
-        { "@type": "ListItem", position: category ? 4 : 3, name: article.title, item: `https://betakaroten.plus/${article.slug}` },
+        { "@type": "ListItem", position: category ? 4 : 3, name: article.title, item: `https://betakaroten.pro/${article.slug}` },
       ],
     },
   ];

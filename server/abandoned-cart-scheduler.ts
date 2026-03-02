@@ -2,7 +2,7 @@ import { storage } from './storage';
 import { sendAbandonedCartEmail } from './email';
 import { sendAbandonedCartSMS } from './sms';
 
-const BASE_URL = process.env.SITE_URL || 'https://betakaroten.plus';
+const BASE_URL = process.env.SITE_URL || 'https://betakaroten.pro';
 
 export async function processAbandonedCarts(): Promise<{ emailsSent: number; smsSent: number }> {
   let emailsSent = 0;

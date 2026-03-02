@@ -735,7 +735,7 @@ export function registerMediaSeoRoutes(app: Express) {
   app.get("/sitemap.xml", async (req, res) => {
     try {
       const baseUrl = req.protocol + '://' + req.get('host');
-      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
+      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
       res.set('Content-Type', 'application/xml');
       res.set('Cache-Control', 'public, max-age=3600');
       res.send(sitemap);
@@ -748,7 +748,7 @@ export function registerMediaSeoRoutes(app: Express) {
   app.get("/robots.txt", async (req, res) => {
     try {
       const baseUrl = req.protocol + '://' + req.get('host');
-      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
+      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.pro' : baseUrl);
       res.set('Content-Type', 'text/plain');
       res.set('Cache-Control', 'public, max-age=86400');
       res.send(robots);

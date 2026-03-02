@@ -1399,7 +1399,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                               <Input
                                 value={canonicalUrl}
                                 onChange={(e) => setCanonicalUrl(e.target.value)}
-                                placeholder="https://betakaroten.plus/..."
+                                placeholder="https://betakaroten.pro/..."
                                 className="h-7 text-xs mt-0.5"
                                 data-testid="input-canonical-url"
                               />

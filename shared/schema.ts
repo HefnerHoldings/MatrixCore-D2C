@@ -728,6 +728,7 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   pillarFrequency: integer("pillar_frequency").default(2),
   lastResearchRunAt: timestamp("last_research_run_at"),
   lastKeywordIndex: integer("last_keyword_index").default(0),
+  contentPhase: text("content_phase").default("mofu"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
@@ -1570,6 +1571,8 @@ export const contentPlanItems = pgTable("content_plan_items", {
   relevanceScore: integer("relevance_score"),
   estimatedValue: integer("estimated_value"),
   notes: text("notes"),
+  searchIntent: text("search_intent"),
+  articleTemplate: text("article_template"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
@@ -1729,7 +1732,7 @@ export const adCreatives = pgTable("ad_creatives", {
   callToAction: text("call_to_action").default("SHOP_NOW"),
   imageUrl: text("image_url"),
   imagePath: text("image_path"),
-  landingPageUrl: text("landing_page_url").default("https://betakaroten.plus"),
+  landingPageUrl: text("landing_page_url").default("https://betakaroten.pro"),
   status: text("status").notNull().default("draft"),
   aiGenerated: boolean("ai_generated").default(false),
   generationPrompt: text("generation_prompt"),

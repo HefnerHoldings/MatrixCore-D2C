@@ -136,7 +136,7 @@ export default function TakkPage() {
 
   const buildCrossSellUrl = (baseUrl: string, productId: string) => {
     const url = new URL(baseUrl);
-    url.searchParams.set("utm_source", "betakaroten.plus");
+    url.searchParams.set("utm_source", "betakaroten.pro");
     url.searchParams.set("utm_medium", "cross-sell");
     url.searchParams.set("utm_campaign", "takk-side");
     url.searchParams.set("utm_content", productId);

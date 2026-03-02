@@ -29,7 +29,7 @@ function extractLinks(html: string): { href: string; text: string; isInternal: b
   return matches.map(m => ({
     href: m[1],
     text: stripHtml(m[2]),
-    isInternal: m[1].startsWith('/') || m[1].includes('betakaroten.plus'),
+    isInternal: m[1].startsWith('/') || m[1].includes('betakaroten.pro'),
   }));
 }
 
