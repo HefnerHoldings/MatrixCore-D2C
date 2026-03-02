@@ -15,7 +15,15 @@ import {
   MessageCircle,
   FileText,
   AlertTriangle,
-  RotateCcw
+  RotateCcw,
+  ThumbsUp,
+  ThumbsDown,
+  ArrowRight,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Package,
+  Ban
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
@@ -69,6 +77,11 @@ export default function SupportPage() {
     }
   }, [currentVideoIndex]);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
+  const [contactStep, setContactStep] = useState<"hidden" | "topic" | "revealed">("hidden");
+  const [contactTopic, setContactTopic] = useState<string | null>(null);
+  const [faqHelpful, setFaqHelpful] = useState<Record<number, boolean | null>>({});
+  const [faqsOpened, setFaqsOpened] = useState(0);
+  const contactRef = useRef<HTMLDivElement>(null);
 
   const categories = [
     { id: "all", label: "Alle temaer", icon: HelpCircle },
@@ -262,9 +275,14 @@ export default function SupportPage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
                   className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group"
+                  data-testid={`faq-item-${index}`}
                 >
                   <button
-                    onClick={() => setOpenFaqIndex(openFaqIndex === index ? null : index)}
+                    onClick={() => {
+                      const isOpening = openFaqIndex !== index;
+                      setOpenFaqIndex(openFaqIndex === index ? null : index);
+                      if (isOpening) setFaqsOpened(prev => prev + 1);
+                    }}
                     className="w-full text-left px-6 py-5 flex justify-between items-center gap-4 hover:bg-stone-50 transition-colors"
                   >
                     <span className="font-bold text-[#1C1C1C] text-lg group-hover:text-[#D4AF37] transition-colors">{faq.question}</span>
@@ -282,8 +300,41 @@ export default function SupportPage() {
                         exit={{ height: 0, opacity: 0 }}
                         className="overflow-hidden"
                       >
-                        <div className="px-6 pb-6 pt-2 text-stone-600 leading-relaxed border-t border-stone-100 max-w-3xl">
-                          {faq.answer}
+                        <div className="px-6 pb-6 pt-2 border-t border-stone-100">
+                          <p className="text-stone-600 leading-relaxed max-w-3xl mb-4">
+                            {faq.answer}
+                          </p>
+                          <div className="flex items-center gap-3 pt-3 border-t border-stone-50">
+                            <span className="text-xs text-stone-400">Var dette til hjelp?</span>
+                            <button
+                              onClick={() => setFaqHelpful(prev => ({ ...prev, [index]: true }))}
+                              className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                                faqHelpful[index] === true 
+                                  ? "bg-green-100 text-green-700 border border-green-200" 
+                                  : "bg-stone-50 text-stone-500 hover:bg-green-50 hover:text-green-600 border border-stone-100"
+                              }`}
+                              data-testid={`button-faq-helpful-${index}`}
+                            >
+                              <ThumbsUp size={12} />
+                              Ja
+                            </button>
+                            <button
+                              onClick={() => {
+                                setFaqHelpful(prev => ({ ...prev, [index]: false }));
+                                setContactStep("topic");
+                                setTimeout(() => contactRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+                              }}
+                              className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                                faqHelpful[index] === false 
+                                  ? "bg-red-50 text-red-600 border border-red-200" 
+                                  : "bg-stone-50 text-stone-500 hover:bg-red-50 hover:text-red-500 border border-stone-100"
+                              }`}
+                              data-testid={`button-faq-not-helpful-${index}`}
+                            >
+                              <ThumbsDown size={12} />
+                              Nei
+                            </button>
+                          </div>
                         </div>
                       </motion.div>
                     )}
@@ -321,50 +372,218 @@ export default function SupportPage() {
             </div>
           </div>
 
-          {/* CONTACT INFO */}
-          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12 text-center relative overflow-hidden">
-             {/* Decorative circles */}
-            <div className="absolute -left-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
-            <div className="absolute -right-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+          {/* CONTACT SECTION — Progressive disclosure */}
+          <div ref={contactRef} className="rounded-3xl overflow-hidden" data-testid="section-contact">
+            
+            {/* Step 0: "Fant du ikke svar?" gate */}
+            {contactStep === "hidden" && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-stone-50 border border-stone-200 rounded-3xl p-8 md:p-12 text-center"
+              >
+                <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-5">
+                  <MessageCircle size={28} className="text-stone-400" />
+                </div>
+                <h2 className="text-2xl font-serif text-[#1C1C1C] mb-3" data-testid="text-contact-gate-title">Trenger du fortsatt hjelp?</h2>
+                <p className="text-stone-500 mb-8 max-w-lg mx-auto">
+                  De fleste spørsmål er besvart i spørsmål og svar ovenfor.
+                  {faqsOpened === 0 && " Vi anbefaler å se gjennom dem først."}
+                </p>
 
-            <div className="relative z-10">
-              <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Fant du ikke svar?</h2>
-              <p className="text-stone-600 mb-10 max-w-2xl mx-auto">
-                Vårt kundeserviceteam står klare til å hjelpe deg. Vennligst ha kundenummeret ditt klart hvis henvendelsen gjelder en eksisterende ordre.
-              </p>
-              
-              <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
-                <div className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md">
-                  <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                    <Mail size={28} />
+                {faqsOpened >= 2 ? (
+                  <Button
+                    onClick={() => setContactStep("topic")}
+                    className="bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white rounded-full px-8 py-3 font-medium"
+                    data-testid="button-need-more-help"
+                  >
+                    Ja, jeg trenger mer hjelp
+                    <ArrowRight size={16} className="ml-2" />
+                  </Button>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-xs text-stone-400 flex items-center justify-center gap-1.5">
+                      <Search size={12} />
+                      Se gjennom noen spørsmål ovenfor først
+                    </p>
+                    <button
+                      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                      className="text-sm text-[#D4AF37] hover:underline font-medium"
+                      data-testid="button-scroll-to-faq"
+                    >
+                      Gå til spørsmål og svar ↑
+                    </button>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send oss en e-post</h3>
-                    <a href="mailto:support@vitapura.com" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg">
-                      support@vitapura.com
-                    </a>
-                    <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Oppsigelser & Retur</p>
-                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {/* Step 1: Choose topic */}
+            {contactStep === "topic" && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12"
+              >
+                <div className="text-center mb-8">
+                  <h2 className="text-2xl font-serif text-[#1C1C1C] mb-3" data-testid="text-contact-topic-title">Hva gjelder henvendelsen?</h2>
+                  <p className="text-stone-500 max-w-lg mx-auto">
+                    Velg tema slik at vi kan hjelpe deg raskere.
+                  </p>
                 </div>
 
-                <div className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md">
-                  <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                    <Phone size={28} />
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-3xl mx-auto">
+                  {[
+                    { id: "cancel", label: "Si opp abonnement", icon: Ban, desc: "Oppsigelse innen 14 dager etter fakturadato" },
+                    { id: "delivery", label: "Levering & Sporing", icon: Package, desc: "Mangler pakke, feil adresse, sporingsinfo" },
+                    { id: "return", label: "Retur & Angrerett", icon: RotateCcw, desc: "Returnere produkt, angrerettskjema" },
+                    { id: "payment", label: "Betaling & Faktura", icon: CreditCard, desc: "Fakturaspørsmål, betalingsproblemer" },
+                    { id: "product", label: "Produkt & Bruk", icon: FileText, desc: "Spørsmål om produktet, dosering" },
+                    { id: "other", label: "Annet", icon: HelpCircle, desc: "Andre henvendelser" },
+                  ].map((topic) => {
+                    const Icon = topic.icon;
+                    return (
+                      <button
+                        key={topic.id}
+                        onClick={() => {
+                          setContactTopic(topic.id);
+                          setContactStep("revealed");
+                        }}
+                        className="bg-white p-5 rounded-2xl border border-stone-200 hover:border-[#D4AF37]/40 hover:shadow-md transition-all text-left group flex flex-col gap-2"
+                        data-testid={`button-topic-${topic.id}`}
+                      >
+                        <div className="w-10 h-10 bg-stone-100 group-hover:bg-[#D4AF37]/10 rounded-xl flex items-center justify-center transition-colors">
+                          <Icon size={20} className="text-stone-400 group-hover:text-[#D4AF37] transition-colors" />
+                        </div>
+                        <h3 className="font-bold text-sm text-[#1C1C1C] group-hover:text-[#D4AF37] transition-colors">{topic.label}</h3>
+                        <p className="text-xs text-stone-400 leading-relaxed">{topic.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+
+            {/* Step 2: Reveal contact info */}
+            {contactStep === "revealed" && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12 relative overflow-hidden"
+              >
+                <div className="absolute -left-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+                <div className="absolute -right-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
+
+                <div className="relative z-10">
+                  {/* Quick self-service for cancel */}
+                  {contactTopic === "cancel" && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                    >
+                      <div className="flex gap-3">
+                        <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={20} />
+                        <div>
+                          <h3 className="font-bold text-amber-900 mb-1 text-sm">Før du kontakter oss om oppsigelse</h3>
+                          <p className="text-sm text-amber-800/80 leading-relaxed">
+                            Du kan si opp direkte ved å sende en e-post til adressen nedenfor med emne «Oppsigelse». 
+                            Husk at oppsigelse må skje innen 14 dager etter fakturadato.
+                          </p>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {contactTopic === "return" && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="bg-blue-50 border border-blue-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                    >
+                      <div className="flex gap-3">
+                        <RotateCcw className="text-blue-600 shrink-0 mt-0.5" size={20} />
+                        <div>
+                          <h3 className="font-bold text-blue-900 mb-1 text-sm">Returadresse</h3>
+                          <p className="text-sm text-blue-800/80 leading-relaxed">
+                            Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. 
+                            Angrerett gjelder kun for første pakke (14 dager). Retur uten avtale medfører gebyr på 150 kr.
+                          </p>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+
+                  <div className="text-center mb-8">
+                    <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Kontakt kundeservice</h2>
+                    <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                      Ha kundenummeret ditt klart hvis henvendelsen gjelder en eksisterende ordre.
+                    </p>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring oss</h3>
-                    <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold">
-                      37 00 59 23
-                    </a>
-                    <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Man–Tors: 09:00–15:00</p>
+                  
+                  <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+                    <motion.div 
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.1 }}
+                      className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                    >
+                      <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                        <Mail size={28} />
+                      </div>
+                      <div className="text-center">
+                        <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
+                        <a href={`mailto:support@vitapura.com?subject=${encodeURIComponent(
+                          contactTopic === "cancel" ? "Oppsigelse av abonnement" :
+                          contactTopic === "return" ? "Retur/Angrerett" :
+                          contactTopic === "delivery" ? "Levering/Sporing" :
+                          contactTopic === "payment" ? "Betaling/Faktura" :
+                          contactTopic === "product" ? "Produktspørsmål" : "Henvendelse"
+                        )}`} className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
+                          support@vitapura.com
+                        </a>
+                        <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
+                      </div>
+                    </motion.div>
+
+                    <motion.div 
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.2 }}
+                      className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                    >
+                      <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                        <Phone size={28} />
+                      </div>
+                      <div className="text-center">
+                        <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring oss</h3>
+                        <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold" data-testid="link-phone">
+                          37 00 59 23
+                        </a>
+                        <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide flex items-center justify-center gap-1">
+                          <Clock size={10} />
+                          Man–Tors: 09:00–15:00
+                        </p>
+                      </div>
+                    </motion.div>
+                  </div>
+
+                  <div className="mt-8 text-center">
+                    <button
+                      onClick={() => { setContactStep("topic"); setContactTopic(null); }}
+                      className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+                      data-testid="button-change-topic"
+                    >
+                      ← Endre tema
+                    </button>
+                  </div>
+                  
+                  <div className="mt-8 pt-6 border-t border-[#D4AF37]/10 text-xs text-stone-400 text-center">
+                    <p>Vita Pura AS • Bjørumsvegen 15, 4820 Froland • Org.nr: 919 511 427</p>
                   </div>
                 </div>
-              </div>
-              
-              <div className="mt-12 pt-8 border-t border-[#D4AF37]/10 text-xs text-stone-400">
-                <p>Vita Pura AS • Bjørumsvegen 15, 4820 Froland • Org.nr: 919 511 427</p>
-              </div>
-            </div>
+              </motion.div>
+            )}
           </div>
 
         </div>
