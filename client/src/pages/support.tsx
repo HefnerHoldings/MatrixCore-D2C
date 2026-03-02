@@ -23,7 +23,8 @@ import {
   XCircle,
   Clock,
   Package,
-  Ban
+  Ban,
+  ExternalLink
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Input } from "@/components/ui/input";
@@ -464,7 +465,7 @@ export default function SupportPage() {
               </motion.div>
             )}
 
-            {/* Step 2: Reveal contact info */}
+            {/* Step 2: Reveal contact info — topic-specific */}
             {contactStep === "revealed" && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -475,98 +476,250 @@ export default function SupportPage() {
                 <div className="absolute -right-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
 
                 <div className="relative z-10">
-                  {/* Quick self-service for cancel */}
+
+                  {/* === CANCEL: e-post only === */}
                   {contactTopic === "cancel" && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
-                    >
-                      <div className="flex gap-3">
-                        <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={20} />
-                        <div>
-                          <h3 className="font-bold text-amber-900 mb-1 text-sm">Før du kontakter oss om oppsigelse</h3>
-                          <p className="text-sm text-amber-800/80 leading-relaxed">
-                            Du kan si opp direkte ved å sende en e-post til adressen nedenfor med emne «Oppsigelse». 
-                            Husk at oppsigelse må skje innen 14 dager etter fakturadato.
-                          </p>
+                    <>
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                      >
+                        <div className="flex gap-3">
+                          <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={20} />
+                          <div>
+                            <h3 className="font-bold text-amber-900 mb-1 text-sm">Viktig om oppsigelse</h3>
+                            <p className="text-sm text-amber-800/80 leading-relaxed">
+                              Oppsigelse må skje innen 14 dager etter fakturadato. Send en e-post med emne «Oppsigelse» til adressen nedenfor.
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    </motion.div>
-                  )}
+                      </motion.div>
 
-                  {contactTopic === "return" && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-blue-50 border border-blue-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
-                    >
-                      <div className="flex gap-3">
-                        <RotateCcw className="text-blue-600 shrink-0 mt-0.5" size={20} />
-                        <div>
-                          <h3 className="font-bold text-blue-900 mb-1 text-sm">Returadresse</h3>
-                          <p className="text-sm text-blue-800/80 leading-relaxed">
-                            Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. 
-                            Angrerett gjelder kun for første pakke (14 dager). Retur uten avtale medfører gebyr på 150 kr.
-                          </p>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  <div className="text-center mb-8">
-                    <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Kontakt kundeservice</h2>
-                    <p className="text-stone-500 text-sm max-w-lg mx-auto">
-                      Ha kundenummeret ditt klart hvis henvendelsen gjelder en eksisterende ordre.
-                    </p>
-                  </div>
-                  
-                  <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
-                    <motion.div 
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.1 }}
-                      className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
-                    >
-                      <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                        <Mail size={28} />
-                      </div>
-                      <div className="text-center">
-                        <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
-                        <a href={`mailto:support@vitapura.com?subject=${encodeURIComponent(
-                          contactTopic === "cancel" ? "Oppsigelse av abonnement" :
-                          contactTopic === "return" ? "Retur/Angrerett" :
-                          contactTopic === "delivery" ? "Levering/Sporing" :
-                          contactTopic === "payment" ? "Betaling/Faktura" :
-                          contactTopic === "product" ? "Produktspørsmål" : "Henvendelse"
-                        )}`} className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
-                          support@vitapura.com
-                        </a>
-                        <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
-                      </div>
-                    </motion.div>
-
-                    <motion.div 
-                      initial={{ opacity: 0, x: 20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.2 }}
-                      className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
-                    >
-                      <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                        <Phone size={28} />
-                      </div>
-                      <div className="text-center">
-                        <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring oss</h3>
-                        <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold" data-testid="link-phone">
-                          37 00 59 23
-                        </a>
-                        <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide flex items-center justify-center gap-1">
-                          <Clock size={10} />
-                          Man–Tors: 09:00–15:00
+                      <div className="text-center mb-8">
+                        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Si opp abonnement via e-post</h2>
+                        <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                          Ha kundenummeret ditt klart når du sender e-posten.
                         </p>
                       </div>
-                    </motion.div>
-                  </div>
+
+                      <div className="max-w-md mx-auto">
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.1 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Mail size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
+                            <a href="mailto:support@vitapura.com?subject=Oppsigelse%20av%20abonnement" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
+                              support@vitapura.com
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* === DELIVERY: e-post only === */}
+                  {contactTopic === "delivery" && (
+                    <>
+                      <div className="text-center mb-8">
+                        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Levering & Sporing</h2>
+                        <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                          Send oss en e-post med ordrenummer eller kundenummer, så hjelper vi deg.
+                        </p>
+                      </div>
+
+                      <div className="max-w-md mx-auto">
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.1 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Mail size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
+                            <a href="mailto:support@vitapura.com?subject=Levering%2FSporing" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
+                              support@vitapura.com
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* === RETURN: e-post only + returadresse + lenke === */}
+                  {contactTopic === "return" && (
+                    <>
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="bg-blue-50 border border-blue-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                      >
+                        <div className="flex gap-3">
+                          <RotateCcw className="text-blue-600 shrink-0 mt-0.5" size={20} />
+                          <div>
+                            <h3 className="font-bold text-blue-900 mb-1 text-sm">Returadresse</h3>
+                            <p className="text-sm text-blue-800/80 leading-relaxed mb-2">
+                              Vita Pura, Direct House Arendal AS, Bjørumsvegen 15, 4820 Froland. 
+                              Angrerett gjelder kun for første pakke (14 dager). Retur uten avtale medfører gebyr på 150 kr.
+                            </p>
+                            <a href="/angrerett-retur" className="text-sm text-blue-700 hover:text-blue-900 font-medium underline underline-offset-2 inline-flex items-center gap-1" data-testid="link-angrerett">
+                              Les mer om angrerett og retur →
+                            </a>
+                          </div>
+                        </div>
+                      </motion.div>
+
+                      <div className="text-center mb-8">
+                        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Retur & Angrerett</h2>
+                        <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                          Send oss en e-post for å avtale retur.
+                        </p>
+                      </div>
+
+                      <div className="max-w-md mx-auto">
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.1 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Mail size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
+                            <a href="mailto:support@vitapura.com?subject=Retur%2FAngrerett" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
+                              support@vitapura.com
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* === PAYMENT: Riverty redirect, no internal contact === */}
+                  {contactTopic === "payment" && (
+                    <>
+                      <motion.div
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="bg-stone-50 border border-stone-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                      >
+                        <div className="flex gap-3">
+                          <CreditCard className="text-stone-500 shrink-0 mt-0.5" size={20} />
+                          <div>
+                            <h3 className="font-bold text-[#1C1C1C] mb-1 text-sm">Faktura sendes alltid med pakken</h3>
+                            <p className="text-sm text-stone-600 leading-relaxed">
+                              Fakturaen ligger i pakken du mottar. Har du spørsmål om betaling eller faktura, må du kontakte vår fakturapartner Riverty direkte.
+                            </p>
+                          </div>
+                        </div>
+                      </motion.div>
+
+                      <div className="text-center mb-8">
+                        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Betaling & Faktura</h2>
+                        <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                          Alle spørsmål om betaling og faktura håndteres av vår partner Riverty.
+                        </p>
+                      </div>
+
+                      <div className="max-w-md mx-auto">
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.1 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <ExternalLink size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-2">Kontakt Riverty</h3>
+                            <p className="text-stone-500 text-sm mb-4">Vår fakturapartner hjelper deg med betalingsspørsmål.</p>
+                            <a
+                              href="https://www.riverty.com/no-no/help/hjelp-norge/kontakt-kundestotte/annen-faktura-eller-betaling/"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white rounded-full px-6 py-3 font-medium text-sm transition-colors"
+                              data-testid="link-riverty"
+                            >
+                              Gå til Riverty
+                              <ExternalLink size={14} />
+                            </a>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </>
+                  )}
+
+                  {/* === PRODUCT & OTHER: e-post + telefon === */}
+                  {(contactTopic === "product" || contactTopic === "other") && (
+                    <>
+                      <div className="text-center mb-8">
+                        <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">
+                          {contactTopic === "product" ? "Produkt & Bruk" : "Kontakt kundeservice"}
+                        </h2>
+                        <p className="text-stone-500 text-sm max-w-lg mx-auto">
+                          Du kan nå oss på både e-post og telefon.
+                        </p>
+                      </div>
+
+                      <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+                        <motion.div
+                          initial={{ opacity: 0, x: -20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.1 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Mail size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Send e-post</h3>
+                            <a href={`mailto:support@vitapura.com?subject=${encodeURIComponent(
+                              contactTopic === "product" ? "Produktspørsmål" : "Henvendelse"
+                            )}`} className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-email">
+                              support@vitapura.com
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide">Svar innen 1–3 virkedager</p>
+                          </div>
+                        </motion.div>
+
+                        <motion.div
+                          initial={{ opacity: 0, x: 20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.2 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Phone size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring oss</h3>
+                            <a href="tel:+4737005923" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold" data-testid="link-phone">
+                              37 00 59 23
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide flex items-center justify-center gap-1">
+                              <Clock size={10} />
+                              Man–Tors: 09:00–15:00
+                            </p>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </>
+                  )}
 
                   <div className="mt-8 text-center">
                     <button
