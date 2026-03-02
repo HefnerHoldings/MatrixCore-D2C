@@ -48,10 +48,10 @@ interface VariantDef {
 }
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
-  draft: { label: "Utkast", className: "bg-gray-100 text-gray-700" },
+  draft: { label: "Utkast", className: "bg-stone-100 text-stone-700" },
   running: { label: "Aktiv", className: "bg-green-100 text-green-700" },
   paused: { label: "Pauset", className: "bg-yellow-100 text-yellow-700" },
-  completed: { label: "Fullført", className: "bg-blue-100 text-blue-700" },
+  completed: { label: "Fullført", className: "bg-stone-200 text-stone-800" },
 };
 
 const PAGES = [
@@ -185,7 +185,7 @@ export function ABTestingTab() {
             <FlaskConical className="w-6 h-6" style={{ color: "#D4AF37" }} />
             A/B-testing
           </h2>
-          <p className="text-gray-500 mt-1" data-testid="text-ab-testing-subtitle">
+          <p className="text-stone-500 mt-1" data-testid="text-ab-testing-subtitle">
             Test innholdsvarianter for bedre konvertering
           </p>
         </div>
@@ -201,7 +201,7 @@ export function ABTestingTab() {
       </div>
 
       {isLoading ? (
-        <div className="text-center py-12 text-gray-500">Laster tester...</div>
+        <div className="text-center py-12 text-stone-500">Laster tester...</div>
       ) : tests.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -209,9 +209,9 @@ export function ABTestingTab() {
           className="text-center py-16"
           data-testid="text-no-tests"
         >
-          <FlaskConical className="w-12 h-12 mx-auto text-gray-300 mb-4" />
-          <p className="text-gray-500 text-lg">Ingen A/B-tester ennå</p>
-          <p className="text-gray-500 mt-1">Opprett din første test for å komme i gang</p>
+          <FlaskConical className="w-12 h-12 mx-auto text-stone-300 mb-4" />
+          <p className="text-stone-500 text-lg">Ingen A/B-tester ennå</p>
+          <p className="text-stone-500 mt-1">Opprett din første test for å komme i gang</p>
         </motion.div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -377,7 +377,7 @@ function TestCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
       transition={{ delay: index * 0.05 }}
-      className="bg-white rounded-lg border shadow-sm p-4 cursor-pointer hover:shadow-md transition-shadow"
+      className="bg-white border border-stone-200 p-4 cursor-pointer hover:bg-stone-50 transition-colors"
       onClick={onClick}
       data-testid={`card-test-${test.id}`}
     >
@@ -386,12 +386,12 @@ function TestCard({
           <h3 className="font-semibold text-sm truncate" data-testid={`text-test-name-${test.id}`}>
             {test.name}
           </h3>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-stone-500 mt-0.5">
             {test.page} · {test.element}
           </p>
         </div>
         <span
-          className={`text-xs px-2 py-0.5 rounded-full font-medium ${badge.className}`}
+          className={`text-xs px-2 py-0.5 font-medium ${badge.className}`}
           data-testid={`badge-status-${test.id}`}
         >
           {badge.label}
@@ -399,18 +399,18 @@ function TestCard({
       </div>
 
       {variants.length > 0 && (
-        <div className="text-xs text-gray-500 mt-2 space-y-1">
+        <div className="text-xs text-stone-500 mt-2 space-y-1">
           {variants.map((v) => {
             const stat = statsData?.variants?.find((s) => s.variant === v.id);
             return (
               <div key={v.id} className="flex justify-between">
                 <span className="truncate mr-2">{v.name}</span>
                 {stat ? (
-                  <span className="text-gray-600 whitespace-nowrap">
+                  <span className="text-stone-600 whitespace-nowrap">
                     {stat.impressions} vis. · {(stat.conversionRate * 100).toFixed(1)}%
                   </span>
                 ) : (
-                  <span className="text-gray-300">—</span>
+                  <span className="text-stone-300">—</span>
                 )}
               </div>
             );
@@ -513,25 +513,25 @@ function TestDetailView({
     >
       <button
         onClick={onBack}
-        className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 mb-4"
+        className="flex items-center gap-1 text-sm text-stone-500 hover:text-stone-800 mb-4"
         data-testid="button-back"
       >
         <ArrowLeft className="w-4 h-4" />
         Tilbake til oversikt
       </button>
 
-      <div className="bg-white rounded-lg border shadow-sm p-6">
+      <div className="bg-white border border-stone-200 p-6">
         <div className="flex items-start justify-between mb-6">
           <div>
             <h2 className="text-xl font-bold flex items-center gap-2" data-testid={`text-detail-name-${test.id}`}>
               <BarChart3 className="w-5 h-5" style={{ color: "#D4AF37" }} />
               {test.name}
             </h2>
-            <p className="text-sm text-gray-500 mt-1">
+            <p className="text-sm text-stone-500 mt-1">
               {test.page} · {test.element}
             </p>
           </div>
-          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badge.className}`}>
+          <span className={`text-xs px-2 py-0.5 font-medium ${badge.className}`}>
             {badge.label}
           </span>
         </div>
@@ -541,7 +541,7 @@ function TestDetailView({
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="table-stats">
               <thead>
-                <tr className="border-b text-left text-gray-500">
+                <tr className="border-b text-left text-stone-500">
                   <th className="pb-2 font-medium">Variant</th>
                   <th className="pb-2 font-medium text-right">Visninger</th>
                   <th className="pb-2 font-medium text-right">Konverteringer</th>
@@ -573,7 +573,7 @@ function TestDetailView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={4} className="py-4 text-center text-gray-500">
+                    <td colSpan={4} className="py-4 text-center text-stone-500">
                       Ingen data ennå
                     </td>
                   </tr>
@@ -593,21 +593,21 @@ function TestDetailView({
                 const isWinner = test.winnerVariant === s.variant;
                 return (
                   <div key={s.variant} className="flex items-center gap-3" data-testid={`bar-rate-${s.variant}`}>
-                    <span className="text-xs w-20 text-right text-gray-600">
+                    <span className="text-xs w-20 text-right text-stone-600">
                       {variantDef?.name || s.variant}
                     </span>
-                    <div className="flex-1 h-6 bg-gray-100 rounded overflow-hidden">
+                    <div className="flex-1 h-6 bg-stone-100 overflow-hidden">
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: `${widthPct}%` }}
                         transition={{ duration: 0.6, ease: "easeOut" }}
-                        className="h-full rounded"
+                        className="h-full"
                         style={{
-                          backgroundColor: isWinner ? "#D4AF37" : s.variant === "a" ? "#6366f1" : "#8b5cf6",
+                          backgroundColor: isWinner ? "#D4AF37" : s.variant === "a" ? "#78716c" : "#a8a29e",
                         }}
                       />
                     </div>
-                    <span className="text-xs w-14 text-gray-700 font-medium">
+                    <span className="text-xs w-14 text-stone-700 font-medium">
                       {(s.conversionRate * 100).toFixed(1)}%
                     </span>
                   </div>
@@ -705,11 +705,11 @@ function TestDetailView({
             {timeline.map((item, i) => (
               <div key={item.label} className="flex items-center gap-2">
                 <div
-                  className={`w-2 h-2 rounded-full ${item.date ? "bg-green-500" : "bg-gray-300"}`}
+                  className={`w-2 h-2 rounded-full ${item.date ? "bg-green-500" : "bg-stone-300"}`}
                 />
                 <div className="text-xs">
-                  <p className="font-medium text-gray-700">{item.label}</p>
-                  <p className="text-gray-500">
+                  <p className="font-medium text-stone-700">{item.label}</p>
+                  <p className="text-stone-500">
                     {item.date
                       ? new Date(item.date).toLocaleDateString("nb-NO", {
                           day: "numeric",
@@ -722,7 +722,7 @@ function TestDetailView({
                   </p>
                 </div>
                 {i < timeline.length - 1 && (
-                  <div className="w-8 h-px bg-gray-200 mx-1" />
+                  <div className="w-8 h-px bg-stone-200 mx-1" />
                 )}
               </div>
             ))}
@@ -731,7 +731,7 @@ function TestDetailView({
 
         {test.winnerVariant && (
           <div
-            className="mt-4 p-3 rounded-lg border flex items-center gap-2"
+            className="mt-4 p-3 border flex items-center gap-2"
             style={{ backgroundColor: "#FDF6E3", borderColor: "#D4AF37" }}
             data-testid="text-winner-banner"
           >

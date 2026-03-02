@@ -86,7 +86,7 @@ export function ArticlesSection({ days }: { days: number }) {
   const hypothesisIcon = (type: string) => {
     switch (type) {
       case "opportunity": return <Lightbulb size={12} className="text-amber-500" />;
-      case "improvement": return <TrendingUp size={12} className="text-blue-500" />;
+      case "improvement": return <TrendingUp size={12} className="text-stone-500" />;
       case "warning": return <AlertTriangle size={12} className="text-red-500" />;
       case "expand": return <ArrowUpRight size={12} className="text-emerald-500" />;
       default: return <Lightbulb size={12} className="text-stone-400" />;
@@ -96,7 +96,7 @@ export function ArticlesSection({ days }: { days: number }) {
   const hypothesisBg = (type: string) => {
     switch (type) {
       case "opportunity": return "bg-amber-50 border-amber-200";
-      case "improvement": return "bg-blue-50 border-blue-200";
+      case "improvement": return "bg-stone-50 border-stone-200";
       case "warning": return "bg-red-50 border-red-200";
       case "expand": return "bg-emerald-50 border-emerald-200";
       default: return "bg-stone-50 border-stone-200";

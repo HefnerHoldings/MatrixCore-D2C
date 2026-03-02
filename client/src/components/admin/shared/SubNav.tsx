@@ -20,7 +20,7 @@ export function SubNav({ items, activeKey, onSelect, className = "" }: SubNavPro
           onClick={() => onSelect(item.key)}
           className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium transition-all ${
             activeKey === item.key
-              ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
+              ? "bg-white text-stone-900 border border-stone-200/80"
               : "text-stone-500 hover:text-stone-700"
           }`}
           data-testid={`subnav-${item.key}`}

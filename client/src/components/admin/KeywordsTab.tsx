@@ -244,26 +244,26 @@ export function KeywordsTab() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl p-4 shadow-sm text-center">
+          <div className="grid grid-cols-4 gap-px bg-stone-200 border border-stone-200">
+            <div className="bg-white p-4 text-center">
               <div className="text-2xl font-bold text-green-600" data-testid="text-top10-count">
                 {sortedRankings.filter(r => r.position !== null && r.position <= 10).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">Topp 10</div>
             </div>
-            <div className="bg-white rounded-xl p-4 shadow-sm text-center">
+            <div className="bg-white p-4 text-center">
               <div className="text-2xl font-bold text-yellow-600" data-testid="text-top30-count">
                 {sortedRankings.filter(r => r.position !== null && r.position > 10 && r.position <= 30).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">11–30</div>
             </div>
-            <div className="bg-white rounded-xl p-4 shadow-sm text-center">
+            <div className="bg-white p-4 text-center">
               <div className="text-2xl font-bold text-red-600" data-testid="text-below30-count">
                 {sortedRankings.filter(r => r.position !== null && r.position > 30).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">30+</div>
             </div>
-            <div className="bg-white rounded-xl p-4 shadow-sm text-center">
+            <div className="bg-white p-4 text-center">
               <div className="text-2xl font-bold text-stone-400" data-testid="text-notfound-count">
                 {sortedRankings.filter(r => r.position === null).length}
               </div>
@@ -271,7 +271,7 @@ export function KeywordsTab() {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-white border border-stone-200 overflow-hidden">
             {rankingsLoading ? (
               <div className="p-8 text-center text-stone-500">Laster rangeringer...</div>
             ) : sortedRankings.length === 0 ? (
@@ -300,7 +300,7 @@ export function KeywordsTab() {
                       <tr key={r.id} className="border-b border-stone-100 hover:bg-stone-50" data-testid={`row-ranking-${r.id}`}>
                         <td className="p-3 font-medium text-[#1C1C1C]">{r.keyword}</td>
                         <td className="p-3 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${getPositionColor(r.position)}`} data-testid={`text-position-${r.id}`}>
+                          <span className={`inline-block px-2 py-0.5 text-xs font-medium ${getPositionColor(r.position)}`} data-testid={`text-position-${r.id}`}>
                             {r.position !== null ? `#${r.position}` : "—"}
                           </span>
                         </td>
@@ -321,7 +321,7 @@ export function KeywordsTab() {
                               href={r.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-xs text-blue-600 hover:underline truncate block"
+                              className="text-xs text-stone-600 hover:underline truncate block"
                               data-testid={`link-url-${r.id}`}
                             >
                               {r.url.replace(/^https?:\/\/[^/]+/, "")}
@@ -347,7 +347,7 @@ export function KeywordsTab() {
       ) : (
         <>
           <div className="grid lg:grid-cols-2 gap-8 mb-8">
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2">
                 <Sparkles size={18} className="text-[#D4AF37]" />
                 AI Søkeordgenerering
@@ -372,7 +372,7 @@ export function KeywordsTab() {
                 <Button
                   onClick={handleGenerateKeywords}
                   disabled={isGenerating || !topic.trim()}
-                  className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3 shadow-sm"
+                  className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3"
                   data-testid="button-generate-keywords"
                 >
                   {isGenerating ? (
@@ -409,7 +409,7 @@ export function KeywordsTab() {
                     {generatedKeywords.map((kw, index) => (
                       <div
                         key={index}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-[#D4AF37]/10 border border-[#D4AF37]/30 rounded-full text-sm group"
+                        className="flex items-center gap-1 px-3 py-1.5 bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-sm group"
                       >
                         <span className="text-[#1C1C1C]">{kw}</span>
                         <button
@@ -427,7 +427,7 @@ export function KeywordsTab() {
               )}
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
                 Populære emneområder for Royal Tan
               </h3>
@@ -444,7 +444,7 @@ export function KeywordsTab() {
                   <button
                     key={index}
                     onClick={() => setTopic(item.topic)}
-                    className="w-full flex items-center justify-between p-3 bg-stone-50 hover:bg-stone-100 rounded-lg transition-colors text-left"
+                    className="w-full flex items-center justify-between p-3 bg-stone-50 hover:bg-stone-100 transition-colors text-left"
                     data-testid={`button-preset-topic-${index}`}
                   >
                     <div>
@@ -459,7 +459,7 @@ export function KeywordsTab() {
           </div>
 
           {pendingKeywords.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 shadow-sm mb-8">
+            <div className="bg-amber-50 border border-amber-200 p-6 mb-8">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
                   <ShieldCheck size={18} className="text-amber-600" />
@@ -484,7 +484,7 @@ export function KeywordsTab() {
                 {pendingKeywords.map(kw => (
                   <div
                     key={kw.id}
-                    className="flex items-center justify-between p-3 bg-white rounded-lg border border-amber-100 group"
+                    className="flex items-center justify-between p-3 bg-white border border-amber-100 group"
                     data-testid={`row-pending-keyword-${kw.id}`}
                   >
                     <div className="flex items-center gap-3">
@@ -493,7 +493,7 @@ export function KeywordsTab() {
                         <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} søk/mnd</span>
                       )}
                       {kw.difficulty !== null && (
-                        <span className={`text-xs px-2 py-0.5 rounded ${
+                        <span className={`text-xs px-2 py-0.5 ${
                           kw.difficulty <= 30 ? "bg-green-100 text-green-700" :
                           kw.difficulty <= 60 ? "bg-yellow-100 text-yellow-700" :
                           "bg-red-100 text-red-700"
@@ -505,7 +505,7 @@ export function KeywordsTab() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => approveKeywordMutation.mutate(kw.id)}
-                        className="p-1.5 text-green-600 hover:bg-green-50 rounded transition-colors"
+                        className="p-1.5 text-green-600 hover:bg-green-50 transition-colors"
                         title="Godkjenn"
                         data-testid={`button-approve-keyword-${kw.id}`}
                       >
@@ -513,7 +513,7 @@ export function KeywordsTab() {
                       </button>
                       <button
                         onClick={() => rejectKeywordMutation.mutate(kw.id)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded transition-colors"
+                        className="p-1.5 text-red-500 hover:bg-red-50 transition-colors"
                         title="Avvis"
                         data-testid={`button-reject-keyword-${kw.id}`}
                       >
@@ -535,7 +535,7 @@ export function KeywordsTab() {
           )}
 
           <div className="grid lg:grid-cols-2 gap-8">
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white border border-stone-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C]">
                   Godkjente søkeord ({approvedKeywords.length})
@@ -550,7 +550,7 @@ export function KeywordsTab() {
                   {approvedKeywords.map(kw => (
                     <div 
                       key={kw.id}
-                      className="flex items-center justify-between p-3 bg-green-50 rounded-lg group"
+                      className="flex items-center justify-between p-3 bg-green-50 group"
                       data-testid={`row-approved-keyword-${kw.id}`}
                     >
                       <div className="flex items-center gap-3">
@@ -588,7 +588,7 @@ export function KeywordsTab() {
               )}
             </div>
 
-            <div className="bg-white rounded-xl p-6 shadow-sm">
+            <div className="bg-white border border-stone-200 p-6">
               <h3 className="font-medium text-[#1C1C1C] mb-4">
                 Brukte søkeord ({usedKeywords.length})
               </h3>
@@ -598,13 +598,13 @@ export function KeywordsTab() {
                   {usedKeywords.map(kw => (
                     <div 
                       key={kw.id}
-                      className="flex items-center justify-between p-3 bg-green-50 rounded-lg"
+                      className="flex items-center justify-between p-3 bg-green-50"
                     >
                       <div className="flex items-center gap-2">
                         <CheckCircle size={14} className="text-green-600" />
                         <span className="text-stone-600">{kw.keyword}</span>
                         {kw.trend && (
-                          <span className={`flex items-center gap-1 text-xs px-2 py-0.5 rounded ${
+                          <span className={`flex items-center gap-1 text-xs px-2 py-0.5 ${
                             kw.trend === "up" ? "bg-green-200 text-green-800" :
                             kw.trend === "down" ? "bg-red-100 text-red-700" :
                             "bg-stone-100 text-stone-600"

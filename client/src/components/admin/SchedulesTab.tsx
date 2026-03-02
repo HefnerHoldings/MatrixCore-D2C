@@ -455,13 +455,13 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
   return (
     <div className={`flex items-start gap-3 p-2.5 border transition-colors ${
       run.status === "failed" ? "border-red-100 bg-red-50/30" :
-      run.status === "running" ? "border-blue-100 bg-blue-50/30" :
+      run.status === "running" ? "border-amber-100 bg-amber-50/30" :
       "border-stone-100 bg-stone-50/30"
     }`} data-testid={`run-item-${run.id}`}>
       <div className="mt-0.5 shrink-0">
         {run.status === "completed" && <CheckCircle size={14} className="text-green-600" />}
         {run.status === "failed" && <XCircle size={14} className="text-red-500" />}
-        {run.status === "running" && <RefreshCw size={14} className="text-blue-500 animate-spin" />}
+        {run.status === "running" && <RefreshCw size={14} className="text-amber-500 animate-spin" />}
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">

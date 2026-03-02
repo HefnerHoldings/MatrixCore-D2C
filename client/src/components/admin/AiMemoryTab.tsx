@@ -48,7 +48,7 @@ interface AiFeedbackRule {
 }
 
 const categoryColors: Record<string, string> = {
-  tone: "bg-blue-100 text-blue-700",
+  tone: "bg-stone-100 text-stone-700",
   structure: "bg-purple-100 text-purple-700",
   content: "bg-green-100 text-green-700",
   images: "bg-orange-100 text-orange-700",
@@ -74,7 +74,7 @@ const sourceLabels: Record<string, string> = {
 function SourceIcon({ type }: { type: string | null }) {
   switch (type) {
     case "review_comment":
-      return <MessageSquare size={13} className="text-blue-500" />;
+      return <MessageSquare size={13} className="text-stone-500" />;
     case "rejection":
       return <XCircle size={13} className="text-red-500" />;
     case "edit":
@@ -251,7 +251,7 @@ export function AiMemoryTab() {
           </Button>
           <Button
             onClick={openAddDialog}
-            className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium px-4 py-2 shadow-sm"
+            className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium px-4 py-2"
             data-testid="button-add-rule"
           >
             <Plus size={18} />
@@ -264,7 +264,7 @@ export function AiMemoryTab() {
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-amber-50 border border-amber-200 rounded-xl p-5"
+          className="bg-amber-50 border border-amber-200 p-5"
           data-testid="help-text"
         >
           <h3 className="text-sm font-semibold text-amber-900 mb-2 flex items-center gap-2">
@@ -285,26 +285,26 @@ export function AiMemoryTab() {
         </motion.div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-5" data-testid="stat-total-rules">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-stone-200 border border-stone-200">
+        <div className="bg-white p-5" data-testid="stat-total-rules">
           <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Total regler</p>
           <p className="text-2xl font-serif text-[#1C1C1C] mt-1">{rules?.length ?? 0}</p>
         </div>
-        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-5" data-testid="stat-active-rules">
+        <div className="bg-white p-5" data-testid="stat-active-rules">
           <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Aktive regler</p>
           <p className="text-2xl font-serif text-[#1C1C1C] mt-1">{activeRules.length}</p>
         </div>
-        <div className="bg-white rounded-xl shadow-sm border border-stone-200 p-5" data-testid="stat-categories">
+        <div className="bg-white p-5" data-testid="stat-categories">
           <p className="text-xs font-medium text-stone-500 uppercase tracking-wider">Kategorier</p>
           <p className="text-2xl font-serif text-[#1C1C1C] mt-1">{uniqueCategories.size}</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+      <div className="bg-white border border-stone-200 overflow-hidden">
         {isLoading ? (
           <div className="space-y-3 p-6">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="h-14 bg-stone-50 animate-pulse rounded-lg" />
+              <div key={i} className="h-14 bg-stone-50 animate-pulse" />
             ))}
           </div>
         ) : !rules || rules.length === 0 ? (

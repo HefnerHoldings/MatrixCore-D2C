@@ -39,7 +39,7 @@ function hypothesisStatusBadge(status: string | null) {
   if (!status) return null;
   const map: Record<string, string> = {
     untested: "bg-stone-100 text-stone-600",
-    testing: "bg-blue-50 text-blue-700",
+    testing: "bg-stone-100 text-stone-600",
     confirmed: "bg-emerald-50 text-emerald-700",
     disproven: "bg-red-50 text-red-600",
     inconclusive: "bg-amber-50 text-amber-700",
@@ -198,7 +198,7 @@ export function KnowledgeBaseSection() {
           Tilbake til kunnskapsbasen
         </button>
 
-        <div className="bg-white border border-stone-200 rounded-lg overflow-hidden">
+        <div className="bg-white border border-stone-200 overflow-hidden">
           <div className="p-5 border-b border-stone-100">
             <div className="flex items-start justify-between gap-3">
               <div className="flex-1">
@@ -521,7 +521,7 @@ export function KnowledgeBaseSection() {
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: "auto" }}
-          className="bg-white border border-stone-200 rounded-lg p-4 space-y-3"
+          className="bg-white border border-stone-200 p-4 space-y-3"
           data-testid="form-kb-add"
         >
           <h4 className="text-xs font-semibold text-stone-700">Legg til manuell kunnskap</h4>
@@ -679,7 +679,7 @@ export function KnowledgeBaseSection() {
                     <div
                       key={entry.id}
                       onClick={() => setSelectedEntry(entry)}
-                      className={`group flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all hover:border-[#D4AF37]/40 hover:bg-amber-50/20 ${
+                      className={`group flex items-start gap-3 p-3 border cursor-pointer transition-all hover:border-[#D4AF37]/40 hover:bg-amber-50/20 ${
                         entry.isActive ? "border-stone-200 bg-white" : "border-stone-150 bg-stone-50 opacity-60"
                       }`}
                       data-testid={`card-kb-entry-${entry.id}`}

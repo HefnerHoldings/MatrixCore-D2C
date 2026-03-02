@@ -262,7 +262,7 @@ export function MarketingTab() {
                 onClick={() => handlePreset(opt.value)}
                 className={`px-3.5 py-1.5 text-xs font-medium transition-all ${
                   !dateRange.from && days === opt.value
-                    ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
+                    ? "bg-white text-stone-900 border border-stone-200"
                     : "text-stone-500 hover:text-stone-700"
                 }`}
                 data-testid={`button-marketing-period-${opt.value}`}
@@ -331,8 +331,8 @@ export function MarketingTab() {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="bg-white p-5" data-testid="card-kpi-clicks">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-blue-50 flex items-center justify-center">
-              <MousePointerClick size={15} className="text-blue-600" />
+            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
+              <MousePointerClick size={15} className="text-stone-600" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
@@ -916,11 +916,11 @@ function SetupGuideSection({
 
   return (
     <div className="space-y-3">
-      <div className="p-3 bg-blue-50 border border-blue-200 flex items-start gap-2">
-        <Info className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
+      <div className="p-3 bg-stone-50 border border-stone-200 flex items-start gap-2">
+        <Info className="w-4 h-4 text-stone-600 mt-0.5 flex-shrink-0" />
         <div>
-          <p className="text-xs font-medium text-blue-800">Slik fungerer automatisk import</p>
-          <p className="text-[11px] text-blue-700 mt-0.5">
+          <p className="text-xs font-medium text-stone-800">Slik fungerer automatisk import</p>
+          <p className="text-[11px] text-stone-700 mt-0.5">
             Bruk Make.com (gratis, 1000 operasjoner/mnd) til å koble annonseplattformer.
             Make.com håndterer innlogging og henter data automatisk — du trenger ingen utviklerkonto.
             Data sendes til din webhook-URL og vises her i dashboardet.
@@ -991,7 +991,7 @@ function SetupGuideSection({
                         href="https://www.make.com/en/register"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[11px] text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                        className="text-[11px] text-[#D4AF37] hover:text-[#C4A030] flex items-center gap-1"
                       >
                         Opprett Make.com-konto <ExternalLink className="w-3 h-3" />
                       </a>

@@ -91,7 +91,7 @@ export function BudgetSection({ days }: { days: number }) {
       case "winner": return <Trophy size={12} className="text-emerald-600" />;
       case "loser": return <XCircle size={12} className="text-red-500" />;
       case "anomaly": return <AlertTriangle size={12} className="text-amber-600" />;
-      case "opportunity": return <Lightbulb size={12} className="text-blue-500" />;
+      case "opportunity": return <Lightbulb size={12} className="text-[#D4AF37]" />;
       case "learning": return <BookOpen size={12} className="text-stone-500" />;
       default: return <Info size={12} className="text-stone-400" />;
     }
@@ -102,7 +102,7 @@ export function BudgetSection({ days }: { days: number }) {
       case "winner": return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "loser": return "bg-red-50 text-red-600 border-red-200";
       case "anomaly": return "bg-amber-50 text-amber-700 border-amber-200";
-      case "opportunity": return "bg-blue-50 text-blue-600 border-blue-200";
+      case "opportunity": return "bg-stone-50 text-stone-600 border-stone-200";
       case "learning": return "bg-stone-50 text-stone-600 border-stone-200";
       default: return "bg-stone-50 text-stone-500 border-stone-200";
     }
@@ -112,7 +112,7 @@ export function BudgetSection({ days }: { days: number }) {
     switch (type) {
       case "confirmed": return <CheckCircle2 size={14} className="text-emerald-600" />;
       case "disproven": return <XCircle size={14} className="text-red-500" />;
-      case "untested": return <Beaker size={14} className="text-blue-500" />;
+      case "untested": return <Beaker size={14} className="text-stone-500" />;
       default: return <HelpCircle size={14} className="text-stone-400" />;
     }
   };
@@ -250,7 +250,7 @@ export function BudgetSection({ days }: { days: number }) {
                         title={`CPA: ${point.cpa} kr`}
                       />
                       <div
-                        className="flex-1 bg-blue-400 rounded-t transition-all group-hover:bg-blue-500"
+                        className="flex-1 bg-[#D4AF37]/60 rounded-t transition-all group-hover:bg-[#D4AF37]/80"
                         style={{ height: `${margH}%`, minHeight: point.marginalCpa > 0 ? 2 : 0 }}
                         title={`Marginal CPA: ${point.marginalCpa} kr`}
                       />
@@ -269,7 +269,7 @@ export function BudgetSection({ days }: { days: number }) {
             <div className="flex items-center gap-4 mt-3 text-[10px] text-stone-500">
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-stone-200 rounded" /> Spend</span>
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-[#D4AF37] rounded" /> CPA</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 bg-blue-400 rounded" /> Marginal CPA</span>
+              <span className="flex items-center gap-1"><span className="w-2 h-2 bg-[#D4AF37]/60 rounded" /> Marginal CPA</span>
               {cpaData.breakEvenCpa > 0 && (
                 <span className="ml-auto">Break-even CPA: <strong className="text-red-500">{cpaData.breakEvenCpa} kr</strong></span>
               )}
@@ -400,7 +400,7 @@ export function BudgetSection({ days }: { days: number }) {
                 <span className={`text-[9px] px-1.5 py-0.5 rounded font-medium flex-shrink-0 ${
                   hyp.type === "confirmed" ? "bg-emerald-50 text-emerald-700" :
                   hyp.type === "disproven" ? "bg-red-50 text-red-600" :
-                  "bg-blue-50 text-blue-600"
+                  "bg-stone-100 text-stone-600"
                 }`} data-testid={`badge-hypothesis-type-${i}`}>
                   {hyp.type === "confirmed" ? "Bekreftet" : hyp.type === "disproven" ? "Avkreftet" : "Utestet"}
                 </span>

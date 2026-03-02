@@ -58,11 +58,11 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
   const getStatusColor = (status: string) => {
     switch (status) {
       case "published": return "bg-green-100 text-green-800 border-green-200";
-      case "scheduled": return "bg-blue-100 text-blue-800 border-blue-200";
-      case "draft": return "bg-gray-100 text-gray-800 border-gray-200";
+      case "scheduled": return "bg-amber-100 text-amber-800 border-amber-200";
+      case "draft": return "bg-stone-100 text-stone-800 border-stone-200";
       case "in_review": return "bg-yellow-100 text-yellow-800 border-yellow-200";
       case "archived": return "bg-red-100 text-red-800 border-red-200";
-      default: return "bg-gray-100 text-gray-800 border-gray-200";
+      default: return "bg-stone-100 text-stone-800 border-stone-200";
     }
   };
 
@@ -166,7 +166,7 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-stone-200 overflow-hidden">
         <div className="grid grid-cols-7 border-b border-stone-200">
           {DAYS_OF_WEEK.map((day) => (
             <div
@@ -186,12 +186,12 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
                   key={dayIndex}
                   className={`min-h-[120px] p-2 ${
                     day.date ? "bg-white" : "bg-stone-50"
-                  } ${isToday(day.date) ? "bg-blue-50" : ""}`}
+                  } ${isToday(day.date) ? "bg-stone-50" : ""}`}
                 >
                   {day.date && (
                     <>
                       <div className={`text-sm font-medium mb-2 ${
-                        isToday(day.date) ? "text-blue-600" : "text-stone-600"
+                        isToday(day.date) ? "text-[#D4AF37]" : "text-stone-600"
                       }`}>
                         {day.date.getDate()}
                       </div>
@@ -259,7 +259,7 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
           <span className="text-stone-600">Publisert</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded bg-blue-100 border border-blue-200" />
+          <div className="w-3 h-3 rounded bg-amber-100 border border-amber-200" />
           <span className="text-stone-600">Planlagt</span>
         </div>
         <div className="flex items-center gap-2">
@@ -267,7 +267,7 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
           <span className="text-stone-600">Til gjennomgang</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded bg-gray-100 border border-gray-200" />
+          <div className="w-3 h-3 rounded bg-stone-100 border border-stone-200" />
           <span className="text-stone-600">Utkast</span>
         </div>
       </div>

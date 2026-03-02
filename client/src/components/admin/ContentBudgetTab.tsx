@@ -105,12 +105,12 @@ export function ContentBudgetTab() {
     return (
       <div className="space-y-6">
         <div className="h-8 w-64 bg-stone-200 animate-pulse rounded" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-28 bg-stone-100 animate-pulse rounded-xl" />
+            <div key={i} className="h-28 bg-stone-100 animate-pulse" />
           ))}
         </div>
-        <div className="h-64 bg-stone-100 animate-pulse rounded-xl" />
+        <div className="h-64 bg-stone-100 animate-pulse border border-stone-200" />
       </div>
     );
   }
@@ -125,7 +125,7 @@ export function ContentBudgetTab() {
         <select
           value={days}
           onChange={(e) => setDays(Number(e.target.value))}
-          className="border border-stone-200 rounded-lg px-3 py-2 text-sm bg-white text-stone-700 outline-none focus:border-[#D4AF37]"
+          className="border border-stone-200 px-3 py-2 text-sm bg-white text-stone-700 outline-none focus:border-[#D4AF37]"
           data-testid="select-period"
         >
           {periodOptions.map((opt) => (
@@ -137,10 +137,10 @@ export function ContentBudgetTab() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="panel-kpi-cards">
-        <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-investment">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border border-stone-200" data-testid="panel-kpi-cards">
+        <div className="bg-white p-5" data-testid="card-kpi-investment">
           <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 bg-amber-50 rounded-lg flex items-center justify-center">
+            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
               <DollarSign size={16} className="text-[#D4AF37]" />
             </div>
             <span className="text-xs text-stone-500">Total investering</span>
@@ -155,10 +155,10 @@ export function ContentBudgetTab() {
           )}
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-traffic">
+        <div className="bg-white p-5" data-testid="card-kpi-traffic">
           <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center">
-              <Eye size={16} className="text-blue-600" />
+            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
+              <Eye size={16} className="text-stone-600" />
             </div>
             <span className="text-xs text-stone-500">Organisk trafikk</span>
           </div>
@@ -168,10 +168,10 @@ export function ContentBudgetTab() {
           <p className="text-[11px] text-stone-500 mt-1">sidevisninger</p>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-conversions">
+        <div className="bg-white p-5" data-testid="card-kpi-conversions">
           <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 bg-purple-50 rounded-lg flex items-center justify-center">
-              <ShoppingCart size={16} className="text-purple-600" />
+            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
+              <ShoppingCart size={16} className="text-stone-600" />
             </div>
             <span className="text-xs text-stone-500">Konverteringer</span>
           </div>
@@ -181,10 +181,10 @@ export function ContentBudgetTab() {
           <p className="text-[11px] text-stone-500 mt-1">ordre</p>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm p-5" data-testid="card-kpi-roi">
+        <div className="bg-white p-5" data-testid="card-kpi-roi">
           <div className="flex items-center gap-2 mb-3">
-            <div className="w-8 h-8 bg-emerald-50 rounded-lg flex items-center justify-center">
-              <TrendingUp size={16} className="text-emerald-600" />
+            <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
+              <TrendingUp size={16} className="text-[#D4AF37]" />
             </div>
             <span className="text-xs text-stone-500">Total ROI</span>
           </div>
@@ -206,7 +206,7 @@ export function ContentBudgetTab() {
       </div>
 
       {/* ROI per Article Table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden" data-testid="panel-roi-table">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-roi-table">
         <div className="px-6 py-4 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-stone-900">ROI per artikkel</h3>
         </div>
@@ -303,7 +303,7 @@ export function ContentBudgetTab() {
 
       {/* By Category */}
       {byCategory && byCategory.length > 0 && (
-        <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-by-category">
+        <div className="bg-white border border-stone-200 p-6" data-testid="panel-by-category">
           <h3 className="text-sm font-semibold text-stone-900 mb-4">ROI per kategori</h3>
           <div className="space-y-4">
             {byCategory.map((cat) => (
@@ -330,9 +330,9 @@ export function ContentBudgetTab() {
                     </span>
                   </div>
                 </div>
-                <div className="w-full bg-stone-100 rounded-full h-2">
+                <div className="w-full bg-stone-100 h-2">
                   <div
-                    className={`h-2 rounded-full transition-all ${cat.roi >= 0 ? "bg-green-500" : "bg-red-400"}`}
+                    className={`h-2 transition-all ${cat.roi >= 0 ? "bg-green-500" : "bg-red-400"}`}
                     style={{ width: `${Math.min((cat.totalRevenue / maxCategoryRevenue) * 100, 100)}%` }}
                     data-testid={`bar-category-${cat.category}`}
                   />

@@ -108,7 +108,7 @@ export function UsersTab() {
       </div>
 
       {showCreate && (
-        <div className="bg-white rounded-lg border border-stone-200 p-6 mb-6">
+        <div className="bg-white border border-stone-200 p-6 mb-6">
           <h3 className="text-lg font-semibold text-[#1C1C1C] mb-4">Opprett ny bruker</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -178,7 +178,7 @@ export function UsersTab() {
         </div>
       )}
 
-      <div className="bg-white rounded-lg border border-stone-200 overflow-hidden">
+      <div className="bg-white border border-stone-200 overflow-hidden">
         {isLoading ? (
           <div className="p-8 text-center text-stone-500">Laster brukere...</div>
         ) : (
@@ -221,15 +221,15 @@ export function UsersTab() {
                         <option value="admin">Admin</option>
                       </select>
                     ) : (
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "bg-blue-100 text-blue-700"
+                      <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium ${
+                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "bg-stone-100 text-stone-700"
                       }`} data-testid={`text-user-role-${u.id}`}>
                         {u.role === "superadmin" ? "Super Admin" : "Admin"}
                       </span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium ${
                       u.active ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
                     }`} data-testid={`text-user-status-${u.id}`}>
                       {u.active ? "Aktiv" : "Deaktivert"}

@@ -111,7 +111,7 @@ export function LandingPagesSection({ days }: { days: number }) {
                         <td className="py-2 px-3"></td>
                         <td className="py-2 px-3 pl-8 text-stone-500 text-[11px]">
                           <span className="inline-flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full" />
+                            <span className="w-1.5 h-1.5 bg-[#D4AF37] rounded" />
                             {at.adType}
                           </span>
                         </td>

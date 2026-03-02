@@ -452,7 +452,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
                 onClick={() => handlePreset(opt.value)}
                 className={`px-3.5 py-1.5 text-xs font-medium transition-all ${
                   !dateRange.from && days === opt.value
-                    ? "bg-white text-stone-900 shadow-sm border border-stone-200/80"
+                    ? "bg-white text-stone-900 border border-stone-200/80"
                     : "text-stone-500 hover:text-stone-700"
                 }`}
                 data-testid={`button-period-${opt.value}`}
@@ -497,15 +497,15 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         />
         <KPICard
           icon={<TrendingUp size={15} />}
-          iconBg="bg-blue-50"
-          iconColor="text-blue-600"
+          iconBg="bg-stone-100"
+          iconColor="text-stone-600"
           label="Konvertering"
           value={`${overview?.conversionRate || 0}%`}
           subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`}
           current={comparison?.current.conversionRate}
           previous={comparison?.previous.conversionRate}
           tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100."
-          sparkline={<Sparkline data={convTrend} color="#2563eb" height={28} width={64} />}
+          sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />}
           delay={0.15}
           testId="card-kpi-conversions"
           onClick={() => nav("advanced-analytics")}
@@ -788,7 +788,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
             {[
               { label: "Ny artikkel", desc: "AI-generert innhold", tab: "generate", icon: Sparkles, iconBg: "bg-amber-50", iconColor: "text-[#D4AF37]" },
               { label: "Se ordre", desc: `${orderStats?.totalOrders || 0} totalt`, tab: "orders", icon: ShoppingBag, iconBg: "bg-emerald-50", iconColor: "text-emerald-600" },
-              { label: "Innholdspipeline", desc: "Planlegg & produser", tab: "pipeline", icon: Layers, iconBg: "bg-blue-50", iconColor: "text-blue-600" },
+              { label: "Innholdspipeline", desc: "Planlegg & produser", tab: "pipeline", icon: Layers, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
               { label: "Full analyse", desc: "Detaljerte data", tab: "analytics", icon: BarChart3, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
             ].map((action) => {
               const Icon = action.icon;

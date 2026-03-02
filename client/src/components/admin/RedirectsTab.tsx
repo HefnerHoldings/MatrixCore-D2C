@@ -142,7 +142,7 @@ export function RedirectsTab() {
       </div>
 
       {(showCreateForm || editingRedirect) && (
-        <div className="bg-white rounded-xl p-6 shadow-sm mb-8">
+        <div className="bg-white border border-stone-200 p-6 mb-8">
           <h3 className="font-medium text-[#1C1C1C] mb-4">
             {editingRedirect ? "Rediger redirect" : "Opprett ny redirect"}
           </h3>
@@ -216,11 +216,11 @@ export function RedirectsTab() {
 
       <div className="space-y-6">
         {autoRedirects.length > 0 && (
-          <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="bg-white border border-stone-200 p-6">
             <div className="flex items-center gap-2 mb-4">
               <RefreshCw size={18} className="text-[#D4AF37]" />
               <h3 className="font-medium text-[#1C1C1C]">Automatiske redirects</h3>
-              <span className="text-xs bg-[#D4AF37]/10 text-[#D4AF37] px-2 py-0.5 rounded-full">
+              <span className="text-xs bg-[#D4AF37]/10 text-[#D4AF37] px-2 py-0.5">
                 {autoRedirects.length}
               </span>
             </div>
@@ -296,11 +296,11 @@ export function RedirectsTab() {
           </div>
         )}
 
-        <div className="bg-white rounded-xl p-6 shadow-sm">
+        <div className="bg-white border border-stone-200 p-6">
           <div className="flex items-center gap-2 mb-4">
             <ExternalLink size={18} className="text-stone-600" />
             <h3 className="font-medium text-[#1C1C1C]">Manuelle redirects</h3>
-            <span className="text-xs bg-stone-100 text-stone-600 px-2 py-0.5 rounded-full">
+            <span className="text-xs bg-stone-100 text-stone-600 px-2 py-0.5">
               {manualRedirects.length}
             </span>
           </div>

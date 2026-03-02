@@ -286,10 +286,10 @@ export function VisitorsTab({ initialSearch }: { initialSearch?: string } = {}) 
 
     return {
       mobileCount, desktopCount, tabletCount,
-      browsers: sortEntries(browserCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
-      os: sortEntries(osCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
-      countries: sortEntries(countryCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
-      connections: sortEntries(connectionCounts).map((item, i) => ({ ...item, color: ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-red-500", "bg-stone-400"][i] || "bg-stone-400" })),
+      browsers: sortEntries(browserCounts).map((item, i) => ({ ...item, color: ["bg-stone-700", "bg-stone-500", "bg-[#D4AF37]", "bg-stone-400", "bg-stone-300", "bg-stone-200"][i] || "bg-stone-400" })),
+      os: sortEntries(osCounts).map((item, i) => ({ ...item, color: ["bg-stone-700", "bg-stone-500", "bg-[#D4AF37]", "bg-stone-400", "bg-stone-300", "bg-stone-200"][i] || "bg-stone-400" })),
+      countries: sortEntries(countryCounts).map((item, i) => ({ ...item, color: ["bg-stone-700", "bg-stone-500", "bg-[#D4AF37]", "bg-stone-400", "bg-stone-300", "bg-stone-200"][i] || "bg-stone-400" })),
+      connections: sortEntries(connectionCounts).map((item, i) => ({ ...item, color: ["bg-stone-700", "bg-stone-500", "bg-[#D4AF37]", "bg-stone-400", "bg-stone-300", "bg-stone-200"][i] || "bg-stone-400" })),
     };
   }, [visitors]);
 

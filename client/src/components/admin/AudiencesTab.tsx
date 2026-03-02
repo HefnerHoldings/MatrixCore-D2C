@@ -776,7 +776,7 @@ function ClusterSection({ clusters, selectedClusterId, setSelectedClusterId, clu
                 key={c.id || c.clusterId}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className={`border rounded-lg p-4 bg-white cursor-pointer transition-all hover:shadow-sm ${
+                className={`border p-4 bg-white cursor-pointer transition-all hover:bg-stone-50 ${
                   selectedClusterId === c.clusterId ? "border-amber-400 ring-1 ring-amber-200" : "border-stone-200"
                 }`}
                 onClick={() => setSelectedClusterId(selectedClusterId === c.clusterId ? null : c.clusterId)}
