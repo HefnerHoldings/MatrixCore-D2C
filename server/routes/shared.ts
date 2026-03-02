@@ -212,6 +212,7 @@ export const reviewSchema = z.object({
   usageDuration: z.string().max(100).optional(),
   wouldRecommend: z.boolean().optional(),
   verifiedPurchase: z.boolean().optional(),
+  images: z.array(z.string().url().max(2000)).max(5).optional(),
 });
 
 export const videoReviewSchema = z.object({
