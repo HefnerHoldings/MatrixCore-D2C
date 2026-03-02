@@ -107,7 +107,7 @@ function getPlanItemStatusBadge(status: string) {
     case "approved":
       return "bg-green-100 text-green-700";
     case "generating":
-      return "bg-blue-100 text-blue-700 animate-pulse";
+      return "bg-amber-100 text-amber-700 animate-pulse";
     case "published":
       return "bg-green-100 text-green-700";
     case "planned":
@@ -121,7 +121,7 @@ function getPlanStatusBadge(status: string) {
     case "approved":
       return "bg-green-100 text-green-700";
     case "active":
-      return "bg-blue-100 text-blue-700";
+      return "bg-stone-100 text-stone-700";
     case "completed":
       return "bg-green-100 text-green-700";
     default:
@@ -141,7 +141,7 @@ export function ContentPlanTab({ onNavigate }: { onNavigate?: (tab: string) => v
         </div>
       </div>
 
-      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 rounded-xl text-sm" data-testid="panel-plan-crosslinks">
+      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 text-sm" data-testid="panel-plan-crosslinks">
         <span className="text-stone-500">Relatert:</span>
         <button
           onClick={() => onNavigate?.("content-settings")}
@@ -282,7 +282,7 @@ function KeywordsSubTab() {
   });
 
   return (
-    <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-keywords">
+    <div className="bg-white border border-stone-200 p-6" data-testid="panel-keywords">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
         <h3 className="text-lg font-serif text-[#1C1C1C]">Søkeord</h3>
         <div className="relative">
@@ -626,7 +626,7 @@ function PlansSubTab() {
 
   return (
     <div className="space-y-6" data-testid="panel-plans">
-      <div className="bg-white rounded-xl shadow-sm p-6">
+      <div className="bg-white border border-stone-200 p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <h3 className="text-lg font-serif text-[#1C1C1C]">Publiseringsplaner</h3>
           <div className="relative">
@@ -859,7 +859,7 @@ function PlansSubTab() {
 
       {editingItem && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" data-testid="dialog-edit-item">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+          <div className="bg-white border border-stone-200 w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-serif text-[#1C1C1C]">Rediger element</h3>
               <button

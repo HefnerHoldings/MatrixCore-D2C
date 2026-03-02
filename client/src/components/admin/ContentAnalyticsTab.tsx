@@ -95,11 +95,11 @@ interface ArticleDetail {
 type SortKey = "title" | "views" | "seoScore" | "readabilityScore" | "llmScore" | "growth";
 
 const TRAFFIC_COLORS: Record<string, string> = {
-  ai_search: "#8b5cf6",
+  ai_search: "#78716c",
   organic: "#22c55e",
-  social: "#3b82f6",
-  direct: "#f59e0b",
-  referral: "#ec4899",
+  social: "#a8a29e",
+  direct: "#D4AF37",
+  referral: "#57534e",
 };
 
 const PLATFORM_COLORS: Record<string, string> = {
@@ -127,7 +127,7 @@ function scoreBg(score: number | null): string {
   return "bg-red-50";
 }
 
-function MiniBarChart({ data, color = "#8b5cf6", height = 40 }: { data: number[]; color?: string; height?: number }) {
+function MiniBarChart({ data, color = "#78716c", height = 40 }: { data: number[]; color?: string; height?: number }) {
   if (!data.length) return null;
   const max = Math.max(...data, 1);
   const barWidth = Math.max(2, Math.min(8, 200 / data.length));
@@ -164,7 +164,7 @@ function TrafficChart({ dailyViews, days }: { dailyViews: { date: string; views:
             {d.date}: {d.views} visninger
           </div>
           <div
-            className="w-full rounded-t-sm transition-all bg-violet-500 hover:bg-violet-600"
+            className="w-full rounded-t-sm transition-all bg-stone-500 hover:bg-stone-600"
             style={{ height: `${(d.views / max) * 100}%`, minHeight: d.views > 0 ? 2 : 0 }}
           />
           {filtered.length <= 31 && i % Math.ceil(filtered.length / 7) === 0 && (
@@ -192,7 +192,7 @@ function ExpandedArticleDetail({ slug, days }: { slug: string; days: number }) {
       <div className="grid grid-cols-2 gap-4">
         <div>
           <p className="text-xs font-medium text-stone-500 mb-2">Daglig trafikk</p>
-          <MiniBarChart data={data.dailyViews.map(d => d.views)} color="#8b5cf6" height={48} />
+          <MiniBarChart data={data.dailyViews.map(d => d.views)} color="#78716c" height={48} />
         </div>
         <div>
           <p className="text-xs font-medium text-stone-500 mb-2">Trafikkfordeling</p>
@@ -248,14 +248,14 @@ function KeywordRevenueSection() {
     queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),
   });
 
-  if (isLoading) return <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden"><div className="px-6 py-5"><Loader2 className="animate-spin mx-auto" /></div></div>;
+  if (isLoading) return <div className="bg-white border border-stone-200 overflow-hidden"><div className="px-6 py-5"><Loader2 className="animate-spin mx-auto" /></div></div>;
   if (!keywords || keywords.length === 0) return null;
 
   const totalRevenue = keywords.reduce((s, k) => s + k.revenue, 0);
   const topConverting = keywords.filter(k => k.conversions > 0);
 
   return (
-    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+    <div className="bg-white border border-stone-200 overflow-hidden">
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <Trophy size={18} className="text-[#D4AF37]" />
@@ -264,17 +264,17 @@ function KeywordRevenueSection() {
       </div>
       <div className="px-6 py-5 space-y-4">
         <div className="flex gap-4 text-sm">
-          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl px-4 py-2">
+          <div className="bg-white border border-stone-200 px-4 py-2">
             <p className="text-xs text-stone-500">Sporede søkeord</p>
             <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-tracked-keywords">{keywords.length}</p>
           </div>
-          <div className="bg-amber-50 rounded-xl px-4 py-2">
+          <div className="bg-white border border-stone-200 px-4 py-2">
             <p className="text-xs text-stone-500">Konverterende søkeord</p>
-            <p className="text-lg font-bold text-amber-700" data-testid="text-converting-keywords">{topConverting.length}</p>
+            <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-converting-keywords">{topConverting.length}</p>
           </div>
-          <div className="bg-emerald-50 rounded-xl px-4 py-2">
+          <div className="bg-white border border-stone-200 px-4 py-2">
             <p className="text-xs text-stone-500">Total inntekt (90d)</p>
-            <p className="text-lg font-bold text-emerald-700" data-testid="text-keyword-total-revenue">{totalRevenue.toLocaleString("nb-NO")} kr</p>
+            <p className="text-lg font-bold text-[#1C1C1C]" data-testid="text-keyword-total-revenue">{totalRevenue.toLocaleString("nb-NO")} kr</p>
           </div>
         </div>
 
@@ -419,7 +419,7 @@ function ContentHealthSection() {
   const hsScoreBg = healthScore >= 70 ? "bg-green-50" : healthScore >= 40 ? "bg-yellow-50" : "bg-red-50";
 
   return (
-    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+    <div className="bg-white border border-stone-200 overflow-hidden">
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <Target size={18} className="text-[#D4AF37]" />
@@ -428,13 +428,13 @@ function ContentHealthSection() {
       </div>
       <div className="px-6 py-5 space-y-4">
         <div className="flex items-center gap-6">
-          <div className={`${hsScoreBg} rounded-xl p-4 text-center min-w-[100px]`}>
+          <div className={`${hsScoreBg} p-4 text-center min-w-[100px]`}>
             <p className={`text-3xl font-black ${hsScoreColor}`} data-testid="text-health-score">{healthScore}</p>
             <p className="text-xs text-stone-500 mt-1">Helsescore</p>
           </div>
           <div className="flex-1 grid grid-cols-2 md:grid-cols-3 gap-3">
             {metrics.map((m, i) => (
-              <div key={i} className="bg-stone-50 rounded-lg p-3" data-testid={`card-health-metric-${i}`}>
+              <div key={i} className="bg-stone-50 p-3" data-testid={`card-health-metric-${i}`}>
                 <p className="text-xs text-stone-500">{m.label}</p>
                 <p className={`text-lg font-bold ${m.color}`}>
                   {m.value}{m.unit}
@@ -454,7 +454,7 @@ function ContentHealthSection() {
         </div>
 
         {aiPct > 0 && (
-          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl p-3 flex items-center gap-3">
+          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 p-3 flex items-center gap-3">
             <Bot size={18} className="text-[#D4AF37]" />
             <div className="text-sm">
               <span className="font-medium text-[#1C1C1C]">{aiPct.toFixed(1)}%</span>
@@ -490,7 +490,7 @@ function ImprovementCandidatesSection() {
     p === "Høy" ? "text-red-600 bg-red-50" : p === "Medium" ? "text-amber-600 bg-amber-50" : "text-stone-500 bg-stone-50";
 
   return (
-    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-improvement-candidates">
+    <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-improvement-candidates">
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <Sparkles size={16} className="text-[#D4AF37]" />
@@ -512,7 +512,7 @@ function ImprovementCandidatesSection() {
               Artikler som trenger forbedring, sortert etter prioritet ({candidates.length} funnet)
             </p>
             {candidates.slice(0, 10).map((article: any) => (
-              <div key={article.id} className="border border-stone-100 rounded-lg overflow-hidden">
+              <div key={article.id} className="border border-stone-100 overflow-hidden">
                 <button
                   className="w-full text-left p-3 hover:bg-stone-50 transition-colors"
                   onClick={() => setSelectedArticle(selectedArticle === article.id ? null : article.id)}
@@ -558,7 +558,7 @@ function ImprovementCandidatesSection() {
                         )}
                         <div className="space-y-2">
                           {improveMutation.data?.suggestions?.map((s: any, i: number) => (
-                            <div key={i} className="bg-white rounded-lg border border-stone-100 p-2.5">
+                            <div key={i} className="bg-white border border-stone-100 p-2.5">
                               <div className="flex items-center gap-2 mb-1">
                                 <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${priorityColor(s.priority)}`}>
                                   {s.priority}
@@ -635,7 +635,7 @@ function MonthlyReportSection() {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-monthly-report">
+    <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-monthly-report">
       <div className="px-6 py-4 border-b border-stone-100">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
@@ -667,7 +667,7 @@ function MonthlyReportSection() {
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="bg-stone-50 rounded-lg p-3">
+              <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Visninger</p>
                 <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.totalViews?.toLocaleString() || 0}</p>
                 <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
@@ -675,17 +675,17 @@ function MonthlyReportSection() {
                   {Math.abs(report.overview?.viewsChange || 0)}% fra forrige
                 </p>
               </div>
-              <div className="bg-stone-50 rounded-lg p-3">
+              <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">AI-trafikk</p>
                 <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.aiViews?.toLocaleString() || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.aiTrafficShare || 0}% av total</p>
               </div>
-              <div className="bg-stone-50 rounded-lg p-3">
+              <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Nye artikler</p>
                 <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.publishedCount || 0}</p>
                 <p className="text-xs text-stone-500">{report.overview?.totalPublished || 0} totalt</p>
               </div>
-              <div className="bg-stone-50 rounded-lg p-3">
+              <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Snitt-score</p>
                 <div className="flex gap-2 mt-1">
                   <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgSeo || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
@@ -723,7 +723,7 @@ function MonthlyReportSection() {
                 </div>
               ) : summaryMutation.isSuccess && summaryMutation.data ? (
                 <div className="space-y-3">
-                  <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-xl p-3">
+                  <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 p-3">
                     <div className="flex items-center gap-1.5 mb-1.5">
                       <Sparkles size={12} className="text-[#D4AF37]" />
                       <span className="text-xs font-medium text-[#1C1C1C]">AI-oppsummering</span>
@@ -836,7 +836,7 @@ function RefreshedArticlesSection() {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-refreshed-articles">
+    <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-refreshed-articles">
       <div className="px-6 py-4 border-b border-stone-100">
         <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
           <RotateCcw size={16} className="text-[#D4AF37]" />
@@ -862,7 +862,7 @@ function RefreshedArticlesSection() {
             {refreshedArticles.map(article => (
               <div
                 key={article.id}
-                className="border border-stone-100 rounded-lg p-3 hover:bg-stone-50 transition-colors"
+                className="border border-stone-100 p-3 hover:bg-stone-50 transition-colors"
                 data-testid={`refreshed-article-${article.id}`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -982,11 +982,11 @@ export default function ContentAnalyticsTab() {
       <div className="space-y-6 animate-pulse" data-testid="loading-skeleton">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map(i => (
-            <div key={i} className="h-28 bg-stone-200 rounded-2xl" />
+            <div key={i} className="h-28 bg-stone-200" />
           ))}
         </div>
-        <div className="h-64 bg-stone-200 rounded-2xl" />
-        <div className="h-48 bg-stone-200 rounded-2xl" />
+        <div className="h-64 bg-stone-200" />
+        <div className="h-48 bg-stone-200" />
       </div>
     );
   }
@@ -999,7 +999,7 @@ export default function ContentAnalyticsTab() {
           <p className="text-sm text-stone-500 mt-1">Siste {days} dager</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60 rounded-lg">
+          <div className="flex items-center gap-0.5 bg-stone-100 p-0.5 border border-stone-200/60">
             {[
               { value: 7, label: "7 dager" },
               { value: 30, label: "30 dager" },
@@ -1010,7 +1010,7 @@ export default function ContentAnalyticsTab() {
                 onClick={() => setDays(opt.value)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                   days === opt.value
-                    ? "bg-[#D4AF37] text-[#1C1C1C] shadow-sm"
+                    ? "bg-[#D4AF37] text-[#1C1C1C]"
                     : "text-stone-500 hover:text-stone-700"
                 }`}
                 data-testid={`button-period-${opt.value}`}
@@ -1023,11 +1023,11 @@ export default function ContentAnalyticsTab() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="panel-overview-cards">
-        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-published">
+        <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-published">
           <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
-              <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center">
-                <FileText size={16} className="text-blue-600" />
+              <div className="w-9 h-9 bg-stone-100 flex items-center justify-center">
+                <FileText size={16} className="text-stone-600" />
               </div>
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-published-count">
@@ -1038,14 +1038,14 @@ export default function ContentAnalyticsTab() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-blog-views">
+        <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-blog-views">
           <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
-              <div className="w-9 h-9 bg-violet-50 rounded-lg flex items-center justify-center">
-                <Eye size={16} className="text-violet-600" />
+              <div className="w-9 h-9 bg-stone-100 flex items-center justify-center">
+                <Eye size={16} className="text-stone-600" />
               </div>
               {overview?.dailyViews && (
-                <MiniBarChart data={overview.dailyViews.map(d => d.views)} color="#8b5cf6" height={28} />
+                <MiniBarChart data={overview.dailyViews.map(d => d.views)} color="#78716c" height={28} />
               )}
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-blog-views">
@@ -1055,10 +1055,10 @@ export default function ContentAnalyticsTab() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-seo-score">
+        <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-seo-score">
           <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${scoreBg(overview?.avgSeoScore ?? null)}`}>
+              <div className={`w-9 h-9 flex items-center justify-center ${scoreBg(overview?.avgSeoScore ?? null)}`}>
                 <Target size={16} className={scoreColor(overview?.avgSeoScore ?? null)} />
               </div>
             </div>
@@ -1070,11 +1070,11 @@ export default function ContentAnalyticsTab() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="card-ai-share">
+        <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-ai-share">
           <div className="pt-5 pb-4 px-5">
             <div className="flex items-center justify-between mb-3">
-              <div className="w-9 h-9 bg-purple-50 rounded-lg flex items-center justify-center">
-                <Bot size={16} className="text-purple-600" />
+              <div className="w-9 h-9 bg-stone-100 flex items-center justify-center">
+                <Bot size={16} className="text-stone-600" />
               </div>
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C] tabular-nums" data-testid="text-ai-share">
@@ -1089,7 +1089,7 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-traffic-chart">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-traffic-chart">
         <div className="px-6 py-4 border-b border-stone-100">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
@@ -1111,10 +1111,10 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-ai-traffic">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-ai-traffic">
         <div className="px-6 py-4 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
-            <Bot size={16} className="text-purple-600" />
+            <Bot size={16} className="text-[#D4AF37]" />
             AI-trafikk
           </h3>
         </div>
@@ -1124,7 +1124,7 @@ export default function ContentAnalyticsTab() {
               <p className="text-xs font-medium text-stone-500 mb-2">Daglig AI-trafikk</p>
               <MiniBarChart
                 data={(aiTraffic?.dailyAiTraffic || []).map(d => d.views)}
-                color="#8b5cf6"
+                color="#78716c"
                 height={64}
               />
             </div>
@@ -1164,7 +1164,7 @@ export default function ContentAnalyticsTab() {
                 <div className="space-y-2">
                   <div className="flex justify-between items-center" data-testid="text-ai-conversion">
                     <span className="text-xs text-stone-600">AI-trafikk</span>
-                    <span className="text-sm font-semibold text-purple-600">{aiTraffic?.aiConversionRate || "0"}%</span>
+                    <span className="text-sm font-semibold text-stone-700">{aiTraffic?.aiConversionRate || "0"}%</span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-xs text-stone-600">Total trafikk</span>
@@ -1194,7 +1194,7 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-articles-table">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-articles-table">
         <div className="px-6 py-4 border-b border-stone-100">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
@@ -1288,7 +1288,7 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-category-performance">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-category-performance">
         <div className="px-6 py-4 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-[#1C1C1C] flex items-center gap-2">
             <BarChart3 size={16} className="text-[#D4AF37]" />
@@ -1325,7 +1325,7 @@ export default function ContentAnalyticsTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden" data-testid="panel-score-all">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-score-all">
         <div className="py-5 px-6">
           <div className="flex items-center justify-between">
             <div>

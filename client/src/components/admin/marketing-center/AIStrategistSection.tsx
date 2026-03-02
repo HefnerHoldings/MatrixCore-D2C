@@ -168,7 +168,7 @@ export function AIStrategistSection() {
             <tab.icon size={12} />
             {tab.label}
             {tab.badge && (
-              <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-100 text-amber-800 rounded-full">
+              <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-100 text-amber-800 rounded">
                 {tab.badge}
               </span>
             )}
@@ -333,7 +333,7 @@ export function AIStrategistSection() {
                     </div>
                   )}
                   <div
-                    className={`max-w-[80%] px-3 py-2 rounded-lg text-xs leading-relaxed ${
+                    className={`max-w-[80%] px-3 py-2 rounded text-xs leading-relaxed ${
                       msg.role === "user"
                         ? "bg-stone-800 text-white"
                         : "bg-stone-100 text-stone-700"
@@ -354,7 +354,7 @@ export function AIStrategistSection() {
                   <div className="w-6 h-6 rounded bg-[#D4AF37]/10 flex items-center justify-center flex-shrink-0 mt-0.5">
                     <Brain size={12} className="text-[#D4AF37]" />
                   </div>
-                  <div className="px-3 py-2 bg-stone-100 rounded-lg">
+                  <div className="px-3 py-2 bg-stone-100 rounded">
                     <Loader2 size={14} className="animate-spin text-stone-400" />
                   </div>
                 </div>

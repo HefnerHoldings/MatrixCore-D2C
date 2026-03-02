@@ -22,8 +22,8 @@ const defaultColors: Record<string, string> = {
   cancelled: "bg-red-50 text-red-700 border-red-200",
   critical: "bg-red-50 text-red-700 border-red-200",
   kritisk: "bg-red-50 text-red-700 border-red-200",
-  info: "bg-blue-50 text-blue-700 border-blue-200",
-  ny: "bg-blue-50 text-blue-700 border-blue-200",
+  info: "bg-stone-50 text-stone-700 border-stone-200",
+  ny: "bg-stone-50 text-stone-700 border-stone-200",
 };
 
 const statusLabels: Record<string, string> = {

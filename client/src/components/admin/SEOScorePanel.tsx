@@ -304,7 +304,7 @@ export function SEOScorePanel({
               <span className="text-xs font-semibold text-stone-700">SERP-forhåndsvisning</span>
             </div>
             <div className="bg-white border border-stone-200 rounded-lg p-3" data-testid="serp-preview">
-              <p className="text-sm text-blue-700 font-medium leading-tight truncate" data-testid="serp-title">
+              <p className="text-sm text-stone-700 font-medium leading-tight truncate" data-testid="serp-title">
                 {serpTitle || "Artikkeltittel..."}
               </p>
               <p className="text-xs text-green-700 mt-0.5 truncate" data-testid="serp-url">

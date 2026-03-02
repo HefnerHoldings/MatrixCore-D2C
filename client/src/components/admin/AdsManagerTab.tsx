@@ -90,7 +90,7 @@ const STATUS_COLORS: Record<string, string> = {
   draft: "bg-stone-100 text-stone-600",
   active: "bg-emerald-50 text-emerald-700",
   paused: "bg-amber-50 text-amber-700",
-  completed: "bg-blue-50 text-blue-700",
+  completed: "bg-stone-100 text-stone-700",
   archived: "bg-stone-100 text-stone-500",
   winner: "bg-emerald-50 text-emerald-700",
   loser: "bg-red-50 text-red-600",
@@ -125,24 +125,19 @@ function StatusBadge({ status }: { status: string }) {
     completed: "Fullført", archived: "Arkivert", winner: "Vinner", loser: "Taper",
   };
   return (
-    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[status] || "bg-stone-100 text-stone-600"}`}>
+    <span className={`px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[status] || "bg-stone-100 text-stone-600"}`}>
       {labels[status] || status}
     </span>
   );
 }
 
-function KPICard({ icon: Icon, label, value, sub, color = "blue", tooltip }: {
+function KPICard({ icon: Icon, label, value, sub, tooltip }: {
   icon: any; label: string; value: string; sub?: string; color?: string; tooltip?: string
 }) {
-  const colorMap: Record<string, string> = {
-    blue: "bg-blue-50 text-blue-600", emerald: "bg-emerald-50 text-emerald-600",
-    amber: "bg-amber-50 text-amber-600", red: "bg-red-50 text-red-600",
-    purple: "bg-purple-50 text-purple-600",
-  };
   return (
-    <div className="bg-white rounded-xl p-4 shadow-sm border border-stone-200" data-testid={`kpi-${label}`}>
+    <div className="bg-white p-4 border border-stone-200" data-testid={`kpi-${label}`}>
       <div className="flex items-center justify-between mb-2">
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${colorMap[color] || colorMap.blue}`}>
+        <div className="w-8 h-8 flex items-center justify-center text-stone-500">
           <Icon size={16} />
         </div>
         {tooltip && <InfoTooltip text={tooltip} id={`ads-${label}`} />}
@@ -260,7 +255,7 @@ export default function AdsManagerTab() {
               <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg hover:bg-stone-50 transition-colors" data-testid="button-sync">
                 <RefreshCw size={16} className={syncMutation.isPending ? "animate-spin" : ""} /> Synk
               </button>
-              <button onClick={() => openBuilder()} className="flex items-center gap-2 px-4 py-2 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium shadow-sm transition-colors" data-testid="button-new-campaign">
+              <button onClick={() => openBuilder()} className="flex items-center gap-2 px-4 py-2 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium transition-colors" data-testid="button-new-campaign">
                 <Plus size={16} /> Ny kampanje
               </button>
             </>
@@ -293,7 +288,7 @@ export default function AdsManagerTab() {
 function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect: (id: string) => void }) {
   if (campaigns.length === 0) {
     return (
-      <div className="bg-white rounded-xl border border-stone-200 p-12 text-center">
+      <div className="bg-white border border-stone-200 p-12 text-center">
         <Megaphone size={48} className="mx-auto text-stone-300 mb-4" />
         <h3 className="text-lg font-medium text-[#1C1C1C] mb-2">Ingen kampanjer ennå</h3>
         <p className="text-sm text-stone-500 mb-4">Opprett din første kampanje — bruk AI-chatten for å bygge annonser raskt, eller fyll ut skjemaet manuelt.</p>
@@ -308,7 +303,7 @@ function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSe
 
   return (
     <>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200 mb-6">
         <KPICard icon={DollarSign} label="Total forbruk" value={formatKr(totalSpend)} color="red" tooltip="Samlet annonseforbruk" />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={String(totalConv)} color="emerald" tooltip="Totalt antall konverteringer" />
         <KPICard icon={TrendingUp} label="Omsetning" value={formatKr(totalRev)} color="blue" tooltip="Total omsetning fra annonser" />
@@ -319,13 +314,13 @@ function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSe
           const cpa = campaign.totalConversions > 0 ? Math.round(campaign.totalSpend / campaign.totalConversions) : 0;
           const roas = campaign.totalSpend > 0 ? (campaign.totalRevenue / campaign.totalSpend).toFixed(1) : "0";
           return (
-            <button key={campaign.id} onClick={() => onSelect(campaign.id)} className="w-full bg-white rounded-xl border border-stone-200 p-5 hover:border-[#D4AF37]/30 hover:shadow-md transition-all text-left group" data-testid={`card-campaign-${campaign.id}`}>
+            <button key={campaign.id} onClick={() => onSelect(campaign.id)} className="w-full bg-white border border-stone-200 p-5 hover:border-[#D4AF37]/30 transition-all text-left group" data-testid={`card-campaign-${campaign.id}`}>
               <div className="flex items-start justify-between">
                 <div className="flex-1">
                   <div className="flex items-center gap-3 mb-1">
                     <h3 className="text-lg font-medium text-[#1C1C1C] group-hover:text-[#D4AF37] transition-colors">{campaign.name}</h3>
                     <StatusBadge status={campaign.status} />
-                    <span className="px-2 py-0.5 rounded-full text-xs bg-stone-100 text-stone-600">
+                    <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-600">
                       {OBJECTIVE_OPTIONS.find(o => o.value === campaign.objective)?.label || campaign.objective}
                     </span>
                   </div>
@@ -633,7 +628,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  className={`border rounded-xl p-4 ${highlightedFields.has("variants") ? "border-[#D4AF37] ring-1 ring-[#D4AF37]/30" : "border-stone-200"} transition-all`}
+                  className={`border p-4 ${highlightedFields.has("variants") ? "border-[#D4AF37] ring-1 ring-[#D4AF37]/30" : "border-stone-200"} transition-all`}
                 >
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
@@ -677,17 +672,17 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
               ))}
             </AnimatePresence>
 
-            <button onClick={addVariant} className="w-full py-2 border border-dashed border-stone-300 rounded-xl text-sm text-stone-500 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors" data-testid="button-add-variant">
+            <button onClick={addVariant} className="w-full py-2 border border-dashed border-stone-300 text-sm text-stone-500 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors" data-testid="button-add-variant">
               <Plus size={14} className="inline mr-1" /> Legg til variant
             </button>
           </div>
         </SectionPanel>
 
-        <div className="sticky bottom-0 bg-stone-50 border-t border-stone-200 p-4 -mx-2 rounded-xl">
+        <div className="sticky bottom-0 bg-stone-50 border-t border-stone-200 p-4 -mx-2">
           <button
             onClick={() => saveMutation.mutate()}
             disabled={!canSave || saveMutation.isPending}
-            className="w-full py-3 bg-[#D4AF37] text-[#1C1C1C] rounded-xl font-medium text-sm hover:bg-[#C4A030] disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm"
+            className="w-full py-3 bg-[#D4AF37] text-[#1C1C1C] font-medium text-sm hover:bg-[#C4A030] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             data-testid="button-save-campaign"
           >
             {saveMutation.isPending ? "Lagrer kampanje..." : "Lagre kampanje"}
@@ -700,7 +695,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
         </div>
       </div>
 
-      <div className="w-[42%] flex flex-col bg-white border border-stone-200 rounded-xl overflow-hidden" data-testid="ad-chat">
+      <div className="w-[42%] flex flex-col bg-white border border-stone-200 overflow-hidden" data-testid="ad-chat">
         <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex items-center gap-2">
           <MessageSquare size={16} className="text-[#D4AF37]" />
           <span className="text-sm font-medium text-[#1C1C1C]">AI-assistent</span>
@@ -710,10 +705,10 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
         <div className="flex-1 overflow-y-auto p-4 space-y-3" data-testid="chat-messages">
           {chatMessages.map((msg, i) => (
             <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${
+              <div className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed border ${
                 msg.role === "user"
-                  ? "bg-[#D4AF37]/10 text-[#1C1C1C] rounded-br-md"
-                  : "bg-stone-100 text-[#1C1C1C] rounded-bl-md"
+                  ? "bg-[#D4AF37]/5 text-[#1C1C1C] border-[#D4AF37]/20"
+                  : "bg-stone-50 text-[#1C1C1C] border-stone-200"
               }`}>
                 <p className="whitespace-pre-wrap">{msg.content}</p>
               </div>
@@ -721,7 +716,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
           ))}
           {isAiLoading && (
             <div className="flex justify-start">
-              <div className="bg-stone-100 px-4 py-3 rounded-2xl rounded-bl-md">
+              <div className="bg-stone-50 px-4 py-3 border border-stone-200">
                 <div className="flex gap-1.5">
                   <span className="w-2 h-2 bg-stone-400 rounded-full animate-bounce" style={{ animationDelay: "0ms" }} />
                   <span className="w-2 h-2 bg-stone-400 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
@@ -736,7 +731,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
         <div className="px-3 py-2 border-t border-stone-100">
           <div className="flex flex-wrap gap-1.5 mb-2">
             {["Generer annonsetekster", "Foreslå målgruppe", "Optimaliser CPA", "Endre tone"].map(chip => (
-              <button key={chip} onClick={() => sendQuickAction(chip)} className="px-2.5 py-1 text-[11px] bg-stone-100 text-stone-600 rounded-full hover:bg-[#D4AF37]/10 hover:text-[#D4AF37] transition-colors" data-testid={`chip-${chip}`}>
+              <button key={chip} onClick={() => sendQuickAction(chip)} className="px-2.5 py-1 text-[11px] bg-stone-100 text-stone-600 hover:bg-[#D4AF37]/10 hover:text-[#D4AF37] transition-colors" data-testid={`chip-${chip}`}>
                 {chip}
               </button>
             ))}
@@ -749,13 +744,13 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
               onKeyDown={handleKeyDown}
               placeholder="Skriv til AI-assistenten..."
               rows={1}
-              className="flex-1 px-3 py-2 border border-stone-200 rounded-xl text-sm resize-none focus:outline-none focus:ring-1 focus:ring-[#D4AF37]/50"
+              className="flex-1 px-3 py-2 border border-stone-200 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-[#D4AF37]/50"
               data-testid="input-chat"
             />
             <button
               onClick={sendMessage}
               disabled={!chatInput.trim() || isAiLoading}
-              className="px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] rounded-xl hover:bg-[#C4A030] disabled:opacity-40 transition-colors"
+              className="px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-40 transition-colors"
               data-testid="button-send-chat"
             >
               <Send size={16} />
@@ -771,12 +766,12 @@ function SectionPanel({ title, icon: Icon, sectionKey, expanded, onToggle, badge
   title: string; icon: any; sectionKey: string; expanded: boolean; onToggle: (key: string) => void; badge?: string; children: React.ReactNode;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
+    <div className="bg-white border border-stone-200 overflow-hidden">
       <button onClick={() => onToggle(sectionKey)} className="w-full flex items-center justify-between px-4 py-3 hover:bg-stone-50 transition-colors" data-testid={`section-toggle-${sectionKey}`}>
         <div className="flex items-center gap-2">
           <Icon size={16} className="text-[#D4AF37]" />
           <span className="text-sm font-medium text-[#1C1C1C]">{title}</span>
-          {badge && <span className="px-2 py-0.5 text-[10px] bg-[#D4AF37]/10 text-[#D4AF37] rounded-full font-medium">{badge}</span>}
+          {badge && <span className="px-2 py-0.5 text-[10px] bg-[#D4AF37]/10 text-[#D4AF37] font-medium">{badge}</span>}
         </div>
         {expanded ? <ChevronUp size={16} className="text-stone-400" /> : <ChevronDown size={16} className="text-stone-400" />}
       </button>
@@ -854,12 +849,12 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-stone-200 p-5">
+      <div className="bg-white border border-stone-200 p-5">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 mb-2">
               <StatusBadge status={campaign.status} />
-              <span className="px-2 py-0.5 rounded-full text-xs bg-stone-100 text-stone-600">
+              <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-600">
                 {OBJECTIVE_OPTIONS.find(o => o.value === campaign.objective)?.label || campaign.objective}
               </span>
               {campaign.budget && (
@@ -879,7 +874,7 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-4 gap-px bg-stone-200 border border-stone-200">
         <KPICard icon={DollarSign} label="Forbruk" value={formatKr(campaign.totalSpend || 0)} color="red" />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={String(campaign.totalConversions || 0)} color="emerald" />
         <KPICard icon={Target} label="CPA" value={cpa > 0 ? formatKr(cpa) : "–"} color="amber" />
@@ -887,7 +882,7 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
       </div>
 
       {targeting && (
-        <div className="bg-white rounded-xl border border-stone-200 p-5">
+        <div className="bg-white border border-stone-200 p-5">
           <h3 className="text-sm font-semibold text-[#1C1C1C] mb-3 flex items-center gap-2"><Users size={14} className="text-[#D4AF37]" /> Målgruppe</h3>
           <div className="grid grid-cols-2 gap-4 text-sm">
             {(targeting.ageMin || targeting.ageMax) && (
@@ -905,7 +900,7 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
             {targeting.interests && targeting.interests.length > 0 && (
               <div className="col-span-2">
                 <span className="text-stone-500 text-xs block mb-1">Interesser:</span>
-                <div className="flex flex-wrap gap-1">{targeting.interests.map((i: string) => <span key={i} className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-xs">{i}</span>)}</div>
+                <div className="flex flex-wrap gap-1">{targeting.interests.map((i: string) => <span key={i} className="px-2 py-0.5 bg-stone-100 text-stone-700 text-xs">{i}</span>)}</div>
               </div>
             )}
           </div>
@@ -915,12 +910,12 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-[#1C1C1C]">Varianter ({variants.length})</h3>
         {variants.length === 0 ? (
-          <div className="bg-white rounded-xl border border-stone-200 p-8 text-center">
+          <div className="bg-white border border-stone-200 p-8 text-center">
             <p className="text-sm text-stone-500">Ingen varianter registrert ennå.</p>
           </div>
         ) : (
           variants.map(variant => (
-            <div key={variant.id} className="bg-white rounded-xl border border-stone-200 p-5" data-testid={`variant-card-${variant.id}`}>
+            <div key={variant.id} className="bg-white border border-stone-200 p-5" data-testid={`variant-card-${variant.id}`}>
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center text-sm font-bold">{variant.variantLabel}</span>
@@ -959,7 +954,7 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
                 </div>
 
                 {variant.trackingUrl && (
-                  <div className="bg-stone-50 rounded-lg p-3">
+                  <div className="bg-stone-50 border border-stone-200 p-3">
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wider">Sporingslenke</span>
                       <CopyButton text={variant.trackingUrl} label="url" />
@@ -1041,12 +1036,12 @@ function KnowledgeBaseView() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-stone-200 p-5">
+      <div className="bg-white border border-stone-200 p-5">
         <h3 className="text-sm font-semibold text-[#1C1C1C] mb-4">Ytelse per rammeverk</h3>
         {frameworkPerf.length > 0 ? (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             {frameworkPerf.map((fp: any) => (
-              <div key={fp.framework} className="border border-stone-200 rounded-lg p-3">
+              <div key={fp.framework} className="border border-stone-200 p-3">
                 <p className="text-sm font-medium text-[#1C1C1C] mb-2">{FRAMEWORK_OPTIONS.find(f => f.value === fp.framework)?.label || fp.framework}</p>
                 <div className="grid grid-cols-2 gap-2">
                   <div><p className="text-xs font-medium text-[#1C1C1C]">{fp.variantCount}</p><p className="text-[10px] text-stone-500">Varianter</p></div>
@@ -1058,7 +1053,7 @@ function KnowledgeBaseView() {
         ) : <p className="text-sm text-stone-500">Ingen data ennå.</p>}
       </div>
 
-      <div className="bg-white rounded-xl border border-stone-200 p-5">
+      <div className="bg-white border border-stone-200 p-5">
         <h3 className="text-sm font-semibold text-[#1C1C1C] mb-4">Topp varianter</h3>
         {topVariants.length > 0 ? (
           <div className="overflow-x-auto">
@@ -1086,7 +1081,7 @@ function KnowledgeBaseView() {
         ) : <p className="text-sm text-stone-500">Ingen varianter med data ennå.</p>}
       </div>
 
-      <div className="bg-white rounded-xl border border-stone-200 p-5">
+      <div className="bg-white border border-stone-200 p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-[#1C1C1C]">AI-analyse & Anbefalinger</h3>
           <button onClick={runAnalysis} disabled={isAnalyzing || topVariants.length === 0} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium disabled:opacity-50" data-testid="button-run-analysis">
@@ -1096,7 +1091,7 @@ function KnowledgeBaseView() {
         </div>
         {aiAnalysis ? (
           <div className="space-y-4">
-            {aiAnalysis.summary && <div className="p-4 bg-stone-50 rounded-lg"><p className="text-sm text-[#1C1C1C] leading-relaxed">{aiAnalysis.summary}</p></div>}
+            {aiAnalysis.summary && <div className="p-4 bg-stone-50 border border-stone-200"><p className="text-sm text-[#1C1C1C] leading-relaxed">{aiAnalysis.summary}</p></div>}
             {aiAnalysis.recommendations?.length > 0 && (
               <div>
                 <p className="text-xs font-medium text-stone-500 mb-2">Anbefalinger</p>

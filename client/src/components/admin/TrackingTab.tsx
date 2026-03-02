@@ -150,7 +150,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
       transition={{ duration: 0.2 }}
       className="overflow-hidden"
     >
-      <div className="bg-stone-50 border border-stone-200 rounded-lg mx-2 mb-3 p-5" data-testid={`detail-panel-${evt.id}`}>
+      <div className="bg-stone-50 border border-stone-200 mx-2 mb-3 p-5" data-testid={`detail-panel-${evt.id}`}>
         <div className="flex items-center justify-between mb-4">
           <h4 className="text-sm font-semibold text-stone-800 flex items-center gap-2">
             <Activity size={16} className="text-[#D4AF37]" />
@@ -232,7 +232,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
             </span>
             {hasConversion ? (
               <div className="flex items-center gap-3">
-                <span className="px-2 py-1 rounded-full text-xs font-semibold bg-[#D4AF37]/20 text-[#B8962E]">
+                <span className="px-2 py-1 text-xs font-semibold bg-[#D4AF37]/20 text-[#B8962E]">
                   Konvertert
                 </span>
                 {evt.orderId && <span className="text-stone-700 text-xs">Ordre-ID: {evt.orderId}</span>}
@@ -332,7 +332,7 @@ export function TrackingTab() {
   const kpis = [
     { label: "Totalt sendt", value: totalSent.toLocaleString("nb-NO"), icon: Send, color: "text-[#D4AF37]" },
     { label: "Suksessrate", value: `${overallSuccessRate.toFixed(1)}%`, icon: CheckCircle, color: "text-green-500" },
-    { label: "Snitt EMQ", value: avgEmq.toFixed(1), icon: BarChart3, color: "text-blue-500" },
+    { label: "Snitt EMQ", value: avgEmq.toFixed(1), icon: BarChart3, color: "text-[#D4AF37]" },
     { label: "Forsinkede", value: delayedCount.toString(), icon: Clock, color: "text-orange-500" },
   ];
 
@@ -340,7 +340,7 @@ export function TrackingTab() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-tracking-tab">
       <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">Facebook-sporing</h2>
 
-      <div className="bg-stone-50 border border-stone-200 rounded-lg p-4 mb-8 flex items-start gap-3" data-testid="panel-utm-legend">
+      <div className="bg-stone-50 border border-stone-200 p-4 mb-8 flex items-start gap-3" data-testid="panel-utm-legend">
         <Info size={20} className="text-[#D4AF37] mt-0.5 shrink-0" />
         <div className="text-sm text-stone-600 leading-relaxed">
           <span className="font-semibold text-stone-700">UTM-parametere</span> viser hvor besøkende kommer fra.{" "}
@@ -360,7 +360,7 @@ export function TrackingTab() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.05 }}
-              className="bg-white rounded-lg border border-stone-200 p-5"
+              className="bg-white border border-stone-200 p-5"
               data-testid={`card-kpi-${kpi.label.toLowerCase().replace(/\s/g, "-")}`}
             >
               <div className="flex items-center justify-between mb-2">
@@ -389,7 +389,7 @@ export function TrackingTab() {
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 rounded-lg p-4 mb-6"
+          className="bg-[#1a1500]/50 border border-[#D4AF37]/30 p-4 mb-6"
           data-testid="panel-ai-tracking-insights"
         >
           <div className="flex items-center gap-2 mb-3">
@@ -402,7 +402,7 @@ export function TrackingTab() {
         </motion.div>
       )}
 
-      <div className="bg-white rounded-lg border border-stone-200 p-6 mb-8" data-testid="panel-emq-score">
+      <div className="bg-white border border-stone-200 p-6 mb-8" data-testid="panel-emq-score">
         <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm flex items-center gap-2">
           <BarChart3 size={18} className="text-[#D4AF37]" />
           EMQ Score
@@ -462,9 +462,9 @@ export function TrackingTab() {
                         </span>
                       </td>
                       <td className="py-3 pl-4">
-                        <div className="h-3 bg-stone-100 rounded-full overflow-hidden">
+                        <div className="h-3 bg-stone-100 overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all ${getEmqBg(emqScore)}`}
+                            className={`h-full transition-all ${getEmqBg(emqScore)}`}
                             style={{ width: `${Math.min(coveragePct, 100)}%` }}
                           />
                         </div>
@@ -480,7 +480,7 @@ export function TrackingTab() {
                             transition={{ duration: 0.2 }}
                             className="overflow-hidden"
                           >
-                            <div className="bg-stone-50 border border-stone-200 rounded-lg mx-2 mb-3 p-4" data-testid={`detail-emq-${stat.eventName}`}>
+                            <div className="bg-stone-50 border border-stone-200 mx-2 mb-3 p-4" data-testid={`detail-emq-${stat.eventName}`}>
                               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                                 <div>
                                   <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Hendelsesnavn</span>
@@ -526,7 +526,7 @@ export function TrackingTab() {
         />
       </div>
 
-      <div className="bg-white rounded-lg border border-stone-200 p-6" data-testid="panel-fb-events">
+      <div className="bg-white border border-stone-200 p-6" data-testid="panel-fb-events">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6">
           <h3 className="font-medium text-[#1C1C1C] text-sm flex items-center gap-2">
             <Activity size={18} className="text-[#D4AF37]" />
@@ -643,7 +643,7 @@ export function TrackingTab() {
                       </td>
                       <td className="py-3 text-center">
                         {evt.isDelayed ? (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-orange-100 text-orange-700">Forsinket</span>
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium bg-orange-100 text-orange-700">Forsinket</span>
                         ) : (
                           <span className="text-stone-500 text-[10px]">Sanntid</span>
                         )}

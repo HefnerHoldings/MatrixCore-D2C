@@ -110,11 +110,11 @@ export function NewsletterTab() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-xl p-6 shadow-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-stone-200 border border-stone-200">
+        <div className="bg-white p-6">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-100 rounded-lg">
-              <Users className="h-5 w-5 text-blue-600" />
+            <div className="p-3 bg-stone-100">
+              <Users className="h-5 w-5 text-stone-600" />
             </div>
             <div>
               <p className="text-sm text-stone-500">Totalt</p>
@@ -122,10 +122,10 @@ export function NewsletterTab() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-xl p-6 shadow-sm">
+        <div className="bg-white p-6">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-green-100 rounded-lg">
-              <Mail className="h-5 w-5 text-green-600" />
+            <div className="p-3 bg-stone-100">
+              <Mail className="h-5 w-5 text-stone-600" />
             </div>
             <div>
               <p className="text-sm text-stone-500">Aktive</p>
@@ -133,10 +133,10 @@ export function NewsletterTab() {
             </div>
           </div>
         </div>
-        <div className="bg-white rounded-xl p-6 shadow-sm">
+        <div className="bg-white p-6">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-red-100 rounded-lg">
-              <UserMinus className="h-5 w-5 text-red-600" />
+            <div className="p-3 bg-stone-100">
+              <UserMinus className="h-5 w-5 text-stone-600" />
             </div>
             <div>
               <p className="text-sm text-stone-500">Avmeldt</p>
@@ -146,7 +146,7 @@ export function NewsletterTab() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm">
+      <div className="bg-white border border-stone-200 p-6">
         <div className="flex items-center gap-4 mb-6">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-500" />

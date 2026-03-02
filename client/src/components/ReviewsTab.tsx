@@ -183,11 +183,11 @@ function VideoStoryModal({
             src={currentVideo.videoUrl}
             controls
             autoPlay
-            className="w-full h-full object-contain bg-black rounded-xl"
+            className="w-full h-full object-contain bg-black"
             data-testid="video-player"
           />
 
-          <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-4 rounded-b-xl">
+          <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-[#D4AF37] rounded-full flex items-center justify-center text-black font-bold">
                 {currentVideo.firstName[0]}
@@ -362,11 +362,11 @@ export function ReviewsTab() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "approved":
-        return <span className="px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700">Godkjent</span>;
+        return <span className="px-2 py-0.5 text-xs bg-green-100 text-green-700">Godkjent</span>;
       case "rejected":
-        return <span className="px-2 py-0.5 text-xs rounded-full bg-red-100 text-red-700">Avvist</span>;
+        return <span className="px-2 py-0.5 text-xs bg-red-100 text-red-700">Avvist</span>;
       default:
-        return <span className="px-2 py-0.5 text-xs rounded-full bg-amber-100 text-amber-700">Venter</span>;
+        return <span className="px-2 py-0.5 text-xs bg-amber-100 text-amber-700">Venter</span>;
     }
   };
 
@@ -404,29 +404,29 @@ export function ReviewsTab() {
 
       {/* Stats Overview */}
       {stats && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-          <div className="bg-white rounded-xl p-4 shadow-sm">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200 mb-8">
+          <div className="bg-white p-4">
             <div className="flex items-center justify-between mb-1">
               <span className="text-stone-500 text-sm">Totalt</span>
               <Star size={18} className="text-[#D4AF37]" />
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C]">{stats.totalReviews}</p>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm">
+          <div className="bg-white p-4">
             <div className="flex items-center justify-between mb-1">
               <span className="text-stone-500 text-sm">Venter</span>
               <Clock size={18} className="text-amber-500" />
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C]">{stats.pendingReviews}</p>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm">
+          <div className="bg-white p-4">
             <div className="flex items-center justify-between mb-1">
               <span className="text-stone-500 text-sm">Godkjent</span>
               <CheckCircle size={18} className="text-green-500" />
             </div>
             <p className="text-2xl font-bold text-[#1C1C1C]">{stats.approvedReviews}</p>
           </div>
-          <div className="bg-white rounded-xl p-4 shadow-sm">
+          <div className="bg-white p-4">
             <div className="flex items-center justify-between mb-1">
               <span className="text-stone-500 text-sm">Snitt</span>
               <Star size={18} className="text-[#D4AF37] fill-[#D4AF37]" />
@@ -464,20 +464,20 @@ export function ReviewsTab() {
           {reviewsLoading ? (
             <div className="space-y-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white rounded-xl p-6 shadow-sm animate-pulse">
-                  <div className="h-4 bg-stone-200 rounded w-1/3 mb-2" />
-                  <div className="h-4 bg-stone-200 rounded w-2/3" />
+                <div key={i} className="bg-white border border-stone-200 p-6 animate-pulse">
+                  <div className="h-4 bg-stone-200 w-1/3 mb-2" />
+                  <div className="h-4 bg-stone-200 w-2/3" />
                 </div>
               ))}
             </div>
           ) : reviews.length === 0 ? (
-            <div className="bg-white rounded-xl p-12 shadow-sm text-center">
+            <div className="bg-white border border-stone-200 p-12 text-center">
               <Star size={48} className="mx-auto text-stone-500 mb-4" />
               <p className="text-stone-500">Ingen anmeldelser funnet</p>
             </div>
           ) : (
             reviews.map((review) => (
-              <div key={review.id} className="bg-white rounded-xl p-6 shadow-sm" data-testid={`review-card-${review.id}`}>
+              <div key={review.id} className="bg-white border border-stone-200 p-6" data-testid={`review-card-${review.id}`}>
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
@@ -485,7 +485,7 @@ export function ReviewsTab() {
                       <StarRating rating={review.rating} />
                       {getStatusBadge(review.status)}
                       {review.verifiedPurchase && (
-                        <span className="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-700 flex items-center gap-1">
+                        <span className="px-2 py-0.5 text-xs bg-stone-100 text-stone-700 flex items-center gap-1">
                           <CheckCircle size={10} /> Verifisert kjøp
                         </span>
                       )}
@@ -601,7 +601,7 @@ export function ReviewsTab() {
         <div className="space-y-4">
           {/* Video Story Carousel Preview */}
           {approvedVideos.length > 0 && (
-            <div className="bg-gradient-to-r from-[#1C1C1C] to-stone-800 rounded-xl p-6 mb-6">
+            <div className="bg-gradient-to-r from-[#1C1C1C] to-stone-800 border border-stone-200 p-6 mb-6">
               <h3 className="text-white font-medium mb-4 flex items-center gap-2">
                 <Eye size={18} /> Forhåndsvisning (Story-karusell)
               </h3>
@@ -638,20 +638,20 @@ export function ReviewsTab() {
           {videoLoading ? (
             <div className="space-y-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white rounded-xl p-6 shadow-sm animate-pulse">
-                  <div className="h-4 bg-stone-200 rounded w-1/3 mb-2" />
-                  <div className="h-4 bg-stone-200 rounded w-2/3" />
+                <div key={i} className="bg-white border border-stone-200 p-6 animate-pulse">
+                  <div className="h-4 bg-stone-200 w-1/3 mb-2" />
+                  <div className="h-4 bg-stone-200 w-2/3" />
                 </div>
               ))}
             </div>
           ) : videoReviews.length === 0 ? (
-            <div className="bg-white rounded-xl p-12 shadow-sm text-center">
+            <div className="bg-white border border-stone-200 p-12 text-center">
               <Video size={48} className="mx-auto text-stone-500 mb-4" />
               <p className="text-stone-500">Ingen videoanmeldelser funnet</p>
             </div>
           ) : (
             videoReviews.map((video) => (
-              <div key={video.id} className="bg-white rounded-xl p-6 shadow-sm" data-testid={`video-review-card-${video.id}`}>
+              <div key={video.id} className="bg-white border border-stone-200 p-6" data-testid={`video-review-card-${video.id}`}>
                 <div className="flex items-start gap-4">
                   <div
                     className="relative w-24 h-40 flex-shrink-0 rounded-lg overflow-hidden cursor-pointer group"

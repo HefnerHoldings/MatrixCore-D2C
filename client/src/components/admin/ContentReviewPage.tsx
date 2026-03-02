@@ -198,13 +198,13 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         <div className="h-8 w-48 bg-stone-200 animate-pulse rounded" />
         <div className="grid lg:grid-cols-10 gap-6">
           <div className="lg:col-span-7 space-y-4">
-            <div className="h-64 bg-stone-100 animate-pulse rounded-xl" />
+            <div className="h-64 bg-stone-100 animate-pulse" />
             <div className="h-12 bg-stone-100 animate-pulse rounded" />
             <div className="h-32 bg-stone-100 animate-pulse rounded" />
           </div>
           <div className="lg:col-span-3 space-y-4">
-            <div className="h-40 bg-stone-100 animate-pulse rounded-xl" />
-            <div className="h-48 bg-stone-100 animate-pulse rounded-xl" />
+            <div className="h-40 bg-stone-100 animate-pulse" />
+            <div className="h-48 bg-stone-100 animate-pulse" />
           </div>
         </div>
       </div>
@@ -248,7 +248,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
       <div className="grid lg:grid-cols-10 gap-6">
         {/* Left Column: Article Preview */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-article-preview">
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-article-preview">
             {article.featuredImageUrl && (
               <img
                 src={article.featuredImageUrl}
@@ -394,7 +394,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         {/* Right Column: Sidebar */}
         <div className="lg:col-span-3 space-y-4">
           {/* Quality Score */}
-          <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-quality-score">
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-quality-score">
             <h3 className="text-sm font-semibold text-stone-900 mb-4">Kvalitetsscore</h3>
             <div className="flex justify-center relative">
               <QualityScoreCircle score={article.aiQualityScore} />
@@ -405,7 +405,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
           </div>
 
           {/* Metadata */}
-          <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-metadata">
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-metadata">
             <h3 className="text-sm font-semibold text-stone-900 mb-4">Metadata</h3>
             <div className="space-y-3 text-sm">
               <div className="flex items-center justify-between">
@@ -442,7 +442,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
           </div>
 
           {/* Actions */}
-          <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-actions">
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-actions">
             <h3 className="text-sm font-semibold text-stone-900 mb-4">Handlinger</h3>
             <div className="space-y-2">
               <button
@@ -513,7 +513,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
 
           {/* Review History */}
           {comments.length > 0 && (
-            <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-review-history">
+            <div className="bg-white border border-stone-200 p-6" data-testid="panel-review-history">
               <h3 className="text-sm font-semibold text-stone-900 mb-4 flex items-center gap-2">
                 <Clock size={14} />
                 Tilbakemeldingshistorikk

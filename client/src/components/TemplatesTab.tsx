@@ -202,7 +202,7 @@ export function TemplatesTab() {
         </Dialog>
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm">
+      <div className="bg-white border border-stone-200 p-6">
         <div className="flex items-center gap-3 mb-6">
           <FileStack className="h-5 w-5 text-stone-500" />
           <h3 className="font-medium text-[#1C1C1C]">Dine maler</h3>
@@ -227,7 +227,7 @@ export function TemplatesTab() {
                     <div className="flex items-center gap-2">
                       <h4 className="font-medium text-[#1C1C1C]">{template.name}</h4>
                       {template.isDefault && (
-                        <Badge className="bg-blue-100 text-blue-800">Standard</Badge>
+                        <Badge className="bg-stone-100 text-stone-800">Standard</Badge>
                       )}
                     </div>
                     {template.description && (

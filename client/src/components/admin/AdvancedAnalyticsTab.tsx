@@ -33,7 +33,7 @@ function SectionCard({ title, subtitle, icon: Icon, tooltip, children }: {
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="border border-stone-200 rounded-lg p-5 bg-white"
+      className="border border-stone-200 p-5 bg-white"
     >
       <div className="flex items-center gap-3 mb-4">
         <div className="w-8 h-8 bg-stone-100 flex items-center justify-center rounded">
@@ -410,7 +410,7 @@ export function AdvancedAnalyticsTab() {
               {intelligence.rfmSegments.map((seg: any, i: number) => {
                 const colors: Record<string, string> = {
                   Champions: "bg-emerald-100 text-emerald-800 border-emerald-200",
-                  Lojale: "bg-blue-100 text-blue-800 border-blue-200",
+                  Lojale: "bg-stone-100 text-stone-800 border-stone-200",
                   Nye: "bg-amber-100 text-amber-800 border-amber-200",
                   "I fare": "bg-orange-100 text-orange-800 border-orange-200",
                   Tapte: "bg-red-100 text-red-800 border-red-200",

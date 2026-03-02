@@ -32,9 +32,17 @@ Preferred communication style: Simple, everyday language.
 - **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, and more for comprehensive tracking, content management, AI memory, and audience sync.
 
 ### Design System
-- **Theme**: Dark background with gold (#D4AF37) accents.
+- **Theme**: Dark background with gold (#D4AF37) accents for public pages. Admin panel uses white/stone palette with flat design.
 - **Typography**: DM Sans (sans-serif) and Playfair Display (serif).
 - **Component Library**: Extensive Radix UI components.
+- **Admin Panel Design Rules (STRICT)**:
+  - **No rounded corners** on containers/cards/panels — no `rounded-xl`/`rounded-lg`/`rounded-2xl`. Only `rounded` (default 4px) or `rounded-none` for containers.
+  - **No shadows** — no `shadow-sm`/`shadow-md`/`shadow-lg` on cards/panels. Use `border border-stone-200` instead.
+  - **Stone palette only** — no `gray-*` classes. Use `stone-*` equivalents.
+  - **No blue accents** — no `bg-blue-*`/`text-blue-*` for buttons, links, badges, KPI icons. Use stone or gold (#D4AF37). Exception: platform brand colors (Meta blue, LinkedIn blue, Google blue in AdPlatformSection).
+  - **KPI cards**: Use flat `gap-px bg-stone-200 border border-stone-200` grid with `bg-white` cells. No colored KPI backgrounds (bg-blue-50, bg-emerald-50, etc.).
+  - **Badges**: Flat `px-2 py-0.5 text-xs font-medium` without `rounded-full`. Status colors: green for success, amber for warning, red for error, stone for neutral/info.
+  - **Reference pages** (correctly styled): FraudTab, WooCommerceTab, CustomersTab, ContentWorkspace, DashboardTab.
 
 ### Core Features and Design Decisions
 - **E-commerce Funnel**: Designed as a single-product funnel with a focus on conversion.

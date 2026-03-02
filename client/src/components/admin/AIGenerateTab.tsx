@@ -125,7 +125,7 @@ export function AIGenerateTab() {
       <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Generer artikkel med AI</h2>
 
       <div className="grid lg:grid-cols-2 gap-8">
-        <div className="bg-white rounded-xl p-6 shadow-sm">
+        <div className="bg-white border border-stone-200 p-6">
           <h3 className="font-medium text-[#1C1C1C] mb-4">Innstillinger</h3>
 
           <div className="space-y-4">
@@ -223,7 +223,7 @@ export function AIGenerateTab() {
             <Button
               onClick={handleGenerateArticle}
               disabled={isGenerating || !keyword.trim()}
-              className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3 shadow-sm"
+              className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium py-3"
               data-testid="button-generate"
             >
               {isGenerating ? (
@@ -242,7 +242,7 @@ export function AIGenerateTab() {
         </div>
 
         {generatedArticle && (
-          <div className="bg-white rounded-xl p-6 shadow-sm">
+          <div className="bg-white border border-stone-200 p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-medium text-[#1C1C1C]">Forhåndsvisning</h3>
               <div className="flex gap-2">

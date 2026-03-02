@@ -117,25 +117,25 @@ const PHASE_INFO: Record<string, { name: string; description: string; color: str
   cold_start: {
     name: "Fase 1: Cold Start",
     description: "Oppstartsfase — Bygger grunnleggende innhold og autoritet",
-    color: "text-blue-800",
-    bgColor: "bg-blue-50",
-    borderColor: "border-blue-200",
+    color: "text-stone-800",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "🚀",
   },
   tofu: {
     name: "Fase 2: TOFU",
     description: "Autoritet og trafikk — Bygg tematisk autoritet med dybdeguider",
-    color: "text-blue-800",
-    bgColor: "bg-blue-50",
-    borderColor: "border-blue-200",
+    color: "text-stone-800",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "📚",
   },
   learning: {
     name: "Fase 2: Læring",
     description: "Samler data — Analyserer hva som fungerer for din nisje",
-    color: "text-blue-800",
-    bgColor: "bg-blue-50",
-    borderColor: "border-blue-200",
+    color: "text-stone-800",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "🔬",
   },
   data_driven: {
@@ -165,8 +165,8 @@ const ARTICLE_TEMPLATES = [
     h2Count: "7–8 H2",
     elements: ["FAQ-seksjon (5+ spørsmål)", "Sammenlignings-/fakta-tabeller", "Definisjoner", "Callout-bokser"],
     ctaStyle: "Subtil",
-    color: "bg-blue-50 border-blue-200",
-    iconColor: "text-blue-600",
+    color: "bg-stone-50 border-stone-200",
+    iconColor: "text-stone-600",
   },
   {
     id: "commercial_comparison",
@@ -448,7 +448,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
 
   if (isLoading) {
     return (
-      <div className="bg-white rounded-xl shadow-sm p-6" data-testid="panel-content-settings-loading">
+      <div className="bg-white border border-stone-200 p-6" data-testid="panel-content-settings-loading">
         <div className="animate-pulse space-y-4">
           <div className="h-7 w-48 bg-stone-200 rounded" />
           <div className="h-4 w-72 bg-stone-100 rounded" />
@@ -476,7 +476,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
     <div data-testid="panel-content-settings">
       {!autopilotLoading && autopilotStatus && (
         <div
-          className={`rounded-xl border p-4 mb-6 ${
+          className={`border p-4 mb-6 ${
             isReady
               ? "bg-emerald-50 border-emerald-200"
               : autopilotActive
@@ -553,7 +553,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
         </div>
       )}
 
-      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 rounded-xl text-sm" data-testid="panel-settings-crosslinks">
+      <div className="flex items-center gap-3 p-3 mb-6 bg-stone-50 border border-stone-200 text-sm" data-testid="panel-settings-crosslinks">
         <span className="text-stone-500">Relatert:</span>
         <button
           onClick={() => onNavigate?.("content-plans")}
@@ -613,10 +613,10 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
         ))}
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm p-6">
+      <div className="bg-white border border-stone-200 p-6">
         {activeSection === "overview" && (
           <div data-testid="section-overview" className="space-y-6">
-            <div className={`rounded-xl border p-5 ${phaseInfo.bgColor} ${phaseInfo.borderColor}`} data-testid="panel-phase-indicator">
+            <div className={`border p-5 ${phaseInfo.bgColor} ${phaseInfo.borderColor}`} data-testid="panel-phase-indicator">
               <div className="flex items-start gap-4">
                 <span className="text-3xl">{phaseInfo.icon}</span>
                 <div className="flex-1">
@@ -642,7 +642,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                     (p === "tofu" && (["data_driven", "optimizing"].includes(currentPhase)));
                   return (
                     <div key={p} className="flex-1 flex items-center gap-2">
-                      <div className={`w-full h-2 rounded-full ${isActive ? "bg-[#D4AF37]" : isPast ? "bg-[#D4AF37]/40" : "bg-stone-200"}`} />
+                      <div className={`w-full h-2 ${isActive ? "bg-[#D4AF37]" : isPast ? "bg-[#D4AF37]/40" : "bg-stone-200"}`} />
                       <span className={`text-xs whitespace-nowrap ${isActive ? "font-semibold text-stone-800" : "text-stone-400"}`}>
                         {i + 1}
                       </span>
@@ -659,15 +659,15 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                   <button
                     key={key}
                     onClick={() => applyPreset(key)}
-                    className="text-left p-4 rounded-xl border border-stone-200 hover:border-[#D4AF37] hover:bg-amber-50/30 transition-all group"
+                    className="text-left p-4 border border-stone-200 hover:border-[#D4AF37] hover:bg-amber-50/30 transition-all group"
                     data-testid={`button-preset-${key}`}
                   >
                     <h4 className="text-sm font-semibold text-stone-800 group-hover:text-[#D4AF37] transition-colors">{preset.label}</h4>
                     <p className="text-xs text-stone-500 mt-1">{preset.description}</p>
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.articlesPerWeek}/uke</span>
-                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.defaultTone}</span>
-                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 rounded-full text-stone-600">{preset.values.brandMentionLevel}</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 text-stone-600">{preset.values.articlesPerWeek}/uke</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 text-stone-600">{preset.values.defaultTone}</span>
+                      <span className="text-[10px] px-2 py-0.5 bg-stone-100 text-stone-600">{preset.values.brandMentionLevel}</span>
                     </div>
                   </button>
                 ))}
@@ -679,7 +679,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                 <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">AI-innsikt</h3>
                 <div className="space-y-3">
                   {intelligence.weaknesses.map((w, i) => (
-                    <div key={i} className={`p-4 rounded-xl border ${sevColors[w.severity]}`} data-testid={`insight-weakness-${i}`}>
+                    <div key={i} className={`p-4 border ${sevColors[w.severity]}`} data-testid={`insight-weakness-${i}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
@@ -719,12 +719,12 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                           <td className="py-2.5 font-medium text-stone-800">{t.category}</td>
                           <td className="py-2.5 text-center text-stone-600">{t.articleCount}</td>
                           <td className="py-2.5 text-center">
-                            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${t.avgSeoScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgSeoScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                            <span className={`text-xs font-medium px-2 py-0.5 ${t.avgSeoScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgSeoScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
                               {t.avgSeoScore}
                             </span>
                           </td>
                           <td className="py-2.5 text-center">
-                            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${t.avgLlmScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgLlmScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                            <span className={`text-xs font-medium px-2 py-0.5 ${t.avgLlmScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgLlmScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
                               {t.avgLlmScore}
                             </span>
                           </td>
@@ -743,7 +743,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                 <h3 className="text-lg font-serif text-[#1C1C1C] mb-3">Strukturanalyse</h3>
                 <div className="grid md:grid-cols-2 gap-3">
                   {intelligence.structureInsights.map((s, i) => (
-                    <div key={i} className="p-4 rounded-xl border border-stone-200 bg-stone-50" data-testid={`structure-insight-${i}`}>
+                    <div key={i} className="p-4 border border-stone-200 bg-stone-50" data-testid={`structure-insight-${i}`}>
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-sm font-medium text-stone-800">{s.pattern}</span>
                         <span className="text-xs font-semibold text-[#D4AF37]">{s.avgConversionRate}% konv.</span>
@@ -769,7 +769,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
 
             <div className="grid md:grid-cols-2 gap-4">
               {ARTICLE_TEMPLATES.map((tpl) => (
-                <div key={tpl.id} className={`rounded-xl border p-5 ${tpl.color}`} data-testid={`template-card-${tpl.id}`}>
+                <div key={tpl.id} className={`border p-5 ${tpl.color}`} data-testid={`template-card-${tpl.id}`}>
                   <div className="flex items-start justify-between mb-3">
                     <div>
                       <h4 className="text-sm font-semibold text-stone-800">{tpl.name}</h4>
@@ -795,7 +795,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
               ))}
             </div>
 
-            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50">
+            <div className="p-4 border border-stone-200 bg-stone-50">
               <h4 className="text-sm font-medium text-stone-700 mb-2">Malfordeling per fase</h4>
               <div className="grid md:grid-cols-3 gap-4 text-xs">
                 <div>
@@ -804,7 +804,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                   <p className="text-stone-600">Dybdeguide: 10% · E-E-A-T: 10%</p>
                 </div>
                 <div>
-                  <p className="font-semibold text-blue-700 mb-1">TOFU (Fase 2)</p>
+                  <p className="font-semibold text-stone-700 mb-1">TOFU (Fase 2)</p>
                   <p className="text-stone-600">Dybdeguide: 40% · E-E-A-T: 25%</p>
                   <p className="text-stone-600">Problem→Løsning: 20% · Sammenligning: 15%</p>
                 </div>
@@ -1229,7 +1229,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
               </p>
             </div>
 
-            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50">
+            <div className="p-4 border border-stone-200 bg-stone-50">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-stone-800">Auto-tuning status</p>
@@ -1239,7 +1239,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                       : `Tilgjengelig i Fase 3. Nåværende fase: ${phaseInfo.name}`}
                   </p>
                 </div>
-                <div className={`px-3 py-1 rounded-full text-xs font-medium ${
+                <div className={`px-3 py-1 text-xs font-medium ${
                   currentPhase === "data_driven" || currentPhase === "optimizing"
                     ? "bg-emerald-100 text-emerald-700"
                     : "bg-stone-200 text-stone-600"
@@ -1260,7 +1260,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
               ) : (
                 <div className="space-y-3">
                   {tuningLog.map((entry) => (
-                    <div key={entry.id} className="p-4 rounded-xl border border-stone-200 bg-white" data-testid={`tuning-log-${entry.id}`}>
+                    <div key={entry.id} className="p-4 border border-stone-200 bg-white" data-testid={`tuning-log-${entry.id}`}>
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">

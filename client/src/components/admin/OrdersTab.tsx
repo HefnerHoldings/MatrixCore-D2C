@@ -83,8 +83,8 @@ interface CustomerJourney {
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string }> = {
   pending: { label: "Venter", color: "text-yellow-700", bgColor: "bg-yellow-100" },
-  processing: { label: "Behandles", color: "text-blue-700", bgColor: "bg-blue-100" },
-  shipped: { label: "Sendt", color: "text-indigo-700", bgColor: "bg-indigo-100" },
+  processing: { label: "Behandles", color: "text-stone-700", bgColor: "bg-stone-100" },
+  shipped: { label: "Sendt", color: "text-stone-700", bgColor: "bg-stone-100" },
   completed: { label: "Fullført", color: "text-green-700", bgColor: "bg-green-100" },
   failed: { label: "Feilet", color: "text-red-700", bgColor: "bg-red-100" },
   woo_created: { label: "WooCommerce opprettet", color: "text-green-700", bgColor: "bg-green-100" },
@@ -96,8 +96,8 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
 
 const pipelineSteps = [
   { key: "pending", label: "Venter", color: "#EAB308", icon: Clock },
-  { key: "processing", label: "Behandles", color: "#3B82F6", icon: Loader2 },
-  { key: "shipped", label: "Sendt", color: "#6366F1", icon: Truck },
+  { key: "processing", label: "Behandles", color: "#78716C", icon: Loader2 },
+  { key: "shipped", label: "Sendt", color: "#57534E", icon: Truck },
   { key: "completed", label: "Fullført", color: "#22C55E", icon: CheckCircle },
   { key: "failed", label: "Feilet", color: "#EF4444", icon: XCircle },
 ];
@@ -163,7 +163,7 @@ function formatDuration(seconds: number) {
 function getStatusBadge(status: string | null) {
   const config = statusConfig[status || "pending"] || statusConfig.pending;
   return (
-    <span className={`px-2 py-1 rounded-full text-xs font-medium ${config.bgColor} ${config.color}`}>
+    <span className={`px-2 py-1 text-xs font-medium ${config.bgColor} ${config.color}`}>
       {config.label}
     </span>
   );
@@ -211,7 +211,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
 
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-stone-50 rounded-lg p-4" data-testid="panel-customer-info">
+            <div className="bg-stone-50 p-4" data-testid="panel-customer-info">
               <h4 className="font-medium text-stone-800 mb-3 text-sm">Kundeinformasjon</h4>
               <div className="space-y-2 text-sm">
                 <div className="flex items-center gap-2">
@@ -240,7 +240,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
               </div>
             </div>
 
-            <div className="bg-stone-50 rounded-lg p-4" data-testid="panel-attribution-info">
+            <div className="bg-stone-50 p-4" data-testid="panel-attribution-info">
               <h4 className="font-medium text-stone-800 mb-3 text-sm">Attribusjon</h4>
               <div className="space-y-1.5 text-sm">
                 {order.utmSource && (
@@ -294,7 +294,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
             </div>
           </div>
 
-          <div className="bg-stone-50 rounded-lg p-4" data-testid="panel-customer-journey">
+          <div className="bg-stone-50 p-4" data-testid="panel-customer-journey">
             <h4 className="font-medium text-stone-800 mb-3 text-sm flex items-center gap-2">
               <Navigation size={16} className="text-[#D4AF37]" />
               Kundereise
@@ -325,7 +325,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                 )}
 
                 {journey.timeToConvert !== null && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800 flex items-center gap-2" data-testid="panel-time-to-convert">
+                  <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-800 flex items-center gap-2" data-testid="panel-time-to-convert">
                     <Clock size={16} className="text-[#D4AF37]" />
                     Tid til konvertering: <strong>{formatDuration(journey.timeToConvert)}</strong>
                   </div>
@@ -340,7 +340,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                           className={`absolute left-[-18px] top-1 w-[14px] h-[14px] rounded-full border-2 ${
                             item.type === "funnel"
                               ? "border-[#D4AF37] bg-amber-50"
-                              : "border-blue-400 bg-blue-50"
+                              : "border-stone-400 bg-stone-50"
                           }`}
                         />
                         <div className="flex-1 min-w-0">
@@ -354,7 +354,7 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
                               </span>
                             ) : (
                               <span className="text-xs text-stone-600 truncate" title={item.url}>
-                                <Eye size={10} className="inline mr-1 text-blue-400" />
+                                <Eye size={10} className="inline mr-1 text-stone-400" />
                                 {item.url}
                               </span>
                             )}
@@ -470,7 +470,7 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
             <button
               key={d}
               onClick={() => { setDays(d); setCurrentPage(1); }}
-              className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
+              className={`px-3 py-1.5 text-sm transition-colors ${
                 days === d
                   ? "bg-[#D4AF37] text-black font-medium"
                   : "bg-stone-100 text-stone-600 hover:bg-stone-200"
@@ -483,14 +483,8 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="bg-white rounded-xl p-6 shadow-sm"
-          data-testid="card-orders-total"
-        >
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-stone-200 border border-stone-200 mb-8">
+        <div className="bg-white p-6" data-testid="card-orders-total">
           <div className="flex items-center justify-between mb-2">
             <span className="text-stone-500 text-sm flex items-center gap-1">Totalt antall ordre <InfoTooltip text="Alle registrerte ordrer i valgt periode, uavhengig av status." /></span>
             <ShoppingCart size={20} className="text-[#D4AF37]" />
@@ -498,52 +492,34 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-total">
             {orderStats?.totalOrders?.toLocaleString("nb-NO") || 0}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="bg-white rounded-xl p-6 shadow-sm"
-          data-testid="card-orders-completed"
-        >
+        <div className="bg-white p-6" data-testid="card-orders-completed">
           <div className="flex items-center justify-between mb-2">
             <span className="text-stone-500 text-sm flex items-center gap-1">Vellykkede ordre <InfoTooltip text="Ordrer med status fullført eller godkjent i WooCommerce." /></span>
-            <CheckCircle size={20} className="text-green-500" />
+            <CheckCircle size={20} className="text-[#D4AF37]" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-completed">
             {orderStats?.completedOrders?.toLocaleString("nb-NO") || 0}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="bg-white rounded-xl p-6 shadow-sm"
-          data-testid="card-orders-revenue"
-        >
+        <div className="bg-white p-6" data-testid="card-orders-revenue">
           <div className="flex items-center justify-between mb-2">
             <span className="text-stone-500 text-sm flex items-center gap-1">Omsetning <InfoTooltip text="Samlet omsetning fra alle ordrer i perioden, i kroner (NOK)." /></span>
-            <TrendingUp size={20} className="text-purple-500" />
+            <TrendingUp size={20} className="text-[#D4AF37]" />
           </div>
           <p className="text-3xl font-bold text-[#1C1C1C]" data-testid="text-orders-revenue">
             {formatCurrency(orderStats?.totalRevenue || 0)}
           </p>
-        </motion.div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8" data-testid="panel-order-status-breakdown">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-          className="bg-emerald-50 border border-emerald-100 rounded-xl p-5"
-          data-testid="card-status-godkjent"
-        >
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-stone-200 border border-stone-200 mb-8" data-testid="panel-order-status-breakdown">
+        <div className="bg-white p-5" data-testid="card-status-godkjent">
           <div className="flex items-center gap-1.5 mb-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-            <span className="text-sm font-semibold text-emerald-800">Godkjent</span>
+            <span className="text-sm font-semibold text-stone-800">Godkjent</span>
             <InfoTooltip text="Ordren er godkjent ved import — kunden hadde ingen sperrer (aktivt abo, kreditsperre, uønsket kunde) og bestillingen er aktivert" id="orders-status-godkjent" />
           </div>
           <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-godkjent-count">
@@ -552,18 +528,12 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
           <p className="text-xs text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">
             {formatCurrency(orderStats?.totalRevenue || 0)}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="bg-amber-50 border border-amber-100 rounded-xl p-5"
-          data-testid="card-status-venter"
-        >
+        <div className="bg-white p-5" data-testid="card-status-venter">
           <div className="flex items-center gap-1.5 mb-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-            <span className="text-sm font-semibold text-amber-800">Venter</span>
+            <span className="text-sm font-semibold text-stone-800">Venter</span>
             <InfoTooltip text="Ordren er mottatt og venter på behandling og validering mot kundelister" id="orders-status-venter" />
           </div>
           <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-venter-count">
@@ -572,18 +542,12 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
           <p className="text-xs text-stone-500 mt-1" data-testid="text-status-venter-revenue">
             {formatCurrency(orderStats?.pendingRevenue || 0)}
           </p>
-        </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="bg-red-50 border border-red-100 rounded-xl p-5"
-          data-testid="card-status-avvist"
-        >
+        <div className="bg-white p-5" data-testid="card-status-avvist">
           <div className="flex items-center gap-1.5 mb-2">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-            <span className="text-sm font-semibold text-red-800">Avvist</span>
+            <span className="text-sm font-semibold text-stone-800">Avvist</span>
             <InfoTooltip text="Ordren ble avvist ved import — f.eks. allerede aktivt abonnement, kreditsperre, eller markert som uønsket kunde" id="orders-status-avvist" />
           </div>
           <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-status-avvist-count">
@@ -592,10 +556,10 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
           <p className="text-xs text-stone-500 mt-1">
             {orderStats?.failedOrders || 0} feilet
           </p>
-        </motion.div>
+        </div>
       </div>
 
-      <div className="bg-white rounded-xl p-6 shadow-sm mb-8" data-testid="panel-order-pipeline">
+      <div className="bg-white border border-stone-200 p-6 mb-8" data-testid="panel-order-pipeline">
         <h3 className="font-medium text-[#1C1C1C] mb-6 text-sm">Ordrepipeline</h3>
         <div className="flex items-center justify-between px-4">
           {pipelineSteps.map((step, idx) => {
@@ -622,7 +586,7 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-8 mb-8">
-        <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-revenue-by-source">
+        <div className="bg-white border border-stone-200 p-6" data-testid="card-revenue-by-source">
           <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2 text-sm">
             <Globe size={18} className="text-[#D4AF37]" />
             Omsetning per kilde
@@ -637,7 +601,7 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
                 return (
                   <div key={idx} className="flex items-center justify-between py-2 border-b border-stone-50 last:border-0" data-testid={`row-orders-revenue-source-${idx}`}>
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-stone-100 flex items-center justify-center">
+                      <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
                         <Globe size={14} className="text-stone-500" />
                       </div>
                       <div>
@@ -655,9 +619,9 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
           )}
         </div>
 
-        <div className="bg-white rounded-xl p-6 shadow-sm" data-testid="card-orders-followup">
+        <div className="bg-white border border-stone-200 p-6" data-testid="card-orders-followup">
           {strandedOrders.length > 0 && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg" data-testid="banner-stranded-orders">
+            <div className="mb-4 p-3 bg-red-50 border border-red-200" data-testid="banner-stranded-orders">
               <p className="text-sm font-medium text-red-700 flex items-center gap-2">
                 <AlertTriangle size={16} />
                 {strandedOrders.length} bestilling(er) venter behandling i mer enn 5 minutter
@@ -673,7 +637,7 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
               {pendingOrFailedOrders.slice(0, 8).map((order, idx) => (
                 <div
                   key={order.id}
-                  className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-stone-50 cursor-pointer transition-colors"
+                  className="flex items-center justify-between py-2 px-3 hover:bg-stone-50 cursor-pointer transition-colors"
                   onClick={() => setSelectedOrder(order)}
                   data-testid={`row-followup-order-${idx}`}
                 >
@@ -725,7 +689,7 @@ export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden" data-testid="table-orders">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders">
         <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
           <div className="relative flex-1 w-full md:max-w-xs ml-auto">
