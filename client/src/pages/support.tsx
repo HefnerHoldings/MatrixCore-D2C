@@ -609,20 +609,20 @@ export default function SupportPage() {
                     </>
                   )}
 
-                  {/* === PAYMENT: Riverty redirect, no internal contact === */}
+                  {/* === PAYMENT: Faktura info + Riverty contact === */}
                   {contactTopic === "payment" && (
                     <>
                       <motion.div
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="bg-stone-50 border border-stone-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                        className="bg-stone-50 border border-stone-200 rounded-2xl p-6 mb-6 max-w-2xl mx-auto"
                       >
                         <div className="flex gap-3">
-                          <CreditCard className="text-stone-500 shrink-0 mt-0.5" size={20} />
+                          <FileText className="text-stone-500 shrink-0 mt-0.5" size={20} />
                           <div>
-                            <h3 className="font-bold text-[#1C1C1C] mb-1 text-sm">Faktura sendes alltid med pakken</h3>
+                            <h3 className="font-bold text-[#1C1C1C] mb-1 text-sm">Om faktura</h3>
                             <p className="text-sm text-stone-600 leading-relaxed">
-                              Fakturaen ligger i pakken du mottar. Har du spørsmål om betaling eller faktura, må du kontakte vår fakturapartner Riverty direkte.
+                              Fakturaen følger alltid med pakken og brukes som adressebærer. Trenger du en kopi av fakturaen, kan du kontakte oss på <a href="mailto:support@vitapura.com?subject=Kopi%20av%20faktura" className="text-[#D4AF37] hover:underline font-medium">support@vitapura.com</a>.
                             </p>
                           </div>
                         </div>
@@ -631,35 +631,62 @@ export default function SupportPage() {
                       <div className="text-center mb-8">
                         <h2 className="text-2xl font-serif text-[#1C1C1C] mb-2" data-testid="text-contact-revealed-title">Betaling & Faktura</h2>
                         <p className="text-stone-500 text-sm max-w-lg mx-auto">
-                          Alle spørsmål om betaling og faktura håndteres av vår partner Riverty.
+                          Har du spørsmål om betaling? Kontakt vår fakturapartner Riverty direkte.
                         </p>
                       </div>
 
-                      <div className="max-w-md mx-auto">
+                      <div className="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
                         <motion.div
-                          initial={{ opacity: 0, y: 10 }}
-                          animate={{ opacity: 1, y: 0 }}
+                          initial={{ opacity: 0, x: -20 }}
+                          animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.1 }}
                           className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
-                            <ExternalLink size={28} />
+                            <Mail size={28} />
                           </div>
                           <div className="text-center">
-                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-2">Kontakt Riverty</h3>
-                            <p className="text-stone-500 text-sm mb-4">Vår fakturapartner hjelper deg med betalingsspørsmål.</p>
-                            <a
-                              href="https://www.riverty.com/no-no/help/hjelp-norge/kontakt-kundestotte/annen-faktura-eller-betaling/"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-2 bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white rounded-full px-6 py-3 font-medium text-sm transition-colors"
-                              data-testid="link-riverty"
-                            >
-                              Gå til Riverty
-                              <ExternalLink size={14} />
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">E-post til Riverty</h3>
+                            <a href="mailto:kundeservice@riverty.no" className="text-stone-600 hover:text-[#D4AF37] underline decoration-[#D4AF37]/30 underline-offset-4 text-lg" data-testid="link-riverty-email">
+                              kundeservice@riverty.no
                             </a>
+                            <p className="text-xs text-stone-400 mt-2 leading-relaxed">Oppgi faktura- og kundenummer</p>
                           </div>
                         </motion.div>
+
+                        <motion.div
+                          initial={{ opacity: 0, x: 20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.2 }}
+                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                        >
+                          <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
+                            <Phone size={28} />
+                          </div>
+                          <div className="text-center">
+                            <h3 className="font-bold text-[#1C1C1C] text-lg mb-1">Ring Riverty</h3>
+                            <a href="tel:+4722878970" className="text-stone-600 hover:text-[#D4AF37] font-serif text-2xl font-bold" data-testid="link-riverty-phone">
+                              22 87 89 70
+                            </a>
+                            <p className="text-xs text-stone-400 mt-2 font-medium uppercase tracking-wide flex items-center justify-center gap-1">
+                              <Clock size={10} />
+                              Man–Fre: 09:00–16:00
+                            </p>
+                          </div>
+                        </motion.div>
+                      </div>
+
+                      <div className="mt-6 text-center">
+                        <a
+                          href="https://www.riverty.com/no-no/help/hjelp-norge/kontakt-kundestotte/annen-faktura-eller-betaling/"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm text-stone-500 hover:text-[#D4AF37] transition-colors"
+                          data-testid="link-riverty-site"
+                        >
+                          Besøk Riverty for oppdatert kontaktinformasjon
+                          <ExternalLink size={12} />
+                        </a>
                       </div>
                     </>
                   )}
