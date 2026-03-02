@@ -168,7 +168,14 @@ export function BudgetSection({ days }: { days: number }) {
         </div>
       )}
 
-      {budgetData && (
+      {budgetData && budgetData.totalSpend === 0 && (
+        <div className="flex items-center gap-2 px-3 py-2.5 bg-stone-50 border border-stone-200 text-stone-600 text-xs" data-testid="banner-no-spend-data">
+          <Info size={14} className="flex-shrink-0 text-stone-400" />
+          <span>Ingen annonseutgifter registrert — budsjettanbefalinger krever tilkoblede annonseplattformer med aktiv datasynkronisering.</span>
+        </div>
+      )}
+
+      {budgetData && budgetData.totalSpend > 0 && (
         <div data-testid="panel-budget-recommendation">
           <div className="flex items-center gap-2 mb-4">
             <Banknote size={16} className="text-[#D4AF37]" />

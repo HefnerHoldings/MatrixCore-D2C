@@ -121,6 +121,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
   const [, setLocation] = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tabFilter, setTabFilter] = useState<{ search: string } | null>(null);
   
   const queryClient = useQueryClient();
   const isSuperAdmin = userRole === "superadmin";
@@ -376,7 +377,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                         return (
                           <button
                             key={tab.id}
-                            onClick={() => { setActiveTab(tab.id); setMobileMenuOpen(false); }}
+                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setMobileMenuOpen(false); }}
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
                               activeTab === tab.id 
                                 ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
@@ -657,13 +658,13 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
             <DashboardTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />
           )}
 
-          {activeTab === "orders" && <EnhancedOrdersTab />}
+          {activeTab === "orders" && <EnhancedOrdersTab initialSearch={tabFilter?.search} />}
           {activeTab === "ab-testing" && <ABTestingTab />}
-          {activeTab === "customers" && <CustomersTab />}
-          {activeTab === "fraud" && <FraudTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
+          {activeTab === "customers" && <CustomersTab initialSearch={tabFilter?.search} />}
+          {activeTab === "fraud" && <FraudTab onNavigate={(tab, filter) => { setActiveTab(tab as ActiveTab); setTabFilter(filter || null); }} />}
           {activeTab === "woocommerce" && <WooCommerceTab />}
           {activeTab === "tracking" && <TrackingTab />}
-          {activeTab === "visitors" && <VisitorsTab />}
+          {activeTab === "visitors" && <VisitorsTab initialSearch={tabFilter?.search} />}
           {activeTab === "marketing" && <MarketingTab />}
           {activeTab === "advanced-analytics" && <AdvancedAnalyticsTab />}
           {activeTab === "audiences" && <AudiencesTab />}

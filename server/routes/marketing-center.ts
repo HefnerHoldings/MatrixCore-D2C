@@ -13,6 +13,7 @@ import {
   pageViews,
   adSpend,
   articles,
+  adPlatformConnections,
 } from "@shared/schema";
 import { eq, gte, and, sql, desc, count, inArray } from "drizzle-orm";
 
@@ -128,6 +129,19 @@ export function registerMarketingCenterRoutes(app: Express) {
         anomalies.push({ type: "warning", message: `Konverteringsrate falt ${Math.abs(trend(cr, prevCr)).toFixed(0)}%` });
       }
 
+      const connections = await db.select({
+        platform: adPlatformConnections.platform,
+        status: adPlatformConnections.status,
+        lastSuccessfulSync: adPlatformConnections.lastSuccessfulSync,
+        accountName: adPlatformConnections.accountName,
+      }).from(adPlatformConnections);
+
+      const connectedPlatforms = connections.filter(c => c.status === "connected");
+      const latestSync = connectedPlatforms
+        .map(c => c.lastSuccessfulSync)
+        .filter(Boolean)
+        .sort((a, b) => new Date(b!).getTime() - new Date(a!).getTime())[0];
+
       res.json({
         kpis: {
           revenue: { current: curRevenue, previous: prRevenue, trend: trend(curRevenue, prRevenue) },
@@ -140,7 +154,12 @@ export function registerMarketingCenterRoutes(app: Express) {
         },
         activeExperiments: Number(activeExperiments[0]?.c ?? 0),
         anomalies,
-        dataFreshness: new Date().toISOString(),
+        dataFreshness: latestSync ? new Date(latestSync).toISOString() : null,
+        connectionStatus: {
+          connected: connectedPlatforms.length > 0,
+          platforms: connectedPlatforms.map(c => ({ platform: c.platform, accountName: c.accountName })),
+          lastSync: latestSync ? new Date(latestSync).toISOString() : null,
+        },
         days,
         experimentId: expId,
       });

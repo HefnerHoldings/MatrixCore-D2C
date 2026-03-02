@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -19,10 +19,12 @@ import {
   Loader2,
   Monitor,
   Navigation,
+  Search,
 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import {
   Dialog,
@@ -378,10 +380,11 @@ function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: 
   );
 }
 
-export function OrdersTab() {
+export function OrdersTab({ initialSearch }: { initialSearch?: string }) {
   const [days, setDays] = useState(30);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [searchFilter, setSearchFilter] = useState(initialSearch || "");
   const PAGE_SIZE = 20;
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -436,6 +439,17 @@ export function OrdersTab() {
   const strandedOrders = pendingOrFailedOrders.filter(
     (o) => new Date(o.createdAt) < fiveMinutesAgo
   );
+
+  const filteredOrders = useMemo(() => {
+    if (!searchFilter.trim()) return orders;
+    const q = searchFilter.toLowerCase();
+    return orders.filter(o =>
+      `${o.firstName} ${o.lastName}`.toLowerCase().includes(q) ||
+      o.email?.toLowerCase().includes(q) ||
+      o.phone?.toLowerCase().includes(q) ||
+      o.wooOrderId?.toLowerCase().includes(q)
+    );
+  }, [orders, searchFilter]);
 
   const getOrderAge = (createdAt: string) => {
     const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000);
@@ -712,8 +726,18 @@ export function OrdersTab() {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm overflow-hidden" data-testid="table-orders">
-        <div className="p-6 border-b border-stone-100">
+        <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
+          <div className="relative flex-1 w-full md:max-w-xs ml-auto">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
+            <Input
+              placeholder="Søk på navn, e-post, telefon..."
+              value={searchFilter}
+              onChange={(e) => { setSearchFilter(e.target.value); setCurrentPage(1); }}
+              className="pl-9 rounded-none border-stone-200"
+              data-testid="input-search-orders"
+            />
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -728,8 +752,8 @@ export function OrdersTab() {
               </tr>
             </thead>
             <tbody>
-              {orders.length > 0 ? (
-                orders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((order, idx) => (
+              {filteredOrders.length > 0 ? (
+                filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((order, idx) => (
                   <tr
                     key={order.id}
                     className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
@@ -789,7 +813,7 @@ export function OrdersTab() {
         <div className="px-6 pb-6">
           <PaginationControls
             currentPage={currentPage}
-            totalItems={orders.length}
+            totalItems={filteredOrders.length}
             pageSize={PAGE_SIZE}
             onPageChange={setCurrentPage}
           />

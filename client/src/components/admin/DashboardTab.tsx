@@ -478,6 +478,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />}
           delay={0.05}
           testId="card-kpi-revenue"
+          onClick={() => nav("orders")}
         />
         <KPICard
           icon={<Search size={15} />}
@@ -492,6 +493,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />}
           delay={0.1}
           testId="card-kpi-organic"
+          onClick={() => nav("analytics")}
         />
         <KPICard
           icon={<TrendingUp size={15} />}
@@ -506,6 +508,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           sparkline={<Sparkline data={convTrend} color="#2563eb" height={28} width={64} />}
           delay={0.15}
           testId="card-kpi-conversions"
+          onClick={() => nav("advanced-analytics")}
         />
         <KPICard
           icon={<Heart size={15} />}
@@ -517,6 +520,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           tooltip="Livstidsverdi (LTV) og kundeanskaffelseskostnad (CAC). LTV:CAC ratio > 3 er sunt."
           delay={0.2}
           testId="card-kpi-ltv"
+          onClick={() => nav("customers")}
         />
         <KPICard
           icon={<Repeat size={15} />}
@@ -528,6 +532,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt."
           delay={0.25}
           testId="card-kpi-subscriptions"
+          onClick={() => nav("woocommerce")}
         />
       </KPIGrid>
 

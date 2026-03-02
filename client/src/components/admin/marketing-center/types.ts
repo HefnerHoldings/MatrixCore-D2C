@@ -16,7 +16,12 @@ export interface OverviewData {
   };
   activeExperiments: number;
   anomalies: { type: string; message: string }[];
-  dataFreshness: string;
+  dataFreshness: string | null;
+  connectionStatus: {
+    connected: boolean;
+    platforms: { platform: string; accountName: string | null }[];
+    lastSync: string | null;
+  };
   days: number;
   experimentId: string | null;
 }

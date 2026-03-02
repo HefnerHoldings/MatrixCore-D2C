@@ -96,8 +96,8 @@ export function AIStrategistSection() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 text-xs text-stone-500" data-testid="text-ai-status">
-            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>AI-strateg aktiv</span>
+            <div className={`w-2 h-2 rounded-full ${lastAnalysis ? "bg-emerald-400" : "bg-stone-300"}`} />
+            <span>{lastAnalysis ? "AI-strateg aktiv" : "AI-strateg inaktiv"}</span>
           </div>
           {lastAnalysis && (
             <span className="text-[10px] text-stone-400 flex items-center gap-1" data-testid="text-last-analysis">

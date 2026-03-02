@@ -27,6 +27,8 @@ import {
   Brain,
   History,
   FileText,
+  Mail,
+  Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -164,6 +166,16 @@ function formatShortDate(dateStr: string) {
   });
 }
 
+function getTimeBetween(dateA: string, dateB: string): { hours: number; label: string; isShort: boolean } {
+  const diff = Math.abs(new Date(dateB).getTime() - new Date(dateA).getTime());
+  const hours = diff / (1000 * 60 * 60);
+  const isShort = hours < 48;
+  if (hours < 1) return { hours, label: `${Math.round(hours * 60)}min`, isShort };
+  if (hours < 24) return { hours, label: `${Math.round(hours)}t`, isShort };
+  const days = Math.round(hours / 24);
+  return { hours, label: `${days}d`, isShort };
+}
+
 function getStatusLabel(status: string | null) {
   const map: Record<string, { label: string; color: string; bg: string }> = {
     completed: { label: "Fullført", color: "text-green-700", bg: "bg-green-50" },
@@ -185,7 +197,7 @@ function DiffCell({ value, allValues, type = "text" }: { value: string | null; a
 }
 
 interface FraudTabProps {
-  onNavigate?: (tab: string) => void;
+  onNavigate?: (tab: string, filter?: { search: string }) => void;
 }
 
 export function FraudTab({ onNavigate }: FraudTabProps) {
@@ -487,21 +499,21 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                         {onNavigate && (
                           <>
                             <button
-                              onClick={() => onNavigate("customers")}
+                              onClick={() => onNavigate("customers", { search: order.phone })}
                               className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
                               data-testid={`link-customer-${order.id}`}
                             >
                               <User size={11} /> Vis kundedetaljer
                             </button>
                             <button
-                              onClick={() => onNavigate("orders")}
+                              onClick={() => onNavigate("orders", { search: `${order.firstName} ${order.lastName}` })}
                               className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
                               data-testid={`link-orders-${order.id}`}
                             >
                               <ShoppingCart size={11} /> Vis alle ordrer
                             </button>
                             <button
-                              onClick={() => onNavigate("visitors")}
+                              onClick={() => onNavigate("visitors", { search: order.ipAddress || order.phone })}
                               className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
                               data-testid={`link-visitors-${order.id}`}
                             >
@@ -519,6 +531,7 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                       </button>
                     </div>
 
+                    <h3 className="hidden print:block text-sm font-bold text-stone-800 border-b border-stone-300 pb-1 mb-3 mt-2">1. Ordresammendrag</h3>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3">
                       <div>
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kontaktinfo</p>
@@ -552,19 +565,38 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                       </div>
                     </div>
 
-                    {customerOrders.length > 1 && (
-                      <div className="py-3 border-t border-stone-100">
+                    <h3 className="hidden print:block text-sm font-bold text-stone-800 border-b border-stone-300 pb-1 mb-3 mt-4">2. Kundehistorikk</h3>
+                    <div className="py-3 border-t border-stone-100">
                         <div className="flex items-center justify-between mb-2">
                           <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-                            <History size={11} /> Kundehistorikk — {customerOrders.length} ordrer fra {order.phone}
+                            <History size={11} /> Kundehistorikk — {isLoadingHistory ? "laster..." : `${customerOrders.length} ordrer fra ${order.phone}`}
                           </p>
                         </div>
+                        {isLoadingHistory ? (
+                          <div className="space-y-2" data-testid={`skeleton-history-${order.id}`}>
+                            {[1, 2, 3].map(i => (
+                              <div key={i} className="flex gap-3 animate-pulse">
+                                <div className="h-4 bg-stone-200 w-20" />
+                                <div className="h-4 bg-stone-200 w-28" />
+                                <div className="h-4 bg-stone-200 w-32" />
+                                <div className="h-4 bg-stone-200 w-24" />
+                                <div className="h-4 bg-stone-200 w-16" />
+                                <div className="h-4 bg-stone-200 w-12" />
+                                <div className="h-4 bg-stone-200 w-16" />
+                                <div className="h-4 bg-stone-200 w-14" />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                        <>
                         <div className="overflow-x-auto">
                           <table className="w-full text-xs" data-testid={`table-customer-history-${order.id}`}>
                             <thead>
                               <tr className="border-b border-stone-200 bg-stone-50">
                                 <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Dato</th>
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Δ Tid</th>
                                 <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Navn</th>
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">E-post</th>
                                 <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Adresse</th>
                                 <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">IP</th>
                                 <th className="text-center py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Score</th>
@@ -573,18 +605,33 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-stone-100">
-                              {customerOrders.map((co: any) => {
+                              {customerOrders.map((co: any, idx: number) => {
                                 const allNames = customerOrders.map((o: any) => `${o.firstName} ${o.lastName}`);
+                                const allEmails = customerOrders.map((o: any) => o.email);
                                 const allAddrs = customerOrders.map((o: any) => `${o.address || ""} ${o.zipCode || ""} ${o.city || ""}`);
                                 const allIps = customerOrders.map((o: any) => o.ipAddress);
                                 const coScore = getFraudScoreColor(co.fraudScore || 0);
                                 const coStatus = getStatusLabel(co.status);
                                 const isCurrent = co.id === order.id;
+                                const prevOrder = idx > 0 ? customerOrders[idx - 1] : null;
+                                const timeDiff = prevOrder ? getTimeBetween(prevOrder.createdAt, co.createdAt) : null;
                                 return (
                                   <tr key={co.id} className={isCurrent ? "bg-amber-50/50" : "hover:bg-stone-50"} data-testid={`row-history-${co.id}`}>
                                     <td className="py-2 px-2 text-stone-600">{formatShortDate(co.createdAt)}</td>
                                     <td className="py-2 px-2">
+                                      {timeDiff ? (
+                                        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${timeDiff.isShort ? "bg-red-50 text-red-700 border border-red-200" : "text-stone-500"}`} data-testid={`time-diff-${co.id}`}>
+                                          <Timer size={9} /> {timeDiff.label}
+                                        </span>
+                                      ) : (
+                                        <span className="text-stone-400">—</span>
+                                      )}
+                                    </td>
+                                    <td className="py-2 px-2">
                                       <DiffCell value={`${co.firstName} ${co.lastName}`} allValues={allNames} />
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <DiffCell value={co.email} allValues={allEmails} />
                                     </td>
                                     <td className="py-2 px-2">
                                       <DiffCell value={`${co.address || "—"}, ${co.zipCode || ""} ${co.city || ""}`} allValues={allAddrs} />
@@ -607,17 +654,29 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                         </div>
                         {(() => {
                           const allNames = customerOrders.map((o: any) => `${o.firstName} ${o.lastName}`);
+                          const allEmails = customerOrders.map((o: any) => o.email).filter(Boolean);
                           const allAddrs = customerOrders.map((o: any) => `${o.address || ""} ${o.zipCode || ""} ${o.city || ""}`);
                           const allIps = customerOrders.map((o: any) => o.ipAddress).filter(Boolean);
                           const nameMismatch = new Set(allNames).size > 1;
+                          const emailMismatch = new Set(allEmails).size > 1;
                           const addrMismatch = new Set(allAddrs).size > 1;
                           const ipMismatch = new Set(allIps).size > 1;
-                          if (!nameMismatch && !addrMismatch && !ipMismatch) return null;
+                          const sortedOrders = [...customerOrders].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+                          const hasShortInterval = sortedOrders.some((o: any, i: number) => {
+                            if (i === 0) return false;
+                            return getTimeBetween(sortedOrders[i - 1].createdAt, o.createdAt).isShort;
+                          });
+                          if (!nameMismatch && !emailMismatch && !addrMismatch && !ipMismatch && !hasShortInterval) return null;
                           return (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {nameMismatch && (
                                 <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
                                   <AlertTriangle size={10} /> Ulike navn brukt
+                                </span>
+                              )}
+                              {emailMismatch && (
+                                <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1" data-testid="badge-email-mismatch">
+                                  <Mail size={10} /> Ulike e-poster
                                 </span>
                               )}
                               {addrMismatch && (
@@ -630,14 +689,21 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                                   <Globe size={10} /> Ulike IP-adresser
                                 </span>
                               )}
+                              {hasShortInterval && (
+                                <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1" data-testid="badge-short-interval">
+                                  <Timer size={10} /> Kort tid mellom ordrer (&lt;48t)
+                                </span>
+                              )}
                             </div>
                           );
                         })()}
+                        </>
+                        )}
                       </div>
-                    )}
 
                     {flags.length > 0 && (
                       <div className="py-3 border-t border-stone-100">
+                        <h3 className="hidden print:block text-sm font-bold text-stone-800 border-b border-stone-300 pb-1 mb-3">3. Svindelflagg</h3>
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
                         <div className="space-y-1.5">
                           {parseFraudFlagBreakdown(order.fraudFlags).map((item, i) => (
@@ -658,6 +724,7 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
                       </div>
                     )}
 
+                    <h3 className="hidden print:block text-sm font-bold text-stone-800 border-b border-stone-300 pb-1 mb-3 mt-4">4. AI Risikovurdering</h3>
                     <div className="py-3 border-t border-stone-100">
                       <div className="flex items-center justify-between mb-2">
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
