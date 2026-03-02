@@ -4,3 +4,7 @@ export { CTAExtension, renderCTAHTML } from "./CTAWidget";
 export { TOCExtension, renderTOCHTML } from "./TOCWidget";
 export { RelatedContentExtension, renderRelatedContentHTML } from "./RelatedContentWidget";
 export { SlashCommandExtension, slashCommands } from "./SlashCommand";
+export { EmbedExtension, renderEmbedHTML } from "./EmbedWidget";
+export { ColumnLayoutExtension, ColumnItemExtension, createColumnsContent, renderColumnsHTML } from "./ColumnsWidget";
+export { blockPatterns } from "./BlockPatterns";
+export type { BlockPattern } from "./BlockPatterns";

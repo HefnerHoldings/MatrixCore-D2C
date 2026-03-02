@@ -8,25 +8,156 @@ import {
   Megaphone, 
   List, 
   Link2,
-  Image,
   Heading1,
   Heading2,
+  Heading3,
+  Heading4,
   Quote,
   Code,
   Minus,
-  AlertCircle
+  Pilcrow,
+  ListOrdered,
+  Image,
+  Play,
+  Columns2,
+  Columns3,
+  Table2,
+  LayoutGrid,
+  Sparkles,
 } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState, useRef } from "react";
+import { createColumnsContent } from "./ColumnsWidget";
 
 export interface SlashCommand {
   title: string;
   description: string;
   icon: React.ReactNode;
   command: (editor: any) => void;
-  category: "widgets" | "format" | "insert";
+  category: "text" | "lists" | "media" | "layout" | "widgets" | "table";
 }
 
 export const slashCommands: SlashCommand[] = [
+  {
+    title: "Avsnitt",
+    description: "Vanlig brødtekst",
+    icon: <Pilcrow size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().setParagraph().run(); },
+  },
+  {
+    title: "Overskrift 1",
+    description: "Stor overskrift",
+    icon: <Heading1 size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleHeading({ level: 1 }).run(); },
+  },
+  {
+    title: "Overskrift 2",
+    description: "Mellom overskrift",
+    icon: <Heading2 size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleHeading({ level: 2 }).run(); },
+  },
+  {
+    title: "Overskrift 3",
+    description: "Liten overskrift",
+    icon: <Heading3 size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleHeading({ level: 3 }).run(); },
+  },
+  {
+    title: "Overskrift 4",
+    description: "Minste overskrift",
+    icon: <Heading4 size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleHeading({ level: 4 }).run(); },
+  },
+  {
+    title: "Sitat",
+    description: "Blokksitat med vertikal linje",
+    icon: <Quote size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleBlockquote().run(); },
+  },
+  {
+    title: "Kodeblokk",
+    description: "Formattert kode",
+    icon: <Code size={18} />,
+    category: "text",
+    command: (editor) => { editor.chain().focus().toggleCodeBlock().run(); },
+  },
+  {
+    title: "Punktliste",
+    description: "Uordnet liste med kulepunkter",
+    icon: <List size={18} />,
+    category: "lists",
+    command: (editor) => { editor.chain().focus().toggleBulletList().run(); },
+  },
+  {
+    title: "Nummerert liste",
+    description: "Ordnet liste med tall",
+    icon: <ListOrdered size={18} />,
+    category: "lists",
+    command: (editor) => { editor.chain().focus().toggleOrderedList().run(); },
+  },
+  {
+    title: "Bilde",
+    description: "Sett inn bilde fra URL",
+    icon: <Image size={18} />,
+    category: "media",
+    command: (editor) => {
+      const url = window.prompt("Bilde-URL:");
+      if (url) {
+        editor.chain().focus().setImage({ src: url }).run();
+      }
+    },
+  },
+  {
+    title: "Video (YouTube/Vimeo)",
+    description: "Sett inn videoavspiller",
+    icon: <Play size={18} />,
+    category: "media",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "embedWidget",
+        attrs: { src: null, provider: null, originalUrl: null },
+      }).run();
+    },
+  },
+  {
+    title: "Skillelinje",
+    description: "Horisontal linje mellom seksjoner",
+    icon: <Minus size={18} />,
+    category: "layout",
+    command: (editor) => { editor.chain().focus().setHorizontalRule().run(); },
+  },
+  {
+    title: "2 kolonner",
+    description: "Todelt layout side om side",
+    icon: <Columns2 size={18} />,
+    category: "layout",
+    command: (editor) => {
+      editor.chain().focus().insertContent(createColumnsContent(2)).run();
+    },
+  },
+  {
+    title: "3 kolonner",
+    description: "Tredelt layout side om side",
+    icon: <Columns3 size={18} />,
+    category: "layout",
+    command: (editor) => {
+      editor.chain().focus().insertContent(createColumnsContent(3)).run();
+    },
+  },
+  {
+    title: "Tabell",
+    description: "Sett inn tabell med rader og kolonner",
+    icon: <Table2 size={18} />,
+    category: "table",
+    command: (editor) => {
+      editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+    },
+  },
   {
     title: "Callout",
     description: "Info-boks med ikon og innhold",
@@ -40,8 +171,8 @@ export const slashCommands: SlashCommand[] = [
     },
   },
   {
-    title: "Accordion",
-    description: "Sammenleggbare seksjoner (FAQ)",
+    title: "Accordion (FAQ)",
+    description: "Sammenleggbare seksjoner",
     icon: <ListCollapse size={18} />,
     category: "widgets",
     command: (editor) => {
@@ -66,7 +197,7 @@ export const slashCommands: SlashCommand[] = [
   {
     title: "Innholdsfortegnelse",
     description: "Automatisk generert TOC",
-    icon: <List size={18} />,
+    icon: <LayoutGrid size={18} />,
     category: "widgets",
     command: (editor) => {
       editor.chain().focus().insertContent({
@@ -87,51 +218,6 @@ export const slashCommands: SlashCommand[] = [
       }).run();
     },
   },
-  {
-    title: "Overskrift 1",
-    description: "Stor overskrift",
-    icon: <Heading1 size={18} />,
-    category: "format",
-    command: (editor) => {
-      editor.chain().focus().toggleHeading({ level: 1 }).run();
-    },
-  },
-  {
-    title: "Overskrift 2",
-    description: "Mellom overskrift",
-    icon: <Heading2 size={18} />,
-    category: "format",
-    command: (editor) => {
-      editor.chain().focus().toggleHeading({ level: 2 }).run();
-    },
-  },
-  {
-    title: "Sitat",
-    description: "Blokksitat",
-    icon: <Quote size={18} />,
-    category: "format",
-    command: (editor) => {
-      editor.chain().focus().toggleBlockquote().run();
-    },
-  },
-  {
-    title: "Kodeblokk",
-    description: "Formattert kode",
-    icon: <Code size={18} />,
-    category: "format",
-    command: (editor) => {
-      editor.chain().focus().toggleCodeBlock().run();
-    },
-  },
-  {
-    title: "Skillelinje",
-    description: "Horisontal linje",
-    icon: <Minus size={18} />,
-    category: "insert",
-    command: (editor) => {
-      editor.chain().focus().setHorizontalRule().run();
-    },
-  },
 ];
 
 interface CommandListProps {
@@ -143,8 +229,20 @@ interface CommandListRef {
   onKeyDown: (props: { event: KeyboardEvent }) => boolean;
 }
 
+const categoryLabels: Record<string, string> = {
+  text: "Tekst",
+  lists: "Lister",
+  media: "Media",
+  layout: "Layout",
+  table: "Tabell",
+  widgets: "Widgets",
+};
+
+const categoryOrder = ["text", "lists", "media", "layout", "table", "widgets"];
+
 const CommandList = forwardRef<CommandListRef, CommandListProps>(({ items, command }, ref) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const selectItem = (index: number) => {
     const item = items[index];
@@ -156,6 +254,13 @@ const CommandList = forwardRef<CommandListRef, CommandListProps>(({ items, comma
   useEffect(() => {
     setSelectedIndex(0);
   }, [items]);
+
+  useEffect(() => {
+    const selectedEl = scrollRef.current?.querySelector(`[data-index="${selectedIndex}"]`);
+    if (selectedEl) {
+      selectedEl.scrollIntoView({ block: "nearest" });
+    }
+  }, [selectedIndex]);
 
   useImperativeHandle(ref, () => ({
     onKeyDown: ({ event }) => {
@@ -175,23 +280,19 @@ const CommandList = forwardRef<CommandListRef, CommandListProps>(({ items, comma
     },
   }));
 
-  const groupedItems = items.reduce((acc, item) => {
-    if (!acc[item.category]) {
-      acc[item.category] = [];
+  const groupedItems: Record<string, SlashCommand[]> = {};
+  items.forEach((item) => {
+    if (!groupedItems[item.category]) {
+      groupedItems[item.category] = [];
     }
-    acc[item.category].push(item);
-    return acc;
-  }, {} as Record<string, SlashCommand[]>);
+    groupedItems[item.category].push(item);
+  });
 
-  const categoryLabels = {
-    widgets: "Widgets",
-    format: "Formatering",
-    insert: "Sett inn",
-  };
+  const sortedCategories = categoryOrder.filter((cat) => groupedItems[cat]);
 
   if (items.length === 0) {
     return (
-      <div className="bg-white border border-stone-200 rounded-lg shadow-lg p-3 min-w-[200px]">
+      <div className="bg-white border border-stone-200 rounded-xl shadow-2xl p-4 min-w-[200px]">
         <p className="text-sm text-stone-400">Ingen kommandoer funnet</p>
       </div>
     );
@@ -201,32 +302,40 @@ const CommandList = forwardRef<CommandListRef, CommandListProps>(({ items, comma
 
   return (
     <div 
-      className="bg-white border border-stone-200 rounded-lg shadow-lg overflow-hidden min-w-[280px] max-h-[400px] overflow-y-auto"
+      ref={scrollRef}
+      className="bg-white border border-stone-200 rounded-xl shadow-2xl overflow-hidden min-w-[300px] max-h-[380px] overflow-y-auto"
       data-testid="slash-command-menu"
     >
-      {Object.entries(groupedItems).map(([category, categoryItems]) => (
+      {sortedCategories.map((category) => (
         <div key={category}>
-          <div className="px-3 py-1.5 text-xs font-semibold text-stone-400 uppercase tracking-wider bg-stone-50">
-            {categoryLabels[category as keyof typeof categoryLabels]}
+          <div className="px-3 py-1.5 text-[10px] font-semibold text-stone-400 uppercase tracking-wider bg-stone-50/80 sticky top-0 backdrop-blur-sm border-b border-stone-100">
+            {categoryLabels[category] || category}
           </div>
-          {categoryItems.map((item) => {
+          {groupedItems[category].map((item) => {
             globalIndex++;
             const currentIndex = globalIndex;
             return (
               <button
                 key={item.title}
+                data-index={currentIndex}
                 onClick={() => selectItem(currentIndex)}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-stone-100 ${
-                  currentIndex === selectedIndex ? "bg-[#D4AF37]/10 text-[#D4AF37]" : ""
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors ${
+                  currentIndex === selectedIndex ? "bg-[#D4AF37]/10" : "hover:bg-stone-50"
                 }`}
                 data-testid={`slash-command-${item.title.toLowerCase().replace(/\s+/g, "-")}`}
               >
-                <span className={`${currentIndex === selectedIndex ? "text-[#D4AF37]" : "text-stone-400"}`}>
+                <span className={`flex items-center justify-center w-8 h-8 rounded-lg ${
+                  currentIndex === selectedIndex 
+                    ? "bg-[#D4AF37]/20 text-[#D4AF37]" 
+                    : "bg-stone-100 text-stone-500"
+                }`}>
                   {item.icon}
                 </span>
-                <div>
-                  <p className="font-medium text-sm">{item.title}</p>
-                  <p className="text-xs text-stone-400">{item.description}</p>
+                <div className="flex-1 min-w-0">
+                  <p className={`font-medium text-sm ${currentIndex === selectedIndex ? "text-[#D4AF37]" : "text-stone-700"}`}>
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-stone-400 truncate">{item.description}</p>
                 </div>
               </button>
             );
@@ -260,9 +369,11 @@ export const SlashCommandExtension = Extension.create({
         editor: this.editor,
         ...this.options.suggestion,
         items: ({ query }: { query: string }) => {
+          const q = query.toLowerCase();
           return slashCommands.filter((item) =>
-            item.title.toLowerCase().includes(query.toLowerCase()) ||
-            item.description.toLowerCase().includes(query.toLowerCase())
+            item.title.toLowerCase().includes(q) ||
+            item.description.toLowerCase().includes(q) ||
+            item.category.toLowerCase().includes(q)
           );
         },
         render: () => {
