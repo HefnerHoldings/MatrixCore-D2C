@@ -207,7 +207,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     }
   }, [title, article, slug]);
 
-  const handleSaveRef = useRef(handleSave);
+  const handleSaveRef = useRef<((newStatus?: string) => Promise<void>) | null>(null);
   useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
 
   useEffect(() => {
@@ -215,11 +215,11 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       if (e.ctrlKey || e.metaKey) {
         if (e.key === "s") {
           e.preventDefault();
-          handleSaveRef.current();
+          handleSaveRef.current?.();
         }
         if (e.key === "Enter") {
           e.preventDefault();
-          handleSaveRef.current("published");
+          handleSaveRef.current?.("published");
         }
         if (e.shiftKey && e.key === "F") {
           e.preventDefault();
