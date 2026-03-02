@@ -2274,12 +2274,22 @@ export const dashboardGoals = pgTable("dashboard_goals", {
   currentValue: real("current_value").default(0),
   period: text("period").notNull().default("monthly"),
   active: boolean("active").default(true),
+  deadline: timestamp("deadline"),
+  description: text("description"),
+  category: text("category").default("custom"),
+  aiSuggested: boolean("ai_suggested").default(false),
+  aiAnalysis: text("ai_analysis"),
+  aiAnalysisDate: timestamp("ai_analysis_date"),
+  milestones: jsonb("milestones").$type<Array<{ value: number; label: string; reached: boolean }>>(),
+  tactics: jsonb("tactics").$type<Array<{ title: string; description: string; status: string; priority: string }>>(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const insertDashboardGoalSchema = createInsertSchema(dashboardGoals).omit({
   id: true,
   currentValue: true,
+  aiAnalysis: true,
+  aiAnalysisDate: true,
   createdAt: true,
 });
 export type InsertDashboardGoal = z.infer<typeof insertDashboardGoalSchema>;
