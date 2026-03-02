@@ -40,6 +40,7 @@ import {
   List,
   BookOpenCheck,
   FileBarChart,
+  Linkedin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -953,25 +954,178 @@ function OutlinePreview({ outline }: { outline: string }) {
 }
 
 function ArticlePreviewModal({ content, onClose }: { content: string; onClose: () => void }) {
-  let parsed;
+  let parsed: any;
   try { parsed = JSON.parse(content); } catch { return null; }
+
+  const wordCount = parsed.content ? parsed.content.replace(/<[^>]+>/g, "").split(/\s+/).length : 0;
+  const readTimeMin = Math.ceil(wordCount / 200);
+  const today = new Date().toLocaleDateString("nb-NO", { year: "numeric", month: "long", day: "numeric" });
+
+  let definitions: { term: string; definition: string }[] = [];
+  if (parsed.definitions) {
+    try { definitions = typeof parsed.definitions === "string" ? JSON.parse(parsed.definitions) : parsed.definitions; } catch {}
+  }
+
+  let faqSchema: { question: string; answer: string }[] = [];
+  if (parsed.faqSchema || parsed.faqItems) {
+    try {
+      const raw = parsed.faqSchema || parsed.faqItems;
+      faqSchema = typeof raw === "string" ? JSON.parse(raw) : raw;
+    } catch {}
+  }
+
+  let citations: { title: string; url: string; publisher: string }[] = [];
+  if (parsed.citations) {
+    try { citations = typeof parsed.citations === "string" ? JSON.parse(parsed.citations) : parsed.citations; } catch {}
+  }
+
+  const processedContent = parsed.content ? parsed.content.replace(/<h([23])([^>]*)>(.*?)<\/h([23])>/gi, (full: string, lvl: string, attrs: string, ct: string, lvl2: string) => {
+    if (attrs.includes('id="')) return full;
+    const text = ct.replace(/<[^>]+>/g, "").trim();
+    const id = text.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").replace(/(^-|-$)/g, "");
+    return `<h${lvl}${attrs} id="${id}">${ct}</h${lvl2}>`;
+  }) : "";
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl max-h-[90vh] p-0 gap-0 overflow-hidden rounded-none">
-        <div className="bg-white border-b border-stone-200 px-8 pt-6 pb-4">
-          <DialogHeader className="p-0">
-            <DialogTitle className="text-2xl font-bold text-stone-900 leading-snug">{parsed.title}</DialogTitle>
+      <DialogContent className="max-w-4xl max-h-[90vh] p-0 gap-0 overflow-hidden rounded-none">
+        <style dangerouslySetInnerHTML={{ __html: `
+          .preview-article-content-styles table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
+          .preview-article-content-styles th { background: #fafaf9; font-weight: 600; color: #1C1C1C; font-family: 'Playfair Display', serif; font-size: 0.875rem; padding: 0.75rem 1rem; text-align: left; border: 1px solid #e7e5e4; }
+          .preview-article-content-styles td { padding: 0.75rem 1rem; font-size: 0.875rem; color: #44403c; border: 1px solid #e7e5e4; }
+          .preview-article-content-styles .column-layout { display: grid; gap: 1.5rem; margin: 2rem 0; }
+          .preview-article-content-styles .column-layout-2 { grid-template-columns: 1fr 1fr; }
+          .preview-article-content-styles .column-layout-3 { grid-template-columns: 1fr 1fr 1fr; }
+          .preview-article-content-styles .embed-wrapper { margin: 1.5rem 0; }
+          .preview-article-content-styles .aspect-video { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; }
+          .preview-article-content-styles .aspect-video iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        `}} />
+        <div className="overflow-y-auto bg-white" style={{ maxHeight: "90vh" }}>
+          <DialogHeader className="sr-only">
+            <DialogTitle>{parsed.title}</DialogTitle>
           </DialogHeader>
-          {parsed.metaDescription && (
-            <p className="text-stone-500 mt-2 text-sm leading-relaxed">{parsed.metaDescription}</p>
+
+          {parsed.featuredImageUrl && (
+            <div className="w-full aspect-[21/9] overflow-hidden bg-stone-100">
+              <img src={parsed.featuredImageUrl} alt={parsed.featuredImageAlt || parsed.title} className="w-full h-full object-cover" />
+            </div>
           )}
-        </div>
-        <div className="overflow-y-auto bg-white px-8 py-6" style={{ maxHeight: "calc(90vh - 140px)" }}>
-          <div
-            className="prose prose-lg prose-stone max-w-none prose-headings:text-stone-900 prose-headings:font-bold prose-p:text-stone-700 prose-p:leading-7 prose-li:text-stone-700"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(parsed.content) }}
-          />
+
+          <div className="max-w-[720px] mx-auto px-8 py-10">
+            {parsed.category && (
+              <span className="inline-block text-[11px] uppercase tracking-[0.2em] text-[#B8965A] font-medium mb-4">
+                {parsed.category}
+              </span>
+            )}
+
+            <h1 className="text-[2rem] md:text-[2.5rem] font-serif text-stone-900 leading-[1.1] mb-6" style={{ fontFamily: "'Playfair Display', serif" }}>
+              {parsed.title}
+            </h1>
+
+            <div className="flex items-center flex-wrap gap-4 text-[13px] text-stone-400 mb-6">
+              <span>{today}</span>
+              <span className="w-1 h-1 rounded-full bg-stone-300" />
+              <span>{readTimeMin} min lesetid</span>
+            </div>
+
+            <div className="flex items-center gap-2 pb-8 border-b border-stone-200">
+              <span className="text-[11px] text-stone-400 uppercase tracking-[0.15em] mr-2">Del</span>
+              <span className="w-8 h-8 flex items-center justify-center text-stone-400"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg></span>
+              <span className="w-8 h-8 flex items-center justify-center text-stone-400"><svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></span>
+              <span className="w-8 h-8 flex items-center justify-center text-stone-400"><Linkedin size={16} /></span>
+            </div>
+
+            {parsed.shortAnswer && (
+              <div className="bg-[#FAF8F5] border-l-2 border-[#B8965A] p-6 mt-8 mb-10">
+                <div className="flex items-start gap-3">
+                  <Lightbulb size={18} className="text-[#B8965A] mt-0.5 shrink-0" />
+                  <div>
+                    <h3 className="text-[11px] font-semibold text-[#B8965A] uppercase tracking-[0.15em] mb-2">Kort svar</h3>
+                    <p className="text-stone-700 leading-relaxed text-[15px]">{parsed.shortAnswer}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {parsed.excerpt && (
+              <p className="text-xl text-stone-600 leading-relaxed mb-10 font-serif italic" style={{ fontFamily: "'Playfair Display', serif" }}>
+                {parsed.excerpt}
+              </p>
+            )}
+
+            <div
+              className="article-body prose prose-stone prose-lg max-w-none
+                prose-headings:font-serif prose-headings:text-stone-900 prose-headings:scroll-mt-24 prose-headings:font-normal
+                prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
+                prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
+                prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
+                prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
+                prose-strong:text-stone-900 prose-strong:font-semibold prose-em:text-stone-600
+                prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
+                prose-li:text-stone-700 prose-li:text-[16.5px]
+                prose-img:w-full
+                prose-hr:border-stone-200
+                prose-ul:list-disc prose-ol:list-decimal
+                preview-article-content-styles"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(processedContent) }}
+            />
+
+            {definitions.length > 0 && (
+              <section className="mt-16 pt-10 border-t border-stone-200">
+                <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3" style={{ fontFamily: "'Playfair Display', serif" }}>
+                  <BookOpen size={20} className="text-[#B8965A]" /> Definisjoner
+                </h2>
+                <div className="space-y-4">
+                  {definitions.map((def: any, i: number) => (
+                    <div key={i} className="border-b border-stone-100 pb-4 last:border-0">
+                      <dt className="font-semibold text-stone-900 mb-1 text-[15px]">{def.term}</dt>
+                      <dd className="text-stone-500 text-sm leading-relaxed">{def.definition}</dd>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {faqSchema.length > 0 && (
+              <section className="mt-16 pt-10 border-t border-stone-200">
+                <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3" style={{ fontFamily: "'Playfair Display', serif" }}>
+                  <MessageSquare size={20} className="text-[#B8965A]" /> Vanlige spørsmål
+                </h2>
+                <div className="space-y-0">
+                  {faqSchema.map((faq: any, i: number) => (
+                    <details key={i} className="group border-b border-stone-100 last:border-0">
+                      <summary className="cursor-pointer py-5 text-stone-900 font-medium text-[15px] flex items-center justify-between hover:text-[#B8965A] transition-colors">
+                        {faq.question}
+                        <ChevronRight size={15} className="text-stone-400 transition-transform group-open:rotate-90 shrink-0 ml-4" />
+                      </summary>
+                      <div className="pb-5 text-stone-600 text-sm leading-relaxed">{faq.answer}</div>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {citations.length > 0 && (
+              <section className="mt-16 pt-10 border-t border-stone-200">
+                <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3" style={{ fontFamily: "'Playfair Display', serif" }}>
+                  <Quote size={20} className="text-[#B8965A]" /> Kilder og referanser
+                </h2>
+                <ol className="space-y-3 list-decimal list-inside">
+                  {citations.map((cite: any, i: number) => (
+                    <li key={i} className="text-stone-500 text-sm leading-relaxed">
+                      <a href={cite.url} target="_blank" rel="noopener noreferrer" className="text-[#B8965A] hover:underline">
+                        {cite.title}
+                      </a>
+                      {cite.publisher && (
+                        <span className="text-stone-400"> — {cite.publisher}</span>
+                      )}
+                      <ExternalLink size={11} className="inline ml-1 text-stone-400" />
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -272,3 +272,31 @@
 [data-radix-portal] label {
   color: #44403c;
 }
+
+@media print {
+  body { background: white !important; color: #1c1c1c !important; }
+  nav, aside, [data-testid="admin-sidebar"], .print\\:hidden { display: none !important; }
+  [data-testid="panel-fraud-tab"] { margin: 0; padding: 0; }
+  [data-testid="panel-fraud-tab"]::before {
+    content: "Svindelrapport — Royal Tan";
+    display: block;
+    font-family: 'Playfair Display', serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #1c1c1c;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #D4AF37;
+  }
+  [data-testid="panel-fraud-tab"]::after {
+    content: "Generert: " attr(data-print-date);
+    display: block;
+    font-size: 0.75rem;
+    color: #78716c;
+    margin-top: 2rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid #e7e5e4;
+  }
+  table { page-break-inside: avoid; }
+  .border { border-color: #d6d3d1 !important; }
+}

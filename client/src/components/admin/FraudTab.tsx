@@ -22,6 +22,11 @@ import {
   User,
   MapPin,
   Globe,
+  ExternalLink,
+  Printer,
+  Brain,
+  History,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -64,11 +69,39 @@ interface FraudProfile {
   expiresAt: string | null;
 }
 
+interface FraudAssessment {
+  riskLevel: string;
+  summary: string;
+  concerns: string[];
+  recommendation: string;
+  reasoning: string;
+}
+
 const severityConfig: Record<string, { label: string; color: string; bg: string }> = {
   low: { label: "Lav", color: "text-green-700", bg: "bg-green-50" },
   medium: { label: "Medium", color: "text-amber-700", bg: "bg-amber-50" },
   high: { label: "Høy", color: "text-orange-700", bg: "bg-orange-50" },
   critical: { label: "Kritisk", color: "text-red-700", bg: "bg-red-50" },
+};
+
+const _rlLow = { label: "Lav risiko", color: "text-green-700", bg: "bg-green-50", border: "border-green-200" };
+const _rlMed = { label: "Medium risiko", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" };
+const _rlHigh = { label: "Høy risiko", color: "text-orange-700", bg: "bg-orange-50", border: "border-orange-200" };
+const _rlCrit = { label: "Kritisk risiko", color: "text-red-700", bg: "bg-red-50", border: "border-red-200" };
+const riskLevelConfig: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  lav: _rlLow, low: _rlLow,
+  medium: _rlMed,
+  "høy": _rlHigh, high: _rlHigh,
+  kritisk: _rlCrit, critical: _rlCrit,
+};
+
+const _rcApprove = { label: "Anbefaler: Godkjenn", color: "text-green-700", bg: "bg-green-50" };
+const _rcReject = { label: "Anbefaler: Avvis", color: "text-red-700", bg: "bg-red-50" };
+const _rcReview = { label: "Anbefaler: Undersøk nærmere", color: "text-amber-700", bg: "bg-amber-50" };
+const recConfig: Record<string, { label: string; color: string; bg: string }> = {
+  godkjenn: _rcApprove, approve: _rcApprove,
+  avvis: _rcReject, reject: _rcReject,
+  "undersøk nærmere": _rcReview, review: _rcReview,
 };
 
 const statusFlow = [
@@ -125,13 +158,45 @@ function formatDate(dateStr: string) {
   });
 }
 
-export function FraudTab() {
+function formatShortDate(dateStr: string) {
+  return new Date(dateStr).toLocaleDateString("nb-NO", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+  });
+}
+
+function getStatusLabel(status: string | null) {
+  const map: Record<string, { label: string; color: string; bg: string }> = {
+    completed: { label: "Fullført", color: "text-green-700", bg: "bg-green-50" },
+    woo_created: { label: "WooCommerce", color: "text-blue-700", bg: "bg-blue-50" },
+    fraud_held: { label: "Holdt", color: "text-red-700", bg: "bg-red-50" },
+    cancelled: { label: "Avvist", color: "text-red-700", bg: "bg-red-50" },
+    pending: { label: "Venter", color: "text-amber-700", bg: "bg-amber-50" },
+    processing: { label: "Behandles", color: "text-blue-700", bg: "bg-blue-50" },
+  };
+  return map[status || "pending"] || { label: status || "Ukjent", color: "text-stone-600", bg: "bg-stone-50" };
+}
+
+function DiffCell({ value, allValues, type = "text" }: { value: string | null; allValues: (string | null)[]; type?: "text" | "ip" }) {
+  const v = value || "—";
+  const uniqueValues = new Set(allValues.filter(Boolean));
+  if (uniqueValues.size <= 1) return <span className="text-stone-700">{v}</span>;
+  const color = type === "ip" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-red-50 text-red-800 border-red-200";
+  return <span className={`px-1.5 py-0.5 border text-xs font-medium ${color}`}>{v}</span>;
+}
+
+interface FraudTabProps {
+  onNavigate?: (tab: string) => void;
+}
+
+export function FraudTab({ onNavigate }: FraudTabProps) {
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const [highRiskPage, setHighRiskPage] = useState(1);
   const [profilesPage, setProfilesPage] = useState(1);
   const [filterView, setFilterView] = useState<"all" | "pending" | "reviewed">("all");
+  const [orderAssessments, setOrderAssessments] = useState<Record<string, FraudAssessment>>({});
+  const [assessmentLoading, setAssessmentLoading] = useState<Record<string, boolean>>({});
   const PAGE_SIZE = 20;
 
   const aiMutation = useMutation({
@@ -148,6 +213,13 @@ export function FraudTab() {
   const { data: fraudProfiles = [] } = useQuery<FraudProfile[]>({
     queryKey: ["admin-fraud-profiles"],
     queryFn: () => apiRequest<FraudProfile[]>("/api/admin/fraud/profiles?isActive=true&limit=100"),
+  });
+
+  const expandedPhone = expandedOrder ? highRiskOrders.find(o => o.id === expandedOrder)?.phone : null;
+  const { data: customerOrders = [], isLoading: isLoadingHistory } = useQuery<HighRiskOrder[]>({
+    queryKey: ["admin-orders-by-phone", expandedPhone],
+    queryFn: () => apiRequest<HighRiskOrder[]>(`/api/admin/orders/by-phone/${encodeURIComponent(expandedPhone!)}`),
+    enabled: !!expandedPhone,
   });
 
   const reviewMutation = useMutation({
@@ -167,6 +239,21 @@ export function FraudTab() {
     },
   });
 
+  const requestAiAssessment = async (order: HighRiskOrder) => {
+    setAssessmentLoading(prev => ({ ...prev, [order.id]: true }));
+    try {
+      const result = await apiRequest<FraudAssessment>("/api/admin/ai/fraud-assessment", {
+        method: "POST",
+        body: JSON.stringify({ order, customerOrders }),
+      });
+      setOrderAssessments(prev => ({ ...prev, [order.id]: result }));
+    } catch (err) {
+      console.error("AI assessment error:", err);
+    } finally {
+      setAssessmentLoading(prev => ({ ...prev, [order.id]: false }));
+    }
+  };
+
   if (error) {
     return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
   }
@@ -185,7 +272,7 @@ export function FraudTab() {
     ? Math.round(highRiskOrders.reduce((s, o) => s + o.fraudScore, 0) / highRiskOrders.length) : 0;
 
   return (
-    <div data-testid="panel-fraud-tab">
+    <div data-testid="panel-fraud-tab" data-print-date={new Date().toLocaleString('nb-NO')}>
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Svindelovervåking & Godkjenningskø</h2>
@@ -217,25 +304,25 @@ export function FraudTab() {
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text="Ordrer med svindelscore 31 eller høyere. Disse holdes automatisk for manuell gjennomgang." size={10} />
+            <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text="Ordrer med svindelscore 31 eller høyere." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{criticalOrders.length}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <Activity size={10} /> Gj.snitt score <InfoTooltip text="Gjennomsnittlig svindelscore for alle høyrisiko-ordrer. Lavere er bedre." size={10} />
+            <Activity size={10} /> Gj.snitt score <InfoTooltip text="Gjennomsnittlig svindelscore for alle høyrisiko-ordrer." size={10} />
           </div>
           <p className={`text-xl font-bold mt-0.5 ${getFraudScoreColor(avgScore).text}`}>{avgScore}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
-            <ShieldAlert size={10} /> Aktive profiler <InfoTooltip text="Antall aktive svindelprofiler som blokkerer fremtidige ordrer fra kjente svindlere." size={10} />
+            <ShieldAlert size={10} /> Aktive profiler <InfoTooltip text="Antall aktive svindelprofiler som blokkerer fremtidige ordrer." size={10} />
           </div>
           <p className="text-xl font-bold text-stone-900 mt-0.5">{activeProfiles}</p>
         </div>
       </div>
 
-      <div className="border border-stone-200 bg-stone-50 p-3 mb-6">
+      <div className="border border-stone-200 bg-stone-50 p-3 mb-6 print:hidden">
         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Godkjenningsflyt</p>
         <div className="flex items-center gap-0">
           {statusFlow.map((step, i) => (
@@ -254,7 +341,7 @@ export function FraudTab() {
       </div>
 
       {aiAnalysis && (
-        <div className="border border-amber-200 bg-amber-50/50 mb-6" data-testid="panel-ai-fraud-insights">
+        <div className="border border-amber-200 bg-amber-50/50 mb-6 print:hidden" data-testid="panel-ai-fraud-insights">
           <div className="flex items-center justify-between px-5 py-3 border-b border-amber-200">
             <div className="flex items-center gap-2">
               <Sparkles size={15} className="text-amber-600" />
@@ -276,7 +363,7 @@ export function FraudTab() {
             <AlertTriangle size={15} className="text-red-500" />
             Høyrisiko-ordrer ({filteredOrders.length})
           </h3>
-          <div className="flex border border-stone-200 divide-x divide-stone-200">
+          <div className="flex border border-stone-200 divide-x divide-stone-200 print:hidden">
             {([
               { key: "all" as const, label: "Alle" },
               { key: "pending" as const, label: `Venter (${heldOrders.length})` },
@@ -299,6 +386,8 @@ export function FraudTab() {
             const scoreColors = getFraudScoreColor(order.fraudScore);
             const flags = parseFraudFlags(order.fraudFlags);
             const isExpanded = expandedOrder === order.id;
+            const assessment = orderAssessments[order.id];
+            const isAssessing = assessmentLoading[order.id];
 
             return (
               <div key={order.id} className={`transition-colors ${isExpanded ? "bg-stone-50" : ""}`} data-testid={`row-high-risk-${order.id}`}>
@@ -359,7 +448,7 @@ export function FraudTab() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0 print:hidden">
                     {!order.fraudReviewed && (
                       <>
                         <Button
@@ -392,7 +481,44 @@ export function FraudTab() {
                 </div>
 
                 {isExpanded && (
-                  <div className="px-5 pb-4 pl-9 border-t border-stone-100">
+                  <div className="px-5 pb-4 pl-9 border-t border-stone-100" data-testid={`detail-fraud-${order.id}`}>
+                    <div className="flex items-center justify-between py-3">
+                      <div className="flex items-center gap-3">
+                        {onNavigate && (
+                          <>
+                            <button
+                              onClick={() => onNavigate("customers")}
+                              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                              data-testid={`link-customer-${order.id}`}
+                            >
+                              <User size={11} /> Vis kundedetaljer
+                            </button>
+                            <button
+                              onClick={() => onNavigate("orders")}
+                              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                              data-testid={`link-orders-${order.id}`}
+                            >
+                              <ShoppingCart size={11} /> Vis alle ordrer
+                            </button>
+                            <button
+                              onClick={() => onNavigate("visitors")}
+                              className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                              data-testid={`link-visitors-${order.id}`}
+                            >
+                              <Globe size={11} /> Vis besøkerprofil
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => window.print()}
+                        className="text-xs text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors print:hidden"
+                        data-testid={`button-print-${order.id}`}
+                      >
+                        <Printer size={11} /> Skriv ut rapport
+                      </button>
+                    </div>
+
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3">
                       <div>
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kontaktinfo</p>
@@ -426,6 +552,90 @@ export function FraudTab() {
                       </div>
                     </div>
 
+                    {customerOrders.length > 1 && (
+                      <div className="py-3 border-t border-stone-100">
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                            <History size={11} /> Kundehistorikk — {customerOrders.length} ordrer fra {order.phone}
+                          </p>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs" data-testid={`table-customer-history-${order.id}`}>
+                            <thead>
+                              <tr className="border-b border-stone-200 bg-stone-50">
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Dato</th>
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Navn</th>
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Adresse</th>
+                                <th className="text-left py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">IP</th>
+                                <th className="text-center py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Score</th>
+                                <th className="text-center py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Status</th>
+                                <th className="text-right py-2 px-2 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Verdi</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100">
+                              {customerOrders.map((co: any) => {
+                                const allNames = customerOrders.map((o: any) => `${o.firstName} ${o.lastName}`);
+                                const allAddrs = customerOrders.map((o: any) => `${o.address || ""} ${o.zipCode || ""} ${o.city || ""}`);
+                                const allIps = customerOrders.map((o: any) => o.ipAddress);
+                                const coScore = getFraudScoreColor(co.fraudScore || 0);
+                                const coStatus = getStatusLabel(co.status);
+                                const isCurrent = co.id === order.id;
+                                return (
+                                  <tr key={co.id} className={isCurrent ? "bg-amber-50/50" : "hover:bg-stone-50"} data-testid={`row-history-${co.id}`}>
+                                    <td className="py-2 px-2 text-stone-600">{formatShortDate(co.createdAt)}</td>
+                                    <td className="py-2 px-2">
+                                      <DiffCell value={`${co.firstName} ${co.lastName}`} allValues={allNames} />
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <DiffCell value={`${co.address || "—"}, ${co.zipCode || ""} ${co.city || ""}`} allValues={allAddrs} />
+                                    </td>
+                                    <td className="py-2 px-2">
+                                      <DiffCell value={co.ipAddress} allValues={allIps} type="ip" />
+                                    </td>
+                                    <td className="py-2 px-2 text-center">
+                                      <span className={`font-bold tabular-nums ${coScore.text}`}>{co.fraudScore || 0}</span>
+                                    </td>
+                                    <td className="py-2 px-2 text-center">
+                                      <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${coStatus.bg} ${coStatus.color}`}>{coStatus.label}</span>
+                                    </td>
+                                    <td className="py-2 px-2 text-right font-medium text-stone-800">{co.orderValue ? formatCurrency(co.orderValue) : "—"}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        {(() => {
+                          const allNames = customerOrders.map((o: any) => `${o.firstName} ${o.lastName}`);
+                          const allAddrs = customerOrders.map((o: any) => `${o.address || ""} ${o.zipCode || ""} ${o.city || ""}`);
+                          const allIps = customerOrders.map((o: any) => o.ipAddress).filter(Boolean);
+                          const nameMismatch = new Set(allNames).size > 1;
+                          const addrMismatch = new Set(allAddrs).size > 1;
+                          const ipMismatch = new Set(allIps).size > 1;
+                          if (!nameMismatch && !addrMismatch && !ipMismatch) return null;
+                          return (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {nameMismatch && (
+                                <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
+                                  <AlertTriangle size={10} /> Ulike navn brukt
+                                </span>
+                              )}
+                              {addrMismatch && (
+                                <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
+                                  <MapPin size={10} /> Ulike adresser
+                                </span>
+                              )}
+                              {ipMismatch && (
+                                <span className="text-[10px] font-semibold px-2 py-1 bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+                                  <Globe size={10} /> Ulike IP-adresser
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+
                     {flags.length > 0 && (
                       <div className="py-3 border-t border-stone-100">
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
@@ -449,6 +659,62 @@ export function FraudTab() {
                     )}
 
                     <div className="py-3 border-t border-stone-100">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                          <Brain size={11} /> AI Risikovurdering
+                        </p>
+                        {!assessment && (
+                          <Button
+                            size="sm" variant="outline"
+                            className="rounded-none h-7 text-xs px-3 border-stone-200 print:hidden"
+                            onClick={() => requestAiAssessment(order)}
+                            disabled={isAssessing || isLoadingHistory}
+                            data-testid={`button-ai-assess-${order.id}`}
+                          >
+                            <Sparkles size={11} className="mr-1" />
+                            {isAssessing ? "Analyserer..." : isLoadingHistory ? "Laster historikk..." : "Hent AI-vurdering"}
+                          </Button>
+                        )}
+                      </div>
+                      {assessment ? (
+                        <div className={`border p-4 ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).border} ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).bg}`} data-testid={`panel-ai-assessment-${order.id}`}>
+                          <div className="flex items-center justify-between mb-3">
+                            <span className={`text-sm font-bold ${(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).color}`}>
+                              {(riskLevelConfig[assessment.riskLevel] || riskLevelConfig.medium).label}
+                            </span>
+                            <span className={`text-xs font-semibold px-2 py-0.5 ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).bg} ${(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).color}`}>
+                              {(recConfig[assessment.recommendation] || recConfig["undersøk nærmere"]).label}
+                            </span>
+                          </div>
+                          <p className="text-sm text-stone-700 mb-3">{assessment.summary}</p>
+                          {assessment.concerns.length > 0 && (
+                            <div className="mb-3">
+                              <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1">Bekymringer</p>
+                              <ul className="space-y-1">
+                                {assessment.concerns.map((c, i) => (
+                                  <li key={i} className="text-xs text-stone-600 flex items-start gap-1.5">
+                                    <AlertTriangle size={10} className="text-amber-500 mt-0.5 shrink-0" /> {c}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          <div className="pt-2 border-t border-stone-200/50">
+                            <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1">Begrunnelse</p>
+                            <p className="text-xs text-stone-600 leading-relaxed">{assessment.reasoning}</p>
+                          </div>
+                        </div>
+                      ) : !isAssessing ? (
+                        <p className="text-xs text-stone-400 italic">Klikk «Hent AI-vurdering» for en detaljert analyse av denne ordren</p>
+                      ) : (
+                        <div className="flex items-center gap-2 py-4">
+                          <div className="w-4 h-4 border-2 border-stone-300 border-t-stone-600 rounded-full animate-spin" />
+                          <span className="text-xs text-stone-500">Analyserer ordren med AI...</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="py-3 border-t border-stone-100 print:hidden">
                       <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Hva skjer ved godkjenning/avvisning</p>
                       <div className="grid grid-cols-2 gap-4">
                         <div className="border border-green-200 bg-green-50/50 p-3">
@@ -481,7 +747,7 @@ export function FraudTab() {
             </div>
           )}
         </div>
-        <div className="border-t border-stone-200 px-5 py-2">
+        <div className="border-t border-stone-200 px-5 py-2 print:hidden">
           <PaginationControls currentPage={highRiskPage} totalItems={filteredOrders.length} pageSize={PAGE_SIZE} onPageChange={setHighRiskPage} />
         </div>
       </div>
@@ -523,7 +789,7 @@ export function FraudTab() {
                       {profile.isActive && (
                         <Button
                           size="sm" variant="outline"
-                          className="text-stone-600 h-7 px-2 rounded-none border-stone-200 text-xs"
+                          className="text-stone-600 h-7 px-2 rounded-none border-stone-200 text-xs print:hidden"
                           onClick={() => deactivateMutation.mutate(profile.id)}
                           disabled={deactivateMutation.isPending}
                           data-testid={`deactivate-profile-${profile.id}`}
@@ -543,7 +809,7 @@ export function FraudTab() {
             </tbody>
           </table>
         </div>
-        <div className="border-t border-stone-200 px-5 py-2">
+        <div className="border-t border-stone-200 px-5 py-2 print:hidden">
           <PaginationControls currentPage={profilesPage} totalItems={fraudProfiles.length} pageSize={PAGE_SIZE} onPageChange={setProfilesPage} />
         </div>
       </div>

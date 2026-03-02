@@ -442,6 +442,94 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
     }
   });
 
+  app.get("/api/admin/orders/by-phone/:phone", requireAdmin, async (req, res) => {
+    try {
+      const phone = decodeURIComponent(req.params.phone);
+      const phoneOrders = await db.select()
+        .from(orders)
+        .where(eq(orders.phone, phone))
+        .orderBy(desc(orders.createdAt));
+      res.json(phoneOrders);
+    } catch (error) {
+      console.error("Get orders by phone error:", error);
+      res.status(500).json({ error: "Kunne ikke hente ordrer for telefonnummer" });
+    }
+  });
+
+  app.post("/api/admin/ai/fraud-assessment", requireAdmin, async (req, res) => {
+    try {
+      const { order, customerOrders } = req.body;
+      if (!order) return res.status(400).json({ error: "Ordredata påkrevd" });
+
+      const orderHistory = (customerOrders || []).map((o: any) => ({
+        date: o.createdAt,
+        name: `${o.firstName} ${o.lastName}`,
+        address: `${o.address || ""}, ${o.zipCode || ""} ${o.city || ""}`.trim(),
+        ip: o.ipAddress || "ukjent",
+        score: o.fraudScore || 0,
+        status: o.status || "ukjent",
+        value: o.orderValue || 0,
+        flags: o.fraudFlags || "ingen",
+      }));
+
+      const nameMismatch = new Set(orderHistory.map((o: any) => o.name)).size > 1;
+      const addrMismatch = new Set(orderHistory.map((o: any) => o.address)).size > 1;
+      const ipMismatch = new Set(orderHistory.map((o: any) => o.ip)).size > 1;
+
+      const anthropic = new Anthropic();
+      const message = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 1000,
+        messages: [{
+          role: "user",
+          content: `Du er en svindelanalytiker for Royal Tan (norsk betakaroten-kosttilskudd, faktura-betaling, 228 kr/mnd).
+
+Analyser denne spesifikke ordren og kundens historikk. Svar ALLTID med dette JSON-formatet (ingen annen tekst):
+{
+  "riskLevel": "lav" | "medium" | "høy" | "kritisk",
+  "summary": "1-2 setninger oppsummering",
+  "concerns": ["bekymring 1", "bekymring 2"],
+  "recommendation": "godkjenn" | "avvis" | "undersøk nærmere",
+  "reasoning": "Detaljert begrunnelse for anbefalingen (2-4 setninger)"
+}
+
+ORDRE UNDER VURDERING:
+- Navn: ${order.firstName} ${order.lastName}
+- Telefon: ${order.phone}
+- E-post: ${order.email || "ingen"}
+- Adresse: ${order.address || "ingen"}, ${order.zipCode || ""} ${order.city || ""}
+- IP: ${order.ipAddress || "ukjent"}
+- Svindelscore: ${order.fraudScore}
+- Svindelflagg: ${order.fraudFlags || "ingen"}
+- Status: ${order.status}
+- Opprettet: ${order.createdAt}
+
+KUNDEHISTORIKK (${orderHistory.length} ordrer totalt):
+${JSON.stringify(orderHistory, null, 2)}
+
+AVVIK OPPDAGET:
+- Ulike navn brukt: ${nameMismatch ? "JA" : "NEI"}
+- Ulike adresser: ${addrMismatch ? "JA" : "NEI"}  
+- Ulike IP-adresser: ${ipMismatch ? "JA" : "NEI"}
+
+Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentatte avvisninger.`
+        }]
+      });
+
+      const text = message.content[0].type === 'text' ? message.content[0].text : '{}';
+      try {
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        const assessment = jsonMatch ? JSON.parse(jsonMatch[0]) : { riskLevel: "medium", summary: text, concerns: [], recommendation: "undersøk nærmere", reasoning: text };
+        res.json(assessment);
+      } catch {
+        res.json({ riskLevel: "medium", summary: text, concerns: [], recommendation: "undersøk nærmere", reasoning: text });
+      }
+    } catch (error) {
+      console.error("AI fraud assessment error:", error);
+      res.status(500).json({ error: "Kunne ikke generere svindelvurdering" });
+    }
+  });
+
   const sha256Hash = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
 
   app.get("/api/admin/segments", requireAdmin, async (_req, res) => {

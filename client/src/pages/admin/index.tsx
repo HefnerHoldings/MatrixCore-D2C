@@ -660,7 +660,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "orders" && <EnhancedOrdersTab />}
           {activeTab === "ab-testing" && <ABTestingTab />}
           {activeTab === "customers" && <CustomersTab />}
-          {activeTab === "fraud" && <FraudTab />}
+          {activeTab === "fraud" && <FraudTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />}
           {activeTab === "woocommerce" && <WooCommerceTab />}
           {activeTab === "tracking" && <TrackingTab />}
           {activeTab === "visitors" && <VisitorsTab />}

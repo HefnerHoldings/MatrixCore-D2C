@@ -81,7 +81,7 @@ const fieldOptions = [
   { value: "utm_medium", label: "UTM-medium" },
   { value: "utm_campaign", label: "UTM-kampanje" },
   { value: "subscription_type", label: "Abonnementstype" },
-  { value: "order_value", label: "Ordreverdi (øre)" },
+  { value: "order_value", label: "Ordreverdi (kr)" },
   { value: "created_at", label: "Bestillingsdato" },
   { value: "fraud_score", label: "Svindelscore" },
   { value: "status", label: "Ordrestatus" },
