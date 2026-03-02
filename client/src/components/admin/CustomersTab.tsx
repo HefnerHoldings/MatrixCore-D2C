@@ -116,7 +116,7 @@ const rfmSegments: { value: string; label: string; color: string; bg: string; de
 function getRfmBadge(segment: string | null) {
   const s = rfmSegments.find((r) => r.value === segment);
   if (!s) return <span className="text-xs text-stone-500">—</span>;
-  return <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${s.bg} ${s.color}`}>{s.label}</span>;
+  return <span className={`px-2 py-0.5 text-xs font-medium ${s.bg} ${s.color}`}>{s.label}</span>;
 }
 
 function getFraudColor(score: number) {
@@ -165,11 +165,11 @@ function CustomerDetailDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl p-0 border-0 shadow-2xl" data-testid="dialog-customer-detail">
-        <div className="bg-white border-l-4 border-l-[#D4AF37] px-6 pt-6 pb-5 rounded-t-2xl">
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto rounded-none p-0 border border-stone-200" data-testid="dialog-customer-detail">
+        <div className="bg-white border-l-4 border-l-[#D4AF37] px-6 pt-6 pb-5">
           <DialogHeader className="p-0">
             <DialogTitle className="text-xl font-bold text-stone-900 flex items-center gap-3" data-testid="text-customer-dialog-title">
-              <div className="w-10 h-10 rounded-full bg-stone-100 flex items-center justify-center">
+              <div className="w-10 h-10 bg-stone-100 flex items-center justify-center">
                 <Users size={18} className="text-stone-600" />
               </div>
               <div>
@@ -196,39 +196,39 @@ function CustomerDetailDialog({
           </div>
         ) : (
           <div className="p-6 space-y-6 bg-stone-50/50">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-blue-50 rounded-xl p-4 shadow-sm">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
+              <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
-                  <ShoppingCart size={12} className="text-blue-500" />
-                  <p className="text-[10px] font-semibold text-blue-600 uppercase tracking-wider">Ordrer</p>
+                  <ShoppingCart size={12} className="text-stone-400" />
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{customer.totalOrders}</p>
               </div>
-              <div className="bg-emerald-50 rounded-xl p-4 shadow-sm">
+              <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
-                  <TrendingUp size={12} className="text-emerald-500" />
-                  <p className="text-[10px] font-semibold text-emerald-600 uppercase tracking-wider">Omsetning</p>
+                  <TrendingUp size={12} className="text-stone-400" />
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Omsetning</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{formatRevenue(customer.totalRevenue)}</p>
               </div>
-              <div className="bg-amber-50 rounded-xl p-4 shadow-sm">
+              <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
-                  <Crown size={12} className="text-amber-500" />
-                  <p className="text-[10px] font-semibold text-amber-600 uppercase tracking-wider">CLV</p>
+                  <Crown size={12} className="text-[#D4AF37]" />
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">CLV</p>
                 </div>
                 <p className="text-2xl font-bold text-stone-900">{formatRevenue(customer.clv)}</p>
               </div>
-              <div className={`rounded-xl p-4 shadow-sm ${customer.fraudScore > 60 ? "bg-red-50" : customer.fraudScore >= 30 ? "bg-amber-50" : "bg-green-50"}`}>
+              <div className="bg-white p-4">
                 <div className="flex items-center gap-1.5 mb-1">
                   <Shield size={12} className={getFraudColor(customer.fraudScore)} />
-                  <p className={`text-[10px] font-semibold uppercase tracking-wider ${customer.fraudScore > 60 ? "text-red-600" : customer.fraudScore >= 30 ? "text-amber-600" : "text-green-600"}`}>Svindelscore</p>
+                  <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelscore</p>
                 </div>
                 <p className={`text-2xl font-bold ${getFraudColor(customer.fraudScore)}`}>{customer.fraudScore}</p>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+              <div className="bg-white border border-stone-200 p-5">
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">Kundeinformasjon</p>
                 <div className="space-y-2.5 text-sm">
                   <div className="flex justify-between"><span className="text-stone-500">Første ordre:</span><span className="text-stone-800 font-medium">{formatDate(customer.firstOrderAt)}</span></div>
@@ -238,9 +238,9 @@ function CustomerDetailDialog({
                   <div className="flex justify-between items-center">
                     <span className="text-stone-500">Status:</span>
                     {customer.isBlocked ? (
-                      <span className="text-xs px-2.5 py-1 bg-red-100 text-red-700 font-medium rounded-full">Blokkert</span>
+                      <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 font-medium">Blokkert</span>
                     ) : (
-                      <span className="text-xs px-2.5 py-1 bg-green-100 text-green-700 font-medium rounded-full">Aktiv</span>
+                      <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 font-medium">Aktiv</span>
                     )}
                   </div>
                   <div className="pt-2">
@@ -249,7 +249,7 @@ function CustomerDetailDialog({
                       variant={customer.isBlocked ? "default" : "destructive"}
                       onClick={() => blockMutation.mutate(!customer.isBlocked)}
                       disabled={blockMutation.isPending}
-                      className="rounded-lg text-xs h-8"
+                      className="rounded-none text-xs h-8"
                       data-testid="toggle-block-customer"
                     >
                       {customer.isBlocked ? <><Shield size={13} className="mr-1" /> Fjern blokkering</> : <><ShieldOff size={13} className="mr-1" /> Blokker kunde</>}
@@ -258,7 +258,7 @@ function CustomerDetailDialog({
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+              <div className="bg-white border border-stone-200 p-5">
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">UTM-attribusjon</p>
                 <div className="space-y-1.5 text-sm" data-testid="panel-utm-attribution">
                   <p className="text-[10px] font-semibold text-stone-500 uppercase mb-1">Første besøk</p>
@@ -280,9 +280,9 @@ function CustomerDetailDialog({
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><MapPin size={12} className="text-stone-500" /> Adresser ({data.addresses.length})</p>
                 <div className="space-y-2">
                   {data.addresses.map((addr) => (
-                    <div key={addr.id} className="flex items-center justify-between px-4 py-3 text-sm bg-white rounded-lg border border-stone-200 shadow-sm hover:shadow-md hover:border-stone-300 transition-all">
+                    <div key={addr.id} className="flex items-center justify-between px-4 py-3 text-sm bg-white border border-stone-200 hover:bg-stone-50 transition-colors">
                       <span className="text-stone-700">{addr.address}, {addr.zipCode} {addr.city}</span>
-                      <span className="text-xs text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full">Brukt {addr.timesUsed}x</span>
+                      <span className="text-xs text-stone-500 bg-stone-100 px-2 py-0.5">Brukt {addr.timesUsed}x</span>
                     </div>
                   ))}
                 </div>
@@ -292,7 +292,7 @@ function CustomerDetailDialog({
             {data?.orders && data.orders.length > 0 && (
               <div>
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-2 flex items-center gap-1.5"><ShoppingCart size={12} className="text-stone-500" /> Ordrehistorikk ({data.orders.length})</p>
-                <div className="bg-white rounded-xl border border-stone-200 overflow-hidden shadow-sm">
+                <div className="bg-white border border-stone-200 overflow-hidden">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-stone-200 bg-stone-50">
@@ -308,7 +308,7 @@ function CustomerDetailDialog({
                           <td className="py-2.5 px-4 text-stone-800 font-medium">#{order.wooOrderId || order.id.slice(0, 8)}</td>
                           <td className="py-2.5 px-4 text-right text-stone-600">{order.orderValue ? formatRevenue(order.orderValue) : "—"}</td>
                           <td className="py-2.5 px-4 text-center">
-                            <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${
+                            <span className={`px-2 py-0.5 text-xs font-medium ${
                               order.status === "completed" ? "bg-green-100 text-green-700" :
                               order.status === "failed" || order.status === "cancelled" ? "bg-red-100 text-red-700" :
                               "bg-yellow-100 text-yellow-700"
