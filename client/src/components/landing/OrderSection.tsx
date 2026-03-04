@@ -11,6 +11,7 @@ import { useConversionTracking, useFunnelTracking } from "@/hooks/useAnalytics";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { convertABTest } from "@/hooks/useABTest";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
+import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
@@ -135,6 +136,7 @@ export function OrderSection() {
     trackFunnel("form_phone_entered", "/bestill");
     trackFunnel("form_details_shown", "/bestill");
     
+    trackGoogleAdsBeginCheckout(228);
     fbTrackInitiateCheckout(228, {
       phone: phoneNumber,
       firstName: formData.firstName || undefined,
@@ -208,6 +210,10 @@ export function OrderSection() {
             email: formData.email,
             city: formData.city,
             zipCode: formData.zipCode,
+          });
+          trackGoogleAdsConversion({
+            orderId: data.orderId?.toString() || '',
+            value: 228,
           });
         }
 
