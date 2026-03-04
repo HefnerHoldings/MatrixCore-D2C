@@ -829,6 +829,63 @@ export function registerMarketingRoutes(app: Express) {
     }
   });
 
+  app.get("/api/marketing/conversion-stats", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const now = new Date();
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+      const allConversions = await db.select({
+        status: sql<string>`status`,
+        count: sql<number>`count(*)::int`,
+        period: sql<string>`CASE WHEN created_at >= ${sevenDaysAgo} THEN '7d' ELSE '30d' END`,
+      }).from(sql`pending_conversions`)
+        .where(gte(sql`created_at`, thirtyDaysAgo))
+        .groupBy(sql`status`, sql`CASE WHEN created_at >= ${sevenDaysAgo} THEN '7d' ELSE '30d' END`);
+
+      const stats = {
+        last7d: { fired: 0, pending: 0, fraudBlocked: 0, cancelled: 0 },
+        last30d: { fired: 0, pending: 0, fraudBlocked: 0, cancelled: 0 },
+      };
+
+      for (const row of allConversions) {
+        const key = row.status === 'fired' ? 'fired'
+          : row.status === 'pending' ? 'pending'
+          : row.status === 'fraud_blocked' ? 'fraudBlocked'
+          : row.status === 'cancelled' ? 'cancelled'
+          : null;
+        if (!key) continue;
+
+        stats.last30d[key] += row.count;
+        if (row.period === '7d') {
+          stats.last7d[key] += row.count;
+        }
+      }
+
+      const total7d = stats.last7d.fired + stats.last7d.fraudBlocked;
+      const total30d = stats.last30d.fired + stats.last30d.fraudBlocked;
+      const qualityScore7d = total7d > 0 ? Math.round((stats.last7d.fired / total7d) * 100) : 100;
+      const qualityScore30d = total30d > 0 ? Math.round((stats.last30d.fired / total30d) * 100) : 100;
+
+      const hasGoogleAds = !!(process.env.GOOGLE_ADS_CUSTOMER_ID && process.env.GOOGLE_ADS_DEVELOPER_TOKEN);
+      const hasConversionLabel = !!process.env.GOOGLE_ADS_CONVERSION_LABEL;
+
+      res.json({
+        stats,
+        qualityScore: { last7d: qualityScore7d, last30d: qualityScore30d },
+        config: {
+          googleAdsConnected: hasGoogleAds,
+          googleTagId: 'G-D0N8CSE2CC',
+          googleAdsId: process.env.GOOGLE_ADS_CUSTOMER_ID ? `AW-${process.env.GOOGLE_ADS_CUSTOMER_ID.replace(/-/g, '')}` : '',
+          conversionLabel: hasConversionLabel ? '(konfigurert)' : '(ikke satt)',
+          enhancedConversions: true,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.get("/api/marketing/optimization-reports", requireAdmin, async (_req: Request, res: Response) => {
     try {
       const reports = await db.select().from(adOptimizationReports)

@@ -93,6 +93,155 @@ interface OptimizationReport {
   actionItems: string[];
 }
 
+interface ConversionStats {
+  stats: {
+    last7d: { fired: number; pending: number; fraudBlocked: number; cancelled: number };
+    last30d: { fired: number; pending: number; fraudBlocked: number; cancelled: number };
+  };
+  qualityScore: { last7d: number; last30d: number };
+  config: {
+    googleAdsConnected: boolean;
+    googleTagId: string;
+    googleAdsId: string;
+    conversionLabel: string;
+    enhancedConversions: boolean;
+  };
+}
+
+export function ConversionTrackingSection() {
+  const { data, isLoading } = useQuery<ConversionStats>({
+    queryKey: ["/api/marketing/conversion-stats"],
+    refetchInterval: 60000,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <Loader2 className="w-5 h-5 animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  const stats = data?.stats;
+  const config = data?.config;
+  const quality = data?.qualityScore;
+
+  return (
+    <div className="space-y-4" data-testid="conversion-tracking-section">
+      <h3 className="text-sm font-semibold text-stone-900">Konverteringssporing</h3>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config?.googleTagId ? (
+              <CheckCircle className="w-3 h-3 text-green-600" />
+            ) : (
+              <AlertCircle className="w-3 h-3 text-stone-400" />
+            )}
+            <span className="text-xs font-medium text-stone-900">{config?.googleTagId || "Ikke satt"}</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config?.googleAdsConnected ? (
+              <CheckCircle className="w-3 h-3 text-green-600" />
+            ) : (
+              <AlertCircle className="w-3 h-3 text-amber-500" />
+            )}
+            <span className="text-xs font-medium text-stone-900">{config?.googleAdsId || "Ikke konfigurert"}</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
+          <div className="flex items-center gap-1 mt-1">
+            <CheckCircle className="w-3 h-3 text-green-600" />
+            <span className="text-xs font-medium text-stone-900">Aktiv (server-side)</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Conv. Label</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config?.conversionLabel === '(konfigurert)' ? (
+              <CheckCircle className="w-3 h-3 text-green-600" />
+            ) : (
+              <AlertTriangle className="w-3 h-3 text-amber-500" />
+            )}
+            <span className="text-xs font-medium text-stone-900">{config?.conversionLabel || "Ikke satt"}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="border border-stone-200 p-4 bg-white">
+          <p className="text-xs font-semibold text-stone-700 mb-3">Siste 7 dager</p>
+          <div className="space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Sendt til Google/Meta</span>
+              <span className="text-sm font-semibold text-green-700" data-testid="text-conversions-fired-7d">{stats?.last7d.fired || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Blokkert (svindel)</span>
+              <span className="text-sm font-semibold text-red-600" data-testid="text-conversions-blocked-7d">{stats?.last7d.fraudBlocked || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Venter</span>
+              <span className="text-sm font-medium text-amber-600" data-testid="text-conversions-pending-7d">{stats?.last7d.pending || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Kansellert</span>
+              <span className="text-sm font-medium text-stone-400" data-testid="text-conversions-cancelled-7d">{stats?.last7d.cancelled || 0}</span>
+            </div>
+            <div className="pt-2 border-t border-stone-100 flex justify-between items-center">
+              <span className="text-xs font-medium text-stone-700">Kvalitet</span>
+              <span className={`text-sm font-bold ${(quality?.last7d ?? 100) >= 80 ? 'text-green-700' : (quality?.last7d ?? 100) >= 50 ? 'text-amber-600' : 'text-red-600'}`} data-testid="text-quality-7d">
+                {quality?.last7d ?? 100}%
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="border border-stone-200 p-4 bg-white">
+          <p className="text-xs font-semibold text-stone-700 mb-3">Siste 30 dager</p>
+          <div className="space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Sendt til Google/Meta</span>
+              <span className="text-sm font-semibold text-green-700" data-testid="text-conversions-fired-30d">{stats?.last30d.fired || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Blokkert (svindel)</span>
+              <span className="text-sm font-semibold text-red-600" data-testid="text-conversions-blocked-30d">{stats?.last30d.fraudBlocked || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Venter</span>
+              <span className="text-sm font-medium text-amber-600" data-testid="text-conversions-pending-30d">{stats?.last30d.pending || 0}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs text-stone-500">Kansellert</span>
+              <span className="text-sm font-medium text-stone-400" data-testid="text-conversions-cancelled-30d">{stats?.last30d.cancelled || 0}</span>
+            </div>
+            <div className="pt-2 border-t border-stone-100 flex justify-between items-center">
+              <span className="text-xs font-medium text-stone-700">Kvalitet</span>
+              <span className={`text-sm font-bold ${(quality?.last30d ?? 100) >= 80 ? 'text-green-700' : (quality?.last30d ?? 100) >= 50 ? 'text-amber-600' : 'text-red-600'}`} data-testid="text-quality-30d">
+                {quality?.last30d ?? 100}%
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-3 bg-stone-50 border border-stone-200">
+        <p className="text-xs text-stone-600">
+          <strong>Slik fungerer det:</strong> Konverteringer sendes til Google Ads og Meta først etter at ordren er bekreftet i WooCommerce (processing/completed). 
+          Ordrer som flagges av svindelsystemet blokkeres automatisk fra å sende konverteringssignaler, 
+          slik at annonseplattformene kun optimerer mot ekte kunder.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function PlatformConnectionsSection() {
   const queryClient = useQueryClient();
   const [metaToken, setMetaToken] = useState("");

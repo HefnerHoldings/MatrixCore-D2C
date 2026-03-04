@@ -12,6 +12,7 @@ import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
+import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -69,7 +70,7 @@ export default function Bestill() {
     setLoading(false);
     setStep("details");
     
-    // Track InitiateCheckout (includes both client pixel and server-side Conversions API with deduplication)
+    trackGoogleAdsBeginCheckout(228);
     fbTrackInitiateCheckout(228, {
       phone: phoneNumber,
       firstName: formData.firstName || undefined,
@@ -130,6 +131,10 @@ export default function Bestill() {
             email: formData.email,
             city: formData.city,
             zipCode: formData.zipCode,
+          });
+          trackGoogleAdsConversion({
+            orderId: data.orderId?.toString() || '',
+            value: 228,
           });
         }
       } else {

@@ -98,6 +98,16 @@ export async function registerRoutes(
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
 
+  app.get("/api/config/tracking", (_req, res) => {
+    const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID || '';
+    const awId = customerId ? `AW-${customerId.replace(/-/g, '')}` : '';
+    res.json({
+      googleAdsId: awId,
+      googleTagId: 'G-D0N8CSE2CC',
+      conversionLabel: process.env.GOOGLE_ADS_CONVERSION_LABEL || '',
+    });
+  });
+
   app.get("/api/health", async (_req, res) => {
     try {
       await pool.query('SELECT 1');
