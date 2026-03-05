@@ -637,21 +637,30 @@ export async function createCustomAudience(
 
 export async function uploadCustomAudienceUsers(
   audienceId: string,
-  users: HashedUser[]
+  users: (HashedUser & { value?: number })[],
+  includeValue = false
 ): Promise<{ audienceId: string; numReceived: number; numInvalidEntries: number }> {
   const token = getAccessToken();
 
-  const schema = ["EMAIL", "PHONE", "FN", "LN", "ZIP", "COUNTRY", "CT"];
+  const schema = includeValue
+    ? ["EMAIL", "PHONE", "FN", "LN", "ZIP", "COUNTRY", "CT", "VALUE"]
+    : ["EMAIL", "PHONE", "FN", "LN", "ZIP", "COUNTRY", "CT"];
 
-  const data: (string | undefined)[][] = users.map(u => [
-    hashSha256(u.email),
-    hashSha256(u.phone?.replace(/\D/g, "")),
-    hashSha256(u.firstName),
-    hashSha256(u.lastName),
-    hashSha256(u.zipCode),
-    hashSha256(u.country || "no"),
-    hashSha256(u.city),
-  ]);
+  const data: (string | number | undefined)[][] = users.map(u => {
+    const row: (string | number | undefined)[] = [
+      hashSha256(u.email),
+      hashSha256(u.phone?.replace(/\D/g, "")),
+      hashSha256(u.firstName),
+      hashSha256(u.lastName),
+      hashSha256(u.zipCode),
+      hashSha256(u.country || "no"),
+      hashSha256(u.city),
+    ];
+    if (includeValue) {
+      row.push(u.value || 0);
+    }
+    return row;
+  });
 
   const batchSize = 10000;
   let totalReceived = 0;
@@ -686,6 +695,36 @@ export async function uploadCustomAudienceUsers(
 
   console.log(`[meta-ads] Upload complete for audience ${audienceId}: ${totalReceived} received, ${totalInvalid} invalid`);
   return { audienceId, numReceived: totalReceived, numInvalidEntries: totalInvalid };
+}
+
+export async function createLookalikeAudience(
+  sourceAudienceId: string,
+  name: string,
+  ratio: number,
+  country: string
+): Promise<{ id: string; name: string }> {
+  const token = getAccessToken();
+  const actId = getAccountId();
+
+  const body: Record<string, unknown> = {
+    name,
+    subtype: "LOOKALIKE",
+    origin_audience_id: sourceAudienceId,
+    lookalike_spec: JSON.stringify({
+      type: "similarity",
+      ratio: Math.max(0.01, Math.min(0.1, ratio)),
+      country: country.toUpperCase(),
+    }),
+  };
+
+  const result = await metaApiPost<{ id: string }>(
+    `/${actId}/customaudiences`,
+    token,
+    body
+  );
+
+  console.log(`[meta-ads] Created Lookalike Audience "${name}" (source: ${sourceAudienceId}, ratio: ${ratio}) with ID: ${result.id}`);
+  return { id: result.id, name };
 }
 
 export async function syncMetaAdsData(accountId: string, accessToken: string, startDate: Date, endDate: Date): Promise<{ campaigns: number; ads: number }> {

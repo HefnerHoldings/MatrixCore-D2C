@@ -284,6 +284,12 @@ export const customers = pgTable("customers", {
   rfmFrequency: integer("rfm_frequency"),
   rfmMonetary: integer("rfm_monetary"),
   rfmSegment: text("rfm_segment"),
+  subscriptionStatus: text("subscription_status"),
+  subscriptionStartDate: timestamp("subscription_start_date"),
+  subscriptionCancelledDate: timestamp("subscription_cancelled_date"),
+  subscriptionDurationDays: integer("subscription_duration_days"),
+  totalRenewals: integer("total_renewals").default(0),
+  nextPaymentDate: timestamp("next_payment_date"),
   firstOrderAt: timestamp("first_order_at"),
   lastOrderAt: timestamp("last_order_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -292,6 +298,7 @@ export const customers = pgTable("customers", {
   index("customers_email_idx").on(table.email),
   index("customers_fraud_score_idx").on(table.fraudScore),
   index("customers_rfm_segment_idx").on(table.rfmSegment),
+  index("customers_sub_status_idx").on(table.subscriptionStatus),
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({
@@ -303,6 +310,40 @@ export const insertCustomerSchema = createInsertSchema(customers).omit({
 export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
 export type Customer = typeof customers.$inferSelect;
 export type UpdateCustomer = Partial<InsertCustomer> & { updatedAt?: Date };
+
+// Subscriptions: WooCommerce subscription lifecycle tracking
+export const subscriptions = pgTable("subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").references(() => customers.id),
+  wooSubscriptionId: text("woo_subscription_id").unique(),
+  phone: text("phone"),
+  status: text("status").notNull(),
+  startDate: timestamp("start_date"),
+  endDate: timestamp("end_date"),
+  cancelledDate: timestamp("cancelled_date"),
+  nextPaymentDate: timestamp("next_payment_date"),
+  billingPeriod: text("billing_period"),
+  billingInterval: integer("billing_interval").default(1),
+  totalRenewals: integer("total_renewals").default(0),
+  recurringAmount: integer("recurring_amount").default(0),
+  relatedOrderIds: text("related_order_ids").array().default(sql`'{}'::text[]`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscriptions_customer_idx").on(table.customerId),
+  index("subscriptions_woo_id_idx").on(table.wooSubscriptionId),
+  index("subscriptions_status_idx").on(table.status),
+  index("subscriptions_phone_idx").on(table.phone),
+]);
+
+export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;
+export type Subscription = typeof subscriptions.$inferSelect;
 
 // Customer Addresses: Address history for fraud detection
 export const customerAddresses = pgTable("customer_addresses", {
@@ -1474,6 +1515,10 @@ export const audienceSegments = pgTable("audience_segments", {
   platforms: text("platforms").array().default(sql`'{}'::text[]`),
   syncFrequency: text("sync_frequency").default("daily"),
   isActive: boolean("is_active").default(true).notNull(),
+  segmentType: text("segment_type").default("custom_audience"),
+  lookalikePercentage: integer("lookalike_percentage").default(1),
+  includeCustomerValue: boolean("include_customer_value").default(false),
+  remoteLookalikeAudienceId: text("remote_lookalike_audience_id"),
   lastSyncAt: timestamp("last_sync_at"),
   remoteMetaAudienceId: text("remote_meta_audience_id"),
   remoteGoogleAudienceId: text("remote_google_audience_id"),
@@ -1481,6 +1526,7 @@ export const audienceSegments = pgTable("audience_segments", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("audience_segments_active_idx").on(table.isActive),
+  index("audience_segments_type_idx").on(table.segmentType),
 ]);
 
 export const insertAudienceSegmentSchema = createInsertSchema(audienceSegments).omit({

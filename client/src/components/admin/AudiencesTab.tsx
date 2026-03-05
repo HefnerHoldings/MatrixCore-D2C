@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -32,10 +32,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface Rule {
   field: string;
@@ -57,6 +62,9 @@ interface Segment {
   platforms: string[];
   syncFrequency: string;
   isActive: boolean;
+  segmentType: string;
+  lookalikePercentage: number;
+  includeCustomerValue: boolean;
   lastSyncAt: string | null;
   createdAt: string;
 }
@@ -74,20 +82,57 @@ interface SyncRun {
   completedAt: string | null;
 }
 
-const fieldOptions = [
-  { value: "city", label: "By" },
-  { value: "country", label: "Land" },
-  { value: "utm_source", label: "UTM-kilde" },
-  { value: "utm_medium", label: "UTM-medium" },
-  { value: "utm_campaign", label: "UTM-kampanje" },
-  { value: "subscription_type", label: "Abonnementstype" },
-  { value: "order_value", label: "Ordreverdi (kr)" },
-  { value: "created_at", label: "Bestillingsdato" },
-  { value: "fraud_score", label: "Svindelscore" },
-  { value: "status", label: "Ordrestatus" },
-  { value: "email", label: "E-post" },
-  { value: "phone", label: "Telefon" },
+const fieldGroups = [
+  {
+    label: "Ordre",
+    fields: [
+      { value: "city", label: "By" },
+      { value: "utm_source", label: "UTM-kilde" },
+      { value: "utm_medium", label: "UTM-medium" },
+      { value: "utm_campaign", label: "UTM-kampanje" },
+      { value: "order_value", label: "Ordreverdi (kr)" },
+      { value: "created_at", label: "Bestillingsdato" },
+      { value: "status", label: "Ordrestatus" },
+      { value: "fraud_score", label: "Svindelscore" },
+    ],
+  },
+  {
+    label: "Abonnement",
+    fields: [
+      { value: "subscription_status", label: "Abo-status" },
+      { value: "subscription_duration_days", label: "Varighet (dager)" },
+      { value: "total_renewals", label: "Antall fornyelser" },
+      { value: "clv", label: "LTV (kr)" },
+    ],
+  },
+  {
+    label: "Kunde",
+    fields: [
+      { value: "rfm_segment", label: "RFM-segment" },
+      { value: "total_orders", label: "Antall ordrer" },
+      { value: "total_revenue", label: "Total omsetning" },
+      { value: "first_utm_source", label: "Første UTM-kilde" },
+    ],
+  },
+  {
+    label: "Atferd",
+    fields: [
+      { value: "max_scroll_depth", label: "Maks scroll-dybde" },
+      { value: "cta_click_count", label: "CTA-klikk" },
+      { value: "visit_count", label: "Besøksfrekvens" },
+      { value: "funnel_step", label: "Traktsteg" },
+    ],
+  },
+  {
+    label: "AI/ML",
+    fields: [
+      { value: "visitor_cluster", label: "Besøkerklynge" },
+      { value: "conversion_probability", label: "Konverteringssannsynlighet" },
+    ],
+  },
 ];
+
+const allFieldOptions = fieldGroups.flatMap(g => g.fields);
 
 const operatorOptions = [
   { value: "equals", label: "er lik" },
@@ -97,6 +142,7 @@ const operatorOptions = [
   { value: "less_than", label: "mindre enn" },
   { value: "in_last_days", label: "siste X dager" },
   { value: "is_not_null", label: "har verdi" },
+  { value: "in_list", label: "er en av" },
 ];
 
 const platformOptions = [
@@ -134,10 +180,20 @@ const featureLabels: Record<string, string> = {
 
 type ActiveSection = "model" | "clusters" | "hypotheses" | "triggers" | "audiences" | "exitchat";
 
-export function AudiencesTab() {
+interface AudiencesTabProps {
+  prefillSegment?: {
+    name?: string;
+    description?: string;
+    conditions?: Rule[];
+    segmentType?: "custom_audience" | "lookalike_seed";
+    includeCustomerValue?: boolean;
+  };
+}
+
+export function AudiencesTab({ prefillSegment }: AudiencesTabProps = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [activeSection, setActiveSection] = useState<ActiveSection>("model");
+  const [activeSection, setActiveSection] = useState<ActiveSection>(prefillSegment ? "audiences" : "model");
   const [createOpen, setCreateOpen] = useState(false);
   const [previewSegmentId, setPreviewSegmentId] = useState<string | null>(null);
   const [syncSegmentId, setSyncSegmentId] = useState<string | null>(null);
@@ -153,6 +209,24 @@ export function AudiencesTab() {
   ]);
   const [newPlatforms, setNewPlatforms] = useState<string[]>(["meta"]);
   const [newFrequency, setNewFrequency] = useState("daily");
+  const [newSegmentType, setNewSegmentType] = useState<"custom_audience" | "lookalike_seed">("custom_audience");
+  const [newLookalikePercentage, setNewLookalikePercentage] = useState(1);
+  const [newIncludeCustomerValue, setNewIncludeCustomerValue] = useState(false);
+  const [segmentFilter, setSegmentFilter] = useState<"all" | "direct" | "lookalike" | "smart">("all");
+  const [prefillApplied, setPrefillApplied] = useState(false);
+
+  React.useEffect(() => {
+    if (prefillSegment && !prefillApplied) {
+      setPrefillApplied(true);
+      setActiveSection("audiences");
+      if (prefillSegment.name) setNewName(prefillSegment.name);
+      if (prefillSegment.description) setNewDescription(prefillSegment.description);
+      if (prefillSegment.conditions) setNewConditions(prefillSegment.conditions);
+      if (prefillSegment.segmentType) setNewSegmentType(prefillSegment.segmentType);
+      if (prefillSegment.includeCustomerValue !== undefined) setNewIncludeCustomerValue(prefillSegment.includeCustomerValue);
+      setCreateOpen(true);
+    }
+  }, [prefillSegment, prefillApplied]);
 
   const { data: segments, isLoading, isError: segmentsError } = useQuery<Segment[]>({
     queryKey: ["segments"],
@@ -322,6 +396,9 @@ export function AudiencesTab() {
     setNewConditions([{ field: "city", operator: "equals", value: "" }]);
     setNewPlatforms(["meta"]);
     setNewFrequency("daily");
+    setNewSegmentType("custom_audience");
+    setNewLookalikePercentage(1);
+    setNewIncludeCustomerValue(false);
   };
 
   const addCondition = () => {
@@ -345,6 +422,9 @@ export function AudiencesTab() {
       rules: { match: newMatch, conditions: newConditions },
       platforms: newPlatforms,
       syncFrequency: newFrequency,
+      segmentType: newSegmentType,
+      lookalikePercentage: newSegmentType === "lookalike_seed" ? newLookalikePercentage : 1,
+      includeCustomerValue: newIncludeCustomerValue,
     });
   };
 
@@ -434,6 +514,8 @@ export function AudiencesTab() {
           setDeleteConfirmId={setDeleteConfirmId}
           toggleMutation={toggleMutation}
           seedMutation={seedMutation}
+          segmentFilter={segmentFilter}
+          setSegmentFilter={setSegmentFilter}
         />
       )}
 
@@ -475,11 +557,16 @@ export function AudiencesTab() {
                 {newConditions.map((cond, idx) => (
                   <div key={idx} className="flex items-center gap-2">
                     <Select value={cond.field} onValueChange={v => updateCondition(idx, "field", v)}>
-                      <SelectTrigger className="h-8 text-xs w-32" data-testid={`select-field-${idx}`}>
+                      <SelectTrigger className="h-8 text-xs w-40" data-testid={`select-field-${idx}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {fieldOptions.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+                        {fieldGroups.map(group => (
+                          <SelectGroup key={group.label}>
+                            <SelectLabel className="text-[10px] font-bold text-stone-900 uppercase tracking-wider">{group.label}</SelectLabel>
+                            {group.fields.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+                          </SelectGroup>
+                        ))}
                       </SelectContent>
                     </Select>
                     <Select value={cond.operator} onValueChange={v => updateCondition(idx, "operator", v)}>
@@ -494,7 +581,7 @@ export function AudiencesTab() {
                       <Input
                         value={cond.value}
                         onChange={e => updateCondition(idx, "value", e.target.value)}
-                        placeholder="Verdi"
+                        placeholder={cond.operator === "in_list" ? "verdi1, verdi2, ..." : "Verdi"}
                         className="h-8 text-xs flex-1"
                         data-testid={`input-value-${idx}`}
                       />
@@ -532,6 +619,55 @@ export function AudiencesTab() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-medium text-stone-600 block mb-1">Segmenttype</label>
+              <Select value={newSegmentType} onValueChange={(v: "custom_audience" | "lookalike_seed") => setNewSegmentType(v)}>
+                <SelectTrigger className="h-8 text-xs" data-testid="select-segment-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="custom_audience">Direkte målgruppe</SelectItem>
+                  <SelectItem value="lookalike_seed">Lookalike-seed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {newSegmentType === "lookalike_seed" && (
+              <div>
+                <label className="text-[11px] font-medium text-stone-600 block mb-2">Lookalike-prosent: {newLookalikePercentage}%</label>
+                <Slider
+                  value={[newLookalikePercentage]}
+                  onValueChange={([v]) => setNewLookalikePercentage(v)}
+                  min={1}
+                  max={10}
+                  step={1}
+                  className="w-full"
+                  data-testid="slider-lookalike-pct"
+                />
+                <p className="text-[10px] text-stone-400 mt-1">Lavere % = mer lik kildepublikummet. 1-3% anbefales for høy presisjon.</p>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="include-clv"
+                checked={newIncludeCustomerValue}
+                onCheckedChange={(checked) => setNewIncludeCustomerValue(checked === true)}
+                data-testid="checkbox-include-clv"
+              />
+              <label htmlFor="include-clv" className="text-[11px] font-medium text-stone-600 cursor-pointer">Inkluder kundeverdi (LTV)</label>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 text-stone-500 text-[9px] font-bold cursor-help">?</span>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="max-w-[200px] text-xs">
+                    Sender kundenes LTV-verdi til annonseplattformen for verdibasert optimalisering og smartere budgivning.
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             </div>
 
             <div>
@@ -1066,14 +1202,29 @@ function TriggerSection({ triggers }: { triggers: any[] | undefined }) {
 function AudienceSegmentsSection({
   segments, isLoading, segmentsError, syncRuns, syncRunsError,
   setCreateOpen, setPreviewSegmentId, setSyncSegmentId, setDeleteConfirmId,
-  toggleMutation, seedMutation,
+  toggleMutation, seedMutation, segmentFilter, setSegmentFilter,
 }: any) {
+  const filterButtons: { key: string; label: string }[] = [
+    { key: "all", label: "Alle" },
+    { key: "direct", label: "Direkte" },
+    { key: "lookalike", label: "Lookalike" },
+    { key: "smart", label: "Smart" },
+  ];
+
+  const filteredSegments = segments?.filter((seg: Segment) => {
+    if (segmentFilter === "all") return true;
+    if (segmentFilter === "direct") return seg.segmentType === "custom_audience" || !seg.segmentType;
+    if (segmentFilter === "lookalike") return seg.segmentType === "lookalike_seed";
+    if (segmentFilter === "smart") return seg.includeCustomerValue;
+    return true;
+  });
+
   return (
     <div className="space-y-4" data-testid="section-audiences">
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-semibold text-stone-900">Audience-segmenter</h3>
-          <p className="text-[11px] text-stone-500">10 predefinerte + egendefinerte segmenter</p>
+          <p className="text-[11px] text-stone-500">Predefinerte + egendefinerte segmenter med abonnement, atferd og lookalike</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -1094,6 +1245,23 @@ function AudienceSegmentsSection({
         </div>
       </div>
 
+      <div className="flex items-center gap-1.5" data-testid="segment-filter-bar">
+        {filterButtons.map(fb => (
+          <button
+            key={fb.key}
+            onClick={() => setSegmentFilter(fb.key)}
+            className={`px-3 py-1 text-[11px] rounded-md transition-colors ${
+              segmentFilter === fb.key
+                ? "bg-stone-900 text-white"
+                : "bg-stone-50 text-stone-600 hover:bg-stone-100 border border-stone-200"
+            }`}
+            data-testid={`button-filter-${fb.key}`}
+          >
+            {fb.label}
+          </button>
+        ))}
+      </div>
+
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map(i => <div key={i} className="h-20 bg-stone-50 animate-pulse rounded-lg border border-stone-200" />)}
@@ -1103,11 +1271,11 @@ function AudienceSegmentsSection({
           <XCircle size={32} className="mx-auto text-red-300 mb-3" />
           <p className="text-sm text-red-500">Kunne ikke laste segmenter. Prøv igjen senere.</p>
         </div>
-      ) : segments?.length === 0 ? (
+      ) : filteredSegments?.length === 0 ? (
         <EmptyState icon={UsersRound} text="Ingen segmenter opprettet ennå" subtext="Opprett et segment eller bruk standard-segmentene" />
       ) : (
         <div className="space-y-3">
-          {segments?.map((seg: Segment) => (
+          {filteredSegments?.map((seg: Segment) => (
             <motion.div
               key={seg.id}
               initial={{ opacity: 0 }}
@@ -1122,6 +1290,18 @@ function AudienceSegmentsSection({
                     <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded ${seg.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
                       {seg.isActive ? "Aktiv" : "Inaktiv"}
                     </span>
+                    <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium ${
+                      seg.segmentType === "lookalike_seed"
+                        ? "bg-amber-50 text-amber-700 border border-amber-200"
+                        : "bg-stone-100 text-stone-600 border border-stone-200"
+                    }`} data-testid={`badge-type-${seg.id}`}>
+                      {seg.segmentType === "lookalike_seed" ? `Lookalike ${seg.lookalikePercentage || 1}%` : "Direkte"}
+                    </span>
+                    {seg.includeCustomerValue && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium bg-blue-50 text-blue-700 border border-blue-200" data-testid={`badge-clv-${seg.id}`}>
+                        LTV
+                      </span>
+                    )}
                   </div>
                   {seg.description && <p className="text-[11px] text-stone-500 mt-0.5">{seg.description}</p>}
                   <div className="flex items-center gap-4 mt-2 text-[11px] text-stone-500">
@@ -1133,7 +1313,7 @@ function AudienceSegmentsSection({
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {(seg.rules as SegmentRules)?.conditions?.map((c: Rule, i: number) => (
                       <span key={i} className="inline-flex items-center px-2 py-0.5 bg-stone-100 text-stone-600 text-[10px] rounded">
-                        {fieldOptions.find(f => f.value === c.field)?.label || c.field} {operatorOptions.find(o => o.value === c.operator)?.label || c.operator} {c.value || "—"}
+                        {allFieldOptions.find(f => f.value === c.field)?.label || c.field} {operatorOptions.find(o => o.value === c.operator)?.label || c.operator} {c.value || "—"}
                       </span>
                     ))}
                   </div>

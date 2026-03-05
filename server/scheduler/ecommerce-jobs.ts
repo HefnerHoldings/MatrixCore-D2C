@@ -6,6 +6,7 @@ let lastDropoutAnalysisRun: string | null = null;
 let lastAudienceSyncRun: string | null = null;
 let lastHypothesisLoopRun: string | null = null;
 let lastModelRetrainingRun: string | null = null;
+let lastSubscriptionSyncRun: string | null = null;
 
 export async function processAbandonedCartsJob(): Promise<void> {
   await processAbandonedCarts();
@@ -57,14 +58,19 @@ export async function processAutomatedAudienceSync(): Promise<void> {
           audienceName,
         }).returning();
 
-        const customerRows = await database.execute(
-          sqlTag`SELECT email, phone, "firstName", "lastName", "zipCode", city FROM orders WHERE email IS NOT NULL OR phone IS NOT NULL GROUP BY email, phone, "firstName", "lastName", "zipCode", city`
-        );
-        const customers = (customerRows.rows || []) as Array<{email?: string; phone?: string; firstName?: string; lastName?: string; zipCode?: string; city?: string}>;
+        const includeValue = segment.includeCustomerValue ?? false;
+        const isLookalike = segment.segmentType === "lookalike_seed";
+
+        const customerQuery = includeValue
+          ? sqlTag`SELECT email, phone, "firstName", "lastName", "zipCode", city, COALESCE((SELECT c.clv FROM customers c WHERE c.phone = orders.phone LIMIT 1), 0) as clv FROM orders WHERE email IS NOT NULL OR phone IS NOT NULL GROUP BY email, phone, "firstName", "lastName", "zipCode", city`
+          : sqlTag`SELECT email, phone, "firstName", "lastName", "zipCode", city FROM orders WHERE email IS NOT NULL OR phone IS NOT NULL GROUP BY email, phone, "firstName", "lastName", "zipCode", city`;
+        const customerRows = await database.execute(customerQuery);
+        const customers = (customerRows.rows || []) as Array<{email?: string; phone?: string; firstName?: string; lastName?: string; zipCode?: string; city?: string; clv?: number}>;
         const userDataList = customers.map((c: any) => ({
           email: c.email || "", phone: c.phone || "",
           firstName: c.firstName || "", lastName: c.lastName || "",
           zipCode: c.zipCode || "", city: c.city || "", country: "NO",
+          value: includeValue ? (Number(c.clv) || 0) : undefined,
         })).filter((u: any) => u.email || u.phone);
 
         let exported = 0;
@@ -72,7 +78,7 @@ export async function processAutomatedAudienceSync(): Promise<void> {
         let googleJobResourceName: string | null = null;
 
         try {
-          const { createCustomAudience, uploadCustomAudienceUsers } = await import("../meta-ads");
+          const { createCustomAudience, uploadCustomAudienceUsers, createLookalikeAudience } = await import("../meta-ads");
           let metaAudienceId = segment.remoteMetaAudienceId;
           if (!metaAudienceId) {
             const audience = await createCustomAudience(audienceName, segment.description || "");
@@ -80,8 +86,27 @@ export async function processAutomatedAudienceSync(): Promise<void> {
             await database.update(audienceSegments).set({ remoteMetaAudienceId: metaAudienceId }).where(eq(audienceSegments.id, segment.id));
           }
           if (metaAudienceId) {
-            const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList);
+            const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList, includeValue);
             exported += result.numReceived || 0;
+
+            if (isLookalike && !segment.remoteLookalikeAudienceId) {
+              try {
+                const lookalikeRatio = (segment.lookalikePercentage || 1) / 100;
+                const lookalike = await createLookalikeAudience(
+                  metaAudienceId,
+                  `${segment.name} - Lookalike ${segment.lookalikePercentage || 1}%`,
+                  lookalikeRatio,
+                  "NO"
+                );
+                await database.update(audienceSegments).set({
+                  remoteLookalikeAudienceId: lookalike.id,
+                }).where(eq(audienceSegments.id, segment.id));
+                console.log(`[Scheduler] Created Meta Lookalike: ${lookalike.id}`);
+              } catch (err: any) {
+                console.warn(`[Scheduler] Lookalike creation failed: ${err.message}`);
+                errors.push(`Meta Lookalike: ${err.message}`);
+              }
+            }
           }
         } catch (err: any) {
           errors.push(`Meta: ${err.message}`);
@@ -101,7 +126,8 @@ export async function processAutomatedAudienceSync(): Promise<void> {
               firstName: u.firstName, lastName: u.lastName,
               zipCode: u.zipCode, countryCode: u.country,
             }));
-            const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers);
+            const clvValues = includeValue ? userDataList.map((u: any) => u.value || 0) : undefined;
+            const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers, clvValues);
             googleJobResourceName = uploadResult.jobResourceName;
             exported += userDataList.length;
           }
@@ -213,6 +239,24 @@ export async function processHypothesisLoopClosing(): Promise<void> {
     console.log(`[Scheduler] Hypothesis loop: closed ${rows.length} conversion(s)`);
   } catch (error) {
     console.error("[Scheduler] Hypothesis loop error:", error);
+  }
+}
+
+export async function processSubscriptionSync(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const today = now.toISOString().split("T")[0];
+
+  if (hour !== 4 || lastSubscriptionSyncRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running subscription sync...");
+    const { syncSubscriptions } = await import("../woocommerce");
+    const result = await syncSubscriptions();
+    lastSubscriptionSyncRun = today;
+    console.log(`[Scheduler] Subscription sync complete: ${result.synced} synced, ${result.errors} errors`);
+  } catch (error) {
+    console.error("[Scheduler] Subscription sync error:", error);
   }
 }
 
