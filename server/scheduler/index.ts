@@ -2,7 +2,7 @@ import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule } from "./content-jobs";
 import { processRankTracking, processAutoTuning } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
 export { processRankTracking, processAutoTuning } from "./analytics-jobs";
@@ -28,6 +28,7 @@ async function runQuickTasks(): Promise<void> {
     await processCustomerMatchJobPolling();
     await processHypothesisLoopClosing();
     await processModelRetraining();
+    await processSubscriptionSync();
   } catch (error) {
     console.error("[Scheduler] Quick tasks error:", error);
   }

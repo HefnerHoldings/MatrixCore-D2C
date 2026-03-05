@@ -69,6 +69,8 @@ export async function handleWooWebhook(req: Request, res: Response): Promise<voi
       await handleOrderWebhook(body);
     } else if (topic === 'order.deleted') {
       await handleOrderDeleted(body);
+    } else if (topic === 'subscription.updated' || topic === 'subscription.created') {
+      await handleSubscriptionWebhook(body);
     }
 
     res.status(200).json({ received: true });
@@ -137,6 +139,18 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
     recordsProcessed: 1,
     recordsUpdated: localOrder ? 1 : 0,
   });
+}
+
+async function handleSubscriptionWebhook(wooSub: any): Promise<void> {
+  if (!wooSub?.id) return;
+
+  try {
+    const { syncSubscriptions } = await import('./woocommerce');
+    await syncSubscriptions();
+    console.log(`[WooWebhook] Subscription sync triggered for sub #${wooSub.id}`);
+  } catch (err) {
+    console.error(`[WooWebhook] Subscription sync error:`, err);
+  }
 }
 
 async function handleOrderDeleted(wooOrder: any): Promise<void> {

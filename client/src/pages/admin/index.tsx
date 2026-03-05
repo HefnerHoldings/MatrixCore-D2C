@@ -89,7 +89,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
   const [, setLocation] = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [tabFilter, setTabFilter] = useState<{ search: string } | null>(null);
+  const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
   const [subSection, setSubSection] = useState<string | null>(null);
   
   const queryClient = useQueryClient();
@@ -136,7 +136,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
     enabled: isAuthenticated === true,
   });
 
-  const handleNavigate = useCallback((tab: string, filter?: { search: string } | null) => {
+  const handleNavigate = useCallback((tab: string, filter?: any) => {
     const tabMap: Record<string, ActiveTab> = {
       dashboard: "dashboard",
       orders: "ordre",
@@ -184,6 +184,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       tracking: "sporing",
       fraud: "svindel",
       "content-budget": "budget",
+      audiences: "malgrupper",
     };
 
     const mapped = tabMap[tab] || "dashboard";
@@ -354,7 +355,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           )}
 
           {activeTab === "ordre" && (
-            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection === "kunder" ? "kunder" : undefined} />
+            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection === "kunder" ? "kunder" : undefined} onNavigate={(tab, filter) => handleNavigate(tab, filter)} />
           )}
 
           {activeTab === "innhold" && (
@@ -381,7 +382,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "produksjon" && <ContentWorkspace />}
 
           {activeTab === "markedsforing" && <MarketingTab />}
-          {activeTab === "kampanjer" && <KampanjerTab />}
+          {activeTab === "kampanjer" && <KampanjerTab initialSection={subSection || undefined} prefillSegment={tabFilter?.prefillSegment} />}
           {activeTab === "nyhetsbrev" && <NewsletterTab />}
           {activeTab === "ytelse" && <InnholdsytelseTab />}
           {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}

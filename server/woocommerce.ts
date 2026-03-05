@@ -400,3 +400,157 @@ export async function getSubscriptionProducts(): Promise<any[]> {
     return [];
   }
 }
+
+interface WooSubscription {
+  id: number;
+  status: string;
+  start_date_gmt: string;
+  end_date_gmt: string;
+  next_payment_date_gmt: string;
+  cancelled_date_gmt?: string;
+  billing_period: string;
+  billing_interval: string;
+  total: string;
+  payment_count?: number;
+  billing: {
+    phone: string;
+    email: string;
+    first_name: string;
+    last_name: string;
+  };
+  related_orders?: Array<{ id: number }>;
+}
+
+export async function fetchWooSubscriptions(): Promise<WooSubscription[]> {
+  const allSubs: WooSubscription[] = [];
+  let page = 1;
+  const perPage = 100;
+
+  try {
+    while (true) {
+      const subs: WooSubscription[] = await wooFetch(
+        `/subscriptions?per_page=${perPage}&page=${page}&orderby=date&order=desc`
+      );
+
+      if (!Array.isArray(subs) || subs.length === 0) break;
+      allSubs.push(...subs);
+
+      if (subs.length < perPage) break;
+      page++;
+      if (page > 50) break;
+    }
+
+    console.log(`[WooCommerce] Fetched ${allSubs.length} subscriptions (${page} pages)`);
+    return allSubs;
+  } catch (error) {
+    console.error("[WooCommerce] Error fetching subscriptions:", error);
+    return [];
+  }
+}
+
+export async function syncSubscriptions(): Promise<{ synced: number; errors: number }> {
+  const { db } = await import("./db");
+  const { subscriptions, customers } = await import("@shared/schema");
+  const { eq, sql } = await import("drizzle-orm");
+
+  const wooSubs = await fetchWooSubscriptions();
+  let synced = 0;
+  let errors = 0;
+
+  for (const sub of wooSubs) {
+    try {
+      const phone = sub.billing?.phone?.replace(/\D/g, "") || "";
+      if (!phone || phone.length < 8) continue;
+
+      const normalizedPhone = phone.startsWith("47") ? phone : `47${phone}`;
+      const phoneVariants = [normalizedPhone, phone, `+${normalizedPhone}`, `+47${phone}`];
+
+      let customerId: string | null = null;
+      for (const pv of phoneVariants) {
+        const [found] = await db.select({ id: customers.id }).from(customers).where(eq(customers.phone, pv)).limit(1);
+        if (found) { customerId = found.id; break; }
+      }
+
+      const startDate = sub.start_date_gmt ? new Date(sub.start_date_gmt) : null;
+      const cancelledDate = sub.cancelled_date_gmt && sub.cancelled_date_gmt !== "0000-00-00 00:00:00"
+        ? new Date(sub.cancelled_date_gmt) : null;
+      const endDate = sub.end_date_gmt && sub.end_date_gmt !== "0000-00-00 00:00:00"
+        ? new Date(sub.end_date_gmt) : null;
+      const nextPayment = sub.next_payment_date_gmt && sub.next_payment_date_gmt !== "0000-00-00 00:00:00"
+        ? new Date(sub.next_payment_date_gmt) : null;
+
+      const renewalCount = sub.payment_count || 0;
+      const recurringAmount = Math.round(parseFloat(sub.total || "0") * 100);
+      const relatedIds = (sub.related_orders || []).map(o => String(o.id));
+
+      const statusMap: Record<string, string> = {
+        "active": "active",
+        "on-hold": "on-hold",
+        "cancelled": "cancelled",
+        "expired": "expired",
+        "pending-cancel": "pending-cancel",
+        "pending": "pending",
+        "switched": "cancelled",
+        "trash": "cancelled",
+      };
+      const mappedStatus = statusMap[sub.status] || sub.status;
+
+      await db.insert(subscriptions).values({
+        wooSubscriptionId: String(sub.id),
+        customerId,
+        phone: normalizedPhone,
+        status: mappedStatus,
+        startDate,
+        endDate,
+        cancelledDate,
+        nextPaymentDate: nextPayment,
+        billingPeriod: sub.billing_period || "month",
+        billingInterval: parseInt(sub.billing_interval || "1") || 1,
+        totalRenewals: renewalCount,
+        recurringAmount,
+        relatedOrderIds: relatedIds,
+        updatedAt: new Date(),
+      }).onConflictDoUpdate({
+        target: subscriptions.wooSubscriptionId,
+        set: {
+          customerId,
+          phone: normalizedPhone,
+          status: mappedStatus,
+          endDate,
+          cancelledDate,
+          nextPaymentDate: nextPayment,
+          totalRenewals: renewalCount,
+          recurringAmount,
+          relatedOrderIds: relatedIds,
+          updatedAt: new Date(),
+        },
+      });
+
+      if (customerId) {
+        const now = new Date();
+        const durationDays = startDate
+          ? Math.floor(((cancelledDate || now).getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
+          : 0;
+
+        await db.update(customers).set({
+          subscriptionStatus: mappedStatus,
+          subscriptionStartDate: startDate,
+          subscriptionCancelledDate: cancelledDate,
+          subscriptionDurationDays: Math.max(0, durationDays),
+          totalRenewals: renewalCount,
+          nextPaymentDate: nextPayment,
+          clv: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0), 0)`,
+          updatedAt: now,
+        }).where(eq(customers.id, customerId));
+      }
+
+      synced++;
+    } catch (err) {
+      errors++;
+      console.error(`[WooCommerce] Subscription sync error for #${sub.id}:`, err);
+    }
+  }
+
+  console.log(`[WooCommerce] Subscription sync complete: ${synced} synced, ${errors} errors`);
+  return { synced, errors };
+}

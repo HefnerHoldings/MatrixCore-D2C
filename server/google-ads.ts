@@ -1021,7 +1021,8 @@ export async function createCustomerMatchAudience(
 
 export async function uploadCustomerMatchList(
   userListResourceName: string,
-  hashedUsers: HashedUserData[]
+  hashedUsers: HashedUserData[],
+  clvValues?: number[]
 ): Promise<{ jobResourceName: string; uploadedCount: number }> {
   if (hashedUsers.length === 0) {
     return { jobResourceName: "", uploadedCount: 0 };
@@ -1061,11 +1062,13 @@ export async function uploadCustomerMatchList(
     throw new Error("Google Ads create offline data job: no resourceName in response");
   }
 
+  const includeClv = clvValues && clvValues.length === hashedUsers.length;
+
   const BATCH_SIZE = 10000;
   for (let i = 0; i < hashedUsers.length; i += BATCH_SIZE) {
     const batch = hashedUsers.slice(i, i + BATCH_SIZE);
 
-    const operations = batch.map((user) => {
+    const operations = batch.map((user, batchIdx) => {
       const identifiers: any[] = [];
 
       if (user.hashedEmail) {
@@ -1083,10 +1086,20 @@ export async function uploadCustomerMatchList(
         identifiers.push({ addressInfo });
       }
 
+      const createData: any = {
+        userIdentifiers: identifiers,
+      };
+
+      if (includeClv) {
+        const globalIdx = i + batchIdx;
+        createData.transactionAttribute = {
+          transactionAmount: clvValues[globalIdx] || 0,
+          currencyCode: "NOK",
+        };
+      }
+
       return {
-        create: {
-          userIdentifiers: identifiers,
-        },
+        create: createData,
       };
     });
 

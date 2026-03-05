@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Megaphone, FlaskConical, SplitSquareVertical, UsersRound } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import AdsManagerTab from "@/components/admin/AdsManagerTab";
@@ -15,8 +15,21 @@ const SUB_NAV_ITEMS = [
   { key: "malgrupper", label: "Målgrupper", icon: <UsersRound size={14} /> },
 ];
 
-export function KampanjerTab() {
-  const [activeSection, setActiveSection] = useState<Section>("kampanjebygger");
+interface KampanjerTabProps {
+  initialSection?: string;
+  prefillSegment?: any;
+}
+
+export function KampanjerTab({ initialSection, prefillSegment }: KampanjerTabProps) {
+  const [activeSection, setActiveSection] = useState<Section>(
+    (initialSection as Section) || "kampanjebygger"
+  );
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection as Section);
+    }
+  }, [initialSection]);
 
   return (
     <div data-testid="panel-kampanjer-tab">
@@ -30,7 +43,7 @@ export function KampanjerTab() {
       {activeSection === "kampanjebygger" && <AdsManagerTab />}
       {activeSection === "senter" && <MarketingCenterTab />}
       {activeSection === "ab-testing" && <ABTestingTab />}
-      {activeSection === "malgrupper" && <AudiencesTab />}
+      {activeSection === "malgrupper" && <AudiencesTab prefillSegment={prefillSegment} />}
     </div>
   );
 }

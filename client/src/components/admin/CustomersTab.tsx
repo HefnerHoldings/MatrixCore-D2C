@@ -26,6 +26,9 @@ import {
   ChevronUp,
   BarChart3,
   Eye,
+  Repeat,
+  CalendarDays,
+  UsersRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -71,6 +74,11 @@ interface Customer {
   rfmFrequency: number | null;
   rfmMonetary: number | null;
   rfmSegment: string | null;
+  subscriptionStatus: string | null;
+  subscriptionStartDate: string | null;
+  subscriptionCancelledDate: string | null;
+  subscriptionDurationDays: number | null;
+  totalRenewals: number | null;
   firstOrderAt: string | null;
   lastOrderAt: string | null;
   createdAt: string;
@@ -117,6 +125,19 @@ function getRfmBadge(segment: string | null) {
   const s = rfmSegments.find((r) => r.value === segment);
   if (!s) return <span className="text-xs text-stone-500">—</span>;
   return <span className={`px-2 py-0.5 text-xs font-medium ${s.bg} ${s.color}`}>{s.label}</span>;
+}
+
+function getSubscriptionBadge(status: string | null) {
+  if (!status || status === "none") return <span className="text-xs text-stone-400">—</span>;
+  const map: Record<string, { label: string; bg: string; color: string }> = {
+    active: { label: "Aktiv", bg: "bg-green-100", color: "text-green-700" },
+    "on-hold": { label: "Pauset", bg: "bg-yellow-100", color: "text-yellow-700" },
+    "pending-cancel": { label: "Avslutter", bg: "bg-orange-100", color: "text-orange-700" },
+    cancelled: { label: "Kansellert", bg: "bg-red-100", color: "text-red-700" },
+    expired: { label: "Utløpt", bg: "bg-stone-100", color: "text-stone-600" },
+  };
+  const s = map[status] || { label: status, bg: "bg-stone-100", color: "text-stone-600" };
+  return <span className={`px-2 py-0.5 text-xs font-medium ${s.bg} ${s.color}`} data-testid={`badge-sub-${status}`}>{s.label}</span>;
 }
 
 function getFraudColor(score: number) {
@@ -227,6 +248,44 @@ function CustomerDetailDialog({
               </div>
             </div>
 
+            {customer.subscriptionStatus && customer.subscriptionStatus !== "none" && (
+              <div className="bg-white border border-stone-200 p-5" data-testid="panel-subscription-info">
+                <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                  <Repeat size={12} className="text-stone-500" /> Abonnement
+                </p>
+                <div className="space-y-2.5 text-sm">
+                  <div className="flex justify-between items-center">
+                    <span className="text-stone-500">Status:</span>
+                    {getSubscriptionBadge(customer.subscriptionStatus)}
+                  </div>
+                  {customer.subscriptionDurationDays != null && (
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Varighet:</span>
+                      <span className="text-stone-800 font-medium">{customer.subscriptionDurationDays} dager</span>
+                    </div>
+                  )}
+                  {customer.totalRenewals != null && (
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Fornyelser:</span>
+                      <span className="text-stone-800 font-medium">{customer.totalRenewals}</span>
+                    </div>
+                  )}
+                  {customer.subscriptionStartDate && (
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Startet:</span>
+                      <span className="text-stone-800 font-medium">{formatDate(customer.subscriptionStartDate)}</span>
+                    </div>
+                  )}
+                  {customer.subscriptionCancelledDate && (
+                    <div className="flex justify-between">
+                      <span className="text-stone-500">Kansellert:</span>
+                      <span className="text-stone-800 font-medium">{formatDate(customer.subscriptionCancelledDate)}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-white border border-stone-200 p-5">
                 <p className="text-xs font-semibold text-stone-700 uppercase tracking-wider mb-3">Kundeinformasjon</p>
@@ -329,7 +388,7 @@ function CustomerDetailDialog({
   );
 }
 
-export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
+export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: string; onNavigate?: (tab: string, filter?: any) => void }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState(initialSearch || "");
   const [rfmFilter, setRfmFilter] = useState("all");
@@ -479,6 +538,7 @@ export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
                 <div className="space-y-2">
                   {intelligence.segmentDistribution.filter(s => s.count > 0).map(seg => {
                     const pct = customers.length > 0 ? Math.round((seg.count / customers.length) * 100) : 0;
+                    const isHighValue = seg.value === "champion" || seg.value === "loyal";
                     return (
                       <div key={seg.value} className="flex items-center gap-3">
                         <div className="w-20">
@@ -491,6 +551,23 @@ export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
                           <span className="text-xs font-medium text-stone-700">{seg.count}</span>
                           <span className="text-[10px] text-stone-500 ml-1">({pct}%)</span>
                         </div>
+                        {onNavigate && seg.count > 0 && (
+                          <button
+                            onClick={() => onNavigate("audiences", {
+                              prefillSegment: {
+                                name: `${seg.label}-målgruppe`,
+                                rules: { match: "all" as const, conditions: [{ field: "rfm_segment", operator: "equals", value: seg.value }] },
+                                segmentType: isHighValue ? "lookalike_seed" : "custom_audience",
+                                includeCustomerValue: isHighValue,
+                              },
+                            })}
+                            className="text-[10px] text-stone-500 hover:text-[#D4AF37] transition-colors flex items-center gap-0.5"
+                            title="Opprett målgruppe"
+                            data-testid={`button-create-audience-${seg.value}`}
+                          >
+                            <UsersRound size={10} />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -624,6 +701,7 @@ export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
                 <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordrer</th>
                 <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Omsetning</th>
                 <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">CLV</th>
+                <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Abo</th>
                 <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindel</th>
                 <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">RFM</th>
                 <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Attribusjon</th>
@@ -642,6 +720,9 @@ export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
                   <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums font-medium">{c.totalOrders}</td>
                   <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums font-medium">{formatRevenue(c.totalRevenue)}</td>
                   <td className="py-2.5 px-4 text-right text-stone-700 tabular-nums">{formatRevenue(c.clv)}</td>
+                  <td className="py-2.5 px-4 text-center" data-testid={`cell-sub-status-${c.id}`}>
+                    {getSubscriptionBadge(c.subscriptionStatus)}
+                  </td>
                   <td className="py-2.5 px-4 text-center">
                     <span className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold tabular-nums ${c.fraudScore > 60 ? "bg-red-100 text-red-600" : c.fraudScore >= 30 ? "bg-amber-100 text-amber-600" : "bg-green-100 text-green-600"}`}>
                       {c.fraudScore}
@@ -668,7 +749,7 @@ export function CustomersTab({ initialSearch }: { initialSearch?: string }) {
               ))}
               {customers.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-stone-500">Ingen kunder funnet</td>
+                  <td colSpan={10} className="py-12 text-center text-stone-500">Ingen kunder funnet</td>
                 </tr>
               )}
             </tbody>
