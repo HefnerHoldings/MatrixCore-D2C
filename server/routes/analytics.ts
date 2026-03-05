@@ -1113,32 +1113,6 @@ export function registerAnalyticsRoutes(app: Express) {
             ELSE 'Tapte'
           END`);
 
-      const predictiveLTV = await db
-        .select({
-          pagesViewed: sql<string>`CASE
-            WHEN page_counts.page_count <= 2 THEN '1-2 sider'
-            WHEN page_counts.page_count <= 5 THEN '3-5 sider'
-            WHEN page_counts.page_count <= 10 THEN '6-10 sider'
-            ELSE '10+ sider'
-          END`,
-          avgLTV: sql<number>`AVG(customer_rev.total_rev)`,
-          customerCount: sql<number>`COUNT(DISTINCT o.phone)`,
-          avgOrders: sql<number>`AVG(customer_rev.order_count)`,
-        })
-        .from(sql`orders o
-          LEFT JOIN (SELECT visitor_id, COUNT(*) as page_count FROM page_views GROUP BY visitor_id) page_counts
-            ON o.visitor_id = page_counts.visitor_id
-          JOIN (SELECT phone, SUM(order_value) as total_rev, COUNT(*) as order_count FROM orders WHERE phone IS NOT NULL GROUP BY phone) customer_rev
-            ON o.phone = customer_rev.phone`)
-        .where(sql`o.phone IS NOT NULL`)
-        .groupBy(sql`CASE
-            WHEN page_counts.page_count <= 2 THEN '1-2 sider'
-            WHEN page_counts.page_count <= 5 THEN '3-5 sider'
-            WHEN page_counts.page_count <= 10 THEN '6-10 sider'
-            ELSE '10+ sider'
-          END`)
-        .orderBy(sql`AVG(customer_rev.total_rev) DESC`);
-
       res.json({
         lookalike: lookalike.slice(0, 15).map(l => ({
           device: l.device,
@@ -1156,12 +1130,6 @@ export function registerAnalyticsRoutes(app: Express) {
           customers: Number(r.customerCount),
           avgRevenue: Math.round(Number(r.avgRevenue) || 0),
           avgOrders: Math.round(Number(r.avgOrders) * 10) / 10,
-        })),
-        predictiveLTV: predictiveLTV.map(p => ({
-          pagesViewed: p.pagesViewed,
-          avgLTV: Math.round(Number(p.avgLTV) || 0),
-          customers: Number(p.customerCount),
-          avgOrders: Math.round(Number(p.avgOrders) * 10) / 10,
         })),
       });
     } catch (error) {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { getVisitorId, getSessionId, getDeviceType } from "@/lib/visitor";
+import { gadsTrackEngagement } from "@/lib/gadsTracking";
 
 const globalCtaClicks: string[] = [];
 
@@ -88,7 +89,7 @@ export function useEnhancedTracking() {
       ? Math.round(scrollSum.current / scrollCount.current)
       : 0;
 
-    sendTouchpoint(lastPage.current, {
+    const touchpointData = {
       scrollDepthMax: maxScrollDepth.current,
       scrollDepthAvg: avgScroll,
       timeOnPageMs: timeOnPage,
@@ -98,7 +99,17 @@ export function useEnhancedTracking() {
       exitIntent: hasExitIntent.current,
       exitIntentCount: exitIntentCount.current,
       bounced: timeOnPage < 10000 && maxScrollDepth.current < 25,
-    }, useBeacon);
+    };
+
+    sendTouchpoint(lastPage.current, touchpointData, useBeacon);
+
+    if (timeOnPage > 10000 || maxScrollDepth.current > 25) {
+      gadsTrackEngagement(
+        maxScrollDepth.current,
+        timeOnPage,
+        ctaClicks.current.length > 0 ? ctaClicks.current[ctaClicks.current.length - 1] : undefined,
+      );
+    }
   }, [sendTouchpoint]);
 
   useEffect(() => {

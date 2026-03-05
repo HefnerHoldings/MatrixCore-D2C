@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { fbTrackPageView, generateEventId } from "@/lib/fbTracking";
+import { gadsTrackViewItem } from "@/lib/gadsTracking";
 import { getVisitorId, getSessionId, setSessionId, getUtmParams, getDeviceType, getBrowserName, getEnrichedVisitorData, incrementVisitCount, detectAdBlocker } from "@/lib/visitor";
 
 function isAdminPath(path?: string): boolean {
@@ -105,6 +106,20 @@ export function usePageTracking() {
     fbTrackPageView(undefined, sharedEventId).catch((err) => {
       console.error("FB PageView tracking error:", err);
     });
+
+    const pageType = mapPageToPageType(location);
+    if (typeof window.gtag === "function") {
+      window.gtag("event", "page_view", {
+        page_location: window.location.href,
+        page_path: location,
+        page_type: pageType,
+      });
+    }
+
+    const viewItemPages = ["/", "/teknologi", "/virkestoffer"];
+    if (viewItemPages.includes(location)) {
+      gadsTrackViewItem();
+    }
   }, [location]);
 
   useEffect(() => {
@@ -116,6 +131,15 @@ export function usePageTracking() {
     window.addEventListener("beforeunload", handleUnload);
     return () => window.removeEventListener("beforeunload", handleUnload);
   }, []);
+}
+
+function mapPageToPageType(path: string): string {
+  if (path === "/") return "landing";
+  if (path === "/bestill") return "checkout";
+  if (path === "/takk") return "thank_you";
+  const productInfoPages = ["/teknologi", "/virkestoffer", "/om-oss", "/ingredienser", "/fordeler", "/slik-fungerer-det", "/maksimal-opptak"];
+  if (productInfoPages.includes(path)) return "product_info";
+  return "other";
 }
 
 function mapPageToFunnelStep(path: string): string | null {
