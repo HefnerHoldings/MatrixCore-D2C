@@ -901,18 +901,41 @@ function formatEventTime(ts: string | null) {
   }
 }
 
+const eventTooltips: Record<string, Record<string, string>> = {
+  facebook: {
+    "PageView": "Fyres ved hvert sidebesøk. Grunnleggende for retargeting og publikumsbygging i Meta",
+    "ViewContent": "Fyres når bruker ser produktinnhold. Brukes til å bygge interessebaserte publikum",
+    "InitiateCheckout": "Fyres når bestillingsskjema vises. Signal for kjøpsintensjon",
+    "AddPaymentInfo": "Fyres når betalingsinfo sendes. Sterkt kjøpsintensjon-signal",
+    "Purchase": "Konverteringsevent. Fyres etter bekreftet ordre fra WooCommerce",
+    "Lead": "Fyres ved nyhetsbrev-registrering. Brukes for lead-optimering",
+    "Subscribe": "Abonnement-event. Fyres ved abonnementsbekreftelse",
+  },
+  google: {
+    "conversion (Purchase)": "Server-side konvertering via Enhanced Conversions. Sendes med brukerdata etter WooCommerce-bekreftelse",
+    "view_item": "Fyres på produktsider (/, /teknologi, /virkestoffer) — ikke på /bestill. Gir Google informasjon om produktinteresse",
+    "begin_checkout": "Fyres når bestillingsskjemaet vises. Viktig funnel-signal for Google Ads Smart Bidding",
+    "add_payment_info": "Fyres når bruker sender betalingsinfo. Sterkt kjøpssignal for budoptimering",
+    "generate_lead": "Fyres ved nyhetsbrev-påmelding. Brukes for lead-baserte kampanjer",
+    "scroll (>25%)": "Engagement-signal. Fyres når bruker scroller mer enn 25% av siden",
+    "cta_click": "Fyres når bruker klikker en CTA-knapp. Engagement-signal for annonsekvalitet",
+    "page_view (GA4)": "Standard GA4 sidevisning med page_type parameter for segmentering",
+  },
+};
+
 function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "facebook" | "google" }) {
+  const tooltips = eventTooltips[platform] || {};
   return (
     <div className="border border-stone-200 bg-white overflow-hidden" data-testid={`tracking-table-${platform}`}>
       <table className="w-full text-xs">
         <thead>
           <tr className="bg-stone-50 border-b border-stone-200">
-            <th className="text-left px-3 py-2 font-semibold text-stone-600">Event</th>
-            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14">Status</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">24t</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">7d</th>
-            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">Feil</th>
-            <th className="text-right px-3 py-2 font-semibold text-stone-600 w-24">Sist</th>
+            <th className="text-left px-3 py-2 font-semibold text-stone-600 cursor-help" title="Navnet på tracking-eventet som sendes til plattformen">Event</th>
+            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14 cursor-help" title="Grønn = fyrt siste 24 timer. Gul = fyrt siste 7 dager men ikke siste 24t. Rød = aldri fyrt. Blå = klient-side event (logges ikke server-side)">Status</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 24 timene">24t</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall vellykkede events sendt de siste 7 dagene">7d</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12 cursor-help" title="Antall feilede eller blokkerte events siste 24 timer (inkl. svindelblokkering)">Feil</th>
+            <th className="text-right px-3 py-2 font-semibold text-stone-600 w-24 cursor-help" title="Tidspunkt for sist vellykkede sending av dette eventet">Sist</th>
           </tr>
         </thead>
         <tbody>
@@ -922,12 +945,12 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
               className={`border-b border-stone-100 ${i % 2 === 1 ? "bg-stone-50/50" : ""}`}
               data-testid={`tracking-row-${platform}-${ev.event.replace(/[\s()]/g, "-").toLowerCase()}`}
             >
-              <td className="px-3 py-2">
+              <td className="px-3 py-2 cursor-help" title={tooltips[ev.event] || ev.description || ""}>
                 <div className="flex items-center gap-1.5">
                   {ev.type === "server" ? (
-                    <Server className="w-3 h-3 text-stone-400 flex-shrink-0" />
+                    <Server className="w-3 h-3 text-stone-400 flex-shrink-0" title="Server-side: Sendt direkte fra serveren via API (Facebook CAPI / Google Enhanced Conversions)" />
                   ) : (
-                    <Monitor className="w-3 h-3 text-stone-400 flex-shrink-0" />
+                    <Monitor className="w-3 h-3 text-stone-400 flex-shrink-0" title="Klient-side: Fyrt fra brukerens nettleser via gtag.js. Logges ikke server-side" />
                   )}
                   <span className="font-medium text-stone-900">{ev.event}</span>
                 </div>
@@ -936,27 +959,27 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
                 )}
               </td>
               <td className="text-center px-2 py-2">
-                <div className="flex items-center justify-center gap-1">
+                <div className="flex items-center justify-center gap-1" title={`${statusLabel(ev.status)}: ${ev.status === "active" ? "Fyrt minst én gang siste 24 timer" : ev.status === "idle" ? "Fyrt siste 7 dager, men ikke siste 24 timer" : ev.status === "inactive" ? "Aldri fyrt eller kun feilet" : "Klient-side event — logges ikke server-side"}`}>
                   <StatusDot status={ev.status} />
                   <span className="text-[10px] text-stone-500 hidden md:inline">{statusLabel(ev.status)}</span>
                 </div>
               </td>
-              <td className="text-right px-2 py-2 font-mono text-stone-700">
+              <td className="text-right px-2 py-2 font-mono text-stone-700" title={ev.last24h !== null ? `${ev.last24h} vellykkede events siste 24 timer` : "Klient-side event — telles ikke server-side"}>
                 {ev.last24h !== null ? ev.last24h : "—"}
               </td>
-              <td className="text-right px-2 py-2 font-mono text-stone-700">
+              <td className="text-right px-2 py-2 font-mono text-stone-700" title={ev.last7d !== null ? `${ev.last7d} vellykkede events siste 7 dager` : "Klient-side event — telles ikke server-side"}>
                 {ev.last7d !== null ? ev.last7d : "—"}
               </td>
-              <td className="text-right px-2 py-2">
+              <td className="text-right px-2 py-2" title={`${ev.errors24h} feil/blokkerte events siste 24 timer`}>
                 <span className={`font-mono ${ev.errors24h > 0 ? "text-red-600 font-semibold" : "text-stone-400"}`}>
                   {ev.errors24h}
                 </span>
               </td>
               <td className="text-right px-3 py-2 text-stone-500">
                 {ev.status === "configured" ? (
-                  <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 border border-blue-200">Klient-side</span>
+                  <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 border border-blue-200" title="Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig">Klient-side</span>
                 ) : (
-                  formatEventTime(ev.lastFired)
+                  <span title={ev.lastFired ? `Sist vellykket: ${ev.lastFired}` : "Ingen vellykkede events registrert"}>{formatEventTime(ev.lastFired)}</span>
                 )}
               </td>
             </tr>
@@ -967,11 +990,16 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
   );
 }
 
+const healthScoreTooltips: Record<string, string> = {
+  "Meta Helse": "Prosentandel vellykkede Facebook CAPI-events av totalt sendte (ekskl. feil). 100% = ingen feil siste 7 dager",
+  "Google Helse": "Prosentandel godkjente konverteringer vs. svindelblokkerte. 100% = ingen konverteringer blokkert siste 7 dager",
+};
+
 function HealthScore({ score, label }: { score: number; label: string }) {
   const color = score >= 90 ? "text-green-700" : score >= 70 ? "text-amber-600" : "text-red-600";
   const bg = score >= 90 ? "bg-green-50 border-green-200" : score >= 70 ? "bg-amber-50 border-amber-200" : "bg-red-50 border-red-200";
   return (
-    <div className={`border px-3 py-2 ${bg}`} data-testid={`health-score-${label.toLowerCase().replace(/\s/g, "-")}`}>
+    <div className={`border px-3 py-2 cursor-help ${bg}`} data-testid={`health-score-${label.toLowerCase().replace(/\s/g, "-")}`} title={healthScoreTooltips[label] || ""}>
       <p className="text-[10px] uppercase tracking-wider text-stone-500">{label}</p>
       <p className={`text-lg font-bold ${color}`}>{score}%</p>
     </div>
@@ -1005,36 +1033,36 @@ export function TrackingHealthSection() {
           Tracking Health
         </h3>
         <div className="flex items-center gap-3 text-[10px] text-stone-500">
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" /> Aktiv (24t)</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Inaktiv 24t</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Ikke fyrt</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Klient-side</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt minst én gang de siste 24 timene"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" /> Aktiv (24t)</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt siste 7 dager, men ikke siste 24 timer"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Inaktiv 24t</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har aldri fyrt, eller har kun feilet"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Ikke fyrt</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Klient-side</span>
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
-        <div className="bg-white p-3">
+        <div className="bg-white p-3 cursor-help" title="Google Analytics 4 måle-ID. Brukes for GA4 page_view, scroll og engagement-events fra nettleseren">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
           <div className="flex items-center gap-1 mt-1">
             {config.googleTagId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
             <span className="text-xs font-medium text-stone-900">{config.googleTagId || "Ikke satt"}</span>
           </div>
         </div>
-        <div className="bg-white p-3">
+        <div className="bg-white p-3 cursor-help" title="Google Ads konto-ID. Brukes for Enhanced Conversions og konverteringssporing med server-side brukerdata">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
           <div className="flex items-center gap-1 mt-1">
             {config.googleAdsConnected ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
             <span className="text-xs font-medium text-stone-900">{config.googleAdsId || "Ikke konfigurert"}</span>
           </div>
         </div>
-        <div className="bg-white p-3">
+        <div className="bg-white p-3 cursor-help" title="Facebook Pixel ID. Brukes for server-side Conversions API (CAPI) events som PageView, Purchase, Lead m.fl.">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">FB Pixel</p>
           <div className="flex items-center gap-1 mt-1">
             {config.fbPixelId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
             <span className="text-xs font-medium text-stone-900">{config.fbPixelId || "Ikke satt"}</span>
           </div>
         </div>
-        <div className="bg-white p-3">
+        <div className="bg-white p-3 cursor-help" title="Server-side Enhanced Conversions sender hashed brukerdata (e-post, telefon, navn) direkte til Google for bedre matching av konverteringer">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
           <div className="flex items-center gap-1 mt-1">
             <CheckCircle className="w-3 h-3 text-green-600" />
@@ -1070,11 +1098,11 @@ export function TrackingHealthSection() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <HealthScore score={summary.fbHealthScore} label="Meta Helse" />
         <HealthScore score={summary.gHealthScore} label="Google Helse" />
-        <div className="border border-stone-200 bg-white px-3 py-2">
+        <div className="border border-stone-200 bg-white px-3 py-2 cursor-help" title="Totalt antall vellykkede Facebook CAPI-events de siste 7 dagene (alle event-typer sammenlagt)">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">FB sendt 7d</p>
           <p className="text-lg font-bold text-stone-900">{summary.fbTotalSent7d}</p>
         </div>
-        <div className="border border-stone-200 bg-white px-3 py-2">
+        <div className="border border-stone-200 bg-white px-3 py-2 cursor-help" title="Totalt antall godkjente Google-konverteringer (Purchase) de siste 7 dagene — ekskluderer svindelblokkerte">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Google fyrt 7d</p>
           <p className="text-lg font-bold text-stone-900">{summary.gTotalFired7d}</p>
         </div>
