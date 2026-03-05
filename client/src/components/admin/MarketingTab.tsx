@@ -34,7 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fmt, fmtCurrency } from "./dashboard-charts";
-import { PlatformConnectionsSection, SearchTermsSection, AdPerformanceSection, ConversionTrackingSection } from "./AdPlatformSection";
+import { PlatformConnectionsSection, SearchTermsSection, AdPerformanceSection, ConversionTrackingSection, TrackingHealthSection } from "./AdPlatformSection";
 
 interface PlatformSpend {
   platform: string;
@@ -425,7 +425,7 @@ export function MarketingTab() {
               )}
 
               <div className="pt-6 border-t border-stone-200">
-                <ConversionTrackingSection />
+                <TrackingHealthSection />
               </div>
 
               <div className="pt-6 border-t border-stone-200">

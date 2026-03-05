@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { requireAdmin } from "../auth";
 import { parseDateRange } from "./shared";
 import { db } from "../db";
-import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog, adLevelPerformance, adSearchTerms, adOptimizationReports } from "@shared/schema";
+import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog, adLevelPerformance, adSearchTerms, adOptimizationReports, fbEventLog, pendingConversions } from "@shared/schema";
 import { eq, gte, and, sql, desc, lte, asc } from "drizzle-orm";
 import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
@@ -893,6 +893,157 @@ export function registerMarketingRoutes(app: Express) {
         .limit(10);
       res.json(reports);
     } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/marketing/tracking-health", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const now = new Date();
+      const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+      const fbStats = await db.select({
+        eventName: fbEventLog.eventName,
+        last24h: sql<number>`count(*) filter (where ${fbEventLog.createdAt} >= ${oneDayAgo} and ${fbEventLog.success} = true)`.as("last24h"),
+        last7d: sql<number>`count(*) filter (where ${fbEventLog.success} = true)`.as("last7d"),
+        errors24h: sql<number>`count(*) filter (where ${fbEventLog.createdAt} >= ${oneDayAgo} and ${fbEventLog.success} = false)`.as("errors24h"),
+        errors7d: sql<number>`count(*) filter (where ${fbEventLog.success} = false)`.as("errors7d"),
+        lastFired: sql<string>`max(case when ${fbEventLog.success} = true then ${fbEventLog.createdAt} end)`.as("last_fired"),
+        lastError: sql<string>`max(case when ${fbEventLog.success} = false then ${fbEventLog.createdAt} end)`.as("last_error"),
+        lastErrorMsg: sql<string>`(array_agg(${fbEventLog.errorMessage} order by ${fbEventLog.createdAt} desc))[1]`.as("last_error_msg"),
+      })
+        .from(fbEventLog)
+        .where(gte(fbEventLog.createdAt, sevenDaysAgo))
+        .groupBy(fbEventLog.eventName);
+
+      const expectedFbEvents = ["PageView", "ViewContent", "InitiateCheckout", "AddPaymentInfo", "Purchase", "Lead", "Subscribe"];
+      const fbEventsMap = new Map(fbStats.map(r => [r.eventName, r]));
+
+      const facebook = expectedFbEvents.map(event => {
+        const row = fbEventsMap.get(event);
+        const last24h = Number(row?.last24h ?? 0);
+        const last7d = Number(row?.last7d ?? 0);
+        const errors24h = Number(row?.errors24h ?? 0);
+        const status = last24h > 0 ? "active" : last7d > 0 ? "idle" : "inactive";
+        return {
+          event,
+          last24h,
+          last7d,
+          errors24h,
+          errors7d: Number(row?.errors7d ?? 0),
+          lastFired: row?.lastFired || null,
+          lastError: row?.lastError || null,
+          lastErrorMsg: row?.lastErrorMsg || null,
+          status,
+          type: "server" as const,
+        };
+      });
+
+      for (const row of fbStats) {
+        if (!expectedFbEvents.includes(row.eventName)) {
+          facebook.push({
+            event: row.eventName,
+            last24h: Number(row.last24h ?? 0),
+            last7d: Number(row.last7d ?? 0),
+            errors24h: Number(row.errors24h ?? 0),
+            errors7d: Number(row.errors7d ?? 0),
+            lastFired: row.lastFired || null,
+            lastError: row.lastError || null,
+            lastErrorMsg: row.lastErrorMsg || null,
+            status: Number(row.last24h ?? 0) > 0 ? "active" : Number(row.last7d ?? 0) > 0 ? "idle" : "inactive",
+            type: "server" as const,
+          });
+        }
+      }
+
+      const gConvStats = await db.select({
+        status: sql<string>`status`,
+        last24h: sql<number>`count(*) filter (where created_at >= ${oneDayAgo})`.as("last24h"),
+        last7d: sql<number>`count(*)`.as("last7d"),
+        lastAt: sql<string>`max(created_at)`.as("last_at"),
+      })
+        .from(pendingConversions)
+        .where(gte(sql`created_at`, sevenDaysAgo))
+        .groupBy(sql`status`);
+
+      const gConvMap = new Map(gConvStats.map(r => [r.status, r]));
+      const firedRow = gConvMap.get("fired");
+      const blockedRow = gConvMap.get("fraud_blocked");
+      const pendingRow = gConvMap.get("pending");
+
+      const googleServerEvents = [
+        {
+          event: "conversion (Purchase)",
+          last24h: Number(firedRow?.last24h ?? 0),
+          last7d: Number(firedRow?.last7d ?? 0),
+          errors24h: Number(blockedRow?.last24h ?? 0),
+          errors7d: Number(blockedRow?.last7d ?? 0),
+          lastFired: firedRow?.lastAt || null,
+          pending: Number(pendingRow?.last24h ?? 0),
+          status: Number(firedRow?.last24h ?? 0) > 0 ? "active" as const : Number(firedRow?.last7d ?? 0) > 0 ? "idle" as const : "inactive" as const,
+          type: "server" as const,
+        },
+      ];
+
+      const googleClientEvents = [
+        { event: "view_item", description: "Produktsider (ikke /bestill)" },
+        { event: "begin_checkout", description: "Bestillingsskjema vist" },
+        { event: "add_payment_info", description: "Betalingsinfo sendt" },
+        { event: "generate_lead", description: "Nyhetsbrev-registrering" },
+        { event: "scroll (>25%)", description: "Engasjement-signal" },
+        { event: "cta_click", description: "CTA-knapp klikket" },
+        { event: "page_view (GA4)", description: "Alle sider med page_type" },
+      ].map(e => ({
+        ...e,
+        last24h: null as number | null,
+        last7d: null as number | null,
+        errors24h: 0,
+        errors7d: 0,
+        lastFired: null as string | null,
+        status: "configured" as const,
+        type: "client" as const,
+      }));
+
+      const google = [...googleServerEvents, ...googleClientEvents];
+
+      const hasGoogleAds = !!(process.env.GOOGLE_ADS_CUSTOMER_ID && process.env.GOOGLE_ADS_DEVELOPER_TOKEN);
+      const hasConversionLabel = !!process.env.GOOGLE_ADS_CONVERSION_LABEL;
+
+      const totalFbSent = facebook.reduce((s, e) => s + e.last7d, 0);
+      const totalFbErrors = facebook.reduce((s, e) => s + e.errors7d, 0);
+      const fbHealthScore = totalFbSent + totalFbErrors > 0
+        ? Math.round((totalFbSent / (totalFbSent + totalFbErrors)) * 100)
+        : 100;
+
+      const gFired7d = Number(firedRow?.last7d ?? 0);
+      const gBlocked7d = Number(blockedRow?.last7d ?? 0);
+      const gHealthScore = gFired7d + gBlocked7d > 0
+        ? Math.round((gFired7d / (gFired7d + gBlocked7d)) * 100)
+        : 100;
+
+      res.json({
+        facebook,
+        google,
+        summary: {
+          fbTotalSent7d: totalFbSent,
+          fbTotalErrors7d: totalFbErrors,
+          fbHealthScore,
+          gTotalFired7d: gFired7d,
+          gTotalBlocked7d: gBlocked7d,
+          gHealthScore,
+        },
+        config: {
+          googleTagId: "G-D0N8CSE2CC",
+          googleAdsId: hasGoogleAds ? `AW-${(process.env.GOOGLE_ADS_CUSTOMER_ID || "").replace(/-/g, "")}` : "",
+          conversionLabel: hasConversionLabel ? "(konfigurert)" : "(ikke satt)",
+          enhancedConversions: true,
+          fbPixelId: process.env.FB_PIXEL_ID || "",
+          googleAdsConnected: hasGoogleAds,
+        },
+      });
+    } catch (error: any) {
+      console.error("Tracking health error:", error);
       res.status(500).json({ error: error.message });
     }
   });
