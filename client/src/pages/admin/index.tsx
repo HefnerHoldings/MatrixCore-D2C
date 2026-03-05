@@ -1,79 +1,42 @@
 import { useState, useEffect, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminDataProvider } from "@/contexts/AdminDataContext";
-import { motion } from "framer-motion";
 import { 
   LayoutDashboard, 
-  FileText, 
-  Sparkles, 
-  Tag, 
-  Plus,
-  Eye,
-  Clock,
-  CheckCircle,
-  Edit,
-  Trash2,
-  LogOut,
-  BarChart3,
-  Users,
-  FileCode,
-  ExternalLink,
   ShoppingCart,
-  Mail,
-  AlertTriangle,
-  Target,
+  FileText,
   Zap,
-  Image,
+  Target,
+  Megaphone,
+  Mail,
+  PieChart,
+  TrendingUp,
+  Star,
+  Webhook,
+  Settings,
+  LogOut,
   ChevronDown,
   Menu,
-  Fingerprint,
-  FileStack,
-  Key,
-  Webhook,
-  Star,
-  FlaskConical,
-  Megaphone,
-  TrendingUp,
-  UsersRound,
-  CalendarDays,
-  PieChart,
-  Wallet,
-  SplitSquareVertical,
+  Activity,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
-import MediaLibrary from "@/components/MediaLibrary";
 import { ArticleStudio } from "./ArticleStudio";
-import { NewsletterTab } from "@/components/NewsletterTab";
-import { TemplatesTab } from "@/components/TemplatesTab";
-import { ContentCalendar } from "@/components/ContentCalendar";
-import { IntegrationsTab } from "@/components/IntegrationsTab";
-import { ReviewsTab } from "@/components/ReviewsTab";
 import { DashboardTab } from "@/components/admin/DashboardTab";
-import { OrdersTab as EnhancedOrdersTab } from "@/components/admin/OrdersTab";
-import { PagesTab as EnhancedPagesTab } from "@/components/admin/PagesTab";
-import { ABTestingTab } from "@/components/admin/ABTestingTab";
-import { CustomersTab } from "@/components/admin/CustomersTab";
-import { FraudTab } from "@/components/admin/FraudTab";
-import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
-import { TrackingTab } from "@/components/admin/TrackingTab";
-import { VisitorsTab } from "@/components/admin/VisitorsTab";
-import { MarketingTab } from "@/components/admin/MarketingTab";
-import { SchedulesTab } from "@/components/admin/SchedulesTab";
-import { RedirectsTab } from "@/components/admin/RedirectsTab";
-import { UsersTab } from "@/components/admin/UsersTab";
-import { CategoriesTab } from "@/components/admin/CategoriesTab";
-import { AdvancedAnalyticsTab } from "@/components/admin/AdvancedAnalyticsTab";
-import { AudiencesTab } from "@/components/admin/AudiencesTab";
+import { InnholdTab } from "@/components/admin/InnholdTab";
 import { ContentWorkspace } from "@/components/admin/ContentWorkspace";
+import { OrdreTab } from "@/components/admin/OrdreTab";
+import { MarketingTab } from "@/components/admin/MarketingTab";
+import { KampanjerTab } from "@/components/admin/KampanjerTab";
+import { NewsletterTab } from "@/components/NewsletterTab";
+import { InnholdsytelseTab } from "@/components/admin/InnholdsytelseTab";
+import { AnalyseTab } from "@/components/admin/AnalyseTab";
+import { ReviewsTab } from "@/components/ReviewsTab";
+import { DriftTab } from "@/components/admin/DriftTab";
+import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
-import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
-import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
-import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
-import AdsManagerTab from "@/components/admin/AdsManagerTab";
-import { MarketingCenterTab } from "@/components/admin/marketing-center";
-import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
+import { DriftslederChat } from "@/components/admin/DriftslederChat";
+import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
   id: string;
@@ -99,15 +62,20 @@ interface Article {
   featuredImageAlt?: string | null;
 }
 
-interface Stats {
-  totalArticles: number;
-  publishedArticles: number;
-  draftArticles: number;
-  scheduledArticles: number;
-  totalViews: number;
-}
-
-type ActiveTab = "dashboard" | "articles" | "categories" | "analytics" | "pages" | "orders" | "media" | "schedules" | "redirects" | "newsletter" | "templates" | "calendar" | "integrations" | "reviews" | "users" | "pipeline" | "ab-testing" | "customers" | "fraud" | "woocommerce" | "tracking" | "visitors" | "marketing" | "advanced-analytics" | "audiences" | "content-budget" | "ai-memory" | "content-review" | "content-analytics" | "ads-manager" | "marketing-center";
+type ActiveTab = 
+  | "dashboard"
+  | "ordre"
+  | "innhold"
+  | "produksjon"
+  | "markedsforing"
+  | "kampanjer"
+  | "nyhetsbrev"
+  | "ytelse"
+  | "analyse"
+  | "anmeldelser"
+  | "drift"
+  | "innstillinger"
+  | "content-review";
 
 
 export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
@@ -122,6 +90,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search: string } | null>(null);
+  const [subSection, setSubSection] = useState<string | null>(null);
   
   const queryClient = useQueryClient();
   const isSuperAdmin = userRole === "superadmin";
@@ -152,65 +121,6 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
     enabled: isAuthenticated === true,
   });
 
-  const deleteArticleMutation = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
-  });
-
-  const bulkPublishMutation = useMutation({
-    mutationFn: (ids: string[]) => apiRequest("/api/articles/bulk/publish", {
-      method: "POST",
-      body: JSON.stringify({ ids }),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-      setSelectedArticleIds(new Set());
-    },
-  });
-
-  const bulkArchiveMutation = useMutation({
-    mutationFn: (ids: string[]) => apiRequest("/api/articles/bulk/archive", {
-      method: "POST",
-      body: JSON.stringify({ ids }),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-      setSelectedArticleIds(new Set());
-    },
-  });
-
-  const bulkDeleteMutation = useMutation({
-    mutationFn: (ids: string[]) => apiRequest("/api/articles/bulk/delete", {
-      method: "POST",
-      body: JSON.stringify({ ids }),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-      setSelectedArticleIds(new Set());
-    },
-  });
-
-  const publishArticleMutation = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/articles/${id}/publish`, { method: "POST" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
-  });
-
-  const generateCtaMutation = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/ai/generate-cta/${id}`, { method: "POST" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["articles"] });
-    },
-  });
-
   const toggleGroup = useCallback((label: string) => {
     setCollapsedGroups(prev => ({ ...prev, [label]: !prev[label] }));
   }, []);
@@ -226,69 +136,93 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
     enabled: isAuthenticated === true,
   });
 
+  const handleNavigate = useCallback((tab: string, filter?: { search: string } | null) => {
+    const tabMap: Record<string, ActiveTab> = {
+      dashboard: "dashboard",
+      orders: "ordre",
+      ordre: "ordre",
+      customers: "ordre",
+      articles: "innhold",
+      innhold: "innhold",
+      calendar: "innhold",
+      pages: "innhold",
+      pipeline: "produksjon",
+      produksjon: "produksjon",
+      generate: "produksjon",
+      marketing: "markedsforing",
+      markedsforing: "markedsforing",
+      "ads-manager": "kampanjer",
+      kampanjer: "kampanjer",
+      "marketing-center": "kampanjer",
+      "ab-testing": "kampanjer",
+      audiences: "kampanjer",
+      newsletter: "nyhetsbrev",
+      nyhetsbrev: "nyhetsbrev",
+      "content-analytics": "ytelse",
+      "content-budget": "ytelse",
+      ytelse: "ytelse",
+      analytics: "analyse",
+      "advanced-analytics": "analyse",
+      tracking: "analyse",
+      visitors: "analyse",
+      analyse: "analyse",
+      reviews: "anmeldelser",
+      anmeldelser: "anmeldelser",
+      woocommerce: "drift",
+      fraud: "drift",
+      drift: "drift",
+      media: "innstillinger",
+      redirects: "innstillinger",
+      integrations: "innstillinger",
+      users: "innstillinger",
+      innstillinger: "innstillinger",
+    };
+
+    const subSectionMap: Record<string, string> = {
+      customers: "kunder",
+      visitors: "besokere",
+      tracking: "sporing",
+      fraud: "svindel",
+      "content-budget": "budget",
+    };
+
+    const mapped = tabMap[tab] || "dashboard";
+    setActiveTab(mapped);
+    setTabFilter(filter || null);
+    setSubSection(subSectionMap[tab] || null);
+  }, []);
+
   const menuGroups: { label: string; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [
     {
-      label: "Oversikt",
+      label: "DAGLIG",
       items: [
         { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-        { id: "calendar", label: "Kalender", icon: CalendarDays },
+        { id: "ordre", label: "Ordre", icon: ShoppingCart, badge: "orders" },
+        { id: "innhold", label: "Innhold", icon: FileText },
+        { id: "produksjon", label: "Produksjon", icon: Zap },
       ]
     },
     {
-      label: "Innhold",
+      label: "VEKST",
       items: [
-        { id: "articles", label: "Artikler", icon: FileText },
-        { id: "pages", label: "Sider", icon: FileCode },
-        { id: "categories", label: "Kategorier", icon: Tag },
-        { id: "media", label: "Media", icon: Image },
+        { id: "markedsforing", label: "Markedsføring", icon: Target },
+        { id: "kampanjer", label: "Kampanjer", icon: Megaphone },
+        { id: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
       ]
     },
     {
-      label: "Produksjon",
+      label: "INNSIKT",
       items: [
-        { id: "pipeline", label: "Innholdsproduksjon", icon: Zap },
-        { id: "ai-memory", label: "AI-minne", icon: Sparkles },
-        { id: "content-budget", label: "Budget & ROI", icon: Wallet },
-        { id: "content-analytics", label: "Innholdsanalyse", icon: PieChart },
+        { id: "ytelse", label: "Ytelse", icon: PieChart },
+        { id: "analyse", label: "Analyse", icon: TrendingUp },
+        { id: "anmeldelser", label: "Anmeldelser", icon: Star },
       ]
     },
     {
-      label: "E-handel",
+      label: "SYSTEM",
       items: [
-        { id: "orders", label: "Ordre", icon: ShoppingCart, badge: "orders" },
-        { id: "customers", label: "Kunder", icon: Users, badge: "customers" },
-        { id: "woocommerce", label: "WooCommerce", icon: Webhook },
-        { id: "fraud", label: "Svindel", icon: AlertTriangle, badge: "fraud" },
-      ]
-    },
-    {
-      label: "Markedsføring",
-      items: [
-        { id: "marketing", label: "Markedsføring", icon: Target },
-        { id: "ads-manager", label: "Annonser", icon: Megaphone },
-        { id: "marketing-center", label: "MarkedsføringsSenter", icon: FlaskConical },
-        { id: "ab-testing", label: "A/B-testing", icon: SplitSquareVertical },
-        { id: "newsletter", label: "Nyhetsbrev", icon: Mail },
-        { id: "audiences", label: "Målgrupper", icon: UsersRound },
-      ]
-    },
-    {
-      label: "Analyse",
-      items: [
-        { id: "analytics", label: "Analytikk", icon: BarChart3 },
-        { id: "advanced-analytics", label: "Avansert analyse", icon: TrendingUp },
-        { id: "tracking", label: "UTM & Sporing", icon: Fingerprint },
-        { id: "visitors", label: "Besøkerprofiler", icon: Eye },
-        { id: "reviews", label: "Anmeldelser", icon: Star },
-      ]
-    },
-    {
-      label: "Innstillinger",
-      items: [
-        { id: "redirects", label: "Redirects", icon: ExternalLink },
-        { id: "templates", label: "Maler", icon: FileStack },
-        { id: "integrations", label: "Integrasjoner", icon: Key },
-        ...(isSuperAdmin ? [{ id: "users" as const, label: "Brukere", icon: Users }] : []),
+        { id: "drift", label: "Drift", icon: Webhook, badge: "fraud" },
+        { id: "innstillinger", label: "Innstillinger", icon: Settings },
       ]
     },
   ];
@@ -346,7 +280,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
             <Link href="/">
               <h1 className="text-lg font-serif text-white flex items-center gap-2">
                 <span className="text-[#D4AF37]">Royal Tan</span> 
-                <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">Admin</span>
+                <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">MatrixCORE</span>
               </h1>
             </Link>
           </div>
@@ -359,7 +293,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                 <div key={group.label}>
                   <button
                     onClick={() => toggleGroup(group.label)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-500 transition-colors"
+                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-400 transition-colors"
                     data-testid={`button-group-${group.label}`}
                   >
                     <span className="flex items-center gap-2">
@@ -377,7 +311,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                         return (
                           <button
                             key={tab.id}
-                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setMobileMenuOpen(false); }}
+                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false); }}
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
                               activeTab === tab.id 
                                 ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
@@ -416,303 +350,55 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
 
         <main className="lg:ml-64 flex-1 p-4 lg:p-8 pt-16 lg:pt-8">
           {activeTab === "dashboard" && (
-            <DashboardTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />
+            <DashboardTab onNavigate={(tab) => handleNavigate(tab)} />
           )}
 
-          {activeTab === "articles" && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-            >
-              <div className="flex items-center justify-between mb-8">
-                <h2 className="text-2xl font-serif text-[#1C1C1C]">Artikler</h2>
-                <div className="flex gap-3">
-                  <Button 
-                    onClick={() => {
-                      setStudioArticle(null);
-                      setShowArticleStudio(true);
-                    }}
-                    className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#C4A030] text-black font-medium px-4 py-2 shadow-sm"
-                    data-testid="button-new-article"
-                  >
-                    <Plus size={18} />
-                    Ny artikkel
-                  </Button>
-                  <Button 
-                    onClick={() => setActiveTab("pipeline")}
-                    variant="outline"
-                    className="flex items-center gap-2 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium px-4 py-2"
-                    data-testid="button-ai-generate"
-                  >
-                    <Sparkles size={18} />
-                    Innholdsproduksjon
-                  </Button>
-                </div>
-              </div>
-
-              {selectedArticleIds.size > 0 && (
-                <div className="bg-stone-100 border-b border-stone-200 px-6 py-3 flex items-center gap-4">
-                  <span className="text-sm text-stone-600">
-                    {selectedArticleIds.size} artikkel(er) valgt
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
-                      disabled={bulkPublishMutation.isPending}
-                      className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white font-medium"
-                      data-testid="button-bulk-publish"
-                    >
-                      <CheckCircle className="h-4 w-4" />
-                      Publiser
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
-                      disabled={bulkArchiveMutation.isPending}
-                      className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium"
-                      data-testid="button-bulk-archive"
-                    >
-                      <Clock className="h-4 w-4" />
-                      Arkiver
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium"
-                      onClick={() => {
-                        if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
-                          bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
-                        }
-                      }}
-                      disabled={bulkDeleteMutation.isPending}
-                      data-testid="button-bulk-delete"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Slett
-                    </Button>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-stone-500 hover:text-stone-700"
-                    onClick={() => setSelectedArticleIds(new Set())}
-                  >
-                    Avbryt
-                  </Button>
-                </div>
-              )}
-
-              <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-stone-50 border-b border-stone-200">
-                    <tr>
-                      <th className="w-12 px-4 py-4">
-                        <input
-                          type="checkbox"
-                          checked={(articles?.length ?? 0) > 0 && selectedArticleIds.size === (articles?.length ?? 0)}
-                          onChange={(e) => {
-                            if (e.target.checked && articles) {
-                              setSelectedArticleIds(new Set(articles.map(a => a.id)));
-                            } else {
-                              setSelectedArticleIds(new Set());
-                            }
-                          }}
-                          className="rounded border-stone-300"
-                          data-testid="checkbox-select-all"
-                        />
-                      </th>
-                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Tittel</th>
-                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">SEO</th>
-                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Status</th>
-                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Visninger</th>
-                      <th className="text-left px-6 py-4 text-sm font-medium text-stone-600">Dato</th>
-                      <th className="text-right px-6 py-4 text-sm font-medium text-stone-600">Handlinger</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {articles?.map(article => (
-                      <tr key={article.id} className={`border-b border-stone-100 last:border-0 hover:bg-stone-50 ${selectedArticleIds.has(article.id) ? 'bg-blue-50' : ''}`}>
-                        <td className="w-12 px-4 py-4">
-                          <input
-                            type="checkbox"
-                            checked={selectedArticleIds.has(article.id)}
-                            onChange={(e) => {
-                              const newSet = new Set(selectedArticleIds);
-                              if (e.target.checked) {
-                                newSet.add(article.id);
-                              } else {
-                                newSet.delete(article.id);
-                              }
-                              setSelectedArticleIds(newSet);
-                            }}
-                            className="rounded border-stone-300"
-                            data-testid={`checkbox-article-${article.id}`}
-                          />
-                        </td>
-                        <td className="px-6 py-4">
-                          <p className="font-medium text-[#1C1C1C]">{article.title}</p>
-                          <p className="text-sm text-stone-500">/{article.slug}</p>
-                        </td>
-                        <td className="px-6 py-4">
-                          {(() => {
-                            let score = 0;
-                            if (article.metaTitle && article.metaTitle.length >= 30) score += 25;
-                            if (article.metaDescription && article.metaDescription.length >= 100) score += 25;
-                            const kwCount = article.keywords ? article.keywords.split(",").filter(k => k.trim().length > 0).length : 0;
-                            if (kwCount >= 3) score += 25;
-                            if (article.content && article.content.length >= 1500) score += 25;
-                            const color = score >= 75 ? "bg-green-100 text-green-700" : score >= 50 ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700";
-                            return (
-                              <span className={`px-2 py-1 rounded text-xs font-medium ${color}`} data-testid={`text-seo-score-${article.id}`}>
-                                {score}%
-                              </span>
-                            );
-                          })()}
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusBadgeClass(article.status)}`}>
-                            {getStatusLabel(article.status)}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-stone-600">{article.views}</td>
-                        <td className="px-6 py-4 text-stone-600">
-                          {new Date(article.createdAt).toLocaleDateString("nb-NO")}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => {
-                                setStudioArticle(article);
-                                setShowArticleStudio(true);
-                              }}
-                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors"
-                              title="Rediger artikkel"
-                              data-testid={`button-edit-${article.id}`}
-                            >
-                              <Edit size={16} />
-                            </button>
-                            <button
-                              onClick={() => {
-                                setReviewArticleId(article.id);
-                                setActiveTab("content-review");
-                              }}
-                              className="p-2 text-stone-500 hover:text-green-600 transition-colors"
-                              title="Gjennomgang"
-                              data-testid={`button-review-${article.id}`}
-                            >
-                              <CheckCircle size={16} />
-                            </button>
-                            <a 
-                              href={`/${article.slug}`} 
-                              target="_blank"
-                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors"
-                              data-testid={`button-view-${article.id}`}
-                            >
-                              <Eye size={16} />
-                            </a>
-                            <button
-                              onClick={() => generateCtaMutation.mutate(article.id)}
-                              disabled={generateCtaMutation.isPending}
-                              className="p-2 text-stone-500 hover:text-[#D4AF37] transition-colors disabled:opacity-50"
-                              title={article.ctaHeadline ? "Regenerer oppfordring" : "Generer oppfordring"}
-                              data-testid={`button-cta-${article.id}`}
-                            >
-                              <Sparkles size={16} className={article.ctaHeadline ? "text-[#D4AF37]" : ""} />
-                            </button>
-                            {article.status === "draft" && (
-                              <button
-                                onClick={() => publishArticleMutation.mutate(article.id)}
-                                className="p-2 text-stone-500 hover:text-green-600 transition-colors"
-                                data-testid={`button-publish-${article.id}`}
-                              >
-                                <CheckCircle size={16} />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => deleteArticleMutation.mutate(article.id)}
-                              className="p-2 text-stone-500 hover:text-red-600 transition-colors"
-                              data-testid={`button-delete-${article.id}`}
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </motion.div>
+          {activeTab === "ordre" && (
+            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection === "kunder" ? "kunder" : undefined} />
           )}
 
-          {activeTab === "pipeline" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <ContentWorkspace />
-            </motion.div>
-          )}
-
-
-          {activeTab === "analytics" && (
-            <DashboardTab onNavigate={(tab) => setActiveTab(tab as ActiveTab)} />
-          )}
-
-          {activeTab === "orders" && <EnhancedOrdersTab initialSearch={tabFilter?.search} />}
-          {activeTab === "ab-testing" && <ABTestingTab />}
-          {activeTab === "customers" && <CustomersTab initialSearch={tabFilter?.search} />}
-          {activeTab === "fraud" && <FraudTab onNavigate={(tab, filter) => { setActiveTab(tab as ActiveTab); setTabFilter(filter || null); }} />}
-          {activeTab === "woocommerce" && <WooCommerceTab />}
-          {activeTab === "tracking" && <TrackingTab />}
-          {activeTab === "visitors" && <VisitorsTab initialSearch={tabFilter?.search} />}
-          {activeTab === "marketing" && <MarketingTab />}
-          {activeTab === "advanced-analytics" && <AdvancedAnalyticsTab />}
-          {activeTab === "audiences" && <AudiencesTab />}
-
-          {activeTab === "media" && (
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <h2 className="text-2xl font-serif text-[#1C1C1C] mb-8">Mediebibliotek</h2>
-              <div className="bg-white rounded-xl p-6 shadow-sm">
-                <MediaLibrary />
-              </div>
-            </motion.div>
-          )}
-
-          {activeTab === "schedules" && <SchedulesTab />}
-
-          {activeTab === "calendar" && (
-            <ContentCalendar 
-              onArticleClick={(articleId) => {
-                const article = articles?.find(a => a.id === articleId);
-                if (article) {
-                  setStudioArticle(article);
-                  setShowArticleStudio(true);
-                }
+          {activeTab === "innhold" && (
+            <InnholdTab
+              articles={articles}
+              selectedArticleIds={selectedArticleIds}
+              setSelectedArticleIds={setSelectedArticleIds}
+              onEditArticle={(article) => {
+                setStudioArticle(article);
+                setShowArticleStudio(true);
               }}
+              onNewArticle={() => {
+                setStudioArticle(null);
+                setShowArticleStudio(true);
+              }}
+              onReviewArticle={(articleId) => {
+                setReviewArticleId(articleId);
+                setActiveTab("content-review");
+              }}
+              onNavigateToPipeline={() => setActiveTab("produksjon")}
             />
           )}
 
-          {activeTab === "pages" && <EnhancedPagesTab />}
-          {activeTab === "redirects" && <RedirectsTab />}
-          {activeTab === "newsletter" && <NewsletterTab />}
-          {activeTab === "templates" && <TemplatesTab />}
-          {activeTab === "categories" && <CategoriesTab />}
-          {activeTab === "integrations" && <IntegrationsTab />}
-          {activeTab === "reviews" && <ReviewsTab />}
-          {activeTab === "users" && isSuperAdmin && <UsersTab />}
-          {activeTab === "content-budget" && <ContentBudgetTab />}
-          {activeTab === "ai-memory" && <AiMemoryTab />}
-          {activeTab === "content-analytics" && <ContentAnalyticsTab />}
-          {activeTab === "ads-manager" && <AdsManagerTab />}
-          {activeTab === "marketing-center" && <MarketingCenterTab />}
+          {activeTab === "produksjon" && <ContentWorkspace />}
+
+          {activeTab === "markedsforing" && <MarketingTab />}
+          {activeTab === "kampanjer" && <KampanjerTab />}
+          {activeTab === "nyhetsbrev" && <NewsletterTab />}
+          {activeTab === "ytelse" && <InnholdsytelseTab />}
+          {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}
+          {activeTab === "anmeldelser" && <ReviewsTab />}
+          {activeTab === "drift" && <DriftTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} initialSection={subSection === "svindel" ? "svindel" : undefined} />}
+          {activeTab === "innstillinger" && <InnstillingerTab isSuperAdmin={isSuperAdmin} />}
+
           {activeTab === "content-review" && reviewArticleId && (
             <ContentReviewPage
               articleId={reviewArticleId}
-              onBack={() => { setReviewArticleId(null); setActiveTab("articles"); }}
+              onBack={() => { setReviewArticleId(null); setActiveTab("innhold"); }}
             />
           )}
         </main>
       </div>
+
+      <DriftslederChat />
     </div>
     </AdminDataProvider>
   );
