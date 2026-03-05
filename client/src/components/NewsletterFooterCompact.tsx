@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { apiRequest } from "@/lib/queryClient";
 import { fbTrackLead } from "@/lib/fbTracking";
+import { gadsTrackGenerateLead } from "@/lib/gadsTracking";
 import { CheckCircle, Loader2, Mail, Gift, Sparkles } from "lucide-react";
 
 const CONSENT_TEXT = "Jeg samtykker til å motta nyhetsbrev og markedsføring fra Hefner Group og tilknyttede selskaper, inkludert Vita Pura, Virena og Hardworkout. Jeg kan når som helst melde meg av.";
@@ -49,6 +50,7 @@ export function NewsletterFooterCompact({ source = "footer" }: NewsletterFooterC
       
       setStatus("success");
       fbTrackLead({ email });
+      gadsTrackGenerateLead(email);
       setEmail("");
     } catch {
       setStatus("error");

@@ -11,7 +11,7 @@ import { useConversionTracking, useFunnelTracking } from "@/hooks/useAnalytics";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { convertABTest } from "@/hooks/useABTest";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
-import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout } from "@/lib/gadsTracking";
+import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout, gadsTrackAddPaymentInfo, gadsSetUserData } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import orderBgImage from "@assets/DSC05721psd_copy_1768744728616.jpg";
 
@@ -167,6 +167,14 @@ export function OrderSection() {
       return;
     }
     
+    gadsTrackAddPaymentInfo();
+    gadsSetUserData({
+      email: formData.email,
+      phone: phoneNumber,
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+    });
+
     formSubmitted.current = true;
     setSubmitting(true);
     trackFunnel("form_submitted", "/bestill");

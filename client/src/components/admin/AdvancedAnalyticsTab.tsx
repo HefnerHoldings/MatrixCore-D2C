@@ -434,23 +434,6 @@ export function AdvancedAnalyticsTab() {
           )}
         </SectionCard>
 
-        <SectionCard title="Prediktiv LTV" subtitle="Forventet kundeverdi basert på atferd" icon={TrendingUp} tooltip="Estimert kundelivstidsverdi basert på antall sider besøkt og kjøpsatferd.">
-          {intelLoading ? (
-            <div className="h-32 bg-stone-50 animate-pulse rounded" />
-          ) : intelError ? (
-            <ErrorSection />
-          ) : intelligence?.predictiveLTV?.length > 0 ? (
-            <MiniTable
-              headers={["Sider sett", "Snitt LTV", "Kunder", "Snitt ordre"]}
-              rows={intelligence.predictiveLTV.map((p: any) => [
-                p.pagesViewed, formatCurrency(p.avgLTV), p.customers, p.avgOrders
-              ])}
-            />
-          ) : (
-            <EmptySection text="Ingen LTV-data ennå" />
-          )}
-        </SectionCard>
-
         <SectionCard title="Lookalike-profiler" subtitle="Fellesnevnere blant kjøpere" icon={Users} tooltip="Identifiserer fellestrekk blant kjøpere for bedre målretting av annonser.">
           {intelLoading ? (
             <div className="h-32 bg-stone-50 animate-pulse rounded" />

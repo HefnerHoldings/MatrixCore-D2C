@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
 import { fbTrackLead } from "@/lib/fbTracking";
+import { gadsTrackGenerateLead } from "@/lib/gadsTracking";
 import { CheckCircle, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import newsletterBg from "@/assets/images/newsletter-bg.png";
 
@@ -103,6 +104,7 @@ export function NewsletterSignupEnhanced({
       
       // Track Lead event via Conversions API
       fbTrackLead({ email, firstName, lastName, gender });
+      gadsTrackGenerateLead(email);
       
       setEmail("");
       setFullName("");

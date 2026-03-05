@@ -112,7 +112,6 @@ export async function fbTrackSubscribe(value: number, subscriptionId?: string, u
     window.fbq('track', 'Subscribe', {
       value,
       currency: 'NOK',
-      predicted_ltv: value * 12,
     }, { eventID: eventId });
   }
   
@@ -132,7 +131,6 @@ export async function fbTrackPurchase(value: number, orderId: string, userData?:
       content_name: 'Royal Tan Betakaroten',
       content_category: 'kosttilskudd',
       order_id: orderId,
-      predicted_ltv: value * 12,
     }, { eventID: eventId });
   }
   

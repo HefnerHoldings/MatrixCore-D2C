@@ -12,7 +12,7 @@ import { Link } from "wouter";
 import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
 import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
-import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout } from "@/lib/gadsTracking";
+import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout, gadsTrackAddPaymentInfo, gadsSetUserData } from "@/lib/gadsTracking";
 import { useUtmCapture, getUtmData } from "@/hooks/useUtmCapture";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -100,6 +100,14 @@ export default function Bestill() {
       });
       return;
     }
+
+    gadsTrackAddPaymentInfo();
+    gadsSetUserData({
+      email: formData.email,
+      phone: phoneNumber,
+      firstName: formData.firstName,
+      lastName: formData.lastName,
+    });
 
     setSubmitting(true);
     

@@ -26,7 +26,7 @@ import {
   Settings2,
   Plus,
   Trash2,
-  Heart,
+
   Target,
   CheckCircle2,
   AlertCircle,
@@ -488,7 +488,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       map.content_velocity = map.articles;
     }
     map.organic_traffic = organicSessions;
-    map.ltv = (orderStats?.averageOrderValue || 0) * 4;
+    map.cancellation_rate = orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0;
     map.seo_score = 0;
     map.repeat_rate = 0;
     return map;
@@ -498,11 +498,11 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
     revenue: "Omsetning", orders: "Ordrer", visitors: "Besøkende", conversions: "Konverteringer",
     articles: "Artikler", conversion_rate: "Konv.rate", avg_order_value: "Snitt ordreverdi",
     repeat_rate: "Gjenkjøpsrate", organic_traffic: "Organisk trafikk", seo_score: "SEO-score",
-    content_velocity: "Innholdstempo", page_views: "Sidevisninger", ltv: "Livstidsverdi",
+    content_velocity: "Innholdstempo", page_views: "Sidevisninger", cancellation_rate: "Kanselleringsrate",
   };
 
   const metricUnits: Record<string, string> = {
-    revenue: "kr", avg_order_value: "kr", ltv: "kr", conversion_rate: "%", repeat_rate: "%", seo_score: "%",
+    revenue: "kr", avg_order_value: "kr", cancellation_rate: "%", conversion_rate: "%", repeat_rate: "%", seo_score: "%",
   };
 
   const formatMetricValue = (metric: string, value: number) => {
@@ -672,16 +672,16 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           onClick={() => nav("advanced-analytics")}
         />
         <KPICard
-          icon={<Heart size={15} />}
-          iconBg="bg-purple-50"
-          iconColor="text-purple-600"
-          label="LTV"
-          value={`${fmtCurrency((orderStats?.averageOrderValue || 0) * 4)} kr`}
-          subValue={`LTV · AOV × snitt 4 mnd · LTV:CAC estimat`}
-          tooltip="Livstidsverdi (LTV) og kundeanskaffelseskostnad (CAC). LTV:CAC ratio > 3 er sunt."
+          icon={<AlertCircle size={15} />}
+          iconBg="bg-red-50"
+          iconColor="text-red-500"
+          label="Kanselleringsrate"
+          value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`}
+          subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`}
+          tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken."
           delay={0.2}
-          testId="card-kpi-ltv"
-          onClick={() => nav("customers")}
+          testId="card-kpi-cancellation-rate"
+          onClick={() => nav("orders")}
         />
         <KPICard
           icon={<Repeat size={15} />}

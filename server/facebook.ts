@@ -58,7 +58,6 @@ export interface CustomData {
   contentType?: string;
   numItems?: number;
   orderId?: string;
-  predictedLtv?: number;
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
@@ -110,7 +109,6 @@ function buildCustomData(customData?: CustomData): Record<string, unknown> | und
     content_type: customData.contentType || 'product',
     num_items: customData.numItems || 1,
     order_id: customData.orderId,
-    predicted_ltv: customData.predictedLtv,
   };
 
   if (customData.utmSource) data.utm_source = customData.utmSource;
@@ -320,7 +318,6 @@ export async function trackPurchase(
   utmData?: { utmSource?: string; utmMedium?: string; utmCampaign?: string; utmTerm?: string; utmContent?: string }
 ): Promise<{ success: boolean; eventId: string }> {
   const id = eventId || generateEventId();
-  const predictedLtv = value * 12;
   const result = await sendAndLogFacebookEvent({
     eventName: 'Purchase',
     eventTime: Math.floor(Date.now() / 1000),
@@ -334,7 +331,6 @@ export async function trackPurchase(
       orderId,
       contentName: 'Royal Tan Betakaroten',
       contentCategory: 'kosttilskudd',
-      predictedLtv,
       ...utmData,
     },
   }, { orderId, visitorId: userData.externalId });
