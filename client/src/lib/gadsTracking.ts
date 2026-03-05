@@ -4,7 +4,7 @@ declare global {
   }
 }
 
-const GOOGLE_ADS_ID = 'AW-6753106037';
+const GOOGLE_ADS_ID = 'AW-798362272';
 
 let cachedConversionLabel: string | null = null;
 

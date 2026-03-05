@@ -99,10 +99,8 @@ export async function registerRoutes(
   await ensurePerformanceIndexes();
 
   app.get("/api/config/tracking", (_req, res) => {
-    const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID || '';
-    const awId = customerId ? `AW-${customerId.replace(/-/g, '')}` : '';
     res.json({
-      googleAdsId: awId,
+      googleAdsId: 'AW-798362272',
       googleTagId: 'G-D0N8CSE2CC',
       conversionLabel: process.env.GOOGLE_ADS_CONVERSION_LABEL || '',
     });
