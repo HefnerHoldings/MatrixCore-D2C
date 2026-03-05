@@ -24,6 +24,9 @@ import {
   AlertTriangle,
   DollarSign,
   Target,
+  Activity,
+  Monitor,
+  Server,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
@@ -826,6 +829,264 @@ export function AdPerformanceSection() {
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+interface TrackingEvent {
+  event: string;
+  last24h: number | null;
+  last7d: number | null;
+  errors24h: number;
+  errors7d: number;
+  lastFired: string | null;
+  lastError?: string | null;
+  lastErrorMsg?: string | null;
+  status: "active" | "idle" | "inactive" | "configured";
+  type: "server" | "client";
+  description?: string;
+  pending?: number;
+}
+
+interface TrackingHealthData {
+  facebook: TrackingEvent[];
+  google: TrackingEvent[];
+  summary: {
+    fbTotalSent7d: number;
+    fbTotalErrors7d: number;
+    fbHealthScore: number;
+    gTotalFired7d: number;
+    gTotalBlocked7d: number;
+    gHealthScore: number;
+  };
+  config: {
+    googleTagId: string;
+    googleAdsId: string;
+    conversionLabel: string;
+    enhancedConversions: boolean;
+    fbPixelId: string;
+    googleAdsConnected: boolean;
+  };
+}
+
+function StatusDot({ status }: { status: TrackingEvent["status"] }) {
+  const colors = {
+    active: "bg-green-500",
+    idle: "bg-amber-500",
+    inactive: "bg-red-500",
+    configured: "bg-blue-500",
+  };
+  return (
+    <span className={`inline-block w-2 h-2 rounded-full ${colors[status]}`} />
+  );
+}
+
+function statusLabel(status: TrackingEvent["status"]) {
+  switch (status) {
+    case "active": return "Aktiv";
+    case "idle": return "Inaktiv 24t";
+    case "inactive": return "Ikke fyrt";
+    case "configured": return "Klient";
+  }
+}
+
+function formatEventTime(ts: string | null) {
+  if (!ts) return "—";
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return "—";
+    return format(d, "dd.MM HH:mm", { locale: nb });
+  } catch {
+    return "—";
+  }
+}
+
+function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "facebook" | "google" }) {
+  return (
+    <div className="border border-stone-200 bg-white overflow-hidden" data-testid={`tracking-table-${platform}`}>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="bg-stone-50 border-b border-stone-200">
+            <th className="text-left px-3 py-2 font-semibold text-stone-600">Event</th>
+            <th className="text-center px-2 py-2 font-semibold text-stone-600 w-14">Status</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">24t</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">7d</th>
+            <th className="text-right px-2 py-2 font-semibold text-stone-600 w-12">Feil</th>
+            <th className="text-right px-3 py-2 font-semibold text-stone-600 w-24">Sist</th>
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((ev, i) => (
+            <tr
+              key={ev.event}
+              className={`border-b border-stone-100 ${i % 2 === 1 ? "bg-stone-50/50" : ""}`}
+              data-testid={`tracking-row-${platform}-${ev.event.replace(/[\s()]/g, "-").toLowerCase()}`}
+            >
+              <td className="px-3 py-2">
+                <div className="flex items-center gap-1.5">
+                  {ev.type === "server" ? (
+                    <Server className="w-3 h-3 text-stone-400 flex-shrink-0" />
+                  ) : (
+                    <Monitor className="w-3 h-3 text-stone-400 flex-shrink-0" />
+                  )}
+                  <span className="font-medium text-stone-900">{ev.event}</span>
+                </div>
+                {ev.description && (
+                  <p className="text-[10px] text-stone-400 mt-0.5 ml-4.5">{ev.description}</p>
+                )}
+              </td>
+              <td className="text-center px-2 py-2">
+                <div className="flex items-center justify-center gap-1">
+                  <StatusDot status={ev.status} />
+                  <span className="text-[10px] text-stone-500 hidden md:inline">{statusLabel(ev.status)}</span>
+                </div>
+              </td>
+              <td className="text-right px-2 py-2 font-mono text-stone-700">
+                {ev.last24h !== null ? ev.last24h : "—"}
+              </td>
+              <td className="text-right px-2 py-2 font-mono text-stone-700">
+                {ev.last7d !== null ? ev.last7d : "—"}
+              </td>
+              <td className="text-right px-2 py-2">
+                <span className={`font-mono ${ev.errors24h > 0 ? "text-red-600 font-semibold" : "text-stone-400"}`}>
+                  {ev.errors24h}
+                </span>
+              </td>
+              <td className="text-right px-3 py-2 text-stone-500">
+                {ev.status === "configured" ? (
+                  <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 border border-blue-200">Klient-side</span>
+                ) : (
+                  formatEventTime(ev.lastFired)
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function HealthScore({ score, label }: { score: number; label: string }) {
+  const color = score >= 90 ? "text-green-700" : score >= 70 ? "text-amber-600" : "text-red-600";
+  const bg = score >= 90 ? "bg-green-50 border-green-200" : score >= 70 ? "bg-amber-50 border-amber-200" : "bg-red-50 border-red-200";
+  return (
+    <div className={`border px-3 py-2 ${bg}`} data-testid={`health-score-${label.toLowerCase().replace(/\s/g, "-")}`}>
+      <p className="text-[10px] uppercase tracking-wider text-stone-500">{label}</p>
+      <p className={`text-lg font-bold ${color}`}>{score}%</p>
+    </div>
+  );
+}
+
+export function TrackingHealthSection() {
+  const { data, isLoading } = useQuery<TrackingHealthData>({
+    queryKey: ["/api/marketing/tracking-health"],
+    refetchInterval: 60000,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <Loader2 className="w-5 h-5 animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  const config = data.config;
+  const summary = data.summary;
+
+  return (
+    <div className="space-y-4" data-testid="tracking-health-section">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
+          <Activity className="w-4 h-4 text-[#D4AF37]" />
+          Tracking Health
+        </h3>
+        <div className="flex items-center gap-3 text-[10px] text-stone-500">
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" /> Aktiv (24t)</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Inaktiv 24t</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Ikke fyrt</span>
+          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Klient-side</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-stone-200 border border-stone-200">
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config.googleTagId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
+            <span className="text-xs font-medium text-stone-900">{config.googleTagId || "Ikke satt"}</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config.googleAdsConnected ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
+            <span className="text-xs font-medium text-stone-900">{config.googleAdsId || "Ikke konfigurert"}</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">FB Pixel</p>
+          <div className="flex items-center gap-1 mt-1">
+            {config.fbPixelId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
+            <span className="text-xs font-medium text-stone-900">{config.fbPixelId || "Ikke satt"}</span>
+          </div>
+        </div>
+        <div className="bg-white p-3">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
+          <div className="flex items-center gap-1 mt-1">
+            <CheckCircle className="w-3 h-3 text-green-600" />
+            <span className="text-xs font-medium text-stone-900">Aktiv (server)</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
+              Meta / Facebook CAPI
+            </h4>
+            <span className="text-[10px] text-stone-400">{summary.fbTotalSent7d} events (7d)</span>
+          </div>
+          <EventTable events={data.facebook} platform="facebook" />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-red-600 inline-block" />
+              Google Ads / GA4
+            </h4>
+            <span className="text-[10px] text-stone-400">{summary.gTotalFired7d} konverteringer (7d)</span>
+          </div>
+          <EventTable events={data.google} platform="google" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <HealthScore score={summary.fbHealthScore} label="Meta Helse" />
+        <HealthScore score={summary.gHealthScore} label="Google Helse" />
+        <div className="border border-stone-200 bg-white px-3 py-2">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">FB sendt 7d</p>
+          <p className="text-lg font-bold text-stone-900">{summary.fbTotalSent7d}</p>
+        </div>
+        <div className="border border-stone-200 bg-white px-3 py-2">
+          <p className="text-[10px] uppercase tracking-wider text-stone-500">Google fyrt 7d</p>
+          <p className="text-lg font-bold text-stone-900">{summary.gTotalFired7d}</p>
+        </div>
+      </div>
+
+      <div className="p-3 bg-stone-50 border border-stone-200">
+        <p className="text-xs text-stone-600">
+          <strong>Server-side events</strong> (ikon: <Server className="w-3 h-3 inline text-stone-500" />) sendes via CAPI og Enhanced Conversions med brukerdata. 
+          <strong> Klient-side events</strong> (ikon: <Monitor className="w-3 h-3 inline text-stone-500" />) fyres fra brukerens nettleser via gtag.js — disse logges ikke server-side og vises som "Konfigurert".
+          Konverteringer blokkert av svindelfilter telles som feil.
+        </p>
+      </div>
     </div>
   );
 }
