@@ -78,6 +78,7 @@ interface ContentIntelligence {
     severity: "critical" | "high" | "medium" | "low";
     description: string;
     affectedArticles: number;
+    affectedArticleIds: string[];
     suggestion: string;
   }[];
 }
@@ -252,6 +253,7 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [activeSection, setActiveSection] = useState("overview");
+  const [fixingType, setFixingType] = useState<string | null>(null);
 
   const [articlesPerWeek, setArticlesPerWeek] = useState(3);
   const [publishDays, setPublishDays] = useState<string[]>([]);
@@ -378,6 +380,31 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
       toast({ title: "Feil ved lagring", description: err.message, variant: "destructive" });
     },
   });
+
+  const batchFixMutation = useMutation({
+    mutationFn: (data: { type: string; articleIds: string[] }) =>
+      apiRequest("/api/admin/pipeline/batch-fix", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: (result: any) => {
+      queryClient.invalidateQueries({ queryKey: ["content-intelligence"] });
+      setFixingType(null);
+      toast({
+        title: "Fiks fullført",
+        description: `${result.succeeded} av ${result.total} artikler ble fikset${result.failed > 0 ? ` (${result.failed} feilet)` : ""}`,
+      });
+    },
+    onError: (err: Error) => {
+      setFixingType(null);
+      toast({ title: "Feil", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const handleBatchFix = (type: string, articleIds: string[]) => {
+    setFixingType(type);
+    batchFixMutation.mutate({ type, articleIds });
+  };
 
   const handleSave = () => {
     saveMutation.mutate({
@@ -691,6 +718,14 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
                           <p className="text-sm font-medium">{w.description}</p>
                           <p className="text-xs mt-1 opacity-75">{w.suggestion}</p>
                         </div>
+                        <button
+                          onClick={() => handleBatchFix(w.type, w.affectedArticleIds || [])}
+                          disabled={fixingType !== null}
+                          className="shrink-0 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors disabled:opacity-50"
+                          data-testid={`button-fix-${w.type}`}
+                        >
+                          {fixingType === w.type ? `Fikser ${w.affectedArticles} artikler...` : "Fiks nå"}
+                        </button>
                       </div>
                     </div>
                   ))}

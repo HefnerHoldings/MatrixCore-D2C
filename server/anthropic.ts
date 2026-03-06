@@ -115,6 +115,7 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
 - Inkluder minst ett tall/statistikk per 150-200 ord
 - Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
+- Plasser 2-3 kontekstuelle bilder: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
 - Lag en sammenligningstabell (<table>) der relevant
 - Bruk <strong> for nøkkelfakta
 
@@ -524,11 +525,15 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 <div data-slug="/artikkel-slug" data-label="Relatert artikkel-tittel"></div>
 </div>
 
+5. Kontekstuelt bilde (for visuell støtte i teksten):
+<div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
+
 **WIDGET-REGLER:**
 - Bruk minst 1 callout (info eller success type) per artikkel
 - Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
 - Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
 - Bruk related-content der internlenker passer naturlig
+- Plasser 2-3 kontekstuelle bilder jevnt fordelt i artikkelen. Velg spesifikke engelske søkeord per seksjon som passer til innholdet.
 
 **STRUKTURERT DATA-FELT:**
 - 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.

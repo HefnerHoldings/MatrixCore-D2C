@@ -1,7 +1,7 @@
 import { storage } from "../storage";
 import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generatePerformanceInsights, generateArticleRefresh } from "../anthropic";
 import type { TokenUsage } from "../anthropic";
-import { generateArticleFeaturedImage } from "../image-pipeline";
+import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "../db";
 import { eq, and, lte, isNull, sql, gte, inArray, lt, count } from "drizzle-orm";
@@ -546,6 +546,20 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           console.error("[Scheduler] Featured image generation failed:", imgErr);
         }
 
+        try {
+          const enrichedContent = await processArticleImages(
+            article.id,
+            fullArticle.content,
+            fullArticle.slug
+          );
+          if (enrichedContent !== fullArticle.content) {
+            await storage.updateArticle(article.id, { content: enrichedContent });
+            console.log(`[Scheduler] Article ${article.id} enriched with contextual images`);
+          }
+        } catch (ctxImgErr) {
+          console.error("[Scheduler] Contextual image processing failed:", ctxImgErr);
+        }
+
         await db.update(contentPlanItems).set({
           status: "generated",
           articleId: article.id,
@@ -921,6 +935,19 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
       }
     }
 
+    try {
+      const enrichedContent = await processArticleImages(
+        article.id,
+        generatedArticle.content,
+        generatedArticle.slug
+      );
+      if (enrichedContent !== generatedArticle.content) {
+        await storage.updateArticle(article.id, { content: enrichedContent });
+      }
+    } catch (ctxImgErr) {
+      console.error("[Scheduler] Contextual image processing failed:", ctxImgErr);
+    }
+
     await storage.updateScheduleRun(runRecord.id, {
       status: 'completed',
       articleId: article.id,
@@ -1018,6 +1045,19 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       } catch (imgErr) {
         console.error("[Scheduler] Image generation failed:", imgErr);
       }
+    }
+
+    try {
+      const enrichedContent = await processArticleImages(
+        article.id,
+        generatedArticle.content,
+        generatedArticle.slug
+      );
+      if (enrichedContent !== generatedArticle.content) {
+        await storage.updateArticle(article.id, { content: enrichedContent });
+      }
+    } catch (ctxImgErr) {
+      console.error("[Scheduler] Contextual image processing failed:", ctxImgErr);
     }
 
     await storage.updateScheduleRun(runRecord.id, {

@@ -6,5 +6,6 @@ export { RelatedContentExtension, renderRelatedContentHTML } from "./RelatedCont
 export { SlashCommandExtension, slashCommands } from "./SlashCommand";
 export { EmbedExtension, renderEmbedHTML } from "./EmbedWidget";
 export { ColumnLayoutExtension, ColumnItemExtension, createColumnsContent, renderColumnsHTML } from "./ColumnsWidget";
+export { ContextualImageExtension, renderContextualImageHTML } from "./ContextualImageWidget";
 export { blockPatterns } from "./BlockPatterns";
 export type { BlockPattern } from "./BlockPatterns";

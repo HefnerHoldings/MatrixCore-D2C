@@ -68,6 +68,7 @@ import {
   EmbedExtension,
   ColumnLayoutExtension,
   ColumnItemExtension,
+  ContextualImageExtension,
 } from "./editor-widgets";
 
 export interface RichTextEditorHandle {
@@ -316,6 +317,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       EmbedExtension,
       ColumnLayoutExtension,
       ColumnItemExtension,
+      ContextualImageExtension,
     ],
     content,
     onUpdate: ({ editor }) => {
