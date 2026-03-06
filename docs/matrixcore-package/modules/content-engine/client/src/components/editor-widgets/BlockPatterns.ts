@@ -1,0 +1,191 @@
+export interface BlockPattern {
+  id: string;
+  label: string;
+  description: string;
+  category: "layout" | "content" | "marketing";
+  content: any;
+}
+
+export const blockPatterns: BlockPattern[] = [
+  {
+    id: "hero",
+    label: "Hero-seksjon",
+    description: "Stor overskrift med undertekst og CTA",
+    category: "marketing",
+    content: [
+      { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Din overskrift her" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Beskriv produktet eller tjenesten din med en kort, engasjerende tekst som fanger leserens oppmerksomhet." }] },
+      {
+        type: "ctaWidget",
+        attrs: {
+          title: "Klar til å starte?",
+          description: "Prøv gratis i 14 dager — ingen forpliktelser.",
+          buttonText: "Kom i gang",
+          buttonUrl: "/bestill",
+          style: "primary",
+        },
+      },
+    ],
+  },
+  {
+    id: "benefits-3col",
+    label: "Fordeler (3 kolonner)",
+    description: "Tre kolonner med fordeler/funksjoner",
+    category: "layout",
+    content: {
+      type: "columnLayout",
+      attrs: { columns: 3 },
+      content: [
+        {
+          type: "columnItem",
+          content: [
+            { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Fordel 1" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Beskriv den første fordelen eller funksjonen her. Vær konkret og fokuser på verdien for leseren." }] },
+          ],
+        },
+        {
+          type: "columnItem",
+          content: [
+            { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Fordel 2" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Beskriv den andre fordelen eller funksjonen her. Bruk tall og fakta der det er mulig." }] },
+          ],
+        },
+        {
+          type: "columnItem",
+          content: [
+            { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Fordel 3" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Beskriv den tredje fordelen eller funksjonen her. Avslutt med en sterk påstand." }] },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: "comparison-table",
+    label: "Sammenligningstabell",
+    description: "Tabell for produkt- eller funksjonssammenligning",
+    category: "content",
+    content: {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Funksjon" }] }] },
+            { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Royal Tan" }] }] },
+            { type: "tableHeader", content: [{ type: "paragraph", content: [{ type: "text", text: "Konkurrent" }] }] },
+          ],
+        },
+        {
+          type: "tableRow",
+          content: [
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "Naturlige ingredienser" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: "21 virkestoffer" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "3-5 stoffer" }] }] },
+          ],
+        },
+        {
+          type: "tableRow",
+          content: [
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "Resultat synlig" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: "2-3 uker" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "4-8 uker" }] }] },
+          ],
+        },
+        {
+          type: "tableRow",
+          content: [
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "GMP-sertifisert" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: "Ja" }] }] },
+            { type: "tableCell", content: [{ type: "paragraph", content: [{ type: "text", text: "Varierer" }] }] },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: "testimonial",
+    label: "Testimonial",
+    description: "Kundesitat med uthevet stil",
+    category: "marketing",
+    content: [
+      { type: "blockquote", content: [{ type: "paragraph", content: [{ type: "text", text: "\"Etter bare 3 uker med Royal Tan merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød som jeg aldri har oppnådd med selvbruning.\"" }] }] },
+      { type: "paragraph", content: [{ type: "text", marks: [{ type: "bold" }], text: "— Maria K., 34 år, Oslo" }] },
+    ],
+  },
+  {
+    id: "faq-section",
+    label: "FAQ-seksjon",
+    description: "Accordion med vanlige spørsmål",
+    category: "content",
+    content: [
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Ofte stilte spørsmål" }] },
+      {
+        type: "accordionWidget",
+        attrs: {
+          items: [
+            { title: "Hvor lang tid tar det å se resultater?", content: "De fleste merker en forskjell etter 2-3 uker med daglig bruk. Full effekt oppnås typisk etter 4-6 uker." },
+            { title: "Er produktet trygt å bruke?", content: "Ja, alle ingrediensene er naturlige og produktet er GMP-sertifisert. Betakaroten er et provitamin som kroppen regulerer selv." },
+            { title: "Kan jeg avbestille abonnementet?", content: "Ja, du kan avbestille når som helst. Ingen bindingstid, ingen skjulte kostnader." },
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "cta-box",
+    label: "CTA-boks",
+    description: "Fremhevet handlingsboks med knapp",
+    category: "marketing",
+    content: {
+      type: "ctaWidget",
+      attrs: {
+        title: "Prøv Royal Tan risikofritt",
+        description: "Første måned kun 179 kr. Fri frakt, ingen bindingstid.",
+        buttonText: "Bestill nå",
+        buttonUrl: "/bestill",
+        style: "primary",
+      },
+    },
+  },
+  {
+    id: "two-columns-text",
+    label: "To kolonner (tekst)",
+    description: "Todelt layout for innhold side om side",
+    category: "layout",
+    content: {
+      type: "columnLayout",
+      attrs: { columns: 2 },
+      content: [
+        {
+          type: "columnItem",
+          content: [
+            { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Venstre kolonne" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Skriv innholdet for venstre side her. Du kan legge til tekst, bilder, lister og mer." }] },
+          ],
+        },
+        {
+          type: "columnItem",
+          content: [
+            { type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Høyre kolonne" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Skriv innholdet for høyre side her. Perfekt for sammenligning eller parallell informasjon." }] },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: "info-callout",
+    label: "Info-boks",
+    description: "Fremhevet informasjonsboks",
+    category: "content",
+    content: {
+      type: "callout",
+      attrs: {
+        type: "info",
+        title: "Visste du?",
+        content: "Betakaroten er et naturlig pigment som finnes i gulrøtter, søtpoteter og andre oransje grønnsaker. Kroppen omdanner det til vitamin A etter behov.",
+      },
+    },
+  },
+];
