@@ -63,6 +63,7 @@ interface Weakness {
   severity: "critical" | "high" | "medium" | "low";
   description: string;
   affectedArticles: number;
+  affectedArticleIds: string[];
   suggestion: string;
 }
 
@@ -203,6 +204,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
           severity: lowSeo.length > 5 ? "critical" : "high",
           description: `${lowSeo.length} artikler har SEO-score under 50`,
           affectedArticles: lowSeo.length,
+          affectedArticleIds: lowSeo.map(a => a.id),
           suggestion: "Forbedre meta-titler, meta-beskrivelser og interne lenker",
         });
       }
@@ -214,6 +216,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
           severity: noLlm.length > 5 ? "high" : "medium",
           description: `${noLlm.length} artikler er dårlig optimalisert for AI-søk`,
           affectedArticles: noLlm.length,
+          affectedArticleIds: noLlm.map(a => a.id),
           suggestion: "Legg til direkte svar, definisjoner og FAQ-schema",
         });
       }
@@ -225,6 +228,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
           severity: "medium",
           description: `${noImages.length} artikler mangler bilder`,
           affectedArticles: noImages.length,
+          affectedArticleIds: noImages.map(a => a.id),
           suggestion: "Legg til relevante bilder med alt-tekst for SEO og brukeropplevelse",
         });
       }
@@ -236,6 +240,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
           severity: shortArticles.length > 3 ? "high" : "medium",
           description: `${shortArticles.length} artikler har under 600 ord`,
           affectedArticles: shortArticles.length,
+          affectedArticleIds: shortArticles.map(a => a.id),
           suggestion: "Utvid med mer dybde, eksempler og kildehenvisninger",
         });
       }
@@ -255,6 +260,123 @@ export function registerContentIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Content intelligence error:", error);
       res.status(500).json({ error: "Kunne ikke generere innholdsintelligens" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/batch-fix", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        type: z.string(),
+        articleIds: z.array(z.string()),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig forespørsel" });
+      }
+
+      const { type, articleIds } = parsed.data;
+      const results: { id: string; success: boolean; error?: string }[] = [];
+
+      for (const articleId of articleIds) {
+        try {
+          const article = await db.select({
+            id: articles.id,
+            title: articles.title,
+            content: articles.content,
+            slug: articles.slug,
+            excerpt: articles.excerpt,
+            keywords: articles.keywords,
+            seoScore: articles.seoScore,
+          }).from(articles).where(eq(articles.id, articleId)).limit(1);
+
+          if (!article[0]) {
+            results.push({ id: articleId, success: false, error: "Ikke funnet" });
+            continue;
+          }
+
+          const art = article[0];
+
+          if (type === "missing_images") {
+            try {
+              const { generateArticleFeaturedImage } = await import("../image-pipeline");
+              await generateArticleFeaturedImage(
+                art.id,
+                art.title,
+                art.excerpt,
+                art.slug,
+                art.keywords
+              );
+              results.push({ id: articleId, success: true });
+            } catch (imgErr) {
+              logger.warn("BatchFix", `Image generation failed for ${articleId}`, { error: String(imgErr) });
+              results.push({ id: articleId, success: false, error: "Bildegenerering feilet" });
+            }
+          } else if (type === "low_seo_score") {
+            try {
+              const content = art.content || "";
+              const wordCount = content.split(/\s+/).filter((w: string) => w.length > 0).length;
+              const headingMatches = content.match(/<h[1-6][^>]*>/gi) || [];
+              const internalLinkMatches = content.match(/href=["']\/[^"']*["']/gi) || [];
+              const imageMatches = content.match(/<img[^>]*>/gi) || [];
+
+              let titleScore = 0;
+              if (art.title && art.title.length >= 30 && art.title.length <= 60) titleScore = 100;
+              else if (art.title && art.title.length >= 20) titleScore = 70;
+              else if (art.title) titleScore = 40;
+
+              const overallScore = Math.round(titleScore * 0.25 + Math.min(100, wordCount / 15) * 0.25 + Math.min(100, headingMatches.length * 12) * 0.25 + Math.min(100, (internalLinkMatches.length + imageMatches.length) * 15) * 0.25);
+
+              await db.update(articles).set({ seoScore: overallScore }).where(eq(articles.id, articleId));
+              results.push({ id: articleId, success: true });
+            } catch (seoErr) {
+              results.push({ id: articleId, success: false, error: "SEO-analyse feilet" });
+            }
+          } else if (type === "low_llm_optimization") {
+            try {
+              const { improveArticle } = await import("../anthropic");
+              const improved = await improveArticle(
+                art.content || "",
+                "Optimaliser denne artikkelen for AI-søkemotorer (LLM). Legg til: 1) Direkte, konsise svar på nøkkelspørsmål i starten av relevante seksjoner. 2) Klare definisjoner av fagbegreper. 3) En FAQ-seksjon med 3-5 spørsmål og svar på slutten. Behold eksisterende innhold og struktur, men berik det."
+              );
+              await db.update(articles).set({ content: improved, llmScore: 65 }).where(eq(articles.id, articleId));
+              results.push({ id: articleId, success: true });
+            } catch (llmErr) {
+              logger.warn("BatchFix", `LLM optimization failed for ${articleId}`, { error: String(llmErr) });
+              results.push({ id: articleId, success: false, error: "AI-forbedring feilet" });
+            }
+          } else if (type === "thin_content") {
+            try {
+              const { improveArticle } = await import("../anthropic");
+              const improved = await improveArticle(
+                art.content || "",
+                "Utvid denne artikkelen til minst 800 ord. Legg til mer dybde, eksempler, forklaringer og kildehenvisninger. Behold eksisterende struktur og tone, men gjør innholdet mer utfyllende og verdifullt for leseren."
+              );
+              await db.update(articles).set({ content: improved }).where(eq(articles.id, articleId));
+              results.push({ id: articleId, success: true });
+            } catch (expandErr) {
+              logger.warn("BatchFix", `Content expansion failed for ${articleId}`, { error: String(expandErr) });
+              results.push({ id: articleId, success: false, error: "Innholdsutvidelse feilet" });
+            }
+          } else {
+            results.push({ id: articleId, success: false, error: "Ukjent fikseringstype" });
+          }
+        } catch (articleErr) {
+          results.push({ id: articleId, success: false, error: String(articleErr) });
+        }
+      }
+
+      const succeeded = results.filter(r => r.success).length;
+      const failed = results.filter(r => !r.success).length;
+
+      res.json({
+        total: articleIds.length,
+        succeeded,
+        failed,
+        results,
+      });
+    } catch (error) {
+      logger.error("ContentIntelligence", "Batch fix error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke kjøre batch-fiks" });
     }
   });
 
