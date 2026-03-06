@@ -155,18 +155,12 @@ async function selectCategoryByDistribution(settings: PipelineSettings): Promise
   }
 }
 
-async function recoverStuckItems(): Promise<void> {
+export async function recoverStuckItems(): Promise<void> {
   try {
-    const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
     const stuckItems = await db
       .select({ id: contentPlanItems.id, searchPhrase: contentPlanItems.searchPhrase })
       .from(contentPlanItems)
-      .where(
-        and(
-          eq(contentPlanItems.status, "generating"),
-          lt(contentPlanItems.createdAt, thirtyMinAgo)
-        )
-      );
+      .where(eq(contentPlanItems.status, "generating"));
     if (stuckItems.length > 0) {
       for (const item of stuckItems) {
         await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
@@ -229,8 +223,6 @@ export async function processAutoPipeline(forceRun = false): Promise<void> {
     const isFirstOfMonth = now.getDate() === 1 || (now.getDate() === 2 && !lastRunStr);
 
     console.log(`[Scheduler] Auto-pipeline: kjører for ${todayStr}, kl ${currentHour}:00${isFirstOfMonth ? " (MÅNEDLIG PLANLEGGING)" : ""}`);
-
-    await recoverStuckItems();
 
     let publishDays: string[];
     try { publishDays = settings.publishDays ? JSON.parse(settings.publishDays) : []; } catch { publishDays = []; }
