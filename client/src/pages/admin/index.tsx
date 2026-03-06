@@ -171,7 +171,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       reviews: "anmeldelser",
       anmeldelser: "anmeldelser",
       woocommerce: "drift",
-      fraud: "drift",
+      fraud: "ordre",
       drift: "drift",
       media: "innstillinger",
       redirects: "innstillinger",
@@ -364,7 +364,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           )}
 
           {activeTab === "ordre" && (
-            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection === "kunder" ? "kunder" : undefined} onNavigate={(tab, filter) => handleNavigate(tab, filter)} />
+            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection || undefined} onNavigate={(tab, filter) => handleNavigate(tab, filter)} />
           )}
 
           {activeTab === "innhold" && (
@@ -396,7 +396,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "ytelse" && <InnholdsytelseTab />}
           {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}
           {activeTab === "anmeldelser" && <ReviewsTab />}
-          {activeTab === "drift" && <DriftTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} initialSection={subSection === "svindel" ? "svindel" : undefined} />}
+          {activeTab === "drift" && <DriftTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} initialSection={subSection || undefined} />}
           {activeTab === "innstillinger" && <InnstillingerTab isSuperAdmin={isSuperAdmin} />}
 
           {activeTab === "content-review" && reviewArticleId && (
