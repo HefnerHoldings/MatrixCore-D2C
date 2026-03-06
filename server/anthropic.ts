@@ -646,7 +646,21 @@ Returner kun JSON (ingen markdown):
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse generert artikkel fra AI");
   }
-  const parsed = JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+  let jsonStr = jsonMatch[0];
+  jsonStr = jsonStr
+    .replace(/[\x00-\x1F]/g, (ch: string) => {
+      if (ch === '\n') return '\\n';
+      if (ch === '\r') return '\\r';
+      if (ch === '\t') return '\\t';
+      return '';
+    });
+  let parsed: FullArticleGeneration;
+  try {
+    parsed = JSON.parse(jsonStr) as FullArticleGeneration;
+  } catch (e) {
+    jsonStr = jsonStr.replace(/,\s*([}\]])/g, '$1');
+    parsed = JSON.parse(jsonStr) as FullArticleGeneration;
+  }
   parsed.usage = {
     inputTokens: message.usage?.input_tokens || 0,
     outputTokens: message.usage?.output_tokens || 0,
