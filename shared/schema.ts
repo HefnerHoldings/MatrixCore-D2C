@@ -2357,4 +2357,50 @@ export const insertSystemEventSchema = createInsertSchema(systemEvents).omit({
   createdAt: true,
 });
 export type InsertSystemEvent = z.infer<typeof insertSystemEventSchema>;
+
+export const aiConversations = pgTable("ai_conversations", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sessionId: text("session_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  toolCalls: jsonb("tool_calls"),
+  toolResults: jsonb("tool_results"),
+  activeTab: text("active_tab"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiConversationSchema = createInsertSchema(aiConversations).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAiConversation = z.infer<typeof insertAiConversationSchema>;
+export type AiConversation = typeof aiConversations.$inferSelect;
+
+export const aiReminders = pgTable("ai_reminders", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  dueAt: timestamp("due_at").notNull(),
+  status: text("status").notNull().default("pending"),
+  actionType: text("action_type"),
+  actionPayload: jsonb("action_payload"),
+  createdBy: text("created_by").notNull().default("ai"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const insertAiReminderSchema = createInsertSchema(aiReminders).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+export type InsertAiReminder = z.infer<typeof insertAiReminderSchema>;
+export type AiReminder = typeof aiReminders.$inferSelect;
+
+export const aiContextSnapshots = pgTable("ai_context_snapshots", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  snapshotType: text("snapshot_type").notNull(),
+  data: jsonb("data").notNull().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
 export type SystemEvent = typeof systemEvents.$inferSelect;

@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, formatCurrency, formatDateShort } from "@/lib/admin-utils";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { motion } from "framer-motion";
 import {
   DollarSign,
@@ -47,7 +48,11 @@ interface CategoryBudget {
   roi: number;
 }
 
-export function ContentBudgetTab() {
+interface ContentBudgetTabProps {
+  onBack?: () => void;
+}
+
+export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
   const [days, setDays] = useState(90);
   const [sortField, setSortField] = useState<keyof ArticleROI>("roi");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -117,6 +122,13 @@ export function ContentBudgetTab() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="content-budget-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Innholdsbudsjett & ROI"
+          icon={<DollarSign size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-budget-heading">Innholdsbudsjett & ROI</h2>

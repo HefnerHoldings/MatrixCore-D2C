@@ -1,30 +1,32 @@
 import { useState } from "react";
-import { PieChart, Wallet } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
+import { YtelseDashboard } from "@/components/admin/YtelseDashboard";
 import ContentAnalyticsTab from "@/components/admin/ContentAnalyticsTab";
 import { ContentBudgetTab } from "@/components/admin/ContentBudgetTab";
 
-type Section = "ytelse" | "budget";
-
-const SUB_NAV_ITEMS = [
-  { key: "ytelse", label: "Ytelse & SEO", icon: <PieChart size={14} /> },
-  { key: "budget", label: "Budget & ROI", icon: <Wallet size={14} /> },
-];
+type ExpandedView = null | "ytelse" | "budget";
 
 export function InnholdsytelseTab() {
-  const [activeSection, setActiveSection] = useState<Section>("ytelse");
+  const [expandedView, setExpandedView] = useState<ExpandedView>(null);
+
+  if (expandedView === "ytelse") {
+    return (
+      <div data-testid="panel-innholdsytelse-fullscreen-ytelse">
+        <ContentAnalyticsTab onBack={() => setExpandedView(null)} />
+      </div>
+    );
+  }
+
+  if (expandedView === "budget") {
+    return (
+      <div data-testid="panel-innholdsytelse-fullscreen-budget">
+        <ContentBudgetTab onBack={() => setExpandedView(null)} />
+      </div>
+    );
+  }
 
   return (
     <div data-testid="panel-innholdsytelse-tab">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as Section)}
-        />
-      </div>
-      {activeSection === "ytelse" && <ContentAnalyticsTab />}
-      {activeSection === "budget" && <ContentBudgetTab />}
+      <YtelseDashboard onExpand={(view) => setExpandedView(view as ExpandedView)} />
     </div>
   );
 }

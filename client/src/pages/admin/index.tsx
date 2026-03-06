@@ -17,7 +17,6 @@ import {
   LogOut,
   ChevronDown,
   Menu,
-  Activity,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
@@ -35,7 +34,7 @@ import { ReviewsTab } from "@/components/ReviewsTab";
 import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
-import { DriftslederChat } from "@/components/admin/DriftslederChat";
+import { KapteinChat } from "@/components/admin/KapteinChat";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
@@ -153,9 +152,12 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       markedsforing: "markedsforing",
       "ads-manager": "kampanjer",
       kampanjer: "kampanjer",
+      kampanjebygger: "kampanjer",
       "marketing-center": "kampanjer",
+      senter: "kampanjer",
       "ab-testing": "kampanjer",
       audiences: "kampanjer",
+      malgrupper: "kampanjer",
       newsletter: "nyhetsbrev",
       nyhetsbrev: "nyhetsbrev",
       "content-analytics": "ytelse",
@@ -184,7 +186,14 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       tracking: "sporing",
       fraud: "svindel",
       "content-budget": "budget",
+      "ads-manager": "kampanjebygger",
+      kampanjebygger: "kampanjebygger",
+      "marketing-center": "senter",
+      senter: "senter",
+      "ab-testing": "ab-testing",
       audiences: "malgrupper",
+      malgrupper: "malgrupper",
+      "content-analytics": "ytelse",
     };
 
     const mapped = tabMap[tab] || "dashboard";
@@ -382,7 +391,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "produksjon" && <ContentWorkspace />}
 
           {activeTab === "markedsforing" && <MarketingTab />}
-          {activeTab === "kampanjer" && <KampanjerTab initialSection={subSection || undefined} prefillSegment={tabFilter?.prefillSegment} />}
+          {activeTab === "kampanjer" && <KampanjerTab initialSection={subSection ?? undefined} prefillSegment={tabFilter?.prefillSegment} />}
           {activeTab === "nyhetsbrev" && <NewsletterTab />}
           {activeTab === "ytelse" && <InnholdsytelseTab />}
           {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}
@@ -399,7 +408,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
         </main>
       </div>
 
-      <DriftslederChat />
+      <KapteinChat activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
     </div>
     </AdminDataProvider>
   );

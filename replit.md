@@ -23,13 +23,13 @@ Preferred communication style: Simple, everyday language.
 - **Runtime**: Node.js with Express
 - **API Pattern**: RESTful, modular route architecture
 - **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
-- **Routes**: Split into 11 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
+- **Routes**: Split into 12 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget, kaptein. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
 - **Frontend Fetch**: Public pages use default queryFn from `client/src/lib/queryClient.ts`; admin pages use `apiRequest()` from `client/src/lib/admin-utils.ts`.
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema**: Defined in `shared/schema.ts`
-- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, and more for comprehensive tracking, content management, AI memory, and audience sync.
+- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, ai_conversations, ai_reminders, ai_context_snapshots, and more for comprehensive tracking, content management, AI memory, audience sync, and Kaptein AI assistant.
 
 ### Design System
 - **Theme**: Dark background with gold (#D4AF37) accents for public pages. Admin panel uses white/stone palette with flat design.
@@ -212,6 +212,22 @@ Preferred communication style: Simple, everyday language.
 - **Recovery Tokens**: 64-char hex format validation, rate-limited, no-referrer policy.
 - **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase.
 - **Note**: `.replit` [userenv.shared] still contains some duplicated credentials (ADMIN_PASSWORD, INTOUCH_USERNAME, INTOUCH_PASSWORD) that should be manually removed by the user — agent cannot edit `.replit` directly.
+
+### Admin Dashboard Architecture (Del A)
+- **Pattern**: Vertical dashboard sections (HubSpot/Shopify/Meta style). Max 1 level deep.
+- **Shared components**: `client/src/components/admin/shared/` — `DashboardSection.tsx` (flat card with expand button), `FullScreenHeader.tsx` (← Tilbake + title), `MiniKPIStripe.tsx` (horizontal KPI bar).
+- **Restructured tabs**: KampanjerTab, AnalyseTab, InnholdsytelseTab, DriftTab — each has a dashboard overview (vertical sections) and fullscreen drilldown via `expandedView` state.
+- **Dashboard files**: `KampanjerDashboard.tsx`, `AnalyseDashboard.tsx`, `YtelseDashboard.tsx`, `DriftDashboard.tsx` in `client/src/components/admin/`.
+- **Fullscreen components**: All 11 sub-components (AdsManagerTab, AudiencesTab, ABTestingTab, etc.) accept `onBack?: () => void` and render `FullScreenHeader` when set.
+
+### Kaptein AI Assistant (Del B)
+- **Architecture**: GPT-4o with OpenAI function calling, 15+ tools, context-aware system prompt.
+- **Frontend**: `KapteinChat.tsx` — floating panel (bottom-right), reminders stripe, navigation actions, confirm action cards, streaming responses.
+- **Backend files**: `server/routes/kaptein.ts` (endpoints), `server/kaptein-tools.ts` (15 tool definitions + executors), `server/kaptein-context.ts` (dynamic context builder per tab), `server/kaptein-proactive.ts` (daily summaries, anomaly detection, follow-up reminders).
+- **Database**: `ai_conversations` (session history), `ai_reminders` (persistent reminders with action types), `ai_context_snapshots` (daily summaries for historical reference).
+- **Tool categories**: Navigation (navigate_to, explain_section), Data reading (get_kpis, get_campaigns, get_segments, get_orders, get_content_status, get_tracking_health, get_fraud_alerts, get_experiments), Actions (create_segment, sync_woocommerce, create_experiment, plan_article, trigger_ai_analysis, retrain_model, send_report — all require user confirmation), Memory (set_reminder, save_insight, search_knowledge).
+- **Endpoints**: `POST /api/admin/kaptein/chat` (streaming SSE), `GET /reminders`, `POST /reminders/:id/complete|snooze|dismiss`, `POST /execute-action`, `POST /daily-summary`, `GET /proactive-alerts`.
+- **Replaces**: DriftslederChat (old floating chat).
 
 ### Replit Integration
 - **Plugins**: `@replit/vite-plugin-runtime-error-modal`, `@replit/vite-plugin-cartographer`, `@replit/vite-plugin-dev-banner`, `vite-plugin-meta-images`.

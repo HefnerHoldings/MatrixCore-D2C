@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { AiMarkdown } from "./AiMarkdown";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 interface HighRiskOrder {
   id: string;
@@ -198,9 +199,10 @@ function DiffCell({ value, allValues, type = "text" }: { value: string | null; a
 
 interface FraudTabProps {
   onNavigate?: (tab: string, filter?: { search: string }) => void;
+  onBack?: () => void;
 }
 
-export function FraudTab({ onNavigate }: FraudTabProps) {
+export function FraudTab({ onNavigate, onBack }: FraudTabProps) {
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
@@ -285,6 +287,13 @@ export function FraudTab({ onNavigate }: FraudTabProps) {
 
   return (
     <div data-testid="panel-fraud-tab" data-print-date={new Date().toLocaleString('nb-NO')}>
+      {onBack && (
+        <FullScreenHeader
+          title="Svindelovervåking"
+          icon={<ShieldAlert size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Svindelovervåking & Godkjenningskø</h2>

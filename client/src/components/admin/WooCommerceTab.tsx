@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PaginationControls } from "@/components/ui/pagination-controls";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 interface WooSyncLog {
   id: string;
@@ -81,7 +82,11 @@ function formatDuration(seconds: number | null) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export function WooCommerceTab() {
+interface WooCommerceTabProps {
+  onBack?: () => void;
+}
+
+export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [conversionsPage, setConversionsPage] = useState(1);
   const [syncPage, setSyncPage] = useState(1);
@@ -138,6 +143,13 @@ export function WooCommerceTab() {
 
   return (
     <div data-testid="panel-woocommerce-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="WooCommerce & Konverteringer"
+          icon={<Database size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-stone-900">WooCommerce & Konverteringer</h2>
         <p className="text-stone-500 text-sm mt-1">Synkronisering, ventende konverteringer og FB CAPI-pipeline</p>

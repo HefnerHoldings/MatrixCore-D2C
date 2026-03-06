@@ -1,43 +1,49 @@
 import { useState } from "react";
-import { Webhook, AlertTriangle } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
+import { DriftDashboard } from "@/components/admin/DriftDashboard";
 import { WooCommerceTab } from "@/components/admin/WooCommerceTab";
 import { FraudTab } from "@/components/admin/FraudTab";
 
-type Section = "woocommerce" | "svindel";
-
-const SUB_NAV_ITEMS = [
-  { key: "woocommerce", label: "WooCommerce", icon: <Webhook size={14} /> },
-  { key: "svindel", label: "Svindel", icon: <AlertTriangle size={14} /> },
-];
+type ExpandedView = null | "woocommerce" | "svindel";
 
 interface DriftTabProps {
   onNavigate?: (tab: string, filter?: { search: string }) => void;
-  initialSection?: Section;
+  initialSection?: string;
 }
 
 export function DriftTab({ onNavigate, initialSection }: DriftTabProps) {
-  const [activeSection, setActiveSection] = useState<Section>(initialSection || "woocommerce");
+  const [expandedView, setExpandedView] = useState<ExpandedView>(
+    initialSection === "woocommerce" || initialSection === "svindel" ? initialSection : null
+  );
 
-  return (
-    <div data-testid="panel-drift-tab">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as Section)}
-        />
+  if (expandedView === "woocommerce") {
+    return (
+      <div data-testid="panel-drift-tab">
+        <WooCommerceTab onBack={() => setExpandedView(null)} />
       </div>
-      {activeSection === "woocommerce" && <WooCommerceTab />}
-      {activeSection === "svindel" && (
+    );
+  }
+
+  if (expandedView === "svindel") {
+    return (
+      <div data-testid="panel-drift-tab">
         <FraudTab
+          onBack={() => setExpandedView(null)}
           onNavigate={(tab, filter) => {
             if (tab === "orders" || tab === "customers" || tab === "visitors") {
               onNavigate?.(tab === "orders" ? "ordre" : tab === "customers" ? "ordre" : "analyse", filter);
             }
           }}
         />
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="panel-drift-tab">
+      <DriftDashboard
+        onExpand={(view) => setExpandedView(view as ExpandedView)}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

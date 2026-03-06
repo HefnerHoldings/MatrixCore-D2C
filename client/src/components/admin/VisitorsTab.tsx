@@ -22,6 +22,7 @@ import {
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/admin-utils";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 interface VisitorProfile {
   id: string;
@@ -219,7 +220,12 @@ function VisitorDetailPanel({ visitor }: { visitor: VisitorProfile }) {
   );
 }
 
-export function VisitorsTab({ initialSearch }: { initialSearch?: string } = {}) {
+interface VisitorsTabProps {
+  initialSearch?: string;
+  onBack?: () => void;
+}
+
+export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedVisitorId, setExpandedVisitorId] = useState<string | null>(null);
   const [showDistributions, setShowDistributions] = useState(true);
@@ -295,6 +301,13 @@ export function VisitorsTab({ initialSearch }: { initialSearch?: string } = {}) 
 
   return (
     <div data-testid="panel-visitors-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Besøkerprofiler"
+          icon={<Fingerprint size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-stone-900">Besøkerprofiler</h2>
         <p className="text-stone-500 text-sm mt-1">38+ datapunkter per besøkende – fingeravtrykk, enhetsdata og nettverksinformasjon</p>
