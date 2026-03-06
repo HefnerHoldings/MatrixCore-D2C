@@ -89,6 +89,32 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
   return (
     <div data-testid="panel-kampanjer-dashboard">
+      <div className="mb-5">
+        <div className="flex items-center gap-2.5 mb-1">
+          <Megaphone size={20} className="text-[#D4AF37]" />
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Kampanjer</h2>
+        </div>
+        <p className="text-xs text-stone-500 mb-4">Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.</p>
+        <div className="flex items-center gap-1 flex-wrap">
+          {[
+            { label: "Kampanjebygger", icon: <Megaphone size={12} />, view: "kampanjebygger" as ExpandedView },
+            { label: "Målgrupper", icon: <UsersRound size={12} />, view: "malgrupper" as ExpandedView },
+            { label: "A/B-testing", icon: <FlaskConical size={12} />, view: "ab-testing" as ExpandedView },
+            { label: "MarkedsføringsSenter", icon: <Brain size={12} />, view: "senter" as ExpandedView },
+          ].map(link => (
+            <button
+              key={link.view}
+              onClick={() => onExpand(link.view)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
+              data-testid={`quicklink-${link.view}`}
+            >
+              {link.icon}
+              {link.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <MiniKPIStripe
         items={[
           { label: "Forbruk", value: fmtCurrency(totalSpend), icon: <DollarSign size={12} /> },
@@ -100,6 +126,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <DashboardSection
         title="Aktive kampanjer"
+        description="Annonsekampanjer med forbruk, konverteringer og ROAS"
         icon={<Megaphone size={16} />}
         onExpand={() => onExpand("kampanjebygger")}
         badge={activeCampaigns.length}
@@ -135,6 +162,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <DashboardSection
         title="Målgrupper"
+        description="Segmenter for retargeting og lookalike-audiences"
         icon={<UsersRound size={16} />}
         onExpand={() => onExpand("malgrupper")}
         badge={activeSegments.length}
@@ -161,6 +189,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <DashboardSection
         title="A/B-tester"
+        description="Pågående og fullførte eksperimenter"
         icon={<FlaskConical size={16} />}
         onExpand={() => onExpand("ab-testing")}
         badge={runningTests.length}
@@ -188,6 +217,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <DashboardSection
         title="Markedsinnsikt"
+        description="AI-strategireviews, landingssider og kunnskapsbase"
         icon={<Brain size={16} />}
         onExpand={() => onExpand("senter")}
         delay={0.2}
