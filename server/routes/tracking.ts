@@ -190,7 +190,7 @@ export function registerTrackingRoutes(app: Express) {
 
       const clientIp = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket.remoteAddress || '';
       const userAgent = req.headers['user-agent'] || '';
-      const eventUrl = url || req.headers.referer || 'https://betakaroten.pro';
+      const eventUrl = url || req.headers.referer || 'https://betakaroten.plus';
 
       const userData = {
         email,

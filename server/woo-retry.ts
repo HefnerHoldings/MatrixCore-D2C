@@ -56,7 +56,7 @@ export async function retryFailedWooOrders(): Promise<{ retried: number; succeed
           await createPendingConversion({
             orderId: order.id,
             wooOrderId: wooResult.orderId.toString(),
-            eventSourceUrl: order.landingPage || 'https://betakaroten.pro/bestill',
+            eventSourceUrl: order.landingPage || 'https://betakaroten.plus/bestill',
             email: order.email,
             phone: order.phone,
             firstName: order.firstName,

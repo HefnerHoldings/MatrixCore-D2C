@@ -614,7 +614,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
             description: generated.metaDescription,
             keywords: generated.keywords,
             author: { "@type": "Organization", name: "Royal Tan" },
-            publisher: { "@type": "Organization", name: "Royal Tan", url: "https://betakaroten.pro" },
+            publisher: { "@type": "Organization", name: "Royal Tan", url: "https://betakaroten.plus" },
             ...(generated.shortAnswer && { abstract: generated.shortAnswer }),
             ...(generated.citations && generated.citations.length > 0 && {
               citation: generated.citations.map((c: any) => ({

@@ -851,7 +851,7 @@ Svar med JSON:
 
   app.get("/api/admin/integration-status", requireAdmin, async (_req, res) => {
     try {
-      const siteDomain = process.env.SITE_DOMAIN || "betakaroten.pro";
+      const siteDomain = process.env.SITE_DOMAIN || "betakaroten.plus";
       const siteUrl = process.env.SITE_URL || `https://${siteDomain}`;
 
       const hasWoo = !!(process.env.WOO_KEY && process.env.WOO_SECRET);

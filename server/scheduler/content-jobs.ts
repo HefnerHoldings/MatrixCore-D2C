@@ -406,7 +406,7 @@ export async function processAutoPipeline(forceRun = false): Promise<void> {
         const monthNames = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"];
         const targetMonth = uncoveredDates[0].getMonth();
         const targetYear = uncoveredDates[0].getFullYear();
-        const domain = process.env.SITE_DOMAIN || "betakaroten.pro";
+        const domain = process.env.SITE_DOMAIN || "betakaroten.plus";
         await sendContentPlanReadyEmail({
           adminEmail: settings.reviewerEmail,
           monthName: monthNames[targetMonth],
@@ -590,7 +590,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
             reviewTokenExpires: expiresAt,
           });
 
-          const baseUrl = process.env.SITE_URL || "https://betakaroten.pro";
+          const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
           const articleContent = fullArticle.content || "";
           const sectionCount = (articleContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
@@ -787,7 +787,7 @@ export async function processContentRefresh(): Promise<void> {
               reviewTokenExpires: expiresAt,
             }).where(eq(articles.id, article.id));
 
-            const baseUrl = process.env.SITE_URL || "https://betakaroten.pro";
+            const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
             const refreshedContent = refreshResult.content || "";
             const sectionCount = (refreshedContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;

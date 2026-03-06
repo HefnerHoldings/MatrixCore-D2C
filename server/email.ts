@@ -56,7 +56,7 @@ export async function sendFraudAlert(order: {
     const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${escapeHtml(f)}</li>`).join('');
     
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: adminEmail,
       subject: `⚠️ Svindelvarsel: Ordre holdt (Score: ${order.fraudScore}/100)`,
       html: `
@@ -99,7 +99,7 @@ export async function sendOrderPendingEmail(customerEmail: string, firstName: st
     const { client, fromEmail } = await getResendClient();
     
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: customerEmail,
       subject: 'Vi har mottatt bestillingen din — Royal Tan',
       html: `
@@ -142,7 +142,7 @@ export async function sendReviewEmail(params: {
     const { client, fromEmail } = await getResendClient();
     
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: params.adminEmail,
       subject: `Ny artikkel klar for gjennomgang: ${params.articleTitle}`,
       html: `
@@ -194,7 +194,7 @@ export async function sendContentPlanReadyEmail(params: {
     const { client, fromEmail } = await getResendClient();
 
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: params.adminEmail,
       subject: `Innholdsplan ${params.monthName} ${params.year} klar for godkjenning`,
       html: `
@@ -243,7 +243,7 @@ export async function sendAbandonedCartEmail(cart: {
     const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
     
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: cart.email,
       subject: 'Fullfør din Royal Tan-bestilling',
       html: `
@@ -280,7 +280,7 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
     const adminEmail = process.env.ADMIN_EMAIL || 'andre@hefnerholdings.com';
 
     await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.pro>',
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: adminEmail,
       subject: `[Advarsel] ${platform} annonse-sync feilet ${consecutiveErrors}x`,
       html: `
