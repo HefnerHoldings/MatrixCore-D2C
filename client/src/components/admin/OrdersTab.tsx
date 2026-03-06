@@ -127,7 +127,7 @@ interface CampaignItem {
   cancellationRate: number;
 }
 
-interface SalesDashboardData {
+export interface SalesDashboardData {
   period: { from: string; to: string; days: number };
   current: {
     totalSales: number;
@@ -988,7 +988,7 @@ function formatDurationShort(seconds: number) {
   return `${m}m ${s}s`;
 }
 
-function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) {
+export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) {
   const [sortKey, setSortKey] = useState<ChannelSortKey>("qualityScore");
   const [sortDir, setSortDir] = useState<ChannelSortDir>("desc");
   const [expandedSource, setExpandedSource] = useState<string | null>(null);
@@ -1346,26 +1346,6 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
     },
   });
 
-  const { data: salesDashboard } = useQuery<SalesDashboardData>({
-    queryKey: [
-      "sales-dashboard-channel",
-      activePeriod?.from.toISOString() || days,
-      activePeriod?.to.toISOString() || "",
-    ],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      if (activePeriod) {
-        params.set("from", activePeriod.from.toISOString());
-        params.set("to", activePeriod.to.toISOString());
-        params.set("compareFrom", activePeriod.compareFrom.toISOString());
-        params.set("compareTo", activePeriod.compareTo.toISOString());
-      } else {
-        params.set("days", String(days));
-      }
-      return apiRequest<SalesDashboardData>(`/api/orders/sales-dashboard?${params}`);
-    },
-  });
-
   const statusCounts: Record<string, number> = {};
   pipelineSteps.forEach((s) => (statusCounts[s.key] = 0));
   if (orderStats?.ordersByStatus) {
@@ -1411,12 +1391,6 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-orders-tab">
       {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
-
-      {salesDashboard && (
-        <div className="mb-8">
-          <ChannelQualityDashboard data={salesDashboard} />
-        </div>
-      )}
 
       {pendingOrFailedOrders.length > 0 && (
         <div className="bg-white border border-stone-200 p-6 mb-8" data-testid="card-orders-followup">
