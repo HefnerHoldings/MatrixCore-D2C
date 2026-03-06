@@ -532,19 +532,12 @@ export function registerContentIntelligenceRoutes(app: Express) {
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 86400000);
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
-    const activeOrders = await db.select({
-      total: orders.total,
-      status: orders.status,
-    }).from(orders).where(and(
-      gte(orders.createdAt, thirtyDaysAgo),
-    ));
-    const validOrders = activeOrders.filter(o => !['cancelled', 'refunded', 'failed'].includes(o.status || ''));
-    const orderStats = {
-      totalRevenue: validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0),
-      totalOrders: activeOrders.length,
-      completedOrders: validOrders.length,
-      avgOrderValue: validOrders.length > 0 ? validOrders.reduce((s, o) => s + (Number(o.total) || 0), 0) / validOrders.length : 0,
-    };
+    const [orderStats] = await db.select({
+      totalRevenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} ELSE 0 END), 0)`,
+      totalOrders: count(),
+      completedOrders: sql<number>`COUNT(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN 1 END)`,
+      avgOrderValue: sql<number>`COALESCE(AVG(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} END), 0)`,
+    }).from(orders).where(gte(orders.createdAt, thirtyDaysAgo));
 
     const [trafficStats] = await db.select({
       uniqueVisitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
@@ -563,15 +556,10 @@ export function registerContentIntelligenceRoutes(app: Express) {
       visitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
     }).from(pageViews).where(gte(pageViews.timestamp, sevenDaysAgo));
 
-    const weekOrderRows = await db.select({
-      total: orders.total,
-      status: orders.status,
+    const [weekOrders] = await db.select({
+      revenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} ELSE 0 END), 0)`,
+      count: count(),
     }).from(orders).where(gte(orders.createdAt, sevenDaysAgo));
-    const validWeekOrders = weekOrderRows.filter(o => !['cancelled', 'refunded', 'failed'].includes(o.status || ''));
-    const weekOrders = {
-      revenue: validWeekOrders.reduce((s, o) => s + (Number(o.total) || 0), 0),
-      count: weekOrderRows.length,
-    };
 
     const publishedArticles = await db.select({ id: articles.id }).from(articles)
       .where(eq(articles.status, "published"));
