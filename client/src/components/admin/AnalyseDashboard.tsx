@@ -56,6 +56,31 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
   return (
     <div data-testid="panel-analyse-dashboard">
+      <div className="mb-5">
+        <div className="flex items-center gap-2.5 mb-1">
+          <TrendingUp size={20} className="text-[#D4AF37]" />
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Analyse</h2>
+        </div>
+        <p className="text-xs text-stone-500 mb-4">Trafikk, besøkere, konverteringer og sporingsdata — alt i sanntid.</p>
+        <div className="flex items-center gap-1 flex-wrap">
+          {[
+            { label: "Avansert analyse", icon: <BarChart3 size={12} />, view: "avansert" as ExpandedView },
+            { label: "Besøkerprofiler", icon: <Fingerprint size={12} />, view: "besokere" as ExpandedView },
+            { label: "Facebook-sporing", icon: <Activity size={12} />, view: "sporing" as ExpandedView },
+          ].map(link => (
+            <button
+              key={link.view}
+              onClick={() => onExpand(link.view)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
+              data-testid={`quicklink-${link.view}`}
+            >
+              {link.icon}
+              {link.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <MiniKPIStripe
         items={[
           { label: "Besøkende", value: fmtCompact(totalVisitors), icon: <Users size={12} /> },
@@ -67,6 +92,7 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
       <DashboardSection
         title="Avansert analyse"
+        description="Kohorter, geografi, attribusjon og retensjon"
         icon={<BarChart3 size={16} />}
         onExpand={() => onExpand("avansert")}
         delay={0.1}
@@ -82,6 +108,7 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
       <DashboardSection
         title="Besøkere"
+        description="Detaljerte besøkerprofiler med 38+ datapunkter"
         icon={<Fingerprint size={16} />}
         onExpand={() => onExpand("besokere")}
         badge={visitorStats?.total}
@@ -97,6 +124,7 @@ export function AnalyseDashboard({ onExpand }: AnalyseDashboardProps) {
 
       <DashboardSection
         title="Sporing"
+        description="Facebook CAPI-hendelser, suksessrate og datakvalitet"
         icon={<Activity size={16} />}
         onExpand={() => onExpand("sporing")}
         delay={0.3}

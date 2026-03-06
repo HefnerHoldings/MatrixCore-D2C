@@ -91,10 +91,35 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
 
   return (
     <div data-testid="panel-ytelse-dashboard">
+      <div className="mb-5">
+        <div className="flex items-center gap-2.5 mb-1">
+          <PieChart size={20} className="text-[#D4AF37]" />
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Innholdsytelse</h2>
+        </div>
+        <p className="text-xs text-stone-500 mb-4">SEO-scoring, innholdsanalyse, trafikk og budsjett for hele innholdsporteføljen.</p>
+        <div className="flex items-center gap-1 flex-wrap">
+          {[
+            { label: "Ytelse & SEO", icon: <PieChart size={12} />, view: "ytelse" },
+            { label: "Budsjett & ROI", icon: <Wallet size={12} />, view: "budget" },
+          ].map(link => (
+            <button
+              key={link.view}
+              onClick={() => onExpand(link.view)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
+              data-testid={`quicklink-${link.view}`}
+            >
+              {link.icon}
+              {link.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <MiniKPIStripe items={kpiItems} />
 
       <DashboardSection
         title="Ytelse & SEO"
+        description="SEO-score, lesbarhet, LLM-optimalisering og toppartikler"
         icon={<PieChart size={16} />}
         onExpand={() => onExpand("ytelse")}
         delay={0.05}
@@ -148,6 +173,7 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
 
       <DashboardSection
         title="Budsjett & ROI"
+        description="Investering, trafikk, konverteringer og avkastning per kategori"
         icon={<Wallet size={16} />}
         onExpand={() => onExpand("budget")}
         delay={0.1}

@@ -12,6 +12,7 @@ interface DashboardSectionProps {
   compact?: boolean;
   delay?: number;
   testId?: string;
+  description?: string;
 }
 
 export function DashboardSection({
@@ -24,6 +25,7 @@ export function DashboardSection({
   compact = false,
   delay = 0,
   testId,
+  description,
 }: DashboardSectionProps) {
   return (
     <motion.div
@@ -38,7 +40,10 @@ export function DashboardSection({
           <div className="w-7 h-7 flex items-center justify-center text-[#D4AF37]">
             {icon}
           </div>
-          <span className="text-[13px] font-semibold text-stone-900">{title}</span>
+          <div>
+            <span className="text-[13px] font-semibold text-stone-900">{title}</span>
+            {description && <p className="text-[11px] text-stone-400 mt-0.5">{description}</p>}
+          </div>
           {badge !== undefined && (
             <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-600" data-testid="badge-count">
               {badge}

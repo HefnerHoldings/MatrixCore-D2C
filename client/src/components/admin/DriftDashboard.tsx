@@ -116,6 +116,30 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
 
   return (
     <div data-testid="panel-drift-dashboard">
+      <div className="mb-5">
+        <div className="flex items-center gap-2.5 mb-1">
+          <Webhook size={20} className="text-[#D4AF37]" />
+          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Drift</h2>
+        </div>
+        <p className="text-xs text-stone-500 mb-4">Systemstatus, WooCommerce-synkronisering og svindelbeskyttelse.</p>
+        <div className="flex items-center gap-1 flex-wrap">
+          {[
+            { label: "WooCommerce", icon: <Database size={12} />, view: "woocommerce" },
+            { label: "Svindelmotor", icon: <ShieldAlert size={12} />, view: "svindel" },
+          ].map(link => (
+            <button
+              key={link.view}
+              onClick={() => onExpand(link.view)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
+              data-testid={`quicklink-${link.view}`}
+            >
+              {link.icon}
+              {link.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <MiniKPIStripe
         items={[
           {
@@ -143,6 +167,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
 
       <DashboardSection
         title="WooCommerce"
+        description="Ordresynkronisering, konverteringshendelser og synklogg"
         icon={<Webhook size={16} />}
         onExpand={() => onExpand("woocommerce")}
         badge={syncStats.failed > 0 ? `${syncStats.failed} feil` : undefined}
@@ -192,6 +217,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
 
       <DashboardSection
         title="Svindelmotor"
+        description="Automatisk svindeldeteksjon med 31-poengs terskel"
         icon={<ShieldAlert size={16} />}
         onExpand={() => onExpand("svindel")}
         badge={fraudStats.held > 0 ? `${fraudStats.held} venter` : undefined}
