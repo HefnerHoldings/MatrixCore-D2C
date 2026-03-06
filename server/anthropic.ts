@@ -911,7 +911,7 @@ Du hjelper brukeren med å bygge en komplett Facebook-annonsekampanje. Du kan:
 - Justere eksisterende tekster eller målgrupper etter brukerens ønske
 
 **PRODUKTINFO:**
-Royal Tan Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.pro.
+Royal Tan Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.plus.
 
 **EFSA-COMPLIANCE (KRITISK):**
 - ALDRI bruk medisinske påstander

@@ -148,7 +148,7 @@ export async function generateDashboardHTML(days: number = 30): Promise<string> 
     </tbody>
   </table>
   
-  <div class="footer">Royal Tan™ · betakaroten.pro · Konfidensielt</div>
+  <div class="footer">Royal Tan™ · betakaroten.plus · Konfidensielt</div>
 </body>
 </html>`;
 }

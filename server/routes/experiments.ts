@@ -253,7 +253,7 @@ export function registerExperimentRoutes(app: Express) {
         return res.status(404).json({ error: "Experiment not found" });
       }
 
-      const baseUrl = process.env.BASE_URL || "https://betakaroten.pro";
+      const baseUrl = process.env.BASE_URL || "https://betakaroten.plus";
       const landingPages = experiment.landingPages?.length ? experiment.landingPages : ["/"];
       const platforms = experiment.platforms?.length ? experiment.platforms : ["meta"];
       const adTypes = experiment.adTypes?.length ? experiment.adTypes : ["standard"];

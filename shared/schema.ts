@@ -1782,7 +1782,7 @@ export const adCreatives = pgTable("ad_creatives", {
   callToAction: text("call_to_action").default("SHOP_NOW"),
   imageUrl: text("image_url"),
   imagePath: text("image_path"),
-  landingPageUrl: text("landing_page_url").default("https://betakaroten.pro"),
+  landingPageUrl: text("landing_page_url").default("https://betakaroten.plus"),
   status: text("status").notNull().default("draft"),
   aiGenerated: boolean("ai_generated").default(false),
   generationPrompt: text("generation_prompt"),

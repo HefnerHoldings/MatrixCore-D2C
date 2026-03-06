@@ -180,7 +180,7 @@ export function registerAdsRoutes(app: Express) {
       const creative = await storage.getAdCreative(req.body.creativeId);
       const campaign = creative ? await storage.getAdCampaign(creative.campaignId) : null;
       const campaignSlug = campaign ? campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40) : "campaign";
-      const baseUrl = req.body.landingPageUrl || creative?.landingPageUrl || "https://betakaroten.pro";
+      const baseUrl = req.body.landingPageUrl || creative?.landingPageUrl || "https://betakaroten.plus";
       const trackingUrl = buildTrackingUrl(baseUrl, campaignSlug, utmContent);
 
       const data = {
@@ -555,7 +555,7 @@ export function registerAdsRoutes(app: Express) {
       for (const v of variants) {
         const utmContent = generateUtmContent(crypto.randomBytes(4).toString("hex"));
         const trackingUrl = buildTrackingUrl(
-          "https://betakaroten.pro",
+          "https://betakaroten.plus",
           campaignSlug,
           utmContent
         );

@@ -39,9 +39,9 @@ export function SEOHead({
   noFollow,
   jsonLd,
 }: SEOHeadProps) {
-  const baseUrl = 'https://betakaroten.pro';
+  const baseUrl = 'https://betakaroten.plus';
   const fullUrl = `${baseUrl}${canonicalPath}`;
-  const fullTitle = `${title} | Betakaroten.pro`;
+  const fullTitle = `${title} | Betakaroten.plus`;
   
   useEffect(() => {
     document.title = fullTitle;

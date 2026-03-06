@@ -271,7 +271,7 @@ export function IntegrationsTab() {
   const activeWebhooks = webhooks.filter((w: WebhookItem) => w.isActive).length;
   const totalFailures = webhooks.reduce((sum: number, w: WebhookItem) => sum + w.failureCount, 0);
 
-  const baseUrl = integrationStatus?.siteUrl || "https://betakaroten.pro";
+  const baseUrl = integrationStatus?.siteUrl || "https://betakaroten.plus";
   const curlExample = `curl -X GET "${baseUrl}/api/v1/articles" \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json"`;
