@@ -1,0 +1,302 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  
+  /* Luxury Dark / Gold Palette - Royal Tan */
+  --color-background: hsl(0 0% 5%); /* Almost black */
+  --color-foreground: hsl(45 20% 95%); /* Off-white text */
+  
+  --color-card: hsl(0 0% 8%);
+  --color-card-foreground: hsl(45 20% 95%);
+  
+  --color-popover: hsl(0 0% 8%);
+  --color-popover-foreground: hsl(45 20% 95%);
+  
+  /* Gold Accents */
+  --color-primary: hsl(42 75% 55%); /* Rich Gold */
+  --color-primary-foreground: hsl(0 0% 0%); /* Black text on gold */
+  
+  --color-secondary: hsl(0 0% 12%); /* Dark Grey */
+  --color-secondary-foreground: hsl(45 20% 90%);
+  
+  --color-muted: hsl(0 0% 15%);
+  --color-muted-foreground: hsl(0 0% 60%);
+  
+  --color-accent: hsl(42 75% 55%); /* Gold */
+  --color-accent-foreground: hsl(0 0% 0%);
+  
+  --color-destructive: hsl(0 62% 30%);
+  --color-destructive-foreground: hsl(0 0% 98%);
+  
+  --color-border: hsl(42 30% 20%); /* Subtle gold border */
+  --color-input: hsl(0 0% 15%);
+  --color-ring: hsl(42 75% 55%);
+  
+  --font-sans: 'DM Sans', sans-serif;
+  --font-serif: 'Playfair Display', serif;
+  
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-serif tracking-tight text-primary;
+  }
+}
+
+.article-body {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  color: #44403c;
+}
+
+.article-body p {
+  margin-bottom: 1.5em;
+}
+
+.article-body h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.625rem;
+  font-weight: 700;
+  color: #1c1c1c;
+  margin-top: 2.5em;
+  margin-bottom: 0.75em;
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid #e7e5e4;
+}
+
+.article-body h3 {
+  font-family: 'Playfair Display', serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #1c1c1c;
+  margin-top: 2em;
+  margin-bottom: 0.5em;
+}
+
+.article-body h4 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #1c1c1c;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+
+.article-body blockquote {
+  border-left: 3px solid #D4AF37;
+  margin: 2em 0;
+  padding: 1em 0 1em 1.5em;
+  font-style: italic;
+  font-size: 1.125rem;
+  color: #57534e;
+}
+
+.article-body blockquote p {
+  margin-bottom: 0;
+}
+
+.article-body a {
+  color: #D4AF37;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+
+.article-body a:hover {
+  border-bottom-color: #D4AF37;
+}
+
+.article-body strong {
+  color: #1c1c1c;
+  font-weight: 600;
+}
+
+.article-body ul,
+.article-body ol {
+  margin: 1.5em 0;
+  padding-left: 1.5em;
+}
+
+.article-body li {
+  margin-bottom: 0.5em;
+}
+
+.article-body ul li {
+  list-style-type: disc;
+}
+
+.article-body ol li {
+  list-style-type: decimal;
+}
+
+.article-body hr {
+  border: none;
+  border-top: 1px solid #e7e5e4;
+  margin: 2.5em 0;
+}
+
+.article-body img {
+  max-width: 100%;
+  height: auto;
+  margin: 2em 0;
+}
+
+.article-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 2em 0;
+}
+
+.article-body th,
+.article-body td {
+  padding: 0.75em 1em;
+  border-bottom: 1px solid #e7e5e4;
+  text-align: left;
+}
+
+.article-body th {
+  font-weight: 600;
+  color: #1c1c1c;
+}
+
+.admin-panel {
+  color: #1C1C1C;
+  --color-card: hsl(0 0% 100%);
+  --color-card-foreground: hsl(20 6% 20%);
+  --color-popover: hsl(0 0% 100%);
+  --color-popover-foreground: hsl(20 6% 20%);
+  --color-muted: hsl(33 5% 96%);
+  --color-muted-foreground: hsl(20 6% 38%);
+  --color-background: hsl(33 5% 96%);
+  --color-foreground: hsl(20 6% 11%);
+  --color-border: hsl(20 6% 85%);
+  --color-input: hsl(20 6% 85%);
+  --color-accent: hsl(33 5% 93%);
+  --color-accent-foreground: hsl(20 6% 20%);
+}
+
+.admin-panel aside {
+  color: #e7e5e4;
+}
+
+.admin-panel aside input,
+.admin-panel aside textarea,
+.admin-panel aside select {
+  color: #e7e5e4 !important;
+  background-color: transparent;
+  border-color: rgba(255,255,255,0.1);
+}
+
+.admin-panel main h1,
+.admin-panel main h2,
+.admin-panel main h3,
+.admin-panel main h4,
+.admin-panel main h5,
+.admin-panel main h6 {
+  color: #1C1C1C;
+}
+
+.admin-panel label {
+  color: #44403c;
+}
+
+.admin-panel input,
+.admin-panel textarea,
+.admin-panel select {
+  color: #1C1C1C !important;
+  background-color: white;
+  border-color: #d6d3d1;
+}
+
+.admin-panel option {
+  color: #1C1C1C;
+  background: white;
+}
+
+.admin-panel input::placeholder,
+.admin-panel textarea::placeholder {
+  color: #a8a29e !important;
+}
+
+.admin-panel input[type="checkbox"],
+.admin-panel input[type="radio"] {
+  background-color: white;
+  border-color: #a8a29e;
+}
+
+.admin-panel input[type="checkbox"]:checked,
+.admin-panel input[type="radio"]:checked {
+  background-color: #D4AF37;
+  border-color: #D4AF37;
+}
+
+.admin-panel p,
+.admin-panel span,
+.admin-panel td,
+.admin-panel th,
+.admin-panel li,
+.admin-panel div {
+  color: inherit;
+}
+
+[data-radix-portal] input,
+[data-radix-portal] textarea,
+[data-radix-portal] select {
+  color: #1C1C1C !important;
+}
+
+[data-radix-portal] option {
+  color: #1C1C1C;
+  background: white;
+}
+
+[data-radix-portal] input::placeholder,
+[data-radix-portal] textarea::placeholder {
+  color: #a8a29e !important;
+}
+
+[data-radix-portal] label {
+  color: #44403c;
+}
+
+@media print {
+  body { background: white !important; color: #1c1c1c !important; }
+  nav, aside, [data-testid="admin-sidebar"], .print\\:hidden { display: none !important; }
+  [data-testid="panel-fraud-tab"] { margin: 0; padding: 0; }
+  [data-testid="panel-fraud-tab"]::before {
+    content: "Svindelrapport — Royal Tan";
+    display: block;
+    font-family: 'Playfair Display', serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #1c1c1c;
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid #D4AF37;
+  }
+  [data-testid="panel-fraud-tab"]::after {
+    content: "Generert: " attr(data-print-date);
+    display: block;
+    font-size: 0.75rem;
+    color: #78716c;
+    margin-top: 2rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid #e7e5e4;
+  }
+  table { page-break-inside: avoid; }
+  .border { border-color: #d6d3d1 !important; }
+}

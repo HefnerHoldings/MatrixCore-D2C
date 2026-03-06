@@ -1,0 +1,177 @@
+import express, { type Request, Response, NextFunction } from "express";
+import { registerRoutes } from "./routes";
+import { serveStatic } from "./static";
+import { createServer } from "http";
+import compression from "compression";
+import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
+import { pool } from "./db";
+
+function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-XSS-Protection', '0');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('X-Download-Options', 'noopen');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://www.facebook.com https://graph.facebook.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
+  next();
+}
+
+const app = express();
+const httpServer = createServer(app);
+
+app.use(customSecurityHeaders);
+app.use(devNoCacheMiddleware());
+app.use(securityHeaders());
+app.use(cacheHeaders());
+app.use(compression({
+  level: 6,
+  threshold: 1024,
+  filter: (req, res) => {
+    if (req.headers['x-no-compression']) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
+
+declare module "http" {
+  interface IncomingMessage {
+    rawBody: unknown;
+  }
+}
+
+app.use(
+  express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
+
+app.use(express.urlencoded({ extended: false }));
+
+export function log(message: string, source = "express") {
+  const formattedTime = new Date().toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+
+  console.log(`${formattedTime} [${source}] ${message}`);
+}
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  const path = req.path;
+  let capturedJsonResponse: Record<string, any> | undefined = undefined;
+
+  const originalResJson = res.json;
+  res.json = function (bodyJson, ...args) {
+    capturedJsonResponse = bodyJson;
+    return originalResJson.apply(res, [bodyJson, ...args]);
+  };
+
+  res.on("finish", () => {
+    const duration = Date.now() - start;
+    if (path.startsWith("/api")) {
+      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      const piiPaths = ['/api/order/', '/api/abandoned-cart', '/api/newsletter', '/api/admin/customers'];
+      const hasPii = piiPaths.some(p => path.startsWith(p));
+      if (capturedJsonResponse && !hasPii) {
+        const jsonStr = JSON.stringify(capturedJsonResponse);
+        logLine += ` :: ${jsonStr.length > 200 ? jsonStr.slice(0, 200) + '...' : jsonStr}`;
+      }
+
+      log(logLine);
+    }
+  });
+
+  next();
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[CRITICAL] Uncaught exception:', err.message, err.stack);
+  gracefulShutdown('uncaughtException');
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[ERROR] Unhandled promise rejection:', reason);
+});
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+let isShuttingDown = false;
+
+function gracefulShutdown(signal: string) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Shutdown] Received ${signal}, shutting down gracefully...`);
+
+  const forceTimeout = setTimeout(() => {
+    console.error('[Shutdown] Forced exit after timeout');
+    process.exit(1);
+  }, 10000);
+
+  httpServer.close(async () => {
+    console.log('[Shutdown] HTTP server closed');
+    try {
+      const { stopScheduler } = await import("./scheduler/index");
+      stopScheduler();
+    } catch {}
+    try {
+      await pool.end();
+      console.log('[Shutdown] Database pool closed');
+    } catch {}
+    clearTimeout(forceTimeout);
+    process.exit(0);
+  });
+}
+
+(async () => {
+  await registerRoutes(httpServer, app);
+
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) return;
+    const status = err.status || err.statusCode || 500;
+    const message = status >= 500 ? "Internal Server Error" : (err.message || "An error occurred");
+    console.error(`[Error] ${err.message || err}`, status >= 500 ? err.stack : '');
+    res.status(status).json({ error: message });
+  });
+
+  if (process.env.NODE_ENV === "production") {
+    serveStatic(app);
+  } else {
+    const { setupVite } = await import("./vite");
+    await setupVite(httpServer, app);
+  }
+
+  const port = parseInt(process.env.PORT || "5000", 10);
+  httpServer.listen(
+    {
+      port,
+      host: "0.0.0.0",
+      reusePort: true,
+    },
+    async () => {
+      log(`serving on port ${port}`);
+      try {
+        const { warmPredictionEngine } = await import("./prediction-engine");
+        await warmPredictionEngine();
+      } catch (err: any) {
+        console.log(`[startup] Prediction engine warm-up skipped: ${err.message}`);
+      }
+      try {
+        const { runOreMigration } = await import("./ore-to-kroner-migration");
+        await runOreMigration();
+      } catch (err: any) {
+        console.log(`[startup] Øre-migration skipped: ${err.message}`);
+      }
+    },
+  );
+})();

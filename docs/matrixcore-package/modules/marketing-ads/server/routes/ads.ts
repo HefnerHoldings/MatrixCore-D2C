@@ -1,0 +1,729 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { requireAdmin } from "../auth";
+import { isValidId } from "./shared";
+import { generateAdCopy, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
+import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance } from "@shared/schema";
+import { z } from "zod";
+import crypto from "crypto";
+import { db } from "../db";
+import { eq, and, gte, sql, desc } from "drizzle-orm";
+
+function generateUtmContent(variantId: string): string {
+  const shortHash = crypto.randomBytes(3).toString("hex");
+  return `rt-v${variantId.substring(0, 8)}-${shortHash}`;
+}
+
+function buildTrackingUrl(baseUrl: string, campaignSlug: string, utmContent: string): string {
+  const url = new URL(baseUrl);
+  url.searchParams.set("utm_source", "facebook");
+  url.searchParams.set("utm_medium", "paid");
+  url.searchParams.set("utm_campaign", campaignSlug);
+  url.searchParams.set("utm_content", utmContent);
+  return url.toString();
+}
+
+export function registerAdsRoutes(app: Express) {
+  app.get("/api/admin/ads/campaigns", requireAdmin, async (_req, res) => {
+    try {
+      const campaigns = await storage.getAdCampaigns();
+      res.json(campaigns);
+    } catch (error) {
+      console.error("Failed to get ad campaigns:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanjer" });
+    }
+  });
+
+  app.post("/api/admin/ads/campaigns", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAdCampaignSchema.parse(req.body);
+      const campaign = await storage.createAdCampaign(parsed);
+      res.status(201).json(campaign);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to create ad campaign:", error);
+      res.status(500).json({ error: "Kunne ikke opprette kampanje" });
+    }
+  });
+
+  app.get("/api/admin/ads/campaigns/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const campaign = await storage.getAdCampaign(id);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      res.json(campaign);
+    } catch (error) {
+      console.error("Failed to get ad campaign:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanje" });
+    }
+  });
+
+  app.put("/api/admin/ads/campaigns/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const updated = await storage.updateAdCampaign(id, req.body);
+      if (!updated) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Failed to update ad campaign:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere kampanje" });
+    }
+  });
+
+  app.delete("/api/admin/ads/campaigns/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      await storage.deleteAdCampaign(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete ad campaign:", error);
+      res.status(500).json({ error: "Kunne ikke slette kampanje" });
+    }
+  });
+
+  app.get("/api/admin/ads/creatives", requireAdmin, async (req, res) => {
+    try {
+      const { campaignId } = req.query;
+      if (campaignId && typeof campaignId === "string") {
+        const creatives = await storage.getAdCreativesByCampaign(campaignId);
+        return res.json(creatives);
+      }
+      const creatives = await storage.getAdCreatives();
+      res.json(creatives);
+    } catch (error) {
+      console.error("Failed to get ad creatives:", error);
+      res.status(500).json({ error: "Kunne ikke hente kreativ" });
+    }
+  });
+
+  app.post("/api/admin/ads/creatives", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertAdCreativeSchema.parse(req.body);
+      const creative = await storage.createAdCreative(parsed);
+      res.status(201).json(creative);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to create ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke opprette kreativ" });
+    }
+  });
+
+  app.get("/api/admin/ads/creatives/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const creative = await storage.getAdCreative(id);
+      if (!creative) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      res.json(creative);
+    } catch (error) {
+      console.error("Failed to get ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke hente kreativ" });
+    }
+  });
+
+  app.put("/api/admin/ads/creatives/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const updated = await storage.updateAdCreative(id, req.body);
+      if (!updated) return res.status(404).json({ error: "Kreativ ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Failed to update ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere kreativ" });
+    }
+  });
+
+  app.delete("/api/admin/ads/creatives/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      await storage.deleteAdCreative(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete ad creative:", error);
+      res.status(500).json({ error: "Kunne ikke slette kreativ" });
+    }
+  });
+
+  app.get("/api/admin/ads/variants", requireAdmin, async (req, res) => {
+    try {
+      const { creativeId, campaignId } = req.query;
+      if (campaignId && typeof campaignId === "string") {
+        const variants = await storage.getAdVariantsByCampaign(campaignId);
+        return res.json(variants);
+      }
+      if (creativeId && typeof creativeId === "string") {
+        const variants = await storage.getAdVariantsByCreative(creativeId);
+        return res.json(variants);
+      }
+      const variants = await storage.getAdVariants();
+      res.json(variants);
+    } catch (error) {
+      console.error("Failed to get ad variants:", error);
+      res.status(500).json({ error: "Kunne ikke hente varianter" });
+    }
+  });
+
+  app.post("/api/admin/ads/variants", requireAdmin, async (req, res) => {
+    try {
+      const tempId = crypto.randomBytes(4).toString("hex");
+      const utmContent = req.body.utmContent || generateUtmContent(tempId);
+
+      const creative = await storage.getAdCreative(req.body.creativeId);
+      const campaign = creative ? await storage.getAdCampaign(creative.campaignId) : null;
+      const campaignSlug = campaign ? campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40) : "campaign";
+      const baseUrl = req.body.landingPageUrl || creative?.landingPageUrl || "https://betakaroten.plus";
+      const trackingUrl = buildTrackingUrl(baseUrl, campaignSlug, utmContent);
+
+      const data = {
+        ...req.body,
+        utmContent,
+        trackingUrl,
+        campaignId: req.body.campaignId || creative?.campaignId || "",
+      };
+
+      const parsed = insertAdCreativeVariantSchema.parse(data);
+      const variant = await storage.createAdVariant(parsed);
+      res.status(201).json(variant);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to create ad variant:", error);
+      res.status(500).json({ error: "Kunne ikke opprette variant" });
+    }
+  });
+
+  app.get("/api/admin/ads/variants/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const variant = await storage.getAdVariant(id);
+      if (!variant) return res.status(404).json({ error: "Variant ikke funnet" });
+      res.json(variant);
+    } catch (error) {
+      console.error("Failed to get ad variant:", error);
+      res.status(500).json({ error: "Kunne ikke hente variant" });
+    }
+  });
+
+  app.put("/api/admin/ads/variants/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const updated = await storage.updateAdVariant(id, req.body);
+      if (!updated) return res.status(404).json({ error: "Variant ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("Failed to update ad variant:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere variant" });
+    }
+  });
+
+  app.delete("/api/admin/ads/variants/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      await storage.deleteAdVariant(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete ad variant:", error);
+      res.status(500).json({ error: "Kunne ikke slette variant" });
+    }
+  });
+
+  app.get("/api/admin/ads/variants/:id/performance", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const days = req.query.days ? parseInt(req.query.days as string) : 30;
+      const snapshots = await storage.getVariantPerformanceHistory(id, days);
+      res.json(snapshots);
+    } catch (error) {
+      console.error("Failed to get variant performance:", error);
+      res.status(500).json({ error: "Kunne ikke hente ytelsesdata" });
+    }
+  });
+
+  app.post("/api/admin/ads/generate-copy", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        campaignObjective: z.string().min(1),
+        productInfo: z.string().optional(),
+        targetAudience: z.string().optional(),
+        copyFramework: z.string().min(1),
+        numVariants: z.number().int().min(2).max(6),
+        tone: z.string().optional(),
+        articleContext: z.string().optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const knowledgeBase = await storage.getAdKnowledgeBase();
+      let knowledgeBaseContext = "";
+      if (knowledgeBase.topVariants.length > 0) {
+        knowledgeBaseContext = `Totalt ${knowledgeBase.totalVariants} varianter testet. Snitt CPA: ${knowledgeBase.avgCpa} kr. Snitt ROAS: ${knowledgeBase.avgRoas}x.\n`;
+        knowledgeBaseContext += "Topp-varianter:\n";
+        knowledgeBase.topVariants.slice(0, 5).forEach((v) => {
+          knowledgeBaseContext += `- "${v.headline}" (${v.conversions} konverteringer, CPA ${v.cpa || 0} kr)\n`;
+        });
+        if (knowledgeBase.frameworkPerformance.length > 0) {
+          knowledgeBaseContext += "Copy framework ytelse:\n";
+          knowledgeBase.frameworkPerformance.forEach((f) => {
+            knowledgeBaseContext += `- ${f.framework}: CPA ${f.avgCpa} kr, CTR ${f.avgCtr}% (${f.count} varianter)\n`;
+          });
+        }
+      }
+
+      const variants = await generateAdCopy({ ...params, knowledgeBaseContext });
+      res.json({ variants });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate ad copy:", error);
+      res.status(500).json({ error: "Kunne ikke generere annonsetekster" });
+    }
+  });
+
+  app.post("/api/admin/ads/generate-targeting", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        campaignObjective: z.string().min(1),
+        productInfo: z.string().optional(),
+        existingAudiences: z.array(z.string()).optional(),
+      });
+      const params = schema.parse(req.body);
+      const suggestions = await generateTargetingSuggestions(
+        params.campaignObjective,
+        params.productInfo,
+        params.existingAudiences
+      );
+      res.json({ suggestions });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate targeting suggestions:", error);
+      res.status(500).json({ error: "Kunne ikke generere målgruppeforslag" });
+    }
+  });
+
+  app.post("/api/admin/ads/analyze-performance", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        variantIds: z.array(z.string()).min(1).max(20),
+      });
+      const { variantIds } = schema.parse(req.body);
+
+      const variantsData = await Promise.all(
+        variantIds.map(async (id) => {
+          const variant = await storage.getAdVariant(id);
+          if (!variant) return null;
+          const creative = await storage.getAdCreative(variant.creativeId);
+          return {
+            variantId: variant.id,
+            variantLabel: variant.variantLabel,
+            copyFramework: creative?.copyFramework || undefined,
+            primaryText: variant.primaryText || "",
+            headline: variant.headline || "",
+            description: variant.description || "",
+            callToAction: variant.callToAction || "SHOP_NOW",
+            impressions: variant.impressions || 0,
+            clicks: variant.clicks || 0,
+            spend: variant.spend || 0,
+            conversions: variant.conversions || 0,
+            revenue: variant.revenue || 0,
+            cpa: variant.cpa || 0,
+            roas: parseFloat(variant.roas || "0"),
+            ctr: parseFloat(variant.ctr || "0"),
+          };
+        })
+      );
+
+      const validVariants = variantsData.filter((v): v is NonNullable<typeof v> => v !== null);
+      if (validVariants.length === 0) {
+        return res.status(404).json({ error: "Ingen gyldige varianter funnet" });
+      }
+
+      const analysis = await analyzeAdPerformance(validVariants);
+      res.json(analysis);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to analyze ad performance:", error);
+      res.status(500).json({ error: "Kunne ikke analysere ytelse" });
+    }
+  });
+
+  app.post("/api/admin/ads/upload-image", requireAdmin, async (_req, res) => {
+    try {
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const objectStorageService = new ObjectStorageService();
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+      res.json({
+        uploadURL,
+        objectPath,
+        imageUrl: `/objects/${objectPath}`,
+        imagePath: objectPath,
+      });
+    } catch (error) {
+      console.error("Failed to generate upload URL:", error);
+      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+    }
+  });
+
+  app.get("/api/admin/ads/knowledge-base", requireAdmin, async (_req, res) => {
+    try {
+      const knowledgeBase = await storage.getAdKnowledgeBase();
+      res.json(knowledgeBase);
+    } catch (error) {
+      console.error("Failed to get ad knowledge base:", error);
+      res.status(500).json({ error: "Kunne ikke hente kunnskapsbase" });
+    }
+  });
+
+  app.post("/api/admin/ads/sync-performance", requireAdmin, async (_req, res) => {
+    try {
+      const variants = await storage.getAdVariants();
+      let synced = 0;
+
+      for (const variant of variants) {
+        if (!variant.utmContent) continue;
+
+        const matchingOrders = await storage.getOrders({ limit: 10000 });
+        const variantOrders = matchingOrders.filter(
+          (o) => o.utmContent === variant.utmContent && (o.status === "completed" || o.status === "processing" || o.status === "pending")
+        );
+
+        const orderConversions = variantOrders.length;
+        const orderRevenue = variantOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+
+        const spend = variant.spend || 0;
+        const impressions = variant.impressions || 0;
+        const clicks = variant.clicks || 0;
+        const cpa = orderConversions > 0 ? Math.round(spend / orderConversions) : 0;
+        const roas = spend > 0 ? (orderRevenue / spend).toFixed(2) : "0";
+        const ctr = impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0";
+
+        await storage.updateAdVariant(variant.id, {
+          conversions: orderConversions,
+          revenue: orderRevenue,
+          cpa,
+          roas,
+          ctr,
+        });
+
+        await storage.createPerformanceSnapshot({
+          variantId: variant.id,
+          date: new Date(),
+          impressions: impressions,
+          clicks: clicks,
+          spend: spend,
+          conversions: orderConversions,
+          revenue: orderRevenue,
+          cpa,
+          roas,
+          ctr,
+        });
+
+        synced++;
+      }
+
+      res.json({ success: true, syncedVariants: synced });
+    } catch (error) {
+      console.error("Failed to sync ad performance:", error);
+      res.status(500).json({ error: "Kunne ikke synkronisere ytelsesdata" });
+    }
+  });
+
+  app.post("/api/admin/ads/chat", requireAdmin, async (req, res) => {
+    try {
+      const { messages, formState } = req.body;
+      if (!messages || !Array.isArray(messages)) {
+        return res.status(400).json({ error: "messages array required" });
+      }
+
+      let knowledgeBaseContext = "";
+      try {
+        const kb = await storage.getAdKnowledgeBase();
+        if (kb && kb.topVariants && kb.topVariants.length > 0) {
+          knowledgeBaseContext = kb.topVariants.map((v: any) =>
+            `Variant "${v.headline}" (${v.copyFramework || "ukjent"}): CPA ${v.cpa ? v.cpa + "kr" : "–"}, ROAS ${v.roas || "–"}x, CTR ${v.ctr || "–"}%`
+          ).join("\n");
+          if (kb.frameworkPerformance && kb.frameworkPerformance.length > 0) {
+            knowledgeBaseContext += "\n\nRammeverk-ytelse:\n" + kb.frameworkPerformance.map((f: any) =>
+              `${f.framework}: snitt CPA ${f.avgCpa ? f.avgCpa + "kr" : "–"}, ${f.variantCount} varianter`
+            ).join("\n");
+          }
+        }
+      } catch (e) {
+        // Knowledge base may be empty, that's fine
+      }
+
+      const result = await chatWithAdBuilder(messages, formState || {}, knowledgeBaseContext || undefined);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to chat with ad builder:", error);
+      res.status(500).json({ error: "AI-chat feilet" });
+    }
+  });
+
+  app.post("/api/admin/ads/builder/save", requireAdmin, async (req, res) => {
+    try {
+      const { editingCampaignId, campaign: campaignData, targeting, variants, copyFramework, tone } = req.body;
+
+      if (!campaignData?.name) {
+        return res.status(400).json({ error: "Kampanjenavn er påkrevd" });
+      }
+      if (!variants || variants.length === 0) {
+        return res.status(400).json({ error: "Minst én variant er påkrevd" });
+      }
+
+      let campaign;
+      if (editingCampaignId) {
+        campaign = await storage.updateAdCampaign(editingCampaignId, {
+          name: campaignData.name,
+          objective: campaignData.objective || "conversions",
+          budget: campaignData.budget || null,
+          budgetType: campaignData.budgetType || "daily",
+          startDate: campaignData.startDate ? new Date(campaignData.startDate) : null,
+          endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
+          notes: campaignData.notes || null,
+          targetAudience: targeting || null,
+        });
+        if (!campaign) {
+          return res.status(404).json({ error: "Kampanje ikke funnet" });
+        }
+
+        const existingVariants = await storage.getAdVariantsByCampaign(editingCampaignId);
+        for (const ev of existingVariants) {
+          await storage.deleteAdVariant(ev.id);
+        }
+      } else {
+        campaign = await storage.createAdCampaign({
+          name: campaignData.name,
+          objective: campaignData.objective || "conversions",
+          status: campaignData.status || "draft",
+          budget: campaignData.budget || null,
+          budgetType: campaignData.budgetType || "daily",
+          startDate: campaignData.startDate ? new Date(campaignData.startDate) : null,
+          endDate: campaignData.endDate ? new Date(campaignData.endDate) : null,
+          notes: campaignData.notes || null,
+          targetAudience: targeting || null,
+        });
+      }
+
+      const existingCreatives = await storage.getAdCreativesByCampaign(campaign.id);
+      let creative;
+      if (existingCreatives.length > 0) {
+        creative = await storage.updateAdCreative(existingCreatives[0].id, {
+          name: `${campaignData.name} — Annonser`,
+          copyFramework: copyFramework || "benefit_focused",
+          primaryText: variants[0]?.primaryText || "",
+          headline: variants[0]?.headline || "",
+          description: variants[0]?.description || "",
+          callToAction: variants[0]?.callToAction || "SHOP_NOW",
+          generationContext: { tone, targeting, copyFramework },
+        });
+      } else {
+        creative = await storage.createAdCreative({
+          campaignId: campaign.id,
+          name: `${campaignData.name} — Annonser`,
+          copyFramework: copyFramework || "benefit_focused",
+          primaryText: variants[0]?.primaryText || "",
+          headline: variants[0]?.headline || "",
+          description: variants[0]?.description || "",
+          callToAction: variants[0]?.callToAction || "SHOP_NOW",
+          aiGenerated: true,
+          generationContext: { tone, targeting, copyFramework },
+        });
+      }
+
+      const campaignSlug = campaignData.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 40);
+      const savedVariants = [];
+
+      for (const v of variants) {
+        const utmContent = generateUtmContent(crypto.randomBytes(4).toString("hex"));
+        const trackingUrl = buildTrackingUrl(
+          "https://betakaroten.plus",
+          campaignSlug,
+          utmContent
+        );
+
+        const variant = await storage.createAdVariant({
+          creativeId: creative!.id,
+          campaignId: campaign.id,
+          variantLabel: v.variantLabel || "A",
+          primaryText: v.primaryText || "",
+          headline: v.headline || "",
+          description: v.description || "",
+          callToAction: v.callToAction || "SHOP_NOW",
+          utmContent,
+          trackingUrl,
+        });
+        savedVariants.push(variant);
+      }
+
+      res.status(201).json({
+        campaign,
+        creative,
+        variants: savedVariants,
+      });
+    } catch (error: any) {
+      console.error("Failed to save ad builder:", error);
+      res.status(500).json({ error: "Kunne ikke lagre kampanje" });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/match-external", requireAdmin, async (_req, res) => {
+    try {
+      const variants = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.status, "active"));
+      if (variants.length === 0) {
+        return res.json({ matched: 0, variants: [] });
+      }
+
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      const externalAds = await db.select().from(adLevelPerformance).where(gte(adLevelPerformance.date, thirtyDaysAgo));
+
+      let matched = 0;
+      for (const variant of variants) {
+        const utmMatch = externalAds.find(ad =>
+          ad.headline?.includes(variant.utmContent) ||
+          ad.adName?.includes(variant.utmContent) ||
+          (variant.headline && ad.headline?.toLowerCase().includes(variant.headline.toLowerCase()))
+        );
+
+        if (utmMatch) {
+          await db.update(adCreativeVariants)
+            .set({
+              impressions: (variant.impressions || 0) + (utmMatch.impressions || 0),
+              clicks: (variant.clicks || 0) + (utmMatch.clicks || 0),
+              spend: (variant.spend || 0) + (utmMatch.spend || 0),
+              conversions: (variant.conversions || 0) + (utmMatch.conversions || 0),
+              ctr: utmMatch.ctr || variant.ctr,
+              roas: utmMatch.roas || variant.roas,
+              cpa: utmMatch.cpa || variant.cpa,
+              updatedAt: new Date(),
+            })
+            .where(eq(adCreativeVariants.id, variant.id));
+          matched++;
+        }
+      }
+
+      res.json({ matched, total: variants.length });
+    } catch (error: any) {
+      console.error("A/B test match error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/check-significance", requireAdmin, async (req, res) => {
+    try {
+      const { creativeId } = req.body;
+      if (!creativeId) return res.status(400).json({ error: "creativeId kreves" });
+
+      const variants = await db.select().from(adCreativeVariants)
+        .where(and(
+          eq(adCreativeVariants.creativeId, creativeId),
+          eq(adCreativeVariants.status, "active"),
+        ));
+
+      if (variants.length < 2) {
+        return res.json({ significant: false, reason: "Trenger minst 2 varianter" });
+      }
+
+      const minImpressions = 1000;
+      const allHaveEnoughData = variants.every(v => (v.impressions || 0) >= minImpressions);
+      if (!allHaveEnoughData) {
+        return res.json({ significant: false, reason: `Alle varianter trenger minst ${minImpressions} visninger` });
+      }
+
+      const createdAt = new Date(Math.min(...variants.map(v => v.createdAt.getTime())));
+      const daysSinceStart = (Date.now() - createdAt.getTime()) / (1000 * 60 * 60 * 24);
+      if (daysSinceStart < 7) {
+        return res.json({ significant: false, reason: `Trenger minst 7 dager (nå: ${Math.floor(daysSinceStart)} dager)` });
+      }
+
+      const sorted = [...variants].sort((a, b) => {
+        const roasA = parseFloat(a.roas || "0");
+        const roasB = parseFloat(b.roas || "0");
+        return roasB - roasA;
+      });
+
+      const winner = sorted[0];
+      const winnerRoas = parseFloat(winner.roas || "0");
+      const runnerUpRoas = parseFloat(sorted[1].roas || "0");
+      const improvement = runnerUpRoas > 0 ? ((winnerRoas - runnerUpRoas) / runnerUpRoas) * 100 : 100;
+
+      res.json({
+        significant: improvement >= 10,
+        winner: {
+          id: winner.id,
+          label: winner.variantLabel,
+          headline: winner.headline,
+          roas: winnerRoas,
+          impressions: winner.impressions,
+          conversions: winner.conversions,
+        },
+        improvement: Math.round(improvement),
+        variants: sorted.map(v => ({
+          id: v.id,
+          label: v.variantLabel,
+          roas: parseFloat(v.roas || "0"),
+          impressions: v.impressions,
+          conversions: v.conversions,
+        })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/ab-test/next-iteration", requireAdmin, async (req, res) => {
+    try {
+      const { winnerVariantId } = req.body;
+      if (!winnerVariantId) return res.status(400).json({ error: "winnerVariantId kreves" });
+
+      const winner = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.id, winnerVariantId));
+      if (winner.length === 0) return res.status(404).json({ error: "Variant ikke funnet" });
+
+      const w = winner[0];
+
+      const { generateAdCopy } = await import("../anthropic");
+      const newVariants = await generateAdCopy({
+        productName: "Royal Tan",
+        productDescription: "Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
+        targetAudience: "Kvinner 25-45, opptatt av sunn livsstil og naturlig skjønnhet",
+        tone: "Premium, naturlig, vitenskapelig",
+        platform: "facebook",
+        existingCopy: w.headline || "",
+      });
+
+      res.json({
+        basedOn: {
+          headline: w.headline,
+          primaryText: w.primaryText,
+          roas: parseFloat(w.roas || "0"),
+        },
+        suggestions: newVariants.slice(0, 3).map(v => ({
+          headline: v.headline,
+          primaryText: v.primaryText,
+          description: v.description,
+        })),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+}

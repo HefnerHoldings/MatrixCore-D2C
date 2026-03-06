@@ -1,0 +1,1497 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { db } from './db';
+import { aiFeedbackRules, pipelineSettings, articles, orders, pageViews, sessions } from '@shared/schema';
+import { eq, and, desc, gte, sql, count } from 'drizzle-orm';
+
+const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
+
+const anthropic = new Anthropic({
+  apiKey: process.env.ANTHROPIC_API_KEY,
+});
+
+export const WRITING_STYLES = [
+  {
+    id: "scientific",
+    name: "Vitenskapelig og autoritativ",
+    tone: "Vitenskapelig, autoritativ og faglig presis. Bruk data, studier og ekspertkilder. Skriv objektivt med tydelige referanser.",
+    openingStyle: "Start med en overraskende statistikk eller forskningsfunn som fanger oppmerksomheten.",
+  },
+  {
+    id: "personal",
+    name: "Personlig og varm",
+    tone: "Personlig, varm og empatisk — som en kunnskapsrik venninne. Bruk 'du' og 'vi' aktivt. Del gjenkjennbare situasjoner.",
+    openingStyle: "Start med en gjenkjennbar hverdagssituasjon leseren kan identifisere seg med.",
+  },
+  {
+    id: "energetic",
+    name: "Energisk og motiverende",
+    tone: "Energisk, motiverende og handlingsrettet. Inspirer leseren til å ta grep. Bruk aktive verb og oppfordringer.",
+    openingStyle: "Start med et inspirerende spørsmål eller en kraftfull påstand som vekker nysgjerrighet.",
+  },
+  {
+    id: "journalistic",
+    name: "Journalistisk og undersøkende",
+    tone: "Journalistisk, undersøkende og balansert. Presenter flere sider av saken. Still kritiske spørsmål og utforsk nyansene.",
+    openingStyle: "Start med en nyhetsvinkel eller et faktum som setter temaet i kontekst.",
+  },
+  {
+    id: "storytelling",
+    name: "Fortellende med historier",
+    tone: "Fortellende og narrativ. Bruk historier, anekdoter og personlige eksempler for å illustrere poeng. Bygg spenning.",
+    openingStyle: "Start med en kort, engasjerende historie eller et scenario som trekker leseren inn.",
+  },
+  {
+    id: "practical",
+    name: "Praktisk og direkte",
+    tone: "Praktisk, direkte og løsningsorientert. Gå rett på sak. Gi konkrete tips, steg-for-steg-guider og handlingsbare råd.",
+    openingStyle: "Start med å kort forklare hva leseren vil lære, og gå direkte til det mest verdifulle tipset.",
+  },
+  {
+    id: "conversational",
+    name: "Uformell og samtalende",
+    tone: "Uformell og samtalende, som en avslappet prat over kaffekoppen. Bruk korte setninger, retoriske spørsmål og dagligdags språk.",
+    openingStyle: "Start med et retorisk spørsmål eller en uformell observasjon som skaper gjenkjennelse.",
+  },
+  {
+    id: "expert_review",
+    name: "Ekspertanmeldelse",
+    tone: "Som en uavhengig ekspert som vurderer produkter og metoder objektivt. Vurder fordeler og ulemper ærlig. Gi tydelige anbefalinger.",
+    openingStyle: "Start med å forklare hvorfor dette temaet er viktig akkurat nå, og hva du vil vurdere.",
+  },
+] as const;
+
+export type WritingStyleId = typeof WRITING_STYLES[number]["id"];
+
+export function getWritingStyle(styleId: string) {
+  return WRITING_STYLES.find(s => s.id === styleId) || WRITING_STYLES[0];
+}
+
+export function getImageInstructions(length: "short" | "medium" | "long", imageStyle?: string): string {
+  const imageCount = length === "short" ? 1 : length === "medium" ? 2 : 3;
+  const styleHint = imageStyle || "livsstil";
+  const styleInstructions: Record<string, string> = {
+    livsstil: "Velg søkeord relatert til livsstil, velvære og naturlig skjønnhet.",
+    vitenskap: "Velg søkeord relatert til vitenskap, laboratorier, forskning og mikroskop.",
+    natur: "Velg søkeord relatert til naturen, planter, frukt, grønnsaker og sollys.",
+    mat: "Velg søkeord relatert til mat, ernæring, gulrøtter, mango, søtpotet og matretter.",
+    trening: "Velg søkeord relatert til trening, aktiv livsstil, utendørs aktiviteter og helse.",
+  };
+  return `\n- Plasser nøyaktig ${imageCount} kontekstuelle bilder jevnt fordelt i artikkelen.
+- Bildestil: ${styleInstructions[styleHint] || styleInstructions.livsstil}
+- Bruk varierte og spesifikke engelske søkeord for hvert bilde — unngå generiske søk.`;
+}
+
+export const IMAGE_STYLES = ["livsstil", "vitenskap", "natur", "mat", "trening"] as const;
+
+async function getAiMemoryContext(): Promise<string> {
+  try {
+    const [styleRules, contentRules, toneRules, performanceRules] = await Promise.all([
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "style"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "content"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "tone"), eq(aiFeedbackRules.isActive, true))),
+      db.select().from(aiFeedbackRules).where(and(eq(aiFeedbackRules.ruleType, "performance"), eq(aiFeedbackRules.isActive, true))),
+    ]);
+
+    const allRules = [...styleRules, ...contentRules, ...toneRules, ...performanceRules];
+    if (allRules.length === 0) return "";
+
+    let context = "\n\n**AI-MINNE — Lærte regler fra tidligere tilbakemeldinger (FØLG DISSE):**\n";
+    
+    if (styleRules.length > 0) {
+      context += "\nStil-regler:\n";
+      styleRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (contentRules.length > 0) {
+      context += "\nInnholdsregler:\n";
+      contentRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (toneRules.length > 0) {
+      context += "\nTone-regler:\n";
+      toneRules.forEach(r => { context += `- ${r.rule} (kilde: ${r.sourceType || "ukjent"}, brukt ${r.timesApplied}x)\n`; });
+    }
+    if (performanceRules.length > 0) {
+      context += "\n**Layer 3 — Ytelsesbaserte mønstre (fra faktisk data):**\n";
+      performanceRules.forEach(r => { context += `- ${r.rule} (vekt: ${r.weight || 5}, brukt ${r.timesApplied}x)\n`; });
+    }
+
+    return context;
+  } catch {
+    return "";
+  }
+}
+
+async function getStyleGuide(): Promise<string> {
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    if (!settings?.styleGuide) return "";
+    return `\n\n**REDAKSJONELL STILGUIDE (FØLG ALLTID):**\n${settings.styleGuide}\n`;
+  } catch {
+    return "";
+  }
+}
+
+export interface ArticleGenerationRequest {
+  keyword: string;
+  targetAudience?: string;
+  tone?: string;
+  length?: "short" | "medium" | "long";
+  additionalContext?: string;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface GeneratedArticle {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string;
+  suggestedCategory: string;
+}
+
+export interface GeneratedArticleWithUsage extends GeneratedArticle {
+  usage: TokenUsage;
+}
+
+export async function generateArticle(request: ArticleGenerationRequest): Promise<GeneratedArticleWithUsage> {
+  const lengthGuide = {
+    short: "500-800 ord",
+    medium: "1000-1500 ord", 
+    long: "1800-2500 ord"
+  };
+
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
+  const prompt = `Du er en ekspert SEO-innholdsskribent for et norsk kosttilskuddselskap som selger betakaroten-produkter under merket "Royal Tan". 
+
+Skriv en høykvalitets, SEO-optimalisert artikkel på norsk basert på følgende:
+
+**Hovedsøkeord:** ${request.keyword}
+**Målgruppe:** ${request.targetAudience || "Norske kvinner 25-55 år interessert i hudpleie, solbrunhet og skjønnhet"}
+**Tone:** ${request.tone || "Informativ, profesjonell men vennlig, vitenskapelig troverdig"}
+**Lengde:** ${lengthGuide[request.length || "medium"]}
+${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}` : ""}${styleGuide}${memoryContext}
+
+**Viktige retningslinjer:**
+- Skriv for norsk marked og bruk naturlig norsk språk (bokmål)
+- Inkluder relevante LSI-søkeord naturlig i teksten
+- Bruk H2 og H3 overskrifter for god struktur
+- Inkluder faktabasert informasjon om betakaroten der relevant
+- Unngå medisinske påstander - følg EFSA-godkjente helsepåstander
+- Gjør innholdet engasjerende og verdifullt for leseren
+- Nevn Royal Tan naturlig der det passer, men ikke for salgspreget
+- Mål for LIX 30-40: korte setninger (12-18 ord), begrens lange ord (>6 bokstaver)
+- Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
+- Inkluder minst ett tall/statistikk per 150-200 ord
+- Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
+- Plasser 2-3 kontekstuelle bilder: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
+- Lag en sammenligningstabell (<table>) der relevant
+- Bruk <strong> for nøkkelfakta
+
+Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
+{
+  "title": "Fengslende tittel med hovedsøkeord",
+  "slug": "seo-vennlig-url-slug",
+  "excerpt": "Kort sammendrag på 150-200 tegn",
+  "content": "Full artikkel med HTML-formatering (h2, h3, p, ul, li, strong, em, table)",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn med hovedsøkeord",
+  "keywords": "kommaseparerte søkeord",
+  "suggestedCategory": "foreslått kategori fra: hudpleie, solbrunhet, kosthold, vitenskap, livsstil"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse AI-respons som JSON");
+  }
+
+  const article = JSON.parse(jsonMatch[0]) as GeneratedArticle;
+  return {
+    ...article,
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
+}
+
+export async function generateKeywordSuggestions(topic: string, count: number = 10): Promise<string[]> {
+  const prompt = `Du er en SEO-ekspert som hjelper et norsk betakaroten-kosttilskuddselskap (Royal Tan) med å finne søkeord.
+
+Generer ${count} søkeordforslag relatert til: "${topic}"
+
+Fokuser på:
+- Norske søkeord (bokmål)
+- Long-tail søkeord med lavere konkurranse
+- Spørsmål folk søker etter
+- Sesongbaserte søkeord (sol, sommer, brun)
+- Relaterte emner (hudpleie, vitamin A, kosttilskudd)
+
+Returner kun en JSON-array med søkeordene, ingen forklaring:
+["søkeord 1", "søkeord 2", ...]`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 1024,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse søkeordforslag");
+  }
+
+  return JSON.parse(jsonMatch[0]) as string[];
+}
+
+export async function improveArticle(content: string, instructions: string): Promise<string> {
+  const prompt = `Du er en ekspert innholdsredaktør. Forbedre følgende artikkel basert på instruksjonene.
+
+**Instruksjoner:** ${instructions}
+
+**Artikkel:**
+${content}
+
+Returner kun den forbedrede artikkelen med HTML-formatering, ingen ekstra kommentarer.`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  return message.content[0].type === 'text' ? message.content[0].text : '';
+}
+
+export interface ArticleCTA {
+  headline: string;
+  subheadline: string;
+  callToAction: string;
+}
+
+export async function generateArticleCTA(articleTitle: string, articleExcerpt: string, articleContent: string): Promise<ArticleCTA> {
+  const prompt = `Du er en ekspert copywriter for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+
+Analyser følgende bloggartikkel og lag en naturlig, overbevisende oppfordring til handling (CTA) som passer til artikkelens innhold.
+
+**Artikkel tittel:** ${articleTitle}
+**Sammendrag:** ${articleExcerpt}
+**Innhold (forkortet):** ${articleContent.substring(0, 1500)}...
+
+**Retningslinjer:**
+- Lag en naturlig kobling mellom artikkelens tema og Royal Tan-produktet
+- Bruk norsk språk (bokmål)
+- Vær overbevisende men ikke pushy
+- Referer til artikkelens tema i oppfordringen
+- Inkluder 40% velkomstrabatt som motivasjon
+- Pris: 179,- (intro) / 299,- (vanlig)
+
+**Eksempler på stil:**
+- For artikkel om solbrunhet: "Klar for en naturlig glød? Gjør som tusenvis av andre nordmenn..."
+- For artikkel om hudpleie: "Vil du også oppleve forskjellen? Prøv Royal Tan..."
+- For artikkel om vitenskap: "Opplev vitenskapen selv. Start din reise mot..."
+
+Returner kun JSON (ingen markdown):
+{
+  "headline": "Kort, fengende overskrift relatert til artikkelen (maks 50 tegn)",
+  "subheadline": "Oppfordring som kobler artikkelen til produktet og nevner rabatten (maks 150 tegn)",
+  "callToAction": "Kort tekst for knapp eller instruksjon (maks 60 tegn)"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 512,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    return {
+      headline: "Klar for naturlig glød?",
+      subheadline: "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.",
+      callToAction: "Fyll inn mobilnummeret ditt under for å bestille"
+    };
+  }
+
+  return JSON.parse(jsonMatch[0]) as ArticleCTA;
+}
+
+export interface TopicProposal {
+  keyword: string;
+  title: string;
+  reasoning: string;
+  introPreview: string;
+  suggestedCategory: string;
+  contentGoal?: string;
+  searchIntent?: string;
+  suggestedImageCount?: number;
+  suggestedLength?: string;
+}
+
+export async function generateTopicProposals(
+  focusKeywords: string[],
+  focusTopics: string[],
+  existingTitles: string[],
+  count: number = 5
+): Promise<TopicProposal[]> {
+  const prompt = `Du er en strategisk SEO-innholdsplanlegger for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
+
+Generer ${count} unike artikkelforslag som bygger tematisk autoritet og driver organisk trafikk.
+
+**Fokussøkeord å bygge rundt:** ${focusKeywords.length > 0 ? focusKeywords.join(", ") : "betakaroten, solbrun, hudpleie, kosttilskudd, vitamin A"}
+**Fokustemaer:** ${focusTopics.length > 0 ? focusTopics.join(", ") : "solbrunhet, hudpleie, kosttilskudd, ernæring, skjønnhet"}
+
+**Eksisterende artikler (unngå overlapping):**
+${existingTitles.length > 0 ? existingTitles.slice(0, 30).join("\n") : "(ingen eksisterende artikler)"}
+
+**Retningslinjer:**
+- Bruk topic clustering-strategi: lag pillar-artikler og supporting-artikler
+- Velg søkeord med commercial og informational intent
+- Inkluder long-tail søkeord med lavere konkurranse
+- Tenk sesongbasert (sol, sommer, vinter-hud)
+- Varier mellom listicles, guides, FAQ-artikler og dybdeartikler
+- Skriv på norsk (bokmål)
+- Unngå medisinske påstander
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "keyword": "hovedsøkeord for artikkelen",
+  "title": "Engasjerende, SEO-optimalisert tittel",
+  "reasoning": "Kort forklaring på hvorfor denne artikkelen er verdifull (søkevolum, topic cluster, etc.)",
+  "introPreview": "Første 2-3 setninger av artikkelen som hook",
+  "suggestedCategory": "hudpleie|solbrunhet|kosthold|vitenskap|livsstil",
+  "contentGoal": "Kort beskrivelse av konverteringsmålet, f.eks. 'Drive produktbevissthet gjennom informasjonsinnhold' eller 'Fange kjøpsklart søk og lede til bestilling'",
+  "searchIntent": "informational|commercial|transactional|navigational",
+  "suggestedImageCount": 3,
+  "suggestedLength": "short|medium|long"
+}]`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse temaforslag fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as TopicProposal[];
+}
+
+export interface ArticleOutline {
+  title: string;
+  metaTitle: string;
+  metaDescription: string;
+  outline: { heading: string; type: "h2" | "h3"; description: string }[];
+  internalLinkSuggestions: string[];
+  externalLinkSuggestions: { url: string; anchor: string }[];
+  faqItems: { question: string; answer: string }[];
+  estimatedWordCount: number;
+}
+
+export async function generateArticleOutline(
+  keyword: string,
+  title: string,
+  existingArticles: { title: string; slug: string }[],
+  targetAudience?: string,
+  tone?: string,
+  editorialNotes?: string,
+  contentGoals?: string[]
+): Promise<ArticleOutline> {
+  const goalsText = contentGoals && contentGoals.length > 0
+    ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
+    : "";
+  const notesText = editorialNotes
+    ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
+    : "";
+
+  const memoryContext = await getAiMemoryContext();
+
+  const prompt = `Du er en SEO-innholdsarkitekt for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Lag en detaljert artikkelstruktur for:
+**Søkeord:** ${keyword}
+**Tittel:** ${title}
+**Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${memoryContext}
+
+**Eksisterende artikler å lenke til internt:**
+${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n")}
+
+**Retningslinjer:**
+- Strukturer med H2 og H3 overskrifter
+- Inkluder relevante interne lenker til eksisterende artikler
+- Foreslå relevante eksterne kilder (vitenskapelige studier, offentlige helseråd)
+- Lag 3-5 FAQ-spørsmål med svar for structured data
+- Følg EFSA-regler for helsepåstander
+- Optimaliser for featured snippets og People Also Ask
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Optimalisert tittel",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn",
+  "outline": [
+    {"heading": "Overskrift", "type": "h2", "description": "Kort beskrivelse av innholdet"},
+    {"heading": "Underoverskrift", "type": "h3", "description": "Detaljer"}
+  ],
+  "internalLinkSuggestions": ["/slug-1", "/slug-2"],
+  "externalLinkSuggestions": [{"url": "https://...", "anchor": "lenketekst"}],
+  "faqItems": [{"question": "Spørsmål?", "answer": "Svar her."}],
+  "estimatedWordCount": 1500,
+  "plannedImageCount": 3
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse artikkelstruktur fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as ArticleOutline;
+}
+
+export interface FullArticleGeneration {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  metaTitle: string;
+  metaDescription: string;
+  keywords: string;
+  faqSchema: { question: string; answer: string }[];
+  internalLinks: { slug: string; anchor: string }[];
+  externalLinks: { url: string; anchor: string }[];
+  shortAnswer: string;
+  definitions: { term: string; definition: string }[];
+  howToSteps: { name: string; text: string }[] | null;
+  citations: { title: string; url: string; publisher: string }[];
+  usage?: TokenUsage;
+}
+
+export async function generateFullArticleFromOutline(
+  keyword: string,
+  title: string,
+  outline: ArticleOutline,
+  length: "short" | "medium" | "long",
+  targetAudience?: string,
+  tone?: string,
+  editorialNotes?: string,
+  contentGoals?: string[],
+  articleTemplate?: string
+): Promise<FullArticleGeneration> {
+  const lengthGuide = { short: "500-800 ord", medium: "1000-1500 ord", long: "1800-2500 ord" };
+
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
+  const goalsText = contentGoals && contentGoals.length > 0
+    ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
+    : "";
+  const notesText = editorialNotes
+    ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
+    : "";
+  const ctaInstructions = contentGoals && contentGoals.includes("konvertering")
+    ? `\n- Inkluder 2-3 CTA-blokker (call-to-action) strategisk plassert i artikkelen som HTML:
+  <div class="cta-block" style="background:#1C1C1C;padding:24px 32px;margin:32px 0;text-align:center;">
+    <p style="color:#D4AF37;font-weight:bold;font-size:18px;margin-bottom:8px;">Relevant CTA-overskrift</p>
+    <p style="color:#e5e5e5;margin-bottom:16px;">Kort overbevisende tekst</p>
+    <a href="/bestill" style="display:inline-block;background:#D4AF37;color:#1C1C1C;padding:12px 24px;font-weight:bold;text-decoration:none;">Bestill Royal Tan →</a>
+  </div>`
+    : "";
+
+  let templateInstructions = "";
+  if (articleTemplate) {
+    try {
+      const { getTemplatePromptInstructions } = await import("./cold-start-strategy");
+      templateInstructions = getTemplatePromptInstructions(articleTemplate as any);
+    } catch {}
+  }
+
+  const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Skriv en komplett, høykvalitets artikkel basert på følgende plan:
+
+**Søkeord:** ${keyword}
+**Tittel:** ${title}
+**Lengde:** ${lengthGuide[length]}
+**Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${templateInstructions}${styleGuide}${memoryContext}
+
+**ÅPNINGSINSTRUKSJON:** ${tone && tone.includes("Start ") ? tone.split(". ").find(s => s.startsWith("Start ")) || "Start artikkelen på en engasjerende måte." : "Start artikkelen på en engasjerende måte."}
+
+**Artikkelstruktur:**
+${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
+
+**Interne lenker å inkludere:**
+${outline.internalLinkSuggestions.map(l => `- ${l}`).join("\n")}
+
+**Eksterne kilder å referere til:**
+${outline.externalLinkSuggestions.map(l => `- ${l.anchor}: ${l.url}`).join("\n")}
+
+**FAQ å inkludere i slutten:**
+${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
+
+**Retningslinjer:**
+- Skriv naturlig, engasjerende norsk (bokmål)
+- Bruk HTML-formatering: h2, h3, p, ul, li, strong, em, a (for lenker), table, thead, tbody, tr, th, td
+- Inkluder interne lenker naturlig i teksten som <a href="/slug">ankertekst</a>
+- Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
+- Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
+- Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
+- Følg EFSA-regler for helsepåstander
+- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
+
+**LESERVENNLIGHET (LIX-mål: 30-40 for blogg):**
+- Bruk korte setninger (snitt 12-18 ord per setning)
+- Begrens lange ord (>6 bokstaver) til maks 30% av totale ord
+- Varier setningslengde for naturlig flyt
+- Bruk aktive verb og hverdagslig norsk
+- Unngå fagsjargong uten forklaring
+
+**GEO/LLM-OPTIMALISERING (for AI-søkemotorer som ChatGPT, Perplexity, Gemini):**
+- Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
+- Inkluder minst ett konkret tall/statistikk per 150-200 ord
+- Bruk mønsteret "X er/betyr Y" for definisjoner — AI trekker ut disse
+- Nevn studier og kilder inline: "Ifølge [kilde], ..."
+- Lag minst én sammenligningstabell (<table>) per artikkel
+- Bruk <strong> for nøkkelfakta som AI-systemer kan trekke ut
+
+**EDITOR-WIDGETS (bruk disse HTML-formater i content for rik visning):**
+
+1. Callout-boks (for viktige tips, advarsler, info):
+<div data-widget="callout" data-type="info|success|warning|error" data-title="Tittel her">
+<p>Innhold her</p>
+</div>
+
+2. Accordion (for utdypende informasjon, sammenligninger):
+<div data-widget="accordion">
+<details><summary>Spørsmål eller tittel</summary><div><p>Utdypende svar</p></div></details>
+<details><summary>Neste spørsmål</summary><div><p>Svar</p></div></details>
+</div>
+
+3. CTA-blokk (for konvertering, maks 2 per artikkel):
+<div data-widget="cta" data-title="Overskrift" data-description="Kort tekst" data-button-text="Bestill nå" data-button-url="/bestill" data-style="primary"></div>
+
+4. Relatert innhold (for internlinking, plasser 1-2 steder):
+<div data-widget="related-content" data-title="Les også">
+<div data-slug="/artikkel-slug" data-label="Relatert artikkel-tittel"></div>
+</div>
+
+5. Kontekstuelt bilde (for visuell støtte i teksten):
+<div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
+
+**WIDGET-REGLER:**
+- Bruk minst 1 callout (info eller success type) per artikkel
+- Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
+- Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
+- Bruk related-content der internlenker passer naturlig
+- Plasser ${length === "short" ? "1" : length === "medium" ? "2" : "3-4"} kontekstuelle bilder jevnt fordelt i artikkelen. Velg spesifikke engelske søkeord per seksjon som passer til innholdet.
+
+**STRUKTURERT DATA-FELT:**
+- 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.
+- 'definitions': 3-5 definisjoner av nøkkelbegreper. Format: term + klar definisjon på norsk.
+- 'howToSteps': Steg-for-steg instruksjoner hvis artikkelen er en guide/veiledning. Sett null hvis ikke relevant.
+- 'citations': 5+ kildehenvisninger med tittel, URL og utgiver. Prioriter norske kilder (FHI, Helsedirektoratet, Mattilsynet), deretter internasjonale (EFSA, PubMed, WHO).
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Endelig tittel",
+  "slug": "seo-vennlig-url-slug",
+  "excerpt": "Sammendrag 150-200 tegn",
+  "content": "Full HTML-artikkel",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn",
+  "keywords": "kommaseparerte søkeord",
+  "faqSchema": [{"question": "...", "answer": "..."}],
+  "internalLinks": [{"slug": "/slug", "anchor": "tekst"}],
+  "externalLinks": [{"url": "https://...", "anchor": "tekst"}],
+  "shortAnswer": "Kort faktabasert svar på hovedspørsmålet (2-3 setninger)",
+  "definitions": [{"term": "Begrep", "definition": "Klar definisjon av begrepet"}],
+  "howToSteps": [{"name": "Steg 1", "text": "Beskrivelse"}],
+  "citations": [{"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver"}]
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse generert artikkel fra AI");
+  }
+  const parsed = JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+  parsed.usage = {
+    inputTokens: message.usage?.input_tokens || 0,
+    outputTokens: message.usage?.output_tokens || 0,
+  };
+  return parsed;
+}
+
+export interface CopilotRequest {
+  message: string;
+  context: {
+    title: string;
+    content: string;
+    excerpt: string;
+  };
+  history?: Array<{ role: string; content: string }>;
+}
+
+export interface CopilotResponse {
+  response: string;
+  suggestion?: {
+    type: "content" | "title" | "seo" | "improvement";
+    preview: string;
+  };
+}
+
+export async function copilotChat(request: CopilotRequest): Promise<CopilotResponse> {
+  const systemPrompt = `Du er en ekspert skriveassistent for Royal Tan, et norsk betakaroten-kosttilskuddselskap. 
+Du hjelper innholdsskapere med å skrive og forbedre bloggartikler på norsk.
+
+Artikkelkontekst:
+- Tittel: ${request.context.title || "(ingen tittel)"}
+- Sammendrag: ${request.context.excerpt || "(ingen sammendrag)"}
+- Innhold (forkortet): ${request.context.content.substring(0, 2000)}${request.context.content.length > 2000 ? "..." : ""}
+
+Dine oppgaver inkluderer:
+1. Forbedre SEO (søkeord, meta-beskrivelser, overskrifter)
+2. Skrive nye avsnitt eller seksjoner
+3. Forenkle eller forbedre tekst
+4. Foreslå bedre titler og overskrifter
+5. Gi tilbakemelding på innholdet
+
+VIKTIGE RETNINGSLINJER:
+- Skriv alltid på norsk (bokmål)
+- Unngå medisinske påstander - følg EFSA-regler
+- Vær hjelpsom og konstruktiv
+- Gi konkrete, handlingsrettede forslag
+
+Når du gir et konkret forslag som kan brukes direkte, formater det som JSON i slutten av svaret:
+{"suggestion":{"type":"content|title|seo|improvement","preview":"forslaget her"}}
+
+Hvis du bare svarer på spørsmål uten et konkret forslag, inkluder ikke JSON.`;
+
+  const messages = [
+    ...(request.history || []).map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    })),
+    { role: "user" as const, content: request.message },
+  ];
+
+  const response = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    system: systemPrompt,
+    messages,
+  });
+
+  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+
+  const jsonMatch = responseText.match(/\{"suggestion":\s*\{[^}]+\}\}/);
+  let suggestion: CopilotResponse["suggestion"] | undefined;
+  let cleanResponse = responseText;
+
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]);
+      suggestion = parsed.suggestion;
+      cleanResponse = responseText.replace(jsonMatch[0], "").trim();
+    } catch {
+      // Ignorer JSON-parsefeil
+    }
+  }
+
+  return {
+    response: cleanResponse,
+    suggestion,
+  };
+}
+
+export async function reviseArticleSection(
+  originalContent: string,
+  sectionHtml: string,
+  feedback: string,
+  articleTitle: string
+): Promise<string> {
+  const memoryContext = await getAiMemoryContext();
+
+  const prompt = `Du er en ekspert innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+
+En seksjon i artikkelen "${articleTitle}" har fått tilbakemelding fra redaktøren og trenger revisjon.
+
+**Tilbakemelding:** ${feedback}
+
+**Seksjonen som skal revideres:**
+${sectionHtml}
+
+**Full artikkelkontekst (for referanse):**
+${originalContent.substring(0, 3000)}${originalContent.length > 3000 ? "..." : ""}${memoryContext}
+
+**Retningslinjer:**
+- Behold samme HTML-format og struktur
+- Følg tilbakemeldingen nøyaktig
+- Skriv naturlig norsk (bokmål)
+- Unngå medisinske påstander - følg EFSA-regler
+- Behold interne og eksterne lenker
+
+Returner kun den reviderte seksjonen som HTML, ingen ekstra kommentarer.`;
+
+  const reviseMsg = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  return reviseMsg.content[0].type === 'text' ? reviseMsg.content[0].text : '';
+}
+
+export interface AdCopyGenerationParams {
+  campaignObjective: string;
+  productInfo?: string;
+  targetAudience?: string;
+  copyFramework: string;
+  numVariants: number;
+  tone?: string;
+  knowledgeBaseContext?: string;
+  articleContext?: string;
+}
+
+export interface GeneratedAdVariant {
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: string;
+}
+
+export async function generateAdCopy(params: AdCopyGenerationParams): Promise<GeneratedAdVariant[]> {
+  const frameworkInstructions: Record<string, string> = {
+    PAS: "Problem-Agitate-Solution: Start med et problem målgruppen kjenner seg igjen i, forsterk smertepunktet, og presenter Royal Tan som løsningen.",
+    AIDA: "Attention-Interest-Desire-Action: Fang oppmerksomhet med en hook, bygg interesse med fordeler, skap ønske med sosial bevis/resultater, og avslutt med en klar handling.",
+    before_after: "Before/After/Bridge: Beskriv situasjonen FØR (blek, sliten hud), ETTER (naturlig glød, stråle), og BROEN (Royal Tan som gjør transformasjonen mulig).",
+    social_proof: "Social Proof: Bygg annonsen rundt kundeanmeldelser, antall fornøyde kunder, og resultater andre har oppnådd med Royal Tan.",
+    ugc: "UGC-stil: Skriv som en ekte kunde som deler sin opplevelse. Bruk hverdagsspråk, personlige detaljer, og autentisk entusiasme.",
+    benefit_focused: "Benefit-Focused: Led med den viktigste fordelen (naturlig brunfarge innenfra), støtt med tilleggsfordeler (hudpleie, kollagen, vitaminer), og avslutt med CTA.",
+  };
+
+  const frameworkGuide = frameworkInstructions[params.copyFramework] || frameworkInstructions["benefit_focused"];
+
+  const adCopyPrompt = `Du er en ekspert Facebook-annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${params.campaignObjective}
+**Produktinfo:** ${params.productInfo || "Royal Tan er et norsk premium betakarotentilskudd som gir en naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). Tablettform, 60 tabletter per flaske, 1 daglig dose."}
+**Målgruppe:** ${params.targetAudience || "Norske kvinner 25-55 år som ønsker en naturlig solbrun glød uten sol/solarium"}
+**Tone:** ${params.tone || "Casual men troverdig, premium men tilgjengelig"}
+
+**Copy-framework:** ${params.copyFramework}
+${frameworkGuide}
+
+**STRENGE TEKSTGRENSER (Facebook Ads Manager):**
+- Headline (overskrift): MAKS 40 tegn (inkl. mellomrom)
+- Primary text (primærtekst): Maks 125 tegn synlig, kan være lengre men de første 125 tegnene MÅ være fengslende
+- Description (beskrivelse): MAKS 30 tegn (inkl. mellomrom)
+- Call to action: Velg fra SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW
+
+**EFSA-COMPLIANCE (KRITISK):**
+- ALDRI bruk medisinske påstander
+- ALDRI lov resultater ("du VIL bli brun")
+- Bruk godkjente formuleringer: "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress"
+- Bruk formulering som "naturlig glød", "stråle innenfra", "hudens naturlige farge"
+
+**SPRÅK:** Norsk bokmål, naturlig og engasjerende
+
+${params.knowledgeBaseContext ? `**LÆRINGSDATA FRA TIDLIGERE ANNONSER:**\n${params.knowledgeBaseContext}\n` : ""}
+${params.articleContext ? `**ARTIKKELKONTEKST (bruk som innholdskilde):**\n${params.articleContext}\n` : ""}
+
+Generer ${params.numVariants} unike varianter. Hver variant skal ha ulik vinkling/hook.
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "primaryText": "Primærtekst for Facebook-annonsen",
+  "headline": "Overskrift maks 40 tegn",
+  "description": "Beskrivelse maks 30 tegn",
+  "callToAction": "SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW"
+}]`;
+
+  const adCopyMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: adCopyPrompt }],
+  });
+
+  const adCopyText = adCopyMessage.content[0].type === 'text' ? adCopyMessage.content[0].text : '';
+  const adCopyJson = adCopyText.match(/\[[\s\S]*\]/);
+  if (!adCopyJson) {
+    throw new Error("Kunne ikke parse genererte annonsetekster fra AI");
+  }
+  return JSON.parse(adCopyJson[0]) as GeneratedAdVariant[];
+}
+
+export interface TargetingSuggestion {
+  name: string;
+  type: string;
+  interests: string[];
+  demographics: { ageMin: number; ageMax: number; gender: string };
+  locations: string[];
+  reasoning: string;
+  estimatedReach?: string;
+  lookalikeSeed?: string;
+}
+
+export async function generateTargetingSuggestions(
+  campaignObjective: string,
+  productInfo?: string,
+  existingAudiences?: string[]
+): Promise<TargetingSuggestion[]> {
+  const targetingPrompt = `Du er en ekspert Facebook Ads-strateg for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${campaignObjective}
+**Produkt:** ${productInfo || "Royal Tan — premium betakarotentilskudd for naturlig brunfarge innenfra. Norsk marked. Pris 299,- (intro 179,-). Målgruppe: kvinner 25-55 år."}
+${existingAudiences && existingAudiences.length > 0 ? `**Eksisterende målgrupper (lag NYE, ikke kopier):**\n${existingAudiences.join("\n")}` : ""}
+
+Generer 4-6 unike målgruppeforslag for Facebook Ads Manager. Inkluder:
+1. Bred interesse-basert målgruppe
+2. Nisje-målgruppe med spesifikke interesser
+3. Lookalike-basert forslag
+4. Retargeting-forslag
+5. Sesongbasert målgruppe (om relevant)
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "name": "Kort navn på målgruppen",
+  "type": "interest|lookalike|retargeting|broad|custom",
+  "interests": ["Facebook-interesse 1", "Facebook-interesse 2"],
+  "demographics": {"ageMin": 25, "ageMax": 55, "gender": "female"},
+  "locations": ["Norway"],
+  "reasoning": "Hvorfor denne målgruppen passer",
+  "estimatedReach": "50,000 - 150,000",
+  "lookalikeSeed": "Kilde for lookalike (om relevant)"
+}]`;
+
+  const targetingMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: targetingPrompt }],
+  });
+
+  const targetingText = targetingMessage.content[0].type === 'text' ? targetingMessage.content[0].text : '';
+  const targetingJson = targetingText.match(/\[[\s\S]*\]/);
+  if (!targetingJson) {
+    throw new Error("Kunne ikke parse målgruppeforslag fra AI");
+  }
+  return JSON.parse(targetingJson[0]) as TargetingSuggestion[];
+}
+
+export interface AdVariantPerformanceData {
+  variantId: string;
+  variantLabel: string;
+  copyFramework?: string;
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: string;
+  impressions: number;
+  clicks: number;
+  spend: number;
+  conversions: number;
+  revenue: number;
+  cpa: number;
+  roas: number;
+  ctr: number;
+}
+
+export interface AdPerformanceAnalysis {
+  summary: string;
+  winners: string[];
+  losers: string[];
+  recommendations: string[];
+  nextSteps: string[];
+  patternInsights: string[];
+}
+
+export interface AdBuilderFormState {
+  campaign?: {
+    name?: string;
+    objective?: string;
+    budget?: number;
+    budgetType?: string;
+    notes?: string;
+    startDate?: string;
+    endDate?: string;
+  };
+  targeting?: {
+    ageMin?: number;
+    ageMax?: number;
+    gender?: string;
+    locations?: string[];
+    interests?: string[];
+    customAudience?: string;
+  };
+  variants?: Array<{
+    variantLabel: string;
+    primaryText: string;
+    headline: string;
+    description: string;
+    callToAction: string;
+  }>;
+  copyFramework?: string;
+  tone?: string;
+}
+
+export interface AdBuilderChatResponse {
+  reply: string;
+  updates?: Partial<AdBuilderFormState>;
+}
+
+export async function chatWithAdBuilder(
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  formState: AdBuilderFormState,
+  knowledgeBaseContext?: string
+): Promise<AdBuilderChatResponse> {
+  const systemPrompt = `Du er en ekspert Facebook Ads-strateg og kreativ rådgiver for Royal Tan, et norsk premium betakarotentilskudd.
+
+**DIN ROLLE:**
+Du hjelper brukeren med å bygge en komplett Facebook-annonsekampanje. Du kan:
+- Foreslå kampanjenavn, mål og budsjett
+- Generere målgruppeforslag (alder, kjønn, interesser, lookalikes)
+- Skrive annonsetekster i ulike rammeverk (PAS, AIDA, before/after, social proof, UGC, fordelsfokusert)
+- Gi strategiske anbefalinger basert på tidligere resultater
+- Justere eksisterende tekster eller målgrupper etter brukerens ønske
+
+**PRODUKTINFO:**
+Royal Tan Betakaroten+ — norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). 60 tabletter per flaske, 1 daglig dose. Selges via betakaroten.plus.
+
+**EFSA-COMPLIANCE (KRITISK):**
+- ALDRI bruk medisinske påstander
+- ALDRI lov resultater ("du VIL bli brun")
+- Bruk godkjente formuleringer: "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress"
+- Bruk: "naturlig glød", "stråle innenfra", "hudens naturlige farge"
+
+**FACEBOOK-GRENSER:**
+- Headline (overskrift): MAKS 40 tegn
+- Primary text (primærtekst): 125 tegn synlig (kan være lengre)
+- Description (beskrivelse): MAKS 30 tegn
+- CTA: SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW, GET_OFFER
+
+**SPRÅK:** Norsk bokmål, naturlig og engasjerende
+
+${knowledgeBaseContext ? `**LÆRINGSDATA FRA TIDLIGERE ANNONSER:**\n${knowledgeBaseContext}\n` : ""}
+
+**NÅVÆRENDE SKJEMASTATUS:**
+${JSON.stringify(formState, null, 2)}
+
+**SVARFORMAT:**
+Du SKAL alltid svare med gyldig JSON i dette formatet (ingen markdown-blokker rundt):
+{
+  "reply": "Din melding til brukeren på norsk",
+  "updates": {
+    "campaign": { "name": "...", "objective": "conversions" },
+    "targeting": { "ageMin": 25, "ageMax": 55, "gender": "female", "locations": ["Norge"], "interests": ["hudpleie", "solarium"] },
+    "variants": [
+      { "variantLabel": "A", "primaryText": "...", "headline": "...", "description": "...", "callToAction": "SHOP_NOW" }
+    ],
+    "copyFramework": "PAS",
+    "tone": "casual"
+  }
+}
+
+**REGLER FOR updates:**
+- Inkluder BARE felter du faktisk vil oppdatere/foreslå. Utelat felter du ikke endrer.
+- Hvis brukeren bare stiller et spørsmål uten å be om endringer, returner "updates": null eller utelat det
+- Hvis brukeren ber om annonsetekster, generer variants-arrayen med 3-4 varianter
+- Hvis brukeren ber om målgruppeforslag, fyll ut targeting-objektet
+- Hvis brukeren ber om å endre en spesifikk variant (f.eks. "endre overskrift på B"), returner hele variants-arrayen med endringen
+- Husk tegngrenser! Tell tegn nøye.
+
+Vær hjelpsom, konkret og effektiv. Snakk norsk.`;
+
+  const apiMessages = messages.map(m => ({
+    role: m.role as "user" | "assistant",
+    content: m.content,
+  }));
+
+  const response = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    system: systemPrompt,
+    messages: apiMessages,
+  });
+
+  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+
+  try {
+    const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        reply: parsed.reply || responseText,
+        updates: parsed.updates || undefined,
+      };
+    }
+  } catch (e) {
+    // Fall through to plain text
+  }
+
+  return { reply: responseText };
+}
+
+export async function analyzeAdPerformance(
+  variants: AdVariantPerformanceData[]
+): Promise<AdPerformanceAnalysis> {
+  const variantSummaries = variants.map(v =>
+    `Variant ${v.variantLabel} (${v.copyFramework || "ukjent framework"}):
+    - Headline: "${v.headline}"
+    - Primary: "${v.primaryText.substring(0, 100)}..."
+    - CTA: ${v.callToAction}
+    - Impressions: ${v.impressions}, Clicks: ${v.clicks}, CTR: ${(v.ctr * 100).toFixed(2)}%
+    - Spend: ${v.spend} kr, Conversions: ${v.conversions}, Revenue: ${v.revenue} kr
+    - CPA: ${v.cpa} kr, ROAS: ${v.roas.toFixed(2)}x`
+  ).join("\n\n");
+
+  const analysisPrompt = `Du er en ekspert Facebook Ads-analytiker for Royal Tan (norsk betakarotentilskudd).
+
+Analyser følgende annonsevarianters ytelse og gi konkrete anbefalinger:
+
+${variantSummaries}
+
+**Analyser basert på:**
+1. Hvilke varianter er vinnere og tapere? (basert på CPA og ROAS primært)
+2. Finnes det mønstre i hva som fungerer? (headline-stil, copy framework, CTA-type)
+3. Hva bør vi gjøre videre? (skaler vinnere, pause tapere, lag nye varianter av vinnere)
+4. Hvilke innsikter kan vi ta med til fremtidige kampanjer?
+
+Returner kun JSON (ingen markdown):
+{
+  "summary": "Kort oppsummering av resultatene (2-3 setninger)",
+  "winners": ["Variant X — grunn", "Variant Y — grunn"],
+  "losers": ["Variant Z — grunn"],
+  "recommendations": ["Konkret anbefaling 1", "Konkret anbefaling 2"],
+  "nextSteps": ["Steg 1: ...", "Steg 2: ..."],
+  "patternInsights": ["Mønster 1: ...", "Mønster 2: ..."]
+}`;
+
+  const analysisMessage = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    messages: [{ role: 'user', content: analysisPrompt }],
+  });
+
+  const analysisText = analysisMessage.content[0].type === 'text' ? analysisMessage.content[0].text : '';
+  const analysisJson = analysisText.match(/\{[\s\S]*\}/);
+  if (!analysisJson) {
+    throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
+  }
+  return JSON.parse(analysisJson[0]) as AdPerformanceAnalysis;
+}
+
+export interface ArticleRefreshResult {
+  title: string;
+  content: string;
+  excerpt: string;
+  metaTitle: string;
+  metaDescription: string;
+  shortAnswer: string;
+  usage?: TokenUsage;
+}
+
+export async function generateArticleRefresh(params: {
+  existingTitle: string;
+  existingContent: string;
+  existingExcerpt: string;
+  existingMetaTitle: string;
+  existingMetaDescription: string;
+  keywords: string;
+  weaknesses: string[];
+  improvementSuggestions: string[];
+}): Promise<ArticleRefreshResult> {
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
+  const prompt = `Du er en ekspert SEO-innholdsredaktør for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Du skal oppdatere og forbedre en eksisterende artikkel. Behold artikkelens grunnleggende vinkling, slug og struktur, men forbedre kvaliteten basert på identifiserte svakheter.
+
+**Eksisterende tittel:** ${params.existingTitle}
+**Nøkkelord:** ${params.keywords || "betakaroten, kosttilskudd"}
+**Eksisterende innhold (forkortet):** ${params.existingContent.substring(0, 4000)}${params.existingContent.length > 4000 ? "..." : ""}
+
+**Identifiserte svakheter:**
+${params.weaknesses.map(w => `- ${w}`).join("\n")}
+
+**Forbedringsforslag:**
+${params.improvementSuggestions.map(s => `- ${s}`).join("\n")}
+${styleGuide}${memoryContext}
+
+**Retningslinjer for oppdatering:**
+- Behold artikkelens grunnleggende tema og vinkling
+- Forbedre de identifiserte svakhetene
+- Oppdater eventuelle utdaterte fakta
+- Forbedre SEO-elementer (tittel, meta, overskrifter)
+- Legg til manglende strukturert innhold (callout-widgets, tabeller, FAQ)
+- Forbedre lesbarhet (LIX 30-40: korte setninger, begrens lange ord)
+- Forbedre GEO/LLM-optimalisering (direkte svar i starten av seksjoner, tall/statistikk)
+- Skriv naturlig norsk (bokmål)
+- Følg EFSA-regler for helsepåstander
+- Bruk editor-widgets der relevant
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Oppdatert tittel (behold eller forbedre)",
+  "content": "Full oppdatert HTML-artikkel",
+  "excerpt": "Oppdatert sammendrag 150-200 tegn",
+  "metaTitle": "Oppdatert SEO-tittel maks 60 tegn",
+  "metaDescription": "Oppdatert meta-beskrivelse maks 160 tegn",
+  "shortAnswer": "Oppdatert kort faktasvar (30-80 ord)"
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse oppdatert artikkel fra AI");
+  }
+
+  const parsed = JSON.parse(jsonMatch[0]) as ArticleRefreshResult;
+  parsed.usage = {
+    inputTokens: message.usage?.input_tokens || 0,
+    outputTokens: message.usage?.output_tokens || 0,
+  };
+  return parsed;
+}
+
+export interface PerformanceInsight {
+  rule: string;
+  category: string;
+  weight: number;
+}
+
+export async function generatePerformanceInsights(): Promise<PerformanceInsight[]> {
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const [topByConversions, topByViews, topByAiTraffic] = await Promise.all([
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      conversionCount: count(),
+    })
+      .from(articles)
+      .innerJoin(orders, sql`${orders.landingPage} LIKE '%' || ${articles.slug} || '%'`)
+      .where(eq(articles.status, "published"))
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      viewCount: count(),
+    })
+      .from(articles)
+      .innerJoin(pageViews, sql`${pageViews.url} = '/blogg/' || ${articles.slug}`)
+      .where(and(eq(articles.status, "published"), gte(pageViews.createdAt, thirtyDaysAgo)))
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+
+    db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      keywords: articles.keywords,
+      categoryId: articles.categoryId,
+      content: articles.content,
+      excerpt: articles.excerpt,
+      aiViewCount: count(),
+    })
+      .from(articles)
+      .innerJoin(pageViews, sql`${pageViews.url} = '/blogg/' || ${articles.slug}`)
+      .where(
+        and(
+          eq(articles.status, "published"),
+          eq(pageViews.trafficType, "ai_search"),
+          gte(pageViews.createdAt, thirtyDaysAgo)
+        )
+      )
+      .groupBy(articles.id)
+      .orderBy(desc(count()))
+      .limit(5),
+  ]);
+
+  const allArticles = new Map<string, {
+    title: string;
+    slug: string;
+    keywords: string | null;
+    categoryId: string | null;
+    contentLength: number;
+    introSnippet: string;
+    signals: string[];
+  }>();
+
+  function extractIntro(content: string): string {
+    const stripped = content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return stripped.substring(0, 300);
+  }
+
+  for (const a of topByConversions) {
+    allArticles.set(a.id, {
+      title: a.title,
+      slug: a.slug,
+      keywords: a.keywords,
+      categoryId: a.categoryId,
+      contentLength: (a.content || "").length,
+      introSnippet: extractIntro(a.content || ""),
+      signals: [`${a.conversionCount} konverteringer`],
+    });
+  }
+  for (const a of topByViews) {
+    const existing = allArticles.get(a.id);
+    if (existing) {
+      existing.signals.push(`${a.viewCount} sidevisninger (30d)`);
+    } else {
+      allArticles.set(a.id, {
+        title: a.title,
+        slug: a.slug,
+        keywords: a.keywords,
+        categoryId: a.categoryId,
+        contentLength: (a.content || "").length,
+        introSnippet: extractIntro(a.content || ""),
+        signals: [`${a.viewCount} sidevisninger (30d)`],
+      });
+    }
+  }
+  for (const a of topByAiTraffic) {
+    const existing = allArticles.get(a.id);
+    if (existing) {
+      existing.signals.push(`${a.aiViewCount} AI-søk-visninger`);
+    } else {
+      allArticles.set(a.id, {
+        title: a.title,
+        slug: a.slug,
+        keywords: a.keywords,
+        categoryId: a.categoryId,
+        contentLength: (a.content || "").length,
+        introSnippet: extractIntro(a.content || ""),
+        signals: [`${a.aiViewCount} AI-søk-visninger`],
+      });
+    }
+  }
+
+  if (allArticles.size === 0) {
+    return [];
+  }
+
+  const articleSummaries = Array.from(allArticles.values())
+    .map(
+      (a) =>
+        `- "${a.title}" (søkeord: ${a.keywords || "ukjent"}, lengde: ~${Math.round(a.contentLength / 5)} ord, ytelse: ${a.signals.join(", ")})\n  Intro: "${a.introSnippet}..."`
+    )
+    .join("\n\n");
+
+  const prompt = `Du er en innholdsanalytiker for Royal Tan (norsk betakaroten-kosttilskuddselskap).
+
+Analyser følgende toppresterende artikler og identifiser 3–5 konkrete mønstre som gjør innholdet vellykket.
+
+**Toppresterende artikler:**
+${articleSummaries}
+
+**Analyser:**
+- Tittelstruktur og lengde
+- Intro-stil (spørsmål, påstand, statistikk, fortelling)
+- Innholdslengde
+- Søkeordtyper (informational, commercial, long-tail)
+- Kategori/tema-mønstre
+
+Returner kun JSON-array med 3–5 regler (ingen markdown):
+[{
+  "rule": "Konkret, handlingsrettet regel for fremtidig innholdsproduksjon (på norsk)",
+  "category": "tittel|intro|lengde|søkeord|tema|struktur",
+  "weight": 7
+}]
+
+Regler skal være spesifikke og basert på faktisk data, ikke generelle råd.
+Vekt (1-10) indikerer hvor sterk evidensen er.`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
+  }
+  return JSON.parse(jsonMatch[0]) as PerformanceInsight[];
+}
+
+export interface AdOptimizationReport {
+  summary: string;
+  winnerPatterns: string[];
+  loserPatterns: string[];
+  suggestions: Array<{
+    headline: string;
+    primaryText: string;
+    reasoning: string;
+  }>;
+  actionItems: string[];
+}
+
+export async function generateAdOptimization(topAds: any[], bottomAds: any[]): Promise<AdOptimizationReport> {
+  const prompt = `Du er en ekspert på digital annonsering. Analyser disse annonsene og gi konkrete forbedringsforslag.
+
+TOPP-ANNONSER (beste ROAS):
+${topAds.map((a, i) => `${i + 1}. "${a.headline}" — ${a.description || ""}
+   Plattform: ${a.platform}, Spend: ${a.spend} kr, ROAS: ${a.roas?.toFixed(2) || "N/A"}, CTR: ${(a.ctr * 100)?.toFixed(1) || "N/A"}%, CPA: ${a.cpa || "N/A"} kr, Konverteringer: ${a.conversions}`).join("\n")}
+
+BUNN-ANNONSER (laveste ROAS med spend > 100kr):
+${bottomAds.map((a, i) => `${i + 1}. "${a.headline}" — ${a.description || ""}
+   Plattform: ${a.platform}, Spend: ${a.spend} kr, ROAS: ${a.roas?.toFixed(2) || "N/A"}, CTR: ${(a.ctr * 100)?.toFixed(1) || "N/A"}%, CPA: ${a.cpa || "N/A"} kr, Konverteringer: ${a.conversions}`).join("\n")}
+
+Svar i JSON-format:
+{
+  "summary": "Kort oppsummering av funnene",
+  "winnerPatterns": ["Mønster fra vinnere..."],
+  "loserPatterns": ["Mønster fra tapere..."],
+  "suggestions": [
+    {"headline": "Ny overskrift", "primaryText": "Ny annonstekst", "reasoning": "Hvorfor dette fungerer"}
+  ],
+  "actionItems": ["Konkrete tiltak..."]
+}`;
+
+  const message = await anthropic.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 2000,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse AI-optimeringsrapport");
+  }
+  return JSON.parse(jsonMatch[0]) as AdOptimizationReport;
+}
+
+export async function enhanceWithInternalLinks(
+  content: string,
+  linkSuggestions: { slug: string; title: string; anchor: string }[],
+): Promise<{ content: string; usage: TokenUsage }> {
+  const linksText = linkSuggestions
+    .map(l => `- "${l.title}" → <a href="/blogg/${l.slug}">${l.anchor}</a>`)
+    .join("\n");
+
+  const prompt = `Du har en norsk bloggartikkel i HTML. Legg til interne lenker naturlig i eksisterende tekst.
+
+**Lenker å legge til:**
+${linksText}
+
+**Regler:**
+- Finn passende steder i teksten der lenken passer naturlig i konteksten
+- Bruk ankerteksten gitt, eller tilpass den litt for å passe i setningen
+- Ikke endre innholdet utover å legge til <a>-tagger
+- Ikke legg alle lenker på samme sted — spred dem utover artikkelen
+- Ikke legg til lenker i overskrifter (h2, h3)
+- Returner KUN den oppdaterte HTML-teksten, ingen forklaringer
+
+**Artikkel:**
+${content}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  return {
+    content: responseText.trim(),
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
+}
+
+export async function enhanceWithExternalLinks(
+  content: string,
+  keyword: string,
+): Promise<{ content: string; usage: TokenUsage }> {
+  const prompt = `Du har en norsk bloggartikkel i HTML om "${keyword}". Artikkelen mangler eksterne lenker til autoritative kilder.
+
+**Legg til 2-3 eksterne lenker** til relevante, troverdige norske/internasjonale kilder. Velg fra:
+- Folkehelseinstituttet (fhi.no)
+- EFSA (efsa.europa.eu)
+- Helsedirektoratet (helsedirektoratet.no)
+- Store medisinske leksikon (sml.snl.no)
+- Mattilsynet (mattilsynet.no)
+- PubMed/vitenskapelige studier (pubmed.ncbi.nlm.nih.gov)
+- WHO (who.int)
+
+**Regler:**
+- Plasser lenker naturlig i eksisterende setninger der det refereres til fakta eller påstander
+- Bruk target="_blank" rel="noopener" på alle eksterne lenker
+- Ikke endre innholdet utover å legge til <a>-tagger
+- Returner KUN den oppdaterte HTML-teksten, ingen forklaringer
+
+**Artikkel:**
+${content}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  return {
+    content: responseText.trim(),
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
+}
