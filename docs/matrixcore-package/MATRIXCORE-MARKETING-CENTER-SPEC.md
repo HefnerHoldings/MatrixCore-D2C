@@ -129,6 +129,12 @@ Authorization: Bearer btk_xxxxxxxx_yyyyyyyyyyyyyyyyyyyyyyyyyyyy
 | POST | `/api/v1/keywords` | Opprett nøkkelord |
 | DELETE | `/api/v1/keywords/:id` | Slett nøkkelord |
 
+### AI-anbefalinger
+| Metode | Endepunkt | Beskrivelse |
+|---|---|---|
+| GET | `/api/v1/ai-recommendations` | Liste AI-anbefalinger |
+| PUT | `/api/v1/ai-recommendations/:id/status` | Oppdater status |
+
 ### Systemkonfigurasjon
 | Metode | Endepunkt | Beskrivelse |
 |---|---|---|
@@ -140,7 +146,7 @@ Authorization: Bearer btk_xxxxxxxx_yyyyyyyyyyyyyyyyyyyyyyyyyyyy
 
 ---
 
-## B. Nye MarkedsføringsSenter-endepunkter
+## B. MarkedsføringsSenter-endepunkter
 
 ### Marketing Performance
 
@@ -185,30 +191,6 @@ Response:
 | POST | `/api/v1/marketing/experiments/:id/activate` | Matrix starter eksperiment |
 | POST | `/api/v1/marketing/experiments/:id/complete` | Matrix avslutter eksperiment |
 
-**POST** `/api/v1/marketing/experiments/:id/activate`
-
-Request:
-```json
-{
-  "approvedBy": "matrix-admin"
-}
-```
-
-Response:
-```json
-{
-  "success": true,
-  "data": {
-    "id": "exp_123",
-    "name": "Solklar LP vs Standard",
-    "status": "active",
-    "startDate": "2026-02-01T00:00:00.000Z",
-    "approvedBy": "matrix-admin",
-    "approvedAt": "2026-02-01T00:00:00.000Z"
-  }
-}
-```
-
 ### Knowledge Base
 
 | Metode | Endepunkt | Beskrivelse |
@@ -217,20 +199,6 @@ Response:
 | POST | `/api/v1/marketing/knowledge-base` | Legg til kunnskap fra Matrix |
 | PUT | `/api/v1/marketing/knowledge-base/:id` | Oppdater kunnskap |
 
-**POST** `/api/v1/marketing/knowledge-base`
-
-Request:
-```json
-{
-  "category": "internal_learning",
-  "title": "Video-annonser konverterer bedre enn statiske",
-  "content": "Basert på 3 måneders testing: video-ads har 40% høyere CR enn statiske bilder for Royal Tan",
-  "source": "manual",
-  "tags": ["video", "creative", "meta"],
-  "confidence": 0.85
-}
-```
-
 ### AI Strategy Proposals
 
 | Metode | Endepunkt | Beskrivelse |
@@ -238,17 +206,6 @@ Request:
 | GET | `/api/v1/marketing/ai-proposals?status=proposed` | Liste AI-forslag |
 | PUT | `/api/v1/marketing/ai-proposals/:id/review` | Godkjenn/avvis forslag |
 | POST | `/api/v1/marketing/ai-proposals/:id/implement` | Konverter til eksperiment |
-
-**PUT** `/api/v1/marketing/ai-proposals/:id/review`
-
-Request:
-```json
-{
-  "status": "approved",
-  "feedback": "Godkjent - start med 500 kr/uke",
-  "reviewedBy": "matrix-admin"
-}
-```
 
 ### Ad Spend Intake
 
@@ -289,100 +246,6 @@ Request:
 | GET | `/api/v1/data/fraud-profiles?active=true` | Fraud blocklist |
 | GET | `/api/v1/data/product-economics` | Produktregnskap med LTV/CPA |
 
-### Product Economics Response (med beregnede felt)
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "pe_1",
-      "productName": "Royal Tan",
-      "productSlug": "royal-tan",
-      "introPrice": 179,
-      "monthlyPrice": 299,
-      "shippingCostIntro": 49,
-      "shippingCostRecurring": 0,
-      "cogsPerUnit": 45,
-      "platformFeePercent": 3.5,
-      "expectedRetentionMonths": 5,
-      "ltv6m": 1087,
-      "ltv12m": 1087,
-      "breakEvenCpa": 177,
-      "targetCpa": 142
-    }
-  ]
-}
-```
-
-### Customers Response (inkl. RFM)
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "cust_1",
-      "phone": "+4799999999",
-      "email": "ola@example.com",
-      "firstName": "Ola",
-      "lastName": "Nordmann",
-      "totalOrders": 5,
-      "totalRevenue": 1395,
-      "clv": 1395,
-      "fraudScore": 0,
-      "rfmRecency": 5,
-      "rfmFrequency": 5,
-      "rfmMonetary": 4,
-      "rfmSegment": "champion",
-      "firstUtmSource": "meta",
-      "lastUtmCampaign": "exp_royal-tan-sommer_abc123"
-    }
-  ]
-}
-```
-
-### ML Predictions Response
-
-```json
-{
-  "success": true,
-  "data": {
-    "clusters": [
-      {
-        "clusterId": 0,
-        "clusterName": "Rask kjøper",
-        "size": 340,
-        "conversionRate": 0.12,
-        "avgConversionProbability": 0.78,
-        "dominantHypothesis": "high_intent",
-        "bestTreatment": "direct_cta"
-      }
-    ],
-    "models": [
-      {
-        "modelType": "conversion_prediction",
-        "version": 3,
-        "accuracy": 0.82,
-        "samplesTrained": 1500,
-        "active": true
-      }
-    ],
-    "dropoutProfiles": [
-      {
-        "visitorId": "v_abc123",
-        "pagesVisited": ["/", "/virkestoffer", "/bestill"],
-        "exitPage": "/bestill",
-        "hypothesisCategory": "price_sensitive",
-        "hypothesisConfidence": 0.7,
-        "conversionProbability": 0.45,
-        "visitorCluster": 2
-      }
-    ]
-  }
-}
-```
-
 ---
 
 ## D. Drift-endepunkter (Matrix styrer betakaroten)
@@ -409,63 +272,6 @@ Request:
 | GET | `/api/v1/pages` | Liste alle redigerbare sider |
 | GET | `/api/v1/pages/:path` | Hent side med innhold og SEO |
 | PUT | `/api/v1/pages/:path` | Oppdater side (innhold, SEO, alt) |
-
-**PUT** `/api/v1/pages/vilkar`
-
-Request:
-```json
-{
-  "title": "Kjøpsbetingelser",
-  "content": "<h1>Oppdaterte vilkår</h1><p>...</p>",
-  "metaTitle": "Kjøpsbetingelser | Betakaroten.plus",
-  "metaDescription": "Våre kjøpsbetingelser og vilkår"
-}
-```
-
-### Prisoppdatering
-
-**PUT** `/api/v1/control/pricing`
-
-Request:
-```json
-{
-  "productSlug": "royal-tan",
-  "introPrice": 199,
-  "monthlyPrice": 299,
-  "shippingCostIntro": 0,
-  "shippingCostRecurring": 0
-}
-```
-
-### Opprett A/B-test
-
-**POST** `/api/v1/control/ab-test`
-
-Request:
-```json
-{
-  "name": "Bestill-knapp farge",
-  "page": "/",
-  "element": "cta-button",
-  "variants": "[{\"id\":\"A\",\"label\":\"Gull\"},{\"id\":\"B\",\"label\":\"Grønn\"}]",
-  "trafficSplit": 50
-}
-```
-
-### Generell instruksjon
-
-**POST** `/api/v1/matrix/instructions`
-
-Request:
-```json
-{
-  "action": "update_hero_text",
-  "payload": {
-    "headline": "Ny overskrift",
-    "subheadline": "Ny undertekst"
-  }
-}
-```
 
 ---
 
@@ -535,9 +341,22 @@ function verify(payload, signature, secret) {
 
 ---
 
-## F. Datakatalog — 21 domener
+## F. Datakatalog — Alle domener (85+ tabeller)
 
-### 1. Kunder & RFM (`customers`)
+### 1. Brukere (`users`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| id | varchar | Primærnøkkel (UUID) |
+| username | text | Brukernavn (unik) |
+| email | text | E-post (unik) |
+| password | text | bcrypt-hash |
+| role | text | admin/superadmin |
+| displayName | text | Visningsnavn |
+| active | boolean | Aktiv? |
+| lastLoginAt | timestamp | Siste innlogging |
+
+### 2. Kunder & RFM (`customers`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -556,11 +375,33 @@ function verify(payload, signature, secret) {
 | lastUtmSource/Medium/Campaign | text | Siste attribusjon |
 | rfmRecency/Frequency/Monetary | integer | RFM-scorer |
 | rfmSegment | text | RFM-segment |
-| firstOrderAt, lastOrderAt | timestamp | Ordre-tidspunkter |
+| subscriptionStatus | text | active/cancelled/on-hold |
+| subscriptionDurationDays | integer | Abonnementets varighet |
+| totalRenewals | integer | Antall fornyelser |
+| nextPaymentDate | timestamp | Neste betaling |
+| clv | integer | Beregnet CLV |
 
 **API:** `GET /api/v1/data/customers`
 
-### 2. Ordrer & Attribusjon (`orders`)
+### 3. Abonnementer (`subscriptions`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| wooSubscriptionId | text | WooCommerce sub ID (unik) |
+| customerId | varchar | Kunde-ref |
+| phone | text | Telefonnummer |
+| status | text | active/cancelled/on-hold/expired/pending |
+| startDate | timestamp | Startdato |
+| endDate | timestamp | Sluttdato |
+| cancelledDate | timestamp | Kansellert dato |
+| nextPaymentDate | timestamp | Neste betaling |
+| billingPeriod | text | month/year |
+| billingInterval | integer | Intervall |
+| totalRenewals | integer | Antall fornyelser |
+| recurringAmount | integer | Beløp per fornyelse |
+| relatedOrderIds | text[] | Tilknyttede ordrer |
+
+### 4. Ordrer & Attribusjon (`orders`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -569,18 +410,19 @@ function verify(payload, signature, secret) {
 | firstName, lastName, email, phone | text | Kundeinformasjon |
 | address, zipCode, city | text | Adresse |
 | orderValue | integer | Beløp i NOK |
-| status | text | Status (pending/completed/cancelled) |
+| status | text | pending/completed/cancelled/fraud_held/woo_failed |
+| wooStatus | text | WooCommerce status |
 | utmSource/Medium/Campaign/Term/Content | text | UTM-parametere |
 | landingPage | text | Landingsside |
 | sessionId, visitorId | text | Session-kobling |
 | gclid, fbclid | text | Annonseklikk-IDer |
 | fraudScore | integer | Fraud-score |
-| fraudFlags | text | Fraud-flagg |
+| fraudFlags | text | Fraud-flagg (JSON) |
 | customerId | varchar | Kundekobling |
 
 **API:** `GET /api/v1/orders`
 
-### 3. Sessions & Atferd (`sessions`)
+### 5. Sessions & Atferd (`sessions`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -590,12 +432,10 @@ function verify(payload, signature, secret) {
 | referrer | text | Henviser |
 | landingPage | text | Landingsside |
 | device, browser, country | text | Enhet |
-| trafficType | text | Trafikktype |
+| trafficType | text | Trafikktype (ai_search/organic/social/paid/direct/referral) |
 | firstSeen, lastSeen | timestamp | Tidspunkter |
 
-**API:** `GET /api/v1/data/sessions`
-
-### 4. Besøksprofiler (`visitor_profiles`)
+### 6. Besøksprofiler (`visitor_profiles`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -610,46 +450,100 @@ function verify(payload, signature, secret) {
 | vpnSuspected | boolean | VPN mistanke |
 | ipCity/Region/Country | text | IP-geolokasjon |
 
-### 5. ML & Prediksjon
+### 7. Touchpoints (`touchpoints`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| sessionId | varchar | Session-ref |
+| visitorId | text | Besøkende-ID |
+| scrollDepthMax/Avg | integer | Scroll-dybde |
+| timeOnPageMs | integer | Tid på side (ms) |
+| ctaClickCount | integer | CTA-klikk |
+| ctaClicks | text | CTA-klikk detaljer (JSON) |
+| exitIntent | boolean | Exit intent registrert |
+| exitIntentCount | integer | Antall exit intent |
+| formInteractions | integer | Skjemainteraksjoner |
+| deviceType | text | Enhetstype |
+
+### 8. ML & Prediksjon
 
 **Visitor Clusters** (`visitor_clusters`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | clusterId | integer | Kluster-ID |
-| clusterName | text | Navn (f.eks. "Rask kjøper") |
+| clusterName | text | Navn (f.eks. "Mobil-forskere") |
+| centroid | real[] | Sentroid-vektor (14 dimensjoner) |
 | size | integer | Antall besøkende |
 | conversionRate | real | Konverteringsrate |
 | avgConversionProbability | real | Gjennomsnittlig sannsynlighet |
-| dominantHypothesis | text | Dominant hypotese |
-| bestTreatment | text | Beste behandling |
+| description | text | Klusterbeskrivelse |
 
 **Dropout Profiles** (`dropout_profiles`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | visitorId | text | Besøkende-ID |
+| sessionId | varchar | Session-ref |
 | pagesVisited | text[] | Sider besøkt |
+| pagesMissing | text[] | Sider som mangler (vs. konverterende brukere) |
 | exitPage | text | Utgangsside |
-| hypothesisCategory | text | Hypotesekategori |
-| hypothesisConfidence | real | Konfidens |
-| conversionProbability | real | Konverteringssannsynlighet |
-| visitorCluster | integer | Kluster |
+| totalTimeMs | integer | Total tid (ms) |
+| maxScrollDepth | integer | Maks scroll % |
+| ctaClicks | text[] | CTA-klikk |
+| exitIntentCount | integer | Exit intent |
+| searchTerm | text | Søkeord (UTM term) |
+| deviceType | text | Enhet |
+| contentCategoriesViewed | text[] | Innholdskategorier sett |
+| funnelStageReached | text | landing/product_view/content_deep/checkout_start/checkout_form |
+| hypothesisCategory | text | sosial_bevis/pris_usikkerhet/troverdighet/resultat_tvil/praktisk_info/generell |
+| hypothesisConfidence | real | Konfidens (0-1) |
+| hypothesisReasoning | text | Forklaring |
+| recommendedTreatment | text | Anbefalt retargeting-behandling |
 | converted | boolean | Konvertert? |
+| convertedAt | timestamp | Konverteringstidspunkt |
+| convertedOrderId | varchar | Ordre-ref |
+| returned | boolean | Kom tilbake? |
+| returnedVia | text | google_ad/meta_ad/email/sms/organic |
+| hypothesisConfirmed | boolean | Hypotese bekreftet? |
+| treatmentDelivered | text | Behandling levert |
+
+**Hypothesis Performance** (`hypothesis_performance`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| hypothesisCategory | text | Kategori |
+| clusterId | integer | Kluster (null = global) |
+| totalHypotheses | integer | Totalt antall |
+| treatmentsDelivered | integer | Behandlinger levert |
+| returned | integer | Returnerte |
+| converted | integer | Konverterte |
+| confirmed | integer | Hypotese bekreftet |
+| returnRate | real | Returrate |
+| conversionRate | real | Konverteringsrate |
+| confirmationRate | real | Bekreftelsesrate |
+| avgTimeToReturnHours | real | Snitt timer til retur |
+| bestTreatment | text | Beste behandling |
+| bestPlatform | text | Beste plattform |
+| byDevice | jsonb | Per enhet |
+| byChannel | jsonb | Per kanal |
 
 **ML Model Versions** (`ml_model_versions`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
-| modelType | text | Modelltype |
+| modelType | text | Modelltype (conversion) |
 | version | integer | Versjon |
 | accuracy | real | Nøyaktighet |
 | samplesTrained | integer | Treningsdata |
+| featureImportance | jsonb | Feature importance (14 features) |
 | active | boolean | Aktiv |
 
 **API:** `GET /api/v1/data/ml-predictions`
 
-### 6. Annonser (`ad_spend`)
+### 9. Annonser
+
+**Ad Spend** (`ad_spend`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -663,21 +557,92 @@ function verify(payload, signature, secret) {
 | conversions | integer | Konverteringer |
 | reach | integer | Rekkevidde |
 
+**Ad Search Terms** (`ad_search_terms`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| searchTerm | text | Søkeord |
+| campaignId/Name | text | Kampanje |
+| matchType | text | Match-type |
+| impressions/clicks/conversions/spend | integer | Metrikker |
+| conversionRate | real | Konverteringsrate |
+
+**Ad Level Performance** (`ad_level_performance`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| adId/adName | text | Annonse-ID/navn |
+| campaignId/adGroupId | text | Hierarki |
+| headline/description | text | Annonsetekst |
+| spend/impressions/clicks/conversions | integer | Metrikker |
+| cpa/roas | real | Beregnede KPIer |
+
+**Ad Optimization Reports** (`ad_optimization_reports`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| platform | text | Plattform |
+| period | text | Periode |
+| recommendations | jsonb | AI-anbefalinger |
+| performanceData | jsonb | Ytelsesdata |
+
 **API:** `GET /api/v1/data/ads`
 
-### 7. Annonseplattformer (`ad_platform_connections`)
+### 10. Annonseplattformer (`ad_platform_connections`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | platform | text | meta/google/tiktok |
 | accountId/Name | text | Kontoinformasjon |
+| accessToken/refreshToken | text | OAuth tokens |
+| tokenExpiresAt | timestamp | Token-utløp |
 | status | text | connected/disconnected |
 | lastSyncAt | timestamp | Siste synk |
+| lastSuccessfulSync | timestamp | Siste vellykkede synk |
 | syncFrequency | text | Synkfrekvens |
+| consecutiveErrors | integer | Feil på rad |
 
-### 8. Innhold & SEO (`articles`, `page_seo`)
+### 11. Ad Campaigns (Facebook Builder)
 
-**Articles** — se artikkel-CRUD i seksjon A.
+**Ad Campaigns** (`ad_campaigns`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| name | text | Kampanjenavn |
+| status | text | draft/active/paused/completed |
+| platform | text | meta/google |
+| objective | text | conversions/traffic/awareness |
+| dailyBudget/totalBudget | integer | Budsjett (NOK) |
+| targeting | jsonb | Målgruppe |
+| schedule | jsonb | Tidsplan |
+
+**Ad Creatives** (`ad_creatives`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| campaignId | varchar | Kampanje-ref |
+| name | text | Kreativnavn |
+| framework | text | PAS/AIDA/before_after/social_proof/ugc/benefit_focused |
+| headline/description/callToAction | text | Tekst |
+| imageUrl | text | Bilde |
+
+**Ad Creative Variants** (`ad_creative_variants`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| creativeId | varchar | Kreativ-ref |
+| headline/primaryText/callToAction | text | Variant-tekst |
+| utmContent | text | Unik UTM-kode |
+| trackingUrl | text | Tracking-URL |
+
+### 12. Innhold & SEO
+
+**Articles** — se artikkel-CRUD i seksjon A. Inkluderer:
+- SEO-felter: seoScore, readabilityScore, llmScore, seoDetails, llmDetails
+- Strukturert data: faqSchema, shortAnswer, definitions, howToSteps, citations
+- Intern/ekstern linking: articleInternalLinks, articleExternalLinks
+- Review-system: reviewStatus, reviewToken, aiQualityScore
+- Refresh-tracking: refreshedAt, refreshCount
 
 **Page SEO** (`page_seo`):
 
@@ -690,9 +655,18 @@ function verify(payload, signature, secret) {
 | keywords | text | Nøkkelord |
 | seoScore | integer | SEO-score |
 
-**API:** `GET/PUT /api/v1/pages/:path`
+**Keyword Rankings** (`keyword_rankings`):
 
-### 9. A/B-testing (`ab_tests`, `ab_test_impressions`)
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| keyword | text | Søkeord |
+| position | integer | SERP-posisjon |
+| previousPosition | integer | Forrige posisjon |
+| searchVolume | integer | Søkevolum |
+| url | text | Rankende URL |
+| checkedAt | timestamp | Sjekket dato |
+
+### 13. A/B-testing (`ab_tests`, `ab_test_impressions`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -704,11 +678,9 @@ function verify(payload, signature, secret) {
 | status | text | draft/running/completed |
 | winnerVariant | text | Vinner |
 
-**API:** `GET /api/v1/data/ab-tests`, `POST/PUT /api/v1/control/ab-test`
+### 14. Anmeldelser
 
-### 10. Anmeldelser (`product_reviews`, `video_reviews`)
-
-**Product Reviews:**
+**Product Reviews** (`product_reviews`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -718,7 +690,7 @@ function verify(payload, signature, secret) {
 | verified | boolean | Verifisert kjøp |
 | status | text | pending/approved/rejected |
 
-**Video Reviews:**
+**Video Reviews** (`video_reviews`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -727,58 +699,32 @@ function verify(payload, signature, secret) {
 | status | text | pending/approved/rejected |
 | duration | integer | Varighet (sekunder) |
 
-**API:** `GET /api/v1/data/reviews`
-
-### 11. Forlatte handlekurver (`abandoned_carts`)
+### 15. Forlatte handlekurver (`abandoned_carts`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | visitorId | text | Besøkende-ID |
-| email, phone | text | Kontaktinfo |
+| email, phone, firstName | text | Kontaktinfo |
 | recoveryToken | text | Gjenopprettings-token |
-| emailSent/smsSent | boolean | Påminnelse sendt |
+| emailSentAt/smsSentAt | timestamp | Påminnelse sendt |
 | recovered | boolean | Gjenopprettet? |
 | convertedOrderId | text | Konvertert ordre-ID |
 
-**API:** `GET /api/v1/data/abandoned-carts`
-
-### 12. Nyhetsbrev (`newsletter_subscribers`)
-
-Se abonnent-endepunkter i seksjon A.
-
-### 13. Fraud (`fraud_profiles`)
+### 16. Fraud (`fraud_profiles`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
 | phone, email, ipAddress | text | Identifikatorer |
-| addressHash | text | Adresse-hash |
-| riskType | text | Risikoype |
-| severity | text | Alvorlighetsgrad |
+| addressHash | text | SHA-256 adresse-hash |
+| riskType | text | Risikotype |
+| severity | text | low/medium/high/critical |
 | isActive | boolean | Aktiv |
+| source | text | Kilde |
+| wooOrderId | text | Ordre-ref |
 
-**API:** `GET /api/v1/data/fraud-profiles`
+### 17. Eksperimenter
 
-### 14. AI-pipeline (`ai_strategy_proposals`, `ai_feedback_rules`)
-
-**AI Strategy Proposals:**
-
-| Kolonne | Type | Beskrivelse |
-|---|---|---|
-| proposalType | text | new_experiment/budget_change/etc. |
-| title | text | Tittel |
-| rationale | text | Begrunnelse |
-| proposedAction | jsonb | Detaljert plan |
-| supportingEvidence | jsonb | Støttebevis |
-| priority | text | low/medium/high/critical |
-| status | text | draft/proposed/approved/rejected |
-| feedback | text | Tilbakemelding |
-| implementedExperimentId | varchar | Koblet eksperiment |
-
-**API:** `GET /api/v1/marketing/ai-proposals`
-
-### 15. Eksperimenter (`marketing_experiments`, `experiment_results`, `experiment_insights`)
-
-**Marketing Experiments:**
+**Marketing Experiments** (`marketing_experiments`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -795,7 +741,7 @@ Se abonnent-endepunkter i seksjon A.
 | createdBy | text | human/ai |
 | approvedBy | text | Godkjent av |
 
-**Experiment Results:**
+**Experiment Results** (`experiment_results`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -806,7 +752,7 @@ Se abonnent-endepunkter i seksjon A.
 | platform | text | Plattform |
 | visits/conversions/spend/revenue | integer | Resultater |
 
-**Experiment Insights:**
+**Experiment Insights** (`experiment_insights`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -816,9 +762,21 @@ Se abonnent-endepunkter i seksjon A.
 | confidence | real | Konfidens (0-1) |
 | dataPoints | jsonb | Data |
 
-**API:** `GET /api/v1/marketing/experiments`
+### 18. AI Strategy Proposals (`ai_strategy_proposals`)
 
-### 16. Kunnskapsbase (`marketing_knowledge_base`)
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| proposalType | text | new_experiment/budget_change/etc. |
+| title | text | Tittel |
+| rationale | text | Begrunnelse |
+| proposedAction | jsonb | Detaljert plan |
+| supportingEvidence | jsonb | Støttebevis |
+| priority | text | low/medium/high/critical |
+| status | text | draft/proposed/approved/rejected |
+| feedback | text | Tilbakemelding |
+| implementedExperimentId | varchar | Koblet eksperiment |
+
+### 19. Kunnskapsbase (`marketing_knowledge_base`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -835,9 +793,7 @@ Se abonnent-endepunkter i seksjon A.
 | hypothesisStatus | text | untested/testing/confirmed/disproven/inconclusive |
 | linkedExperimentId | varchar | Koblet eksperiment |
 
-**API:** `GET/POST/PUT /api/v1/marketing/knowledge-base`
-
-### 17. Produktøkonomi (`product_economics`)
+### 20. Produktøkonomi (`product_economics`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -850,35 +806,151 @@ Se abonnent-endepunkter i seksjon A.
 | platformFeePercent | real | Plattformgebyr % |
 | expectedRetentionMonths | integer | Forventet retensjon |
 
-**Beregnede felt (levert av API):**
+### 21. AI Content Production Pipeline
 
-| Felt | Formel |
-|---|---|
-| ltv6m | introProfit + monthlyProfit × min(5, retention-1) |
-| ltv12m | introProfit + monthlyProfit × min(11, retention-1) |
-| breakEvenCpa | introRevenue - introCost |
-| targetCpa | breakEvenCpa × 0.8 |
-
-**API:** `GET /api/v1/data/product-economics`, `PUT /api/v1/control/product-economics/:slug`
-
-### 18. Konverteringer (`conversions`)
+**Content Plans** (`content_plans`):
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
-| sessionId | varchar | Session-ref |
-| visitorId | text | Besøkende-ID |
-| orderId | text | Ordre-ID |
-| value | integer | Verdi (NOK) |
-| utmSource/Medium/Campaign | text | Attribusjon |
-| landingPage | text | Landingsside |
+| month | integer | Måned (1-12) |
+| year | integer | År |
+| status | text | draft/pending_approval/approved/active/completed |
+| totalArticles | integer | Antall artikler |
+| approvedBy | varchar | Godkjent av |
 
-**API:** `GET /api/v1/analytics/conversions`
+**Content Plan Items** (`content_plan_items`):
 
-### 19. Media (`media_assets`, `media_renditions`, `media_usage`)
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| planId | varchar | Plan-ref |
+| searchPhrase | text | Søkefrase |
+| categoryId | varchar | Kategori-ref |
+| publishDate | timestamp | Publiseringsdato |
+| status | text | planned/generating/generated/pending_review/approved/published/rejected |
+| track | text | pillar/research |
+| estimatedValue | integer | Estimert verdi |
+| articleId | varchar | Artikkel-ref |
 
-Se media-endepunkter i seksjon A.
+**Pipeline Settings** (`pipeline_settings`):
 
-### 20. Exit-intent (`exit_intent_chats`)
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| articlesPerWeek | integer | Artikler per uke |
+| publishDays | text | JSON array av ukedager |
+| categoryDistribution | text | JSON prosentfordeling |
+| styleGuide | text | Redaksjonell stilguide |
+| defaultTone/Length | text | Standardinnstillinger |
+| generationHour | integer | Genereringstime |
+| daysBeforePublish | integer | Dager før publisering |
+| reviewerEmail/Name | text | Anmelder |
+| pillarFrequency | text | Pillar-frekvens |
+| researchFrequency | text | Research-frekvens |
+| researchEnabled | boolean | Research aktivert |
+| lastKeywordIndex | integer | Siste keyword-indeks |
+
+### 22. AI Memory System
+
+**AI Feedback Rules** (`ai_feedback_rules`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| rule | text | Komprimert instruksjon |
+| sourceType | text | review_comment/rejection/edit/performance |
+| sourceId | varchar | Kilde-ref |
+| category | text | tone/structure/content/images/seo |
+| weight | integer | Viktighet (1-10) |
+| isActive | boolean | Aktiv |
+
+**Review Comments** (`review_comments`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| articleId | varchar | Artikkel-ref |
+| sectionIndex | integer | Seksjonsnummer |
+| sectionType | text | h2/p/figure/blockquote |
+| comment | text | Tilbakemelding |
+| actionTaken | text | revised/ignored/manual_edit |
+
+**Magic Links** (`magic_links`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| token | text | 64-tegn hex token (SHA-256 hashet) |
+| userId | varchar | Bruker-ref |
+| articleId | varchar | Artikkel-ref |
+| expiresAt | timestamp | Utløp (72 timer) |
+| usedAt | timestamp | Brukt dato |
+
+### 23. Content Costs (`content_costs`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| articleId | varchar | Artikkel-ref |
+| costType | text | ai_generation/ai_revision/stock_image/ai_image |
+| amountTokens | integer | Claude tokens brukt |
+| amountNok | integer | Kostnad i NOK |
+| description | text | Hva ble gjort |
+
+### 24. Auto-Tuning Log (`content_tuning_log`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| phase | text | cold_start/learning/optimizing |
+| adjustmentType | text | length/category_distribution/tone |
+| field | text | Felt som ble endret |
+| oldValue/newValue | text | Gammel/ny verdi |
+| reason | text | Begrunnelse |
+| confidence | real | Konfidens |
+| dataPoints | integer | Datapunkter |
+
+### 25. Dashboard & System
+
+**Dashboard Goals** (`dashboard_goals`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| metric | text | revenue/conversions/visitors/cr/cpa |
+| targetValue | integer | Målverdi |
+| period | text | daily/weekly/monthly |
+
+**System Events** (`system_events`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| type | text | auto_tuning/error/info |
+| title | text | Tittel |
+| detail | text | Detaljer |
+| severity | text | info/warning/error |
+
+### 26. Kaptein AI Assistant
+
+**AI Conversations** (`ai_conversations`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| userId | varchar | Bruker-ref |
+| context | text | Kontekst-type |
+| messages | jsonb | Meldingshistorikk |
+| title | text | Samtaletittel |
+
+**AI Reminders** (`ai_reminders`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| userId | varchar | Bruker-ref |
+| message | text | Påminnelse |
+| dueAt | timestamp | Forfallsdato |
+| status | text | pending/completed/dismissed/snoozed |
+
+**AI Context Snapshots** (`ai_context_snapshots`):
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| contextType | text | Kontekst-type |
+| data | jsonb | Snapshot-data |
+| version | integer | Versjon |
+
+### 27. Exit Intent Chat (`exit_intent_chats`)
 
 | Kolonne | Type | Beskrivelse |
 |---|---|---|
@@ -888,13 +960,211 @@ Se media-endepunkter i seksjon A.
 | converted | boolean | Konvertert? |
 | dropoutCategory | text | Dropout-kategori |
 
-### 21. System (`sites`, `webhooks`, `api_keys`, `dashboard_settings`)
+### 28. Marketing Research (`marketing_research_log`)
 
-Se systemkonfigurasjon i seksjon A.
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| researchType | text | Forskningstype |
+| query | text | Søk |
+| results | jsonb | Resultater |
+| source | text | Kilde |
+
+### 29. Facebook Event Log (`fb_event_logs`)
+
+| Kolonne | Type | Beskrivelse |
+|---|---|---|
+| eventName | text | PageView/Purchase/etc. |
+| eventId | text | Unik hendelse-ID |
+| success | boolean | Sendt OK? |
+| paramCount | integer | Antall PII-parametere |
+| hasEmail/hasPhone/hasFbp/etc. | boolean | Datakvalitet |
+
+### 30. Additional Tables
+
+- `article_versions` — Artikkelversjonshistorikk
+- `article_seo_analysis` — SEO-analyseresultater
+- `content_schedules` — Innholdstidsplaner
+- `schedule_runs` — Kjøringslogg
+- `content_proposals` — Innholdsforslag
+- `article_templates` — Artikkelmaler
+- `redirects` — URL-omdirigeringer
+- `ai_audit_logs` — AI-bruk revisjon
+- `newsletter_subscribers` — Nyhetsbrev-abonnenter
+- `sites` — Multi-site konfig
+- `api_keys` — API-nøkler (SHA-256 hashet)
+- `webhooks` — Webhook-konfigurasjon
+- `webhook_deliveries` — Webhook-leveringslogg
+- `dashboard_settings` — Dashboard-innstillinger (JSONB)
+- `audience_segments` — Målgruppesegmenter
+- `audience_sync_runs` — Sync-kjøringer
+- `audience_platform_connections` — Plattformtilkoblinger
+- `structured_data` — Schema.org data
+- `media_assets` — Mediefiler
+- `media_renditions` — Mediaversjoner
+- `media_usage` — Mediabruk
+- `funnel_events` — Funnel-hendelser
+- `conversions` — Konverteringer
+- `customer_addresses` — Kundeadresser (hash)
+- `ad_campaigns` — Annonsekampanjer
+- `ad_creatives` — Annonsekreativer
+- `ad_creative_variants` — Kreativvarianter
+- `ad_performance_snapshots` — Ytelsessnapshots
 
 ---
 
-## G. Beregnede felt og formler
+## G. Nye systemer (lagt til etter mars 2025)
+
+### G.1 Image Pipeline (Pexels + Object Storage)
+
+Automatisk bildesøk og opplasting:
+- Søker Pexels basert på artikkeltittel/nøkkelord
+- Laster ned, laster opp til GCS Object Storage
+- Oppretter `media_asset` post
+- Kontekstuell bilder i artikkeltekst via `data-widget="contextual-image"` markup
+- Trigger: `POST /api/media/generate-image`
+- Krever: `PEXELS_API_KEY`
+
+### G.2 Prediction Engine (TensorFlow.js)
+
+ML-basert konverteringsprediksjon:
+- 14-feature neural network (64→32→1, sigmoid)
+- K-means visitor clustering (3-8 clusters, auto-optimized)
+- Real-time visitor scoring: `POST /api/visitor/score`
+- Model persistence til disk, warm-up ved startup
+- Feature importance via permutation
+
+### G.3 Hypothesis/Dropout Analyzer
+
+Automatisk dropout-analyse:
+- Bygger profil av konverterende brukere
+- Klassifiserer avhopp i 6 kategorier
+- Sporer behandlingslevering og returmønster
+- Hypothesis loop closing ved konvertering
+- Per-cluster ytelsesstatistikk
+
+### G.4 Auto-Tuning Engine
+
+Data-drevet pipeline-optimalisering:
+- 3 faser: cold_start → learning → optimizing
+- Justerer: artikkelengde, kategorifordeling, tone
+- Basert på konverteringsdata per kategori og ordlengde
+- Logger alle justeringer i `content_tuning_log`
+
+### G.5 AI Memory System (3 lag)
+
+Kontinuerlig AI-forbedring:
+- **Lag 1**: Stilguide (permanent, admin-redigerbar)
+- **Lag 2**: Episodisk feedback (voksende, fra review-kommentarer)
+- **Lag 3**: Performance memory (data-drevet, fra topp-artikler)
+- Alle lag injiseres i Claude-prompts
+
+### G.6 Content Autopilot (Dual-Track)
+
+Automatisk innholdsproduksjon:
+- **Pillar track**: Round-robin gjennom konfigurerte keywords
+- **Research track**: Auto-oppdaging via Claude + DataForSEO
+- DB-persistent kjøretilstand
+- Stuck-item recovery (30 min timeout)
+- Email-notifikasjon for godkjenning
+
+### G.7 Rank Tracking
+
+SERP-posisjonsovervåking:
+- Ukentlig DataForSEO SERP API-sjekk
+- Lagres i `keyword_rankings` med posisjon, forrige posisjon, volum
+- Trendindikator (opp/ned/stabil)
+- Manuell "Sjekk nå": `POST /api/keyword-rankings/check-now`
+
+### G.8 Keyword → Revenue Attribution
+
+Søkeord til inntekt-kobling:
+- Joine keyword rankings → articles → orders
+- Viser posisjon, volum, trafikk, konverteringer, inntekt
+- Endpoint: `GET /api/content-analytics/keyword-revenue`
+
+### G.9 Auto Article Refresh
+
+Automatisk oppdatering av svake artikler:
+- Ukentlig identifisering (improvement score > 60)
+- Claude genererer oppdatert innhold
+- Setter status til draft/pending_review
+- Sporer refreshedAt/refreshCount
+
+### G.10 Data-Driven Keyword Prioritization
+
+KPI-basert keyword-scoring:
+- Scorer keywords etter historisk konverteringsdata
+- Deprioriterer keywords allerede i topp 3
+- `estimatedValue` på content plan items
+
+### G.11 Content Health Dashboard
+
+6 KPIer med vektet helsecore:
+- SEO-score snitt, sterk SEO %, organisk trafikk %
+- Konverterende keywords %, AI-søk synlighet %
+- Publiserte artikler
+
+### G.12 Facebook Ads Manager (Split-Screen Builder)
+
+Split-screen annonsebygger:
+- Venstre: redigerbare skjemaer
+- Høyre: AI chat-assistent
+- 6 copy frameworks (PAS/AIDA/etc.)
+- Automatisk UTM-kode per variant
+- Ytelsesmatching via `orders.utmContent`
+
+### G.13 Marketing Experiments System
+
+Full eksperiment-lifecycle:
+- Opprettelse → Godkjenning → Aktivering → Daglige resultater → Avslutning
+- AI-genererte innsikter (winner/loser/anomaly/opportunity)
+- UTM-basert attribusjon
+- Knowledge base-kobling
+
+### G.14 AI Marketing Strategist
+
+AI-drevet markedsføringsrådgiver:
+- Analyserer ytelsesdata
+- Genererer AI-forslag (`ai_strategy_proposals`)
+- Godkjenningsflyt: foreslått → godkjent/avvist → implementert
+- Knowledge base-bygging fra eksperimentresultater
+
+### G.15 Kaptein AI Assistant
+
+Proaktiv AI-assistent for admin:
+- Kontekstbasert (bruker sanntidsdata fra dashboard)
+- Påminnelser og oppfølging
+- Daglige oppsummeringer
+- Verktøybruk (kan utføre handlinger)
+
+### G.16 WooCommerce Subscription Sync
+
+Abonnementsynkronisering:
+- Daglig sync kl 04:00 UTC
+- Oppdaterer `subscriptions` og `customers` tabeller
+- Webhook-handler for subscription.updated/created
+- Stats: aktive/kansellerte, churn rate, snitt varighet
+
+### G.17 Audience Segment Builder v2
+
+Avansert segmentbygger:
+- 5 feltgrupper (Order, Subscription, Customer, Behavior, AI/ML)
+- Smart JOINs (lazy loading av tabeller)
+- Lookalike-støtte (1-10% expansion)
+- Value-based export (CLV for Meta/Google)
+- 8 smarte segmentmaler
+
+### G.18 Exit Intent Chat
+
+AI-drevet exit-intent dialog:
+- Trigger ved exit intent
+- Claude-drevet samtale
+- Kategoriserer dropout-årsak
+- Sporer konverteringsutfall
+
+---
+
+## H. Beregnede felt og formler
 
 ### LTV-beregning
 
@@ -923,15 +1193,23 @@ targetCPA = breakEvenCPA × 0.8  (20% margin)
 ROAS = revenue / adSpend
 ```
 
-### Marginal CPA
+### Fraud Score
 
-```
-marginalCPA = (totalSpend_new - totalSpend_old) / (totalConversions_new - totalConversions_old)
-```
+Threshold: 31 poeng. Scoring:
+- Blokkert kunde: +100
+- Kjent svindeltelefon (høy/kritisk): +50
+- Flagget e-post: +20
+- Flagget IP: +25
+- 3+ ordrer siste 24t: +30
+- 2 ordrer siste 24t: +15
+- Aktiv abonnent 30d: +20 / 60d: +15 / 90d: +10
+- Samme adresse, annet navn: +40
+- Gjentatte kanselleringer: +35
+- VPN mistenkt: +15
 
 ---
 
-## H. Multi-produkt
+## I. Multi-produkt
 
 Matrix håndterer data fra flere produktsider ved å:
 
@@ -942,7 +1220,7 @@ Matrix håndterer data fra flere produktsider ved å:
 
 ---
 
-## I. Sikkerhet
+## J. Sikkerhet
 
 - **API-nøkler**: SHA-256 hashet, kun prefix lagret lesbart
 - **Rate limiting**: 100 requests/minutt per API-nøkkel
@@ -950,3 +1228,8 @@ Matrix håndterer data fra flere produktsider ved å:
 - **Permission-basert tilgang**: Granulære tillatelser per nøkkel
 - **Nøkkelutløp**: Valgfri utløpsdato per API-nøkkel
 - **Hemmeligheter maskert**: Secrets returneres aldri i klartekst via API
+- **Session-basert admin-auth**: bcrypt (cost 12), secure cookies, session regeneration
+- **Magic links**: crypto.randomBytes(32), SHA-256, 72t utløp, engangsbruk
+- **Admin tracking exclusion**: Dobbeltlag (klient + server) forhindrer admin-datapolluting
+- **CSP headers**: Streng Content-Security-Policy
+- **PII hashing**: All Facebook/Google data SHA-256 hashet
