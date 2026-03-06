@@ -15,14 +15,14 @@ export interface ArticleTemplateConfig {
   h2Count: [number, number];
   requiredElements: string[];
   ctaPlacements: string[];
-  lengthSetting: "medium" | "long";
+  lengthSetting: "short" | "medium" | "long";
 }
 
 export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> = {
   informational_deep_guide: {
     id: "informational_deep_guide",
     name: "Informasjonell dybdeguide",
-    wordRange: [1800, 2500],
+    wordRange: [1500, 2500],
     h2Count: [7, 8],
     requiredElements: [
       "FAQ-seksjon med 5+ spørsmål",
@@ -40,7 +40,7 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
   commercial_comparison: {
     id: "commercial_comparison",
     name: "Kommersiell sammenligning",
-    wordRange: [1200, 1600],
+    wordRange: [800, 1200],
     h2Count: [5, 6],
     requiredElements: [
       "Obligatorisk sammenligningstabell med minst 5 produkter/alternativer",
@@ -58,7 +58,7 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
   problem_solution: {
     id: "problem_solution",
     name: "Problem → Løsning",
-    wordRange: [1400, 1800],
+    wordRange: [1000, 1500],
     h2Count: [5, 7],
     requiredElements: [
       "Storytelling-åpning med gjenkjennbart problem",
@@ -77,7 +77,7 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
   eeat_trust: {
     id: "eeat_trust",
     name: "E-E-A-T tillit",
-    wordRange: [1600, 2000],
+    wordRange: [1200, 1800],
     h2Count: [6, 7],
     requiredElements: [
       "Minimum 8 kildehenvisninger (vitenskapelige studier, FHI, EFSA)",

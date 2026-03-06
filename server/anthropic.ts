@@ -9,6 +9,80 @@ const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
+export const WRITING_STYLES = [
+  {
+    id: "scientific",
+    name: "Vitenskapelig og autoritativ",
+    tone: "Vitenskapelig, autoritativ og faglig presis. Bruk data, studier og ekspertkilder. Skriv objektivt med tydelige referanser.",
+    openingStyle: "Start med en overraskende statistikk eller forskningsfunn som fanger oppmerksomheten.",
+  },
+  {
+    id: "personal",
+    name: "Personlig og varm",
+    tone: "Personlig, varm og empatisk — som en kunnskapsrik venninne. Bruk 'du' og 'vi' aktivt. Del gjenkjennbare situasjoner.",
+    openingStyle: "Start med en gjenkjennbar hverdagssituasjon leseren kan identifisere seg med.",
+  },
+  {
+    id: "energetic",
+    name: "Energisk og motiverende",
+    tone: "Energisk, motiverende og handlingsrettet. Inspirer leseren til å ta grep. Bruk aktive verb og oppfordringer.",
+    openingStyle: "Start med et inspirerende spørsmål eller en kraftfull påstand som vekker nysgjerrighet.",
+  },
+  {
+    id: "journalistic",
+    name: "Journalistisk og undersøkende",
+    tone: "Journalistisk, undersøkende og balansert. Presenter flere sider av saken. Still kritiske spørsmål og utforsk nyansene.",
+    openingStyle: "Start med en nyhetsvinkel eller et faktum som setter temaet i kontekst.",
+  },
+  {
+    id: "storytelling",
+    name: "Fortellende med historier",
+    tone: "Fortellende og narrativ. Bruk historier, anekdoter og personlige eksempler for å illustrere poeng. Bygg spenning.",
+    openingStyle: "Start med en kort, engasjerende historie eller et scenario som trekker leseren inn.",
+  },
+  {
+    id: "practical",
+    name: "Praktisk og direkte",
+    tone: "Praktisk, direkte og løsningsorientert. Gå rett på sak. Gi konkrete tips, steg-for-steg-guider og handlingsbare råd.",
+    openingStyle: "Start med å kort forklare hva leseren vil lære, og gå direkte til det mest verdifulle tipset.",
+  },
+  {
+    id: "conversational",
+    name: "Uformell og samtalende",
+    tone: "Uformell og samtalende, som en avslappet prat over kaffekoppen. Bruk korte setninger, retoriske spørsmål og dagligdags språk.",
+    openingStyle: "Start med et retorisk spørsmål eller en uformell observasjon som skaper gjenkjennelse.",
+  },
+  {
+    id: "expert_review",
+    name: "Ekspertanmeldelse",
+    tone: "Som en uavhengig ekspert som vurderer produkter og metoder objektivt. Vurder fordeler og ulemper ærlig. Gi tydelige anbefalinger.",
+    openingStyle: "Start med å forklare hvorfor dette temaet er viktig akkurat nå, og hva du vil vurdere.",
+  },
+] as const;
+
+export type WritingStyleId = typeof WRITING_STYLES[number]["id"];
+
+export function getWritingStyle(styleId: string) {
+  return WRITING_STYLES.find(s => s.id === styleId) || WRITING_STYLES[0];
+}
+
+export function getImageInstructions(length: "short" | "medium" | "long", imageStyle?: string): string {
+  const imageCount = length === "short" ? 1 : length === "medium" ? 2 : 3;
+  const styleHint = imageStyle || "livsstil";
+  const styleInstructions: Record<string, string> = {
+    livsstil: "Velg søkeord relatert til livsstil, velvære og naturlig skjønnhet.",
+    vitenskap: "Velg søkeord relatert til vitenskap, laboratorier, forskning og mikroskop.",
+    natur: "Velg søkeord relatert til naturen, planter, frukt, grønnsaker og sollys.",
+    mat: "Velg søkeord relatert til mat, ernæring, gulrøtter, mango, søtpotet og matretter.",
+    trening: "Velg søkeord relatert til trening, aktiv livsstil, utendørs aktiviteter og helse.",
+  };
+  return `\n- Plasser nøyaktig ${imageCount} kontekstuelle bilder jevnt fordelt i artikkelen.
+- Bildestil: ${styleInstructions[styleHint] || styleInstructions.livsstil}
+- Bruk varierte og spesifikke engelske søkeord for hvert bilde — unngå generiske søk.`;
+}
+
+export const IMAGE_STYLES = ["livsstil", "vitenskap", "natur", "mat", "trening"] as const;
+
 async function getAiMemoryContext(): Promise<string> {
   try {
     const [styleRules, contentRules, toneRules, performanceRules] = await Promise.all([
@@ -86,9 +160,9 @@ export interface GeneratedArticleWithUsage extends GeneratedArticle {
 
 export async function generateArticle(request: ArticleGenerationRequest): Promise<GeneratedArticleWithUsage> {
   const lengthGuide = {
-    short: "800-1200 ord",
-    medium: "1500-2000 ord", 
-    long: "2500-3500 ord"
+    short: "500-800 ord",
+    medium: "1000-1500 ord", 
+    long: "1800-2500 ord"
   };
 
   const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
@@ -430,7 +504,7 @@ export async function generateFullArticleFromOutline(
   contentGoals?: string[],
   articleTemplate?: string
 ): Promise<FullArticleGeneration> {
-  const lengthGuide = { short: "800-1200 ord", medium: "1500-2000 ord", long: "2500-3500 ord" };
+  const lengthGuide = { short: "500-800 ord", medium: "1000-1500 ord", long: "1800-2500 ord" };
 
   const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
 
@@ -466,6 +540,8 @@ Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 **Lengde:** ${lengthGuide[length]}
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
 **Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${templateInstructions}${styleGuide}${memoryContext}
+
+**ÅPNINGSINSTRUKSJON:** ${tone && tone.includes("Start ") ? tone.split(". ").find(s => s.startsWith("Start ")) || "Start artikkelen på en engasjerende måte." : "Start artikkelen på en engasjerende måte."}
 
 **Artikkelstruktur:**
 ${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
@@ -533,7 +609,7 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
 - Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
 - Bruk related-content der internlenker passer naturlig
-- Plasser 2-3 kontekstuelle bilder jevnt fordelt i artikkelen. Velg spesifikke engelske søkeord per seksjon som passer til innholdet.
+- Plasser ${length === "short" ? "1" : length === "medium" ? "2" : "3-4"} kontekstuelle bilder jevnt fordelt i artikkelen. Velg spesifikke engelske søkeord per seksjon som passer til innholdet.
 
 **STRUKTURERT DATA-FELT:**
 - 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.
@@ -1338,4 +1414,84 @@ Svar i JSON-format:
     throw new Error("Kunne ikke parse AI-optimeringsrapport");
   }
   return JSON.parse(jsonMatch[0]) as AdOptimizationReport;
+}
+
+export async function enhanceWithInternalLinks(
+  content: string,
+  linkSuggestions: { slug: string; title: string; anchor: string }[],
+): Promise<{ content: string; usage: TokenUsage }> {
+  const linksText = linkSuggestions
+    .map(l => `- "${l.title}" → <a href="/blogg/${l.slug}">${l.anchor}</a>`)
+    .join("\n");
+
+  const prompt = `Du har en norsk bloggartikkel i HTML. Legg til interne lenker naturlig i eksisterende tekst.
+
+**Lenker å legge til:**
+${linksText}
+
+**Regler:**
+- Finn passende steder i teksten der lenken passer naturlig i konteksten
+- Bruk ankerteksten gitt, eller tilpass den litt for å passe i setningen
+- Ikke endre innholdet utover å legge til <a>-tagger
+- Ikke legg alle lenker på samme sted — spred dem utover artikkelen
+- Ikke legg til lenker i overskrifter (h2, h3)
+- Returner KUN den oppdaterte HTML-teksten, ingen forklaringer
+
+**Artikkel:**
+${content}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  return {
+    content: responseText.trim(),
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
+}
+
+export async function enhanceWithExternalLinks(
+  content: string,
+  keyword: string,
+): Promise<{ content: string; usage: TokenUsage }> {
+  const prompt = `Du har en norsk bloggartikkel i HTML om "${keyword}". Artikkelen mangler eksterne lenker til autoritative kilder.
+
+**Legg til 2-3 eksterne lenker** til relevante, troverdige norske/internasjonale kilder. Velg fra:
+- Folkehelseinstituttet (fhi.no)
+- EFSA (efsa.europa.eu)
+- Helsedirektoratet (helsedirektoratet.no)
+- Store medisinske leksikon (sml.snl.no)
+- Mattilsynet (mattilsynet.no)
+- PubMed/vitenskapelige studier (pubmed.ncbi.nlm.nih.gov)
+- WHO (who.int)
+
+**Regler:**
+- Plasser lenker naturlig i eksisterende setninger der det refereres til fakta eller påstander
+- Bruk target="_blank" rel="noopener" på alle eksterne lenker
+- Ikke endre innholdet utover å legge til <a>-tagger
+- Returner KUN den oppdaterte HTML-teksten, ingen forklaringer
+
+**Artikkel:**
+${content}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 8192,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  return {
+    content: responseText.trim(),
+    usage: {
+      inputTokens: message.usage?.input_tokens || 0,
+      outputTokens: message.usage?.output_tokens || 0,
+    },
+  };
 }

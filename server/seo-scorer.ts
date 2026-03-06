@@ -162,16 +162,23 @@ export function calculateSEOScore(
 
   details.push({ name: 'Internlenker', score: Math.min(ilScore, 8), maxScore: 8, status: ilScore >= 6 ? 'good' : ilScore >= 3 ? 'warning' : 'bad', suggestion: ilSuggestion });
 
-  // 6. External Links (5 points)
+  // 6. External Links (8 points)
   let elScore = 0;
   let elSuggestion: string | undefined;
-  if (externalLinks.length >= 2) elScore += 3;
-  else if (externalLinks.length >= 1) elScore += 1;
-  else elSuggestion = 'Legg til eksternlenker til troverdige kilder for E-E-A-T.';
+  if (externalLinks.length >= 3) elScore += 4;
+  else if (externalLinks.length >= 2) elScore += 3;
+  else if (externalLinks.length >= 1) { elScore += 1; elSuggestion = `Bare ${externalLinks.length} eksternlenke. Mål for 2-3 til autoritative kilder.`; }
+  else elSuggestion = 'Legg til eksternlenker til troverdige kilder (FHI, EFSA, Store medisinske leksikon) for E-E-A-T.';
 
-  if (externalLinks.some(l => l.href.includes('.no') || l.href.includes('helsedirektoratet') || l.href.includes('fhi.no') || l.href.includes('efsa'))) elScore += 2;
+  const authoritativeDomains = ['.no', 'helsedirektoratet', 'fhi.no', 'efsa', 'pubmed', 'who.int', 'mattilsynet', 'sml.snl.no'];
+  const authoritativeLinks = externalLinks.filter(l => authoritativeDomains.some(d => l.href.includes(d)));
+  if (authoritativeLinks.length >= 2) elScore += 3;
+  else if (authoritativeLinks.length >= 1) elScore += 2;
+  else if (externalLinks.length > 0) elScore += 1;
 
-  details.push({ name: 'Eksternlenker', score: Math.min(elScore, 5), maxScore: 5, status: elScore >= 4 ? 'good' : elScore >= 2 ? 'warning' : 'bad', suggestion: elSuggestion });
+  if (externalLinks.some(l => l.href.includes('target="_blank"') || l.text.length > 3)) elScore += 1;
+
+  details.push({ name: 'Eksternlenker', score: Math.min(elScore, 8), maxScore: 8, status: elScore >= 6 ? 'good' : elScore >= 3 ? 'warning' : 'bad', suggestion: elSuggestion });
 
   // 7. Images (5 points)
   let imgScore = 0;
@@ -205,13 +212,13 @@ export function calculateSEOScore(
 
   details.push({ name: 'Strukturerte data', score: Math.min(sdScore, 7), maxScore: 7, status: sdScore >= 5 ? 'good' : sdScore >= 3 ? 'warning' : 'bad', suggestion: sdSuggestion });
 
-  // 9. Topical Depth (25 points)
+  // 9. Topical Depth (22 points)
   let tdScore = 0;
   let tdSuggestion: string | undefined;
-  if (wordCount >= 2000) tdScore += 10;
-  else if (wordCount >= 1200) tdScore += 7;
-  else if (wordCount >= 800) { tdScore += 4; tdSuggestion = `Artikkelen er ${wordCount} ord. Mål for 1200+ for tematisk dybde.`; }
-  else { tdScore += 2; tdSuggestion = `Artikkelen er bare ${wordCount} ord. Mål for 1200+ for bedre rangering.`; }
+  if (wordCount >= 1800) tdScore += 8;
+  else if (wordCount >= 1000) tdScore += 6;
+  else if (wordCount >= 500) { tdScore += 4; tdSuggestion = `Artikkelen er ${wordCount} ord — kort format er OK, men sørg for tematisk dybde.`; }
+  else { tdScore += 2; tdSuggestion = `Artikkelen er bare ${wordCount} ord. Mål for 500+ for bedre rangering.`; }
 
   if (h2s.length >= 5) tdScore += 5;
   else if (h2s.length >= 3) tdScore += 3;
@@ -224,12 +231,12 @@ export function calculateSEOScore(
   if (hasBlockquote) tdScore += 1;
 
   const uniqueTopicWords = new Set(contentLower.split(/\s+/).filter(w => w.length > 6));
-  if (uniqueTopicWords.size >= 100) tdScore += 3;
-  else if (uniqueTopicWords.size >= 50) tdScore += 2;
+  if (uniqueTopicWords.size >= 100) tdScore += 2;
+  else if (uniqueTopicWords.size >= 50) tdScore += 1;
 
-  if (shortAnswer) tdScore += 2;
+  if (shortAnswer) tdScore += 1;
 
-  details.push({ name: 'Tematisk dybde', score: Math.min(tdScore, 25), maxScore: 25, status: tdScore >= 20 ? 'good' : tdScore >= 12 ? 'warning' : 'bad', suggestion: tdSuggestion });
+  details.push({ name: 'Tematisk dybde', score: Math.min(tdScore, 22), maxScore: 22, status: tdScore >= 17 ? 'good' : tdScore >= 10 ? 'warning' : 'bad', suggestion: tdSuggestion });
 
   // 10. E-E-A-T signals (7 points)
   let eeatScore = 0;
