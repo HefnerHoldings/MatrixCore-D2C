@@ -1,19 +1,11 @@
 import { useState, useEffect } from "react";
-import { Megaphone, FlaskConical, SplitSquareVertical, UsersRound } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
+import { KampanjerDashboard } from "@/components/admin/KampanjerDashboard";
 import AdsManagerTab from "@/components/admin/AdsManagerTab";
 import { MarketingCenterTab } from "@/components/admin/marketing-center";
 import { ABTestingTab } from "@/components/admin/ABTestingTab";
 import { AudiencesTab } from "@/components/admin/AudiencesTab";
 
-type Section = "kampanjebygger" | "senter" | "ab-testing" | "malgrupper";
-
-const SUB_NAV_ITEMS = [
-  { key: "kampanjebygger", label: "Kampanjebygger", icon: <Megaphone size={14} /> },
-  { key: "senter", label: "Senter", icon: <FlaskConical size={14} /> },
-  { key: "ab-testing", label: "A/B-testing", icon: <SplitSquareVertical size={14} /> },
-  { key: "malgrupper", label: "Målgrupper", icon: <UsersRound size={14} /> },
-];
+type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | null;
 
 interface KampanjerTabProps {
   initialSection?: string;
@@ -21,29 +13,31 @@ interface KampanjerTabProps {
 }
 
 export function KampanjerTab({ initialSection, prefillSegment }: KampanjerTabProps) {
-  const [activeSection, setActiveSection] = useState<Section>(
-    (initialSection as Section) || "kampanjebygger"
+  const [expandedView, setExpandedView] = useState<ExpandedView>(
+    (initialSection as ExpandedView) || null
   );
 
   useEffect(() => {
     if (initialSection) {
-      setActiveSection(initialSection as Section);
+      setExpandedView(initialSection as ExpandedView);
     }
   }, [initialSection]);
 
+  if (expandedView) {
+    const goBack = () => setExpandedView(null);
+    return (
+      <div data-testid="panel-kampanjer-tab">
+        {expandedView === "kampanjebygger" && <AdsManagerTab onBack={goBack} />}
+        {expandedView === "senter" && <MarketingCenterTab onBack={goBack} />}
+        {expandedView === "ab-testing" && <ABTestingTab onBack={goBack} />}
+        {expandedView === "malgrupper" && <AudiencesTab prefillSegment={prefillSegment} onBack={goBack} />}
+      </div>
+    );
+  }
+
   return (
     <div data-testid="panel-kampanjer-tab">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as Section)}
-        />
-      </div>
-      {activeSection === "kampanjebygger" && <AdsManagerTab />}
-      {activeSection === "senter" && <MarketingCenterTab />}
-      {activeSection === "ab-testing" && <ABTestingTab />}
-      {activeSection === "malgrupper" && <AudiencesTab prefillSegment={prefillSegment} />}
+      <KampanjerDashboard onExpand={(view) => setExpandedView(view)} />
     </div>
   );
 }

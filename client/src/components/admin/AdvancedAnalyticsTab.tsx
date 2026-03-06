@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 const dayNames = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
@@ -87,7 +88,11 @@ function ErrorSection() {
   return <p className="text-sm text-red-400 text-center py-6">Kunne ikke laste data. Prøv igjen senere.</p>;
 }
 
-export function AdvancedAnalyticsTab() {
+interface AdvancedAnalyticsTabProps {
+  onBack?: () => void;
+}
+
+export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {}) {
   const [days, setDays] = useState("30");
   const daysNum = parseInt(days);
 
@@ -134,6 +139,13 @@ export function AdvancedAnalyticsTab() {
 
   return (
     <div className="space-y-6" data-testid="advanced-analytics-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Avansert analyse"
+          icon={<TrendingUp size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-stone-900">Avansert analyse</h2>

@@ -47,6 +47,9 @@ import {
   type AdCreative, type InsertAdCreative, adCreatives,
   type AdCreativeVariant, type InsertAdCreativeVariant, adCreativeVariants,
   type AdPerformanceSnapshot, type InsertAdPerformanceSnapshot, adPerformanceSnapshots,
+  type AiConversation, type InsertAiConversation, aiConversations,
+  type AiReminder, type InsertAiReminder, aiReminders,
+  aiContextSnapshots,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -397,6 +400,19 @@ export interface IStorage {
     topVariants: AdCreativeVariant[];
     frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
   }>;
+
+  // AI Conversations
+  createAiConversation(msg: InsertAiConversation): Promise<AiConversation>;
+  getAiConversationsBySession(sessionId: string, limit?: number): Promise<AiConversation[]>;
+
+  // AI Reminders
+  createAiReminder(reminder: InsertAiReminder): Promise<AiReminder>;
+  getAiReminders(status?: string): Promise<AiReminder[]>;
+  updateAiReminderStatus(id: number, status: string): Promise<AiReminder | undefined>;
+
+  // AI Context Snapshots
+  createAiContextSnapshot(snapshotType: string, data: Record<string, unknown>): Promise<void>;
+  getLatestAiContextSnapshot(snapshotType: string): Promise<{ id: number; snapshotType: string; data: unknown; createdAt: Date } | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2713,6 +2729,51 @@ export class DatabaseStorage implements IStorage {
         count: Number(r.count),
       })),
     };
+  }
+
+  async createAiConversation(msg: InsertAiConversation): Promise<AiConversation> {
+    const [row] = await db.insert(aiConversations).values(msg).returning();
+    return row;
+  }
+
+  async getAiConversationsBySession(sessionId: string, limit = 50): Promise<AiConversation[]> {
+    return db.select().from(aiConversations)
+      .where(eq(aiConversations.sessionId, sessionId))
+      .orderBy(desc(aiConversations.createdAt))
+      .limit(limit);
+  }
+
+  async createAiReminder(reminder: InsertAiReminder): Promise<AiReminder> {
+    const [row] = await db.insert(aiReminders).values(reminder).returning();
+    return row;
+  }
+
+  async getAiReminders(status?: string): Promise<AiReminder[]> {
+    if (status) {
+      return db.select().from(aiReminders)
+        .where(eq(aiReminders.status, status))
+        .orderBy(desc(aiReminders.dueAt));
+    }
+    return db.select().from(aiReminders).orderBy(desc(aiReminders.dueAt));
+  }
+
+  async updateAiReminderStatus(id: number, status: string): Promise<AiReminder | undefined> {
+    const updates: Record<string, unknown> = { status };
+    if (status === "completed") updates.completedAt = new Date();
+    const [row] = await db.update(aiReminders).set(updates).where(eq(aiReminders.id, id)).returning();
+    return row;
+  }
+
+  async createAiContextSnapshot(snapshotType: string, data: Record<string, unknown>): Promise<void> {
+    await db.insert(aiContextSnapshots).values({ snapshotType, data });
+  }
+
+  async getLatestAiContextSnapshot(snapshotType: string) {
+    const [row] = await db.select().from(aiContextSnapshots)
+      .where(eq(aiContextSnapshots.snapshotType, snapshotType))
+      .orderBy(desc(aiContextSnapshots.createdAt))
+      .limit(1);
+    return row;
   }
 }
 

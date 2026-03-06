@@ -1,6 +1,7 @@
 import { useState, useMemo, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import {
   BarChart3,
   TrendingUp,
@@ -900,7 +901,11 @@ function RefreshedArticlesSection() {
   );
 }
 
-export default function ContentAnalyticsTab() {
+interface ContentAnalyticsTabProps {
+  onBack?: () => void;
+}
+
+export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps = {}) {
   const [days, setDays] = useState(30);
   const [sortKey, setSortKey] = useState<SortKey>("views");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -993,6 +998,13 @@ export default function ContentAnalyticsTab() {
 
   return (
     <div className="space-y-6" data-testid="content-analytics-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Innholdsanalyse"
+          icon={<BarChart3 size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-serif text-[#1C1C1C]">Innholdsanalyse</h2>

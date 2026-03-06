@@ -1,38 +1,35 @@
 import { useState } from "react";
-import { TrendingUp, Eye, Fingerprint } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
+import { AnalyseDashboard } from "@/components/admin/AnalyseDashboard";
 import { AdvancedAnalyticsTab } from "@/components/admin/AdvancedAnalyticsTab";
 import { VisitorsTab } from "@/components/admin/VisitorsTab";
 import { TrackingTab } from "@/components/admin/TrackingTab";
 
-type Section = "avansert" | "besokere" | "sporing";
-
-const SUB_NAV_ITEMS = [
-  { key: "avansert", label: "Avansert", icon: <TrendingUp size={14} /> },
-  { key: "besokere", label: "Besøkere", icon: <Eye size={14} /> },
-  { key: "sporing", label: "Sporing", icon: <Fingerprint size={14} /> },
-];
+type ExpandedView = "avansert" | "besokere" | "sporing" | null;
 
 interface AnalyseTabProps {
   initialSearch?: string;
-  initialSection?: Section;
+  initialSection?: string;
 }
 
 export function AnalyseTab({ initialSearch, initialSection }: AnalyseTabProps) {
-  const [activeSection, setActiveSection] = useState<Section>(initialSection || "avansert");
+  const [expandedView, setExpandedView] = useState<ExpandedView>(
+    (initialSection as ExpandedView) || null
+  );
+
+  if (expandedView) {
+    const goBack = () => setExpandedView(null);
+    return (
+      <div data-testid="panel-analyse-tab">
+        {expandedView === "avansert" && <AdvancedAnalyticsTab onBack={goBack} />}
+        {expandedView === "besokere" && <VisitorsTab initialSearch={initialSearch} onBack={goBack} />}
+        {expandedView === "sporing" && <TrackingTab onBack={goBack} />}
+      </div>
+    );
+  }
 
   return (
     <div data-testid="panel-analyse-tab">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as Section)}
-        />
-      </div>
-      {activeSection === "avansert" && <AdvancedAnalyticsTab />}
-      {activeSection === "besokere" && <VisitorsTab initialSearch={initialSearch} />}
-      {activeSection === "sporing" && <TrackingTab />}
+      <AnalyseDashboard onExpand={(view) => setExpandedView(view)} />
     </div>
   );
 }

@@ -41,6 +41,8 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
+import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 
 interface Rule {
   field: string;
@@ -178,8 +180,6 @@ const featureLabels: Record<string, string> = {
   funnel_depth: "Funneldybde",
 };
 
-type ActiveSection = "model" | "clusters" | "hypotheses" | "triggers" | "audiences" | "exitchat";
-
 interface AudiencesTabProps {
   prefillSegment?: {
     name?: string;
@@ -188,12 +188,12 @@ interface AudiencesTabProps {
     segmentType?: "custom_audience" | "lookalike_seed";
     includeCustomerValue?: boolean;
   };
+  onBack?: () => void;
 }
 
-export function AudiencesTab({ prefillSegment }: AudiencesTabProps = {}) {
+export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [activeSection, setActiveSection] = useState<ActiveSection>(prefillSegment ? "audiences" : "model");
   const [createOpen, setCreateOpen] = useState(false);
   const [previewSegmentId, setPreviewSegmentId] = useState<string | null>(null);
   const [syncSegmentId, setSyncSegmentId] = useState<string | null>(null);
@@ -218,7 +218,6 @@ export function AudiencesTab({ prefillSegment }: AudiencesTabProps = {}) {
   React.useEffect(() => {
     if (prefillSegment && !prefillApplied) {
       setPrefillApplied(true);
-      setActiveSection("audiences");
       if (prefillSegment.name) setNewName(prefillSegment.name);
       if (prefillSegment.description) setNewDescription(prefillSegment.description);
       if (prefillSegment.conditions) setNewConditions(prefillSegment.conditions);
@@ -428,80 +427,57 @@ export function AudiencesTab({ prefillSegment }: AudiencesTabProps = {}) {
     });
   };
 
-  const sections: { key: ActiveSection; label: string; icon: any }[] = [
-    { key: "model", label: "Prediktiv modell", icon: Brain },
-    { key: "clusters", label: "Klustere", icon: Layers },
-    { key: "hypotheses", label: "Hypoteser", icon: Target },
-    { key: "triggers", label: "Triggere", icon: Zap },
-    { key: "audiences", label: "Audiences", icon: UsersRound },
-    { key: "exitchat", label: "Exit-chat & Landingssider", icon: MessageSquare },
-  ];
-
   const model = modelStatus?.status;
   const features = featureData?.featureImportance;
   const clusters = clustersData?.clusters || [];
   const stats = chatStats?.stats;
 
   return (
-    <div className="space-y-6" data-testid="audiences-tab">
-      <div className="flex items-center justify-between">
+    <div className="space-y-0" data-testid="audiences-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Prediksjoner, Hypoteser & Audiences"
+          icon={<UsersRound size={16} />}
+          onBack={onBack}
+        />
+      )}
+      <div className="flex items-center justify-between mb-4">
         <div>
           <h2 className="text-lg font-semibold text-stone-900" data-testid="text-audiences-title">Prediksjoner, Hypoteser & Audiences</h2>
           <p className="text-sm text-stone-500">Komplett oversikt over prediktiv segmentering, hypoteser og retargeting</p>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5 border-b border-stone-200 pb-3">
-        {sections.map(s => {
-          const Icon = s.icon;
-          return (
-            <button
-              key={s.key}
-              onClick={() => setActiveSection(s.key)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md transition-colors ${
-                activeSection === s.key
-                  ? "bg-stone-900 text-white"
-                  : "bg-stone-50 text-stone-600 hover:bg-stone-100 border border-stone-200"
-              }`}
-              data-testid={`button-section-${s.key}`}
-            >
-              <Icon size={13} />
-              {s.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {activeSection === "model" && (
+      <DashboardSection title="Prediktiv modell" icon={<Brain size={16} />} delay={0} testId="section-model">
         <ModelStatusSection
           model={model}
           features={features}
           retrainMutation={retrainMutation}
         />
-      )}
+      </DashboardSection>
 
-      {activeSection === "clusters" && (
+      <DashboardSection title="Klustere" icon={<Layers size={16} />} delay={0.05} testId="section-clusters">
         <ClusterSection
           clusters={clusters}
           selectedClusterId={selectedClusterId}
           setSelectedClusterId={setSelectedClusterId}
           clusterDetail={clusterDetail}
         />
-      )}
+      </DashboardSection>
 
-      {activeSection === "hypotheses" && (
+      <DashboardSection title="Hypoteser" icon={<Target size={16} />} delay={0.1} testId="section-hypotheses">
         <HypothesisSection
           performance={hypothesisPerf}
           matrix={hypothesisMatrix}
           timeline={timelineData}
         />
-      )}
+      </DashboardSection>
 
-      {activeSection === "triggers" && (
+      <DashboardSection title="Triggere" icon={<Zap size={16} />} delay={0.15} testId="section-triggers">
         <TriggerSection triggers={triggersData} />
-      )}
+      </DashboardSection>
 
-      {activeSection === "audiences" && (
+      <DashboardSection title="Audiences" icon={<UsersRound size={16} />} delay={0.2} testId="section-audiences">
         <AudienceSegmentsSection
           segments={segments}
           isLoading={isLoading}
@@ -517,11 +493,11 @@ export function AudiencesTab({ prefillSegment }: AudiencesTabProps = {}) {
           segmentFilter={segmentFilter}
           setSegmentFilter={setSegmentFilter}
         />
-      )}
+      </DashboardSection>
 
-      {activeSection === "exitchat" && (
+      <DashboardSection title="Exit-chat & Landingssider" icon={<MessageSquare size={16} />} delay={0.25} testId="section-exitchat">
         <ExitChatSection stats={stats} />
-      )}
+      </DashboardSection>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">

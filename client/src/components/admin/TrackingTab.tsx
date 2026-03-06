@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { PaginationControls } from "@/components/ui/pagination-controls";
 import { AiMarkdown } from "./AiMarkdown";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 interface FbEventLog {
   id: string;
@@ -269,7 +270,11 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
   );
 }
 
-export function TrackingTab() {
+interface TrackingTabProps {
+  onBack?: () => void;
+}
+
+export function TrackingTab({ onBack }: TrackingTabProps = {}) {
   const [days, setDays] = useState("7");
   const [eventFilter, setEventFilter] = useState("all");
   const [successFilter, setSuccessFilter] = useState("all");
@@ -338,6 +343,13 @@ export function TrackingTab() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-tracking-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="Facebook-sporing"
+          icon={<Activity size={16} />}
+          onBack={onBack}
+        />
+      )}
       <h2 className="text-2xl font-serif text-[#1C1C1C] mb-6">Facebook-sporing</h2>
 
       <div className="bg-stone-50 border border-stone-200 p-4 mb-8 flex items-start gap-3" data-testid="panel-utm-legend">

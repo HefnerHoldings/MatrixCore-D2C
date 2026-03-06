@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { apiRequest } from "@/lib/queryClient";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 interface AbTest {
   id: string;
@@ -78,7 +79,11 @@ function parseVariants(variants: string): VariantDef[] {
   }
 }
 
-export function ABTestingTab() {
+interface ABTestingTabProps {
+  onBack?: () => void;
+}
+
+export function ABTestingTab({ onBack }: ABTestingTabProps = {}) {
   const queryClient = useQueryClient();
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
@@ -179,6 +184,13 @@ export function ABTestingTab() {
 
   return (
     <div data-testid="ab-testing-tab">
+      {onBack && (
+        <FullScreenHeader
+          title="A/B-testing"
+          icon={<FlaskConical size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold flex items-center gap-2" data-testid="text-ab-testing-title">

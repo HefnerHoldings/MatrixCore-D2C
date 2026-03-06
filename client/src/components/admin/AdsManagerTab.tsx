@@ -10,6 +10,7 @@ import {
   ChevronDown, ChevronUp, Users, MapPin, Tag, Percent
 } from "lucide-react";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
+import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
 type View = "campaigns" | "builder" | "adset-detail" | "knowledge-base";
 
@@ -159,7 +160,11 @@ function getEmptyFormState(): FormState {
   };
 }
 
-export default function AdsManagerTab() {
+interface AdsManagerTabProps {
+  onBack?: () => void;
+}
+
+export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
   const queryClient = useQueryClient();
   const [view, setView] = useState<View>("campaigns");
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -220,6 +225,13 @@ export default function AdsManagerTab() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      {onBack && (
+        <FullScreenHeader
+          title="Annonsehåndtering"
+          icon={<Megaphone size={16} />}
+          onBack={onBack}
+        />
+      )}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           {view !== "campaigns" && (
