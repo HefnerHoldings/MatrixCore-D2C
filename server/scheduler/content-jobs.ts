@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generatePerformanceInsights, generateArticleRefresh } from "../anthropic";
+import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generatePerformanceInsights, generateArticleRefresh, enhanceWithInternalLinks, enhanceWithExternalLinks, WRITING_STYLES, IMAGE_STYLES, getWritingStyle } from "../anthropic";
 import type { TokenUsage } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
@@ -8,6 +8,27 @@ import { eq, and, lte, isNull, sql, gte, inArray, lt, count } from "drizzle-orm"
 import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews } from "@shared/schema";
 import { sendReviewEmail } from "../email";
 import crypto from "crypto";
+
+let lastStyleIndex = -1;
+let lastImageStyleIndex = -1;
+
+function selectNextWritingStyle() {
+  let idx: number;
+  do {
+    idx = Math.floor(Math.random() * WRITING_STYLES.length);
+  } while (idx === lastStyleIndex && WRITING_STYLES.length > 1);
+  lastStyleIndex = idx;
+  return WRITING_STYLES[idx];
+}
+
+function selectNextImageStyle(): string {
+  let idx: number;
+  do {
+    idx = Math.floor(Math.random() * IMAGE_STYLES.length);
+  } while (idx === lastImageStyleIndex && IMAGE_STYLES.length > 1);
+  lastImageStyleIndex = idx;
+  return IMAGE_STYLES[idx];
+}
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
 const SONNET_OUTPUT_PRICE_PER_MTK = 15.0;
@@ -105,6 +126,10 @@ function formatDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function getDaysInCurrentMonth(now: Date): number {
+  return new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+}
+
 async function selectCategoryByDistribution(settings: PipelineSettings): Promise<string | null> {
   if (!settings.categoryDistribution) return null;
   try {
@@ -196,12 +221,14 @@ export async function processAutoPipeline(forceRun = false): Promise<void> {
       : null;
 
     if (!forceRun) {
-      const generationHour = settings.generationHour ?? 6;
+      const generationHour = settings.generationHour ?? 5;
       if (Math.abs(currentHour - generationHour) > 1 && Math.abs(currentHour - generationHour) < 23) return;
       if (lastRunStr === todayStr) return;
     }
 
-    console.log(`[Scheduler] Auto-pipeline: kjører for ${todayStr}, kl ${currentHour}:00`);
+    const isFirstOfMonth = now.getDate() === 1 || (now.getDate() === 2 && !lastRunStr);
+
+    console.log(`[Scheduler] Auto-pipeline: kjører for ${todayStr}, kl ${currentHour}:00${isFirstOfMonth ? " (MÅNEDLIG PLANLEGGING)" : ""}`);
 
     await recoverStuckItems();
 
@@ -213,17 +240,25 @@ export async function processAutoPipeline(forceRun = false): Promise<void> {
     }
 
     const daysBeforePublish = settings.daysBeforePublish ?? 3;
-    const lookAheadDays = daysBeforePublish + 7;
+    const lookAheadDays = isFirstOfMonth
+      ? getDaysInCurrentMonth(now)
+      : daysBeforePublish + 7;
     const upcomingDates = getUpcomingPublishDates(publishDays, lookAheadDays);
     if (upcomingDates.length === 0) {
       console.log("[Scheduler] Auto-pipeline: ingen kommende publiseringsdatoer funnet");
       return;
     }
 
+    if (isFirstOfMonth) {
+      console.log(`[Scheduler] Månedlig planlegging: genererer plan for hele måneden (${upcomingDates.length} publiseringsdatoer)`);
+    }
+
     const pillarFreq = settings.pillarFrequency ?? settings.articlesPerWeek ?? 2;
     const researchFreq = settings.researchEnabled ? (settings.researchFrequency ?? 1) : 0;
     const totalPerWeek = pillarFreq + researchFreq;
-    const maxItems = Math.min(upcomingDates.length, totalPerWeek * 2);
+    const maxItems = isFirstOfMonth
+      ? upcomingDates.length
+      : Math.min(upcomingDates.length, totalPerWeek * 2);
     const datesToCheck = upcomingDates.slice(0, maxItems);
 
     const startOfRange = datesToCheck[0];
@@ -475,12 +510,18 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         const keyword = item.searchPhrase;
         const title = item.searchPhrase;
 
+        const writingStyle = selectNextWritingStyle();
+        const imageStyle = selectNextImageStyle();
+        const effectiveTone = `${writingStyle.tone} ${writingStyle.openingStyle}`;
+
+        console.log(`[Scheduler] Article style: "${writingStyle.name}", images: "${imageStyle}"`);
+
         const outline = await generateArticleOutline(
           keyword,
           title,
           existingTitles,
           targetAudience,
-          tone,
+          effectiveTone,
           item.notes || undefined,
         );
 
@@ -499,17 +540,19 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           outline,
           effectiveLength,
           targetAudience,
-          tone,
+          effectiveTone,
           item.notes || undefined,
           undefined,
           item.articleTemplate || undefined,
         );
 
+        let currentContent = fullArticle.content;
+
         const article = await storage.createArticle({
           title: fullArticle.title,
           slug: fullArticle.slug,
           excerpt: fullArticle.excerpt,
-          content: fullArticle.content,
+          content: currentContent,
           metaTitle: fullArticle.metaTitle,
           metaDescription: fullArticle.metaDescription,
           keywords: fullArticle.keywords,
@@ -524,7 +567,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         }
 
         try {
-          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, fullArticle.content);
+          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, currentContent);
           await storage.updateArticle(article.id, {
             ctaHeadline: cta.headline,
             ctaSubheadline: cta.subheadline,
@@ -549,15 +592,155 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         try {
           const enrichedContent = await processArticleImages(
             article.id,
-            fullArticle.content,
+            currentContent,
             fullArticle.slug
           );
-          if (enrichedContent !== fullArticle.content) {
-            await storage.updateArticle(article.id, { content: enrichedContent });
+          if (enrichedContent !== currentContent) {
+            currentContent = enrichedContent;
+            await storage.updateArticle(article.id, { content: currentContent });
             console.log(`[Scheduler] Article ${article.id} enriched with contextual images`);
           }
         } catch (ctxImgErr) {
           console.error("[Scheduler] Contextual image processing failed:", ctxImgErr);
+        }
+
+        try {
+          const { getInternalLinkSuggestions } = await import("../internal-linker");
+          const linkSuggestions = await getInternalLinkSuggestions(
+            article.id, currentContent, item.categoryId || null, fullArticle.keywords, 5
+          );
+          const existingInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+          if (existingInternalLinks < 3 && linkSuggestions.length > 0) {
+            const neededLinks = Math.max(3 - existingInternalLinks, 3);
+            const linksToAdd = linkSuggestions
+              .slice(0, Math.min(neededLinks, linkSuggestions.length))
+              .map(l => ({ slug: l.slug, title: l.title, anchor: l.suggestedAnchor }));
+            console.log(`[Scheduler] Internal links: ${existingInternalLinks} found, adding ${linksToAdd.length} more`);
+            const enhanced = await enhanceWithInternalLinks(currentContent, linksToAdd);
+            if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+              currentContent = enhanced.content;
+              await storage.updateArticle(article.id, { content: currentContent });
+              await recordContentCost(article.id, "ai_internal_links", enhanced.usage, "Intern-linking post-processing");
+              const afterCount = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+              console.log(`[Scheduler] Internal links after enhancement: ${afterCount}`);
+            }
+          } else {
+            console.log(`[Scheduler] Internal links: ${existingInternalLinks} already present — OK`);
+          }
+        } catch (ilErr) {
+          console.error("[Scheduler] Internal link enhancement failed:", ilErr);
+        }
+
+        try {
+          const externalLinkCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          if (externalLinkCount < 2) {
+            console.log(`[Scheduler] External links: ${externalLinkCount} found, enhancing...`);
+            const enhanced = await enhanceWithExternalLinks(currentContent, keyword);
+            if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+              currentContent = enhanced.content;
+              await storage.updateArticle(article.id, { content: currentContent });
+              await recordContentCost(article.id, "ai_external_links", enhanced.usage, "Ekstern-linking post-processing");
+              const afterCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+              console.log(`[Scheduler] External links after enhancement: ${afterCount}`);
+            }
+          } else {
+            console.log(`[Scheduler] External links: ${externalLinkCount} already present — OK`);
+          }
+        } catch (elErr) {
+          console.error("[Scheduler] External link enhancement failed:", elErr);
+        }
+
+        try {
+          const { scoreArticle } = await import("../seo-scorer");
+          const updatedArticle = await storage.getArticleById(article.id);
+          if (updatedArticle) {
+            const scores = scoreArticle({
+              content: updatedArticle.content,
+              title: updatedArticle.title,
+              metaTitle: updatedArticle.metaTitle,
+              metaDescription: updatedArticle.metaDescription,
+              keywords: updatedArticle.keywords,
+              featuredImageUrl: updatedArticle.featuredImageUrl,
+              featuredImageAlt: updatedArticle.featuredImageAlt,
+              faqSchema: fullArticle.faqSchema,
+              shortAnswer: fullArticle.shortAnswer,
+              definitions: fullArticle.definitions,
+              howToSteps: fullArticle.howToSteps,
+              citations: fullArticle.citations,
+            });
+
+            await db.update(articles).set({
+              seoScore: scores.seoScore,
+              readabilityScore: scores.readabilityScore,
+              llmScore: scores.llmScore,
+              faqSchema: fullArticle.faqSchema,
+              shortAnswer: fullArticle.shortAnswer,
+              definitions: fullArticle.definitions,
+              howToSteps: fullArticle.howToSteps,
+              citations: fullArticle.citations,
+            }).where(eq(articles.id, article.id));
+
+            console.log(`[Scheduler] SEO score: ${scores.seoScore}, LLM score: ${scores.llmScore}, LIX: ${scores.readabilityScore}`);
+
+            if (scores.seoScore < 50 || scores.llmScore < 40) {
+              console.log(`[Scheduler] Low scores detected (SEO: ${scores.seoScore}, LLM: ${scores.llmScore}), attempting improvement...`);
+              try {
+                const weaknesses = [
+                  ...(scores.seoDetails || []).filter((d: any) => d.status === 'bad').map((d: any) => `${d.name}: ${d.suggestion || "Trenger forbedring"}`),
+                  ...(scores.llmDetails || []).filter((d: any) => d.status === 'bad').map((d: any) => `${d.name}: ${d.suggestion || "Trenger forbedring"}`),
+                ];
+                const { generateArticleRefresh } = await import("../anthropic");
+                const improved = await generateArticleRefresh({
+                  existingTitle: updatedArticle.title,
+                  existingContent: updatedArticle.content,
+                  existingExcerpt: updatedArticle.excerpt || "",
+                  existingMetaTitle: updatedArticle.metaTitle || "",
+                  existingMetaDescription: updatedArticle.metaDescription || "",
+                  keywords: updatedArticle.keywords || "",
+                  weaknesses,
+                  improvementSuggestions: weaknesses.slice(0, 3),
+                });
+
+                await db.update(articles).set({
+                  content: improved.content,
+                  title: improved.title,
+                  excerpt: improved.excerpt,
+                  metaTitle: improved.metaTitle,
+                  metaDescription: improved.metaDescription,
+                  shortAnswer: improved.shortAnswer,
+                }).where(eq(articles.id, article.id));
+
+                if (improved.usage) {
+                  await recordContentCost(article.id, "ai_improvement", improved.usage, "Automatisk kvalitetsforbedring");
+                }
+
+                const reScores = scoreArticle({
+                  content: improved.content,
+                  title: improved.title,
+                  metaTitle: improved.metaTitle,
+                  metaDescription: improved.metaDescription,
+                  keywords: updatedArticle.keywords,
+                  featuredImageUrl: updatedArticle.featuredImageUrl,
+                  featuredImageAlt: updatedArticle.featuredImageAlt,
+                  faqSchema: fullArticle.faqSchema,
+                  shortAnswer: improved.shortAnswer,
+                  definitions: fullArticle.definitions,
+                  howToSteps: fullArticle.howToSteps,
+                  citations: fullArticle.citations,
+                });
+                await db.update(articles).set({
+                  seoScore: reScores.seoScore,
+                  readabilityScore: reScores.readabilityScore,
+                  llmScore: reScores.llmScore,
+                }).where(eq(articles.id, article.id));
+                console.log(`[Scheduler] Post-improvement scores — SEO: ${reScores.seoScore}, LLM: ${reScores.llmScore}`);
+              } catch (improveErr) {
+                console.error("[Scheduler] Article improvement failed:", improveErr);
+              }
+            }
+          }
+        } catch (scoreErr) {
+          console.error("[Scheduler] SEO scoring failed:", scoreErr);
         }
 
         await db.update(contentPlanItems).set({
@@ -592,20 +775,22 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
           const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
-          const articleContent = fullArticle.content || "";
-          const sectionCount = (articleContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
+          const finalArticle = await storage.getArticleById(article.id);
+          const finalContent = finalArticle?.content || currentContent;
+          const sectionCount = (finalContent.match(/<h2[\s>]|<h3[\s>]|<figure[\s>]/gi) || []).length + 1;
+          const seoScore = finalArticle?.seoScore || 0;
 
           sendReviewEmail({
             adminEmail: reviewEmail,
-            articleTitle: article.title,
-            articleExcerpt: article.excerpt || "",
+            articleTitle: finalArticle?.title || article.title,
+            articleExcerpt: finalArticle?.excerpt || article.excerpt || "",
             publishDate: item.publishDate ? new Date(item.publishDate).toLocaleDateString("nb-NO") : "Ikke satt",
             magicLinkUrl: `${baseUrl}/api/auth/magic/${token}`,
             sectionCount,
           }).catch(err => console.error("[Scheduler] Review email failed:", err));
         }
 
-        console.log(`[Scheduler] Auto-generated article "${article.title}" for content plan item`);
+        console.log(`[Scheduler] Auto-generated article "${article.title}" for content plan item (style: ${writingStyle.id})`);
       } catch (err) {
         console.error(`[Scheduler] Failed to auto-generate for item ${item.id}:`, err);
         await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
