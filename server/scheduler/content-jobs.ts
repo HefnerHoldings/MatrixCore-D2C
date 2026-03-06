@@ -540,9 +540,10 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
         let currentContent = fullArticle.content;
 
+        const uniqueSlug = fullArticle.slug + '-' + Date.now().toString(36);
         const article = await storage.createArticle({
           title: fullArticle.title,
-          slug: fullArticle.slug,
+          slug: uniqueSlug,
           excerpt: fullArticle.excerpt,
           content: currentContent,
           metaTitle: fullArticle.metaTitle,
