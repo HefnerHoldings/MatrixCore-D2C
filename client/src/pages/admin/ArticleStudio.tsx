@@ -157,6 +157,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [aiImagePrompt, setAiImagePrompt] = useState("");
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [isAutoGeneratingImages, setIsAutoGeneratingImages] = useState(false);
   
   const [showImageModal, setShowImageModal] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -564,6 +565,33 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     } finally {
       setIsGeneratingImage(false);
       setAiImagePrompt("");
+    }
+  };
+
+  const handleAutoGenerateImages = async () => {
+    if (!article?.id) {
+      toast({ title: "Lagre først", description: "Artikkelen må lagres før bilder kan genereres automatisk." });
+      return;
+    }
+    setIsAutoGeneratingImages(true);
+    try {
+      const response = await apiRequest("POST", `/api/articles/${article.id}/generate-images`);
+      const result = await response.json();
+      if (result.featuredImageUrl) {
+        setFeaturedImageUrl(result.featuredImageUrl);
+      }
+      if (result.imageStatus === "complete") {
+        toast({ title: "Bilder generert", description: "Hovedbilde og innholdsbilder er lagt til." });
+      } else if (result.imageStatus === "partial") {
+        toast({ title: "Delvis generert", description: result.warnings?.join(". ") || "Noen bilder kunne ikke genereres." });
+      } else {
+        toast({ title: "Bildegenerering feilet", description: result.warnings?.join(". ") || "Kunne ikke generere bilder.", variant: "destructive" });
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+    } catch (error) {
+      toast({ title: "Feil", description: "Kunne ikke generere bilder.", variant: "destructive" });
+    } finally {
+      setIsAutoGeneratingImages(false);
     }
   };
 
@@ -1072,12 +1100,30 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         </div>
                       </div>
                     ) : (
-                      <div 
-                        className="w-full h-52 border-2 border-dashed border-stone-200 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#D4AF37] hover:bg-stone-50 transition-all"
-                        onClick={() => setShowImageModal(true)}
-                      >
-                        <Image size={28} className="text-stone-500 mb-2" />
-                        <span className="text-sm text-stone-500">Klikk for å legge til hovedbilde</span>
+                      <div className="w-full h-52 border-2 border-dashed border-stone-200 rounded-xl flex flex-col items-center justify-center">
+                        <div 
+                          className="flex-1 w-full flex flex-col items-center justify-center cursor-pointer hover:bg-stone-50 transition-all"
+                          onClick={() => setShowImageModal(true)}
+                        >
+                          <Image size={28} className="text-stone-500 mb-2" />
+                          <span className="text-sm text-stone-500">Klikk for å legge til hovedbilde</span>
+                        </div>
+                        {article?.id && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mb-3 text-xs border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10"
+                            disabled={isAutoGeneratingImages}
+                            onClick={handleAutoGenerateImages}
+                            data-testid="button-auto-generate-images"
+                          >
+                            {isAutoGeneratingImages ? (
+                              <><RefreshCw size={12} className="mr-1.5 animate-spin" /> Genererer bilder...</>
+                            ) : (
+                              <><Sparkles size={12} className="mr-1.5" /> Generer bilder automatisk</>
+                            )}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </div>

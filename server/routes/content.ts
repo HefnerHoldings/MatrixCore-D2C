@@ -3,6 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
+import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import { clampInt } from "./shared";
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -354,15 +355,42 @@ export function registerContentRoutes(app: Express) {
       }
       
       let updated = 0;
+      const allWarnings: Record<string, string[]> = {};
       for (const id of ids) {
-        const article = await storage.updateArticle(id, { 
-          status: 'published', 
-          publishedAt: new Date() 
-        });
+        const existing = await storage.getArticleById(id);
+        if (!existing) continue;
+
+        const warnings: string[] = [];
+
+        if (!existing.featuredImageUrl) {
+          try {
+            await generateArticleFeaturedImage(existing.id, existing.title, existing.excerpt, existing.slug, existing.keywords);
+          } catch {
+            warnings.push("Publisert uten hovedbilde");
+          }
+        }
+
+        const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(existing.content);
+        let contentUpdate: string | undefined;
+        if (hasUnprocessedWidgets) {
+          try {
+            const enriched = await processArticleImages(existing.id, existing.content, existing.slug);
+            if (enriched !== existing.content) contentUpdate = enriched;
+          } catch {
+            warnings.push("Noen innholdsbilder kunne ikke genereres");
+          }
+        }
+
+        const updateData: Record<string, any> = { status: 'published', publishedAt: new Date() };
+        if (contentUpdate) updateData.content = contentUpdate;
+        if (warnings.length === 0) updateData.imageStatus = "complete";
+
+        const article = await storage.updateArticle(id, updateData);
         if (article) updated++;
+        if (warnings.length > 0) allWarnings[id] = warnings;
       }
       
-      res.json({ success: true, updated });
+      res.json({ success: true, updated, warnings: Object.keys(allWarnings).length > 0 ? allWarnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikler:", error);
       res.status(500).json({ error: "Kunne ikke publisere artikler" });
@@ -530,11 +558,54 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.post("/api/articles/:id/publish", requireAdmin, async (req, res) => {
     try {
-      const article = await storage.updateArticle(req.params.id, {
+      const existing = await storage.getArticleById(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      const warnings: string[] = [];
+
+      if (!existing.featuredImageUrl) {
+        try {
+          const imgResult = await generateArticleFeaturedImage(
+            existing.id, existing.title, existing.excerpt, existing.slug, existing.keywords
+          );
+          if (!imgResult) {
+            warnings.push("Publisert uten hovedbilde — bildegenerering feilet");
+          }
+        } catch (imgErr) {
+          console.error("[Publish] Auto-image generation failed:", imgErr);
+          warnings.push("Publisert uten hovedbilde — bildegenerering feilet");
+        }
+      }
+
+      let contentToUpdate = existing.content;
+      const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(existing.content);
+      if (hasUnprocessedWidgets) {
+        try {
+          const enriched = await processArticleImages(existing.id, existing.content, existing.slug);
+          if (enriched !== existing.content) {
+            contentToUpdate = enriched;
+          }
+        } catch (ctxErr) {
+          console.error("[Publish] Contextual image processing failed:", ctxErr);
+          warnings.push("Noen innholdsbilder kunne ikke genereres");
+        }
+      }
+
+      const updateData: Record<string, any> = {
         status: "published",
         publishedAt: new Date(),
-      });
-      res.json(article);
+      };
+      if (contentToUpdate !== existing.content) {
+        updateData.content = contentToUpdate;
+      }
+      if (warnings.length === 0) {
+        updateData.imageStatus = "complete";
+      }
+
+      const article = await storage.updateArticle(req.params.id, updateData);
+      res.json({ ...article, warnings: warnings.length > 0 ? warnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikkel:", error);
       res.status(500).json({ error: "Kunne ikke publisere artikkel" });
@@ -557,12 +628,69 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.post("/api/ai/generate-article", requireAdmin, async (req, res) => {
     try {
-      const { keyword, targetAudience, tone, length, additionalContext } = req.body;
+      const { keyword, targetAudience, tone, length, additionalContext, saveAsDraft } = req.body;
       if (!keyword) {
         return res.status(400).json({ error: "Søkeord er påkrevd" });
       }
-      const article = await generateArticle({ keyword, targetAudience, tone, length, additionalContext });
-      res.json(article);
+      const generated = await generateArticle({ keyword, targetAudience, tone, length, additionalContext });
+
+      if (saveAsDraft !== false) {
+        const article = await storage.createArticle({
+          title: generated.title,
+          slug: generated.slug,
+          excerpt: generated.excerpt,
+          content: generated.content,
+          metaTitle: generated.metaTitle,
+          metaDescription: generated.metaDescription,
+          keywords: generated.keywords,
+          status: "draft",
+          imageStatus: "pending",
+        });
+
+        let imageStatus: string = "pending";
+        const imageWarnings: string[] = [];
+
+        try {
+          const featuredResult = await generateArticleFeaturedImage(
+            article.id, generated.title, generated.excerpt, generated.slug, generated.keywords
+          );
+          if (featuredResult) {
+            imageStatus = "partial";
+          } else {
+            imageWarnings.push("Hovedbilde kunne ikke genereres");
+          }
+        } catch (imgErr) {
+          console.error("[AI Generate] Featured image failed:", imgErr);
+          imageWarnings.push("Hovedbilde kunne ikke genereres");
+        }
+
+        try {
+          const enriched = await processArticleImages(article.id, generated.content, generated.slug);
+          if (enriched !== generated.content) {
+            await storage.updateArticle(article.id, { content: enriched });
+            generated.content = enriched;
+          }
+          imageStatus = imageWarnings.length === 0 ? "complete" : "partial";
+        } catch (ctxErr) {
+          console.error("[AI Generate] Contextual images failed:", ctxErr);
+          imageWarnings.push("Innholdsbilder kunne ikke genereres");
+          if (imageStatus === "pending") imageStatus = "failed";
+        }
+
+        await storage.updateArticle(article.id, { imageStatus });
+
+        const updatedArticle = await storage.getArticleById(article.id);
+        return res.json({
+          ...generated,
+          id: article.id,
+          featuredImageUrl: updatedArticle?.featuredImageUrl || null,
+          content: updatedArticle?.content || generated.content,
+          imageStatus,
+          imageWarnings: imageWarnings.length > 0 ? imageWarnings : undefined,
+        });
+      }
+
+      res.json(generated);
     } catch (error: any) {
       console.error("AI generation error:", error);
       res.status(500).json({ error: "Kunne ikke generere artikkel" });
@@ -738,6 +866,67 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Kunne ikke publisere planlagte artikler:", error);
       res.status(500).json({ error: "Kunne ikke publisere planlagte artikler" });
+    }
+  });
+
+  app.post("/api/articles/:id/generate-images", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      const results = { featuredImage: false, contextualImages: 0 };
+      const warnings: string[] = [];
+
+      if (!article.featuredImageUrl) {
+        try {
+          const imgResult = await generateArticleFeaturedImage(
+            article.id, article.title, article.excerpt, article.slug, article.keywords
+          );
+          if (imgResult) {
+            results.featuredImage = true;
+          } else {
+            warnings.push("Hovedbilde kunne ikke genereres — ingen treff på Pexels");
+          }
+        } catch (imgErr) {
+          console.error("[GenerateImages] Featured image failed:", imgErr);
+          warnings.push("Hovedbilde-generering feilet");
+        }
+      } else {
+        results.featuredImage = true;
+      }
+
+      const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(article.content);
+      if (hasUnprocessedWidgets) {
+        try {
+          const widgetCount = (article.content.match(/data-widget="contextual-image"/g) || []).length;
+          const enriched = await processArticleImages(article.id, article.content, article.slug);
+          if (enriched !== article.content) {
+            await storage.updateArticle(article.id, { content: enriched });
+            const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;
+            results.contextualImages = widgetCount - remaining;
+          }
+        } catch (ctxErr) {
+          console.error("[GenerateImages] Contextual images failed:", ctxErr);
+          warnings.push("Innholdsbilder kunne ikke genereres");
+        }
+      }
+
+      const imageStatus = warnings.length === 0 ? "complete" : (results.featuredImage ? "partial" : "failed");
+      await storage.updateArticle(article.id, { imageStatus });
+
+      const updated = await storage.getArticleById(article.id);
+      res.json({
+        success: true,
+        results,
+        imageStatus,
+        featuredImageUrl: updated?.featuredImageUrl || null,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      });
+    } catch (error) {
+      console.error("Kunne ikke generere bilder:", error);
+      res.status(500).json({ error: "Kunne ikke generere bilder" });
     }
   });
 }
