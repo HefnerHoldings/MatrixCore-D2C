@@ -58,6 +58,7 @@ interface Article {
   imageStatus?: string | null;
   readabilityScore?: number | null;
   planItemId?: string | null;
+  contentCostTokens?: number | null;
 }
 
 interface Category {
@@ -92,13 +93,13 @@ const SUB_NAV_ITEMS = [
   { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
 ];
 
-function SeoScoreBar({ score, isDraft }: { score: number | null | undefined; isDraft?: boolean }) {
-  if (isDraft) {
+function SeoScoreBar({ score }: { score: number | null | undefined }) {
+  if (score === null || score === undefined) {
     return (
-      <span className="text-[10px] text-stone-400 italic" data-testid="seo-score-bar">Venter</span>
+      <span className="text-[10px] text-stone-400 italic" data-testid="seo-score-bar">Ikke scoret</span>
     );
   }
-  const s = score ?? 0;
+  const s = score;
   const color = s >= 70 ? "bg-[#D4AF37]" : s >= 40 ? "bg-stone-500" : "bg-stone-800";
   return (
     <div className="flex items-center gap-2" data-testid="seo-score-bar">
@@ -111,7 +112,7 @@ function SeoScoreBar({ score, isDraft }: { score: number | null | undefined; isD
 }
 
 function getArticleOrigin(article: Article): { label: string; icon: typeof Sparkles } {
-  if (article.planItemId) return { label: "AI", icon: Sparkles };
+  if (article.planItemId || (article.contentCostTokens && article.contentCostTokens > 0)) return { label: "AI", icon: Sparkles };
   return { label: "Manuell", icon: PenLine };
 }
 
@@ -326,7 +327,7 @@ export function InnholdTab({
     if (!articles) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
     const nonDrafts = articles.filter(a => a.status !== "draft");
     const missingImageArticles = nonDrafts.filter(a => !a.featuredImageUrl);
-    const lowSeoArticles = nonDrafts.filter(a => (a.seoScore ?? 0) < 40);
+    const lowSeoArticles = nonDrafts.filter(a => a.seoScore === null || a.seoScore === undefined || a.seoScore < 40);
     return {
       missingImages: missingImageArticles.length,
       lowSeo: lowSeoArticles.length,
@@ -424,7 +425,7 @@ export function InnholdTab({
   });
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-innhold-tab">
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="min-h-full" data-testid="panel-innhold-tab">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-innhold-title">Innhold</h2>
       </div>
@@ -493,7 +494,7 @@ export function InnholdTab({
                   <div className="flex items-center gap-3">
                     <AlertTriangle size={15} className="text-stone-500" />
                     <span className="text-sm text-stone-700" data-testid="text-low-seo-count">
-                      <span className="font-medium">{summaryStats.lowSeo}</span> artikkel{summaryStats.lowSeo > 1 ? "er" : ""} har lav SEO-score
+                      <span className="font-medium">{summaryStats.lowSeo}</span> publiserte artikkel{summaryStats.lowSeo > 1 ? "er" : ""} mangler eller har lav SEO-score
                     </span>
                   </div>
                   <button
@@ -661,7 +662,7 @@ export function InnholdTab({
             </div>
           )}
 
-          <div className="border border-stone-200 overflow-x-auto">
+          <div className="bg-white border border-stone-200 overflow-x-auto">
             <table className="w-full min-w-[800px]">
               <thead className="bg-stone-50 border-b border-stone-200">
                 <tr>
@@ -792,7 +793,7 @@ export function InnholdTab({
                         </div>
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <SeoScoreBar score={article.seoScore} isDraft={isDraft} />
+                        <SeoScoreBar score={article.seoScore} />
                       </td>
                       <td className="px-3 py-3 align-top">
                         {isDraft ? (
