@@ -3,6 +3,7 @@ import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
 import { articles } from "@shared/schema";
 import { eq } from "drizzle-orm";
+import OpenAI from "openai";
 
 const PEXELS_BASE = "https://api.pexels.com/v1";
 
@@ -97,41 +98,228 @@ async function downloadImage(url: string): Promise<{ buffer: Buffer; contentType
 }
 
 function buildSearchQuery(title: string, keywords?: string | null): string {
-  const skinKeywords = [
-    "hudpleie", "hud", "hudkvalitet", "ansikt", "skjønnhet",
-    "solbrun", "solbruning", "solfarge", "glow",
-    "antioksidant", "vitamin", "kosttilskudd", "supplement",
-    "kollagen", "betakaroten", "astaxanthin",
-    "negler", "hår",
+  const combined = `${title} ${keywords || ""}`.toLowerCase();
+
+  const categories: Array<{ triggers: string[]; queries: string[] }> = [
+    {
+      triggers: ["sol", "brun", "tan", "solfarge", "solbeskyttelse", "uv", "melanin"],
+      queries: [
+        "woman golden tan skin sunshine beach",
+        "person enjoying sunshine golden hour",
+        "woman sunbathing tropical pool resort",
+        "golden tanned skin closeup summer",
+      ],
+    },
+    {
+      triggers: ["hud", "skin", "hudpleie", "ansikt", "skjønnhet", "glow"],
+      queries: [
+        "woman radiant healthy skin closeup portrait",
+        "woman applying skincare morning routine",
+        "clear glowing skin natural beauty portrait",
+        "woman touching face beautiful skin natural light",
+      ],
+    },
+    {
+      triggers: ["kollagen", "collagen", "elastin", "rynker", "aldring", "anti-aging"],
+      queries: [
+        "woman youthful skin smiling natural light",
+        "mature woman beautiful skin confidence portrait",
+        "woman healthy aging skincare routine mirror",
+        "collagen protein supplement beauty wellness",
+      ],
+    },
+    {
+      triggers: ["hår", "hair", "hårvekst", "hårkvalitet"],
+      queries: [
+        "woman beautiful healthy shiny hair portrait",
+        "woman brushing long healthy hair sunlight",
+        "woman thick lustrous hair natural beauty",
+      ],
+    },
+    {
+      triggers: ["negler", "nails", "negl"],
+      queries: [
+        "beautiful healthy natural nails woman hands",
+        "woman manicure natural nails care",
+      ],
+    },
+    {
+      triggers: ["søvn", "sleep", "hvile", "restitusjon", "recovery", "melatonin"],
+      queries: [
+        "woman peaceful sleep comfortable bed morning",
+        "person relaxing recovery wellness spa",
+        "woman waking up refreshed morning sunlight",
+      ],
+    },
+    {
+      triggers: ["trening", "fitness", "aktiv", "exercise", "sport", "muskler"],
+      queries: [
+        "woman outdoor exercise fitness healthy lifestyle",
+        "person jogging park morning active lifestyle",
+        "woman yoga stretching healthy fitness outdoor",
+      ],
+    },
+    {
+      triggers: ["immunforsvar", "immun", "immune", "forkjølelse", "syk"],
+      queries: [
+        "woman healthy vibrant immune system wellness",
+        "fresh citrus fruits vegetables healthy nutrition",
+        "woman energetic healthy lifestyle outdoor nature",
+      ],
+    },
+    {
+      triggers: ["fordøyelse", "mage", "tarm", "digestion", "gut"],
+      queries: [
+        "healthy gut foods probiotics nutrition",
+        "woman eating healthy salad nutrition wellness",
+        "colorful fruits vegetables healthy digestion",
+      ],
+    },
+    {
+      triggers: ["mental", "stress", "angst", "humør", "mood", "psyk"],
+      queries: [
+        "woman meditation calm mindfulness wellness",
+        "person relaxing nature mental health",
+        "woman peaceful happy outdoor sunshine",
+      ],
+    },
+    {
+      triggers: ["gravid", "pregnancy", "baby", "foster", "ammende"],
+      queries: [
+        "pregnant woman healthy nutrition prenatal",
+        "mother baby healthy lifestyle nutrition",
+      ],
+    },
+    {
+      triggers: ["barn", "child", "kids", "ungdom", "teen"],
+      queries: [
+        "children healthy food nutrition vegetables",
+        "family healthy lifestyle outdoor activities",
+      ],
+    },
+    {
+      triggers: ["reise", "travel", "ferie", "sommerferie", "strand"],
+      queries: [
+        "woman tropical beach vacation summer",
+        "person traveling summer sunshine vacation",
+        "couple beach sunset holiday lifestyle",
+      ],
+    },
+    {
+      triggers: ["mat", "ernæring", "kost", "food", "nutrition", "diett", "gulrot", "mango", "søtpotet"],
+      queries: [
+        "colorful healthy food plate nutrition vegetables",
+        "person cooking healthy meal kitchen fresh ingredients",
+        "fresh orange carrots sweet potato mango nutrition",
+        "woman eating healthy colorful salad restaurant",
+      ],
+    },
+    {
+      triggers: ["ingrediens", "forskn", "studie", "vitensk", "labora", "klinisk"],
+      queries: [
+        "scientist laboratory research nutrition supplements",
+        "laboratory test tubes research science",
+        "scientific research nutrition health study",
+      ],
+    },
+    {
+      triggers: ["resultat", "before", "after", "effekt", "virkning", "erfaring"],
+      queries: [
+        "woman confident happy transformation results",
+        "woman looking mirror confident beautiful skin",
+        "person celebrating health wellness achievement",
+      ],
+    },
+    {
+      triggers: ["sommer", "vår", "sesong"],
+      queries: [
+        "woman enjoying summer sunshine outdoors",
+        "person spring outdoor healthy lifestyle nature",
+        "summer beach lifestyle healthy active people",
+      ],
+    },
+    {
+      triggers: ["antioksidant", "vitamin", "kosttilskudd", "supplement", "betakaroten", "astaxanthin", "biotin", "sink"],
+      queries: [
+        "supplement capsules vitamins healthy lifestyle",
+        "woman taking supplement pills wellness",
+        "natural supplements vitamins colorful healthy food",
+        "healthy lifestyle vitamins antioxidants wellness",
+      ],
+    },
   ];
 
-  const titleLower = title.toLowerCase();
-
-  if (titleLower.includes("sol") || titleLower.includes("brun") || titleLower.includes("tan")) {
-    return "woman golden tan skin sunshine beauty";
-  }
-  if (titleLower.includes("antioksidant") || titleLower.includes("vitamin")) {
-    return "healthy skin supplements vitamins beauty";
-  }
-  if (titleLower.includes("kollagen") || titleLower.includes("collagen")) {
-    return "youthful skin collagen beauty glow";
-  }
-  if (titleLower.includes("hår") || titleLower.includes("hair")) {
-    return "beautiful healthy hair woman beauty";
-  }
-  if (titleLower.includes("negler") || titleLower.includes("nails")) {
-    return "beautiful nails beauty care manicure";
-  }
-  if (titleLower.includes("hud") || titleLower.includes("skin")) {
-    return "beautiful healthy skin woman skincare";
+  for (const cat of categories) {
+    if (cat.triggers.some(t => combined.includes(t))) {
+      return cat.queries[Math.floor(Math.random() * cat.queries.length)];
+    }
   }
 
-  const hasBeautyContext = skinKeywords.some(kw => titleLower.includes(kw));
-  if (hasBeautyContext) {
-    return "woman beauty skincare healthy glow";
+  const fallbacks = [
+    "woman healthy lifestyle beauty wellness natural",
+    "person healthy glow skincare beauty portrait",
+    "woman confident beautiful natural skin sunlight",
+    "healthy lifestyle wellness nutrition beauty woman",
+  ];
+  return fallbacks[Math.floor(Math.random() * fallbacks.length)];
+}
+
+async function generateDalleImage(
+  prompt: string,
+  size: "1024x1024" | "1792x1024" | "1024x1792" = "1792x1024"
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    console.warn("[ImagePipeline] No OPENAI_API_KEY — skipping DALL-E fallback");
+    return null;
   }
 
-  return "beauty skincare healthy lifestyle woman";
+  try {
+    const openai = new OpenAI({ apiKey });
+
+    const safePrompt = `Professional editorial photograph: ${prompt}. Natural lighting, high resolution, realistic stock photo style. No text, no logos, no watermarks.`;
+
+    const response = await openai.images.generate({
+      model: "dall-e-3",
+      prompt: safePrompt,
+      n: 1,
+      size,
+      quality: "standard",
+      response_format: "b64_json",
+    });
+
+    const b64 = response.data?.[0]?.b64_json;
+    if (!b64) return null;
+
+    return {
+      buffer: Buffer.from(b64, "base64"),
+      contentType: "image/png",
+    };
+  } catch (err: any) {
+    if (err?.code === "content_policy_violation" || err?.message?.includes("content_policy")) {
+      console.warn("[ImagePipeline] DALL-E content filter — trying product fallback");
+      try {
+        const openai2 = new OpenAI({ apiKey });
+        const fallbackPrompt = `Professional product photography: supplement capsules on a clean marble surface with fresh fruits and natural ingredients. Bright natural lighting, minimal aesthetic. No text, no logos.`;
+        const fallbackResponse = await openai2.images.generate({
+          model: "dall-e-3",
+          prompt: fallbackPrompt,
+          n: 1,
+          size,
+          quality: "standard",
+          response_format: "b64_json",
+        });
+        const fallbackB64 = fallbackResponse.data?.[0]?.b64_json;
+        if (!fallbackB64) return null;
+        return { buffer: Buffer.from(fallbackB64, "base64"), contentType: "image/png" };
+      } catch (fallbackErr) {
+        console.error("[ImagePipeline] DALL-E fallback also failed:", fallbackErr);
+        return null;
+      }
+    }
+    console.error("[ImagePipeline] DALL-E generation failed:", err);
+    return null;
+  }
 }
 
 export async function processArticleImages(
@@ -162,17 +350,30 @@ export async function processArticleImages(
       imageIndex++;
 
       try {
+        let downloaded: { buffer: Buffer; contentType: string } | null = null;
+        let altText = alt || `Illustrasjon: ${query}`;
+        let isAiGenerated = false;
+
         const photo = await searchPexels(query);
-        if (!photo) {
-          console.warn(`[ImagePipeline] No Pexels result for query "${query}", removing marker`);
-          processedHtml = processedHtml.replace(fullMatch, '');
-          continue;
+        if (photo) {
+          downloaded = await downloadImage(photo.src.large);
+          if (downloaded) {
+            altText = alt || photo.alt || `Illustrasjon: ${query}`;
+          }
         }
 
-        const imageUrl = photo.src.large;
-        const downloaded = await downloadImage(imageUrl);
         if (!downloaded) {
-          console.warn(`[ImagePipeline] Failed to download image for query "${query}", removing marker`);
+          console.log(`[ImagePipeline] Pexels failed for "${query}" — trying DALL-E`);
+          const dallePrompt = `${query}. Lifestyle editorial photography, natural lighting, warm tones.`;
+          downloaded = await generateDalleImage(dallePrompt, "1792x1024");
+          if (downloaded) {
+            isAiGenerated = true;
+            altText = alt || `AI-illustrasjon: ${query}`;
+          }
+        }
+
+        if (!downloaded) {
+          console.warn(`[ImagePipeline] Both Pexels and DALL-E failed for "${query}", removing marker`);
           processedHtml = processedHtml.replace(fullMatch, '');
           continue;
         }
@@ -187,8 +388,6 @@ export async function processArticleImages(
           continue;
         }
 
-        const altText = alt || photo.alt || `Illustrasjon: ${query}`;
-
         await storage.createMediaAsset({
           type: "image",
           filename,
@@ -198,13 +397,13 @@ export async function processArticleImages(
           objectPath: publicUrl,
           url: publicUrl,
           altText,
-          aiGenerated: false,
+          aiGenerated: isAiGenerated,
         });
 
         const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${publicUrl}" alt="${altText}" loading="lazy" style="width: 100%; border-radius: 0.5rem;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
 
         processedHtml = processedHtml.replace(fullMatch, figureHtml);
-        console.log(`[ImagePipeline] Contextual image ${imageIndex} placed: ${publicUrl}`);
+        console.log(`[ImagePipeline] Contextual image ${imageIndex} (${isAiGenerated ? 'DALL-E' : 'Pexels'}): ${publicUrl}`);
 
       } catch (imgErr) {
         console.warn(`[ImagePipeline] Error processing contextual image "${query}":`, imgErr);
@@ -219,6 +418,35 @@ export async function processArticleImages(
   }
 }
 
+async function saveImageResult(
+  articleId: string,
+  downloaded: { buffer: Buffer; contentType: string },
+  slug: string | null | undefined,
+  title: string,
+  altText: string,
+  suffix: string,
+  aiGenerated: boolean
+): Promise<{ url: string; alt: string } | null> {
+  const ext = downloaded.contentType.includes("png") ? "png" : "jpg";
+  const filename = `${slug || articleId}-${suffix}.${ext}`;
+  const publicUrl = await uploadBufferToStorage(downloaded.buffer, filename, downloaded.contentType);
+  if (!publicUrl) return null;
+
+  await storage.createMediaAsset({
+    type: "image",
+    filename,
+    originalName: filename,
+    mimeType: downloaded.contentType,
+    size: downloaded.buffer.length,
+    objectPath: publicUrl,
+    url: publicUrl,
+    altText,
+    aiGenerated,
+  });
+
+  return { url: publicUrl, alt: altText };
+}
+
 export async function generateArticleFeaturedImage(
   articleId: string,
   title: string,
@@ -230,46 +458,42 @@ export async function generateArticleFeaturedImage(
     console.log(`[ImagePipeline] Generating featured image for "${title}"`);
 
     const searchQuery = buildSearchQuery(title, keywords);
-    console.log(`[ImagePipeline] Search query: "${searchQuery}"`);
+    console.log(`[ImagePipeline] Pexels query: "${searchQuery}"`);
 
     const photo = await searchPexels(searchQuery);
 
     if (photo) {
-      const imageUrl = photo.src.large;
-      const downloaded = await downloadImage(imageUrl);
-      if (!downloaded) {
-        console.error("[ImagePipeline] Failed to download Pexels image");
-        return null;
+      const downloaded = await downloadImage(photo.src.large);
+      if (downloaded) {
+        const alt = photo.alt || `Illustrasjon for ${title}`;
+        const result = await saveImageResult(articleId, downloaded, slug, title, alt, "featured", false);
+        if (result) {
+          await db.update(articles)
+            .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
+            .where(eq(articles.id, articleId));
+          console.log(`[ImagePipeline] Featured image (Pexels): ${result.url}`);
+          return result;
+        }
       }
-
-      const ext = downloaded.contentType.includes("png") ? "png" : "jpg";
-      const filename = `${slug || articleId}-featured.${ext}`;
-      const publicUrl = await uploadBufferToStorage(downloaded.buffer, filename, downloaded.contentType);
-      if (!publicUrl) return null;
-
-      const alt = photo.alt || `Illustrasjon for ${title}`;
-
-      await storage.createMediaAsset({
-        type: "image",
-        filename,
-        originalName: filename,
-        mimeType: downloaded.contentType,
-        size: downloaded.buffer.length,
-        objectPath: publicUrl,
-        url: publicUrl,
-        altText: alt,
-        aiGenerated: false,
-      });
-
-      await db.update(articles)
-        .set({ featuredImageUrl: publicUrl, featuredImageAlt: alt })
-        .where(eq(articles.id, articleId));
-
-      console.log(`[ImagePipeline] Featured image saved: ${publicUrl}`);
-      return { url: publicUrl, alt };
     }
 
-    console.log("[ImagePipeline] No Pexels API key or no results — skipping image generation");
+    console.log("[ImagePipeline] Pexels failed — trying DALL-E fallback");
+    const dallePrompt = `A ${title.includes("sol") || title.includes("brun") ? "person with a beautiful golden tan enjoying sunshine" : "woman with healthy radiant skin in natural daylight"}. Editorial beauty photography, warm tones.`;
+    const dalleResult = await generateDalleImage(dallePrompt);
+
+    if (dalleResult) {
+      const alt = `AI-generert illustrasjon: ${title}`;
+      const result = await saveImageResult(articleId, dalleResult, slug, title, alt, "featured", true);
+      if (result) {
+        await db.update(articles)
+          .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
+          .where(eq(articles.id, articleId));
+        console.log(`[ImagePipeline] Featured image (DALL-E): ${result.url}`);
+        return result;
+      }
+    }
+
+    console.log("[ImagePipeline] Both Pexels and DALL-E failed — no featured image");
     return null;
   } catch (error) {
     console.error("[ImagePipeline] Error generating featured image:", error);

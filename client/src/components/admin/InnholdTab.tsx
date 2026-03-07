@@ -12,6 +12,7 @@ import {
   Trash2,
   Edit,
   Eye,
+  ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -117,6 +118,19 @@ export function InnholdTab({
     },
   });
 
+  const bulkImageMutation = useMutation({
+    mutationFn: ({ ids, force }: { ids: string[]; force?: boolean }) =>
+      apiRequest("/api/articles/bulk/generate-images", {
+        method: "POST",
+        body: JSON.stringify({ ids, force }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setSelectedArticleIds(new Set());
+    },
+  });
+
   const publishArticleMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}/publish`, { method: "POST" }),
     onSuccess: () => {
@@ -193,6 +207,17 @@ export function InnholdTab({
                 >
                   <Clock className="h-4 w-4" />
                   Arkiver
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex items-center gap-1.5 border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 font-medium"
+                  onClick={() => bulkImageMutation.mutate({ ids: Array.from(selectedArticleIds) })}
+                  disabled={bulkImageMutation.isPending}
+                  data-testid="button-bulk-generate-images"
+                >
+                  <ImageIcon className="h-4 w-4" />
+                  {bulkImageMutation.isPending ? "Genererer..." : "Generer bilder"}
                 </Button>
                 <Button
                   size="sm"

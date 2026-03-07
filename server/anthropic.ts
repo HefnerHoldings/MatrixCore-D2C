@@ -67,7 +67,7 @@ export function getWritingStyle(styleId: string) {
 }
 
 export function getImageInstructions(length: "short" | "medium" | "long", imageStyle?: string): string {
-  const imageCount = length === "short" ? 1 : length === "medium" ? 2 : 3;
+  const imageCount = length === "short" ? 2 : length === "medium" ? 3 : 5;
   const styleHint = imageStyle || "livsstil";
   const styleInstructions: Record<string, string> = {
     livsstil: "Velg søkeord relatert til livsstil, velvære og naturlig skjønnhet.",
@@ -76,9 +76,11 @@ export function getImageInstructions(length: "short" | "medium" | "long", imageS
     mat: "Velg søkeord relatert til mat, ernæring, gulrøtter, mango, søtpotet og matretter.",
     trening: "Velg søkeord relatert til trening, aktiv livsstil, utendørs aktiviteter og helse.",
   };
-  return `\n- Plasser nøyaktig ${imageCount} kontekstuelle bilder jevnt fordelt i artikkelen.
+  return `\n- Plasser nøyaktig ${imageCount} kontekstuelle bilder i artikkelen.
+- PLASSERING: Sett det første bildet rett etter første avsnitt under første H2. Sett påfølgende bilder etter første avsnitt under annenhver H2.
 - Bildestil: ${styleInstructions[styleHint] || styleInstructions.livsstil}
-- Bruk varierte og spesifikke engelske søkeord for hvert bilde — unngå generiske søk.`;
+- SØKEORD-REGLER: Hvert data-query MÅ være unikt og svært spesifikt for seksjonsinnholdet. Bruk 3-5 engelske ord. Unngå generiske ord som 'health', 'beauty', 'wellness' alene. Inkluder det spesifikke emnet: f.eks. 'woman applying sunscreen beach', 'orange carrots vitamin A food', 'collagen supplement capsules marble surface'.
+- ALT-TEKST: Alt-teksten må beskrive det forventede bildeinnholdet spesifikt for skjermlesere — ikke gjenta artikkeltittelen.`;
 }
 
 export const IMAGE_STYLES = ["livsstil", "vitenskap", "natur", "mat", "trening"] as const;
@@ -190,6 +192,9 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Inkluder minst ett tall/statistikk per 150-200 ord
 - Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
 - Plasser 2-3 kontekstuelle bilder: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
+- BILDEPLASSERING: Sett første bilde etter første avsnitt under første H2. Påfølgende bilder etter første avsnitt under annenhver H2.
+- SØKEORD: Hvert data-query MÅ være unikt og svært spesifikt (3-5 engelske ord). Unngå generiske søk. Inkluder det spesifikke emnet.
+- ALT-TEKST: Beskriv bildeinnholdet spesifikt for skjermlesere — aldri gjenta artikkeltittelen.
 - Lag en sammenligningstabell (<table>) der relevant
 - Bruk <strong> for nøkkelfakta
 
@@ -609,7 +614,10 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
 - Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
 - Bruk related-content der internlenker passer naturlig
-- Plasser ${length === "short" ? "1" : length === "medium" ? "2" : "3-4"} kontekstuelle bilder jevnt fordelt i artikkelen. Velg spesifikke engelske søkeord per seksjon som passer til innholdet.
+- Plasser ${length === "short" ? "2" : length === "medium" ? "3" : "4-5"} kontekstuelle bilder i artikkelen.
+- BILDEPLASSERING: Sett første bilde rett etter første avsnitt under første H2. Sett påfølgende bilder etter første avsnitt under annenhver H2.
+- SØKEORD: Hvert data-query MÅ være unikt og svært spesifikt (3-5 engelske ord). Unngå generiske søk. Inkluder det spesifikke emnet for seksjonen, f.eks. 'woman applying sunscreen beach', 'orange carrots vitamin A food'.
+- ALT-TEKST: Beskriv bildeinnholdet spesifikt for skjermlesere — aldri gjenta artikkeltittelen.
 
 **STRUKTURERT DATA-FELT:**
 - 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.
