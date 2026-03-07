@@ -936,4 +936,89 @@ Svar p\u00e5 norsk i JSON:
       res.status(500).json({ error: "Kunne ikke hente søkeord-inntekt" });
     }
   });
+
+  app.get("/api/content-analytics/article-stats", requireAdmin, async (req, res) => {
+    try {
+      const days = 90;
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const allArticles = await db
+        .select({ id: articles.id, slug: articles.slug })
+        .from(articles);
+
+      const articleSlugs = allArticles.map(a => `/${a.slug}`);
+
+      const conversionsByVisitor = await db
+        .select({
+          visitorId: conversions.visitorId,
+          value: conversions.value,
+        })
+        .from(conversions)
+        .where(gte(conversions.createdAt, startDate));
+
+      const convertedVisitors = new Map<string, number>();
+      for (const c of conversionsByVisitor) {
+        const existing = convertedVisitors.get(c.visitorId) || 0;
+        convertedVisitors.set(c.visitorId, existing + (c.value || 0));
+      }
+
+      const articlePageViews = await db
+        .select({
+          url: pageViews.url,
+          visitorId: pageViews.visitorId,
+        })
+        .from(pageViews)
+        .where(
+          and(
+            gte(pageViews.createdAt, startDate),
+            sql`${pageViews.url} LIKE '/%'`
+          )
+        );
+
+      const statsMap: Record<string, { revenue: number; conversions: number; views: number }> = {};
+
+      for (const slug of articleSlugs) {
+        statsMap[slug] = { revenue: 0, conversions: 0, views: 0 };
+      }
+
+      const slugVisitors = new Map<string, Set<string>>();
+      for (const pv of articlePageViews) {
+        if (articleSlugs.includes(pv.url)) {
+          if (!statsMap[pv.url]) statsMap[pv.url] = { revenue: 0, conversions: 0, views: 0 };
+          statsMap[pv.url].views++;
+
+          if (!slugVisitors.has(pv.url)) slugVisitors.set(pv.url, new Set());
+          slugVisitors.get(pv.url)!.add(pv.visitorId);
+        }
+      }
+
+      for (const [slug, visitors] of slugVisitors) {
+        for (const visitorId of visitors) {
+          if (convertedVisitors.has(visitorId)) {
+            statsMap[slug].conversions++;
+            statsMap[slug].revenue += convertedVisitors.get(visitorId)!;
+          }
+        }
+      }
+
+      const result: Record<string, { revenue: number; conversions: number; conversionRate: number }> = {};
+      for (const article of allArticles) {
+        const slug = `/${article.slug}`;
+        const stats = statsMap[slug];
+        if (stats) {
+          result[article.id] = {
+            revenue: Math.round(stats.revenue),
+            conversions: stats.conversions,
+            conversionRate: stats.views > 0 ? Math.round((stats.conversions / stats.views) * 10000) / 100 : 0,
+          };
+        }
+      }
+
+      res.json(result);
+    } catch (error) {
+      console.error("Article stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente artikkelstatistikk" });
+    }
+  });
 }
