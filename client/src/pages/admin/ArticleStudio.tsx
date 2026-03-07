@@ -209,7 +209,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   }, [title, article, slug]);
 
   const handleSaveRef = useRef<((newStatus?: string) => Promise<void>) | null>(null);
-  useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -469,6 +468,8 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       setIsSaving(false);
     }
   };
+
+  useEffect(() => { handleSaveRef.current = handleSave; }, [handleSave]);
 
   const handleDelete = async () => {
     if (!article?.id) return;

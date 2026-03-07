@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatDateShort, getStatusBadgeClass } from "@/lib/admin-utils";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import {
@@ -15,6 +16,10 @@ import {
   Search,
   FileText,
   Calendar,
+  Lightbulb,
+  BookOpen,
+  Quote,
+  ChevronRight,
 } from "lucide-react";
 
 interface ContentReviewPageProps {
@@ -39,6 +44,11 @@ interface ReviewData {
     categoryId: string | null;
     featuredImageUrl: string | null;
     featuredImageAlt: string | null;
+    shortAnswer: string | null;
+    definitions: { term: string; definition: string }[] | null;
+    faqSchema: { question: string; answer: string }[] | null;
+    citations: { title: string; url: string; publisher: string }[] | null;
+    keywords: string | null;
   };
   sections: Array<{
     index: number;
@@ -248,145 +258,243 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
       <div className="grid lg:grid-cols-10 gap-6">
         {/* Left Column: Article Preview */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="bg-white border border-stone-200 p-6" data-testid="panel-article-preview">
+          <div className="bg-white border border-stone-200 overflow-hidden" data-testid="panel-article-preview">
+            <style dangerouslySetInnerHTML={{ __html: `
+              .review-content-styles table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
+              .review-content-styles th { background: #fafaf9; font-weight: 600; color: #1C1C1C; font-family: 'Playfair Display', serif; font-size: 0.875rem; padding: 0.75rem 1rem; text-align: left; border: 1px solid #e7e5e4; }
+              .review-content-styles td { padding: 0.75rem 1rem; font-size: 0.875rem; color: #44403c; border: 1px solid #e7e5e4; }
+              .review-content-styles .column-layout { display: grid; gap: 1.5rem; margin: 2rem 0; }
+              .review-content-styles .column-layout-2 { grid-template-columns: 1fr 1fr; }
+              .review-content-styles .column-layout-3 { grid-template-columns: 1fr 1fr 1fr; }
+              @media (max-width: 768px) {
+                .review-content-styles .column-layout-2,
+                .review-content-styles .column-layout-3 { grid-template-columns: 1fr; }
+              }
+              .review-content-styles .embed-wrapper { margin: 1.5rem 0; }
+              .review-content-styles .aspect-video { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; }
+              .review-content-styles .aspect-video iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+            `}} />
+
             {article.featuredImageUrl && (
-              <img
-                src={article.featuredImageUrl}
-                alt={article.featuredImageAlt || article.title}
-                className="w-full rounded-lg mb-6 object-cover max-h-80"
-                data-testid="img-featured"
-              />
+              <div className="w-full aspect-[21/9] md:aspect-[2.5/1] bg-stone-100 overflow-hidden">
+                <img
+                  src={article.featuredImageUrl}
+                  alt={article.featuredImageAlt || article.title}
+                  className="w-full h-full object-cover"
+                  data-testid="img-featured"
+                />
+              </div>
             )}
 
-            {editingTitle ? (
-              <input
-                type="text"
-                value={titleValue}
-                onChange={(e) => setTitleValue(e.target.value)}
-                onBlur={() => setEditingTitle(false)}
-                onKeyDown={(e) => e.key === "Enter" && setEditingTitle(false)}
-                autoFocus
-                className="w-full text-3xl font-serif text-[#1C1C1C] border-b-2 border-[#D4AF37] outline-none pb-1 mb-4 bg-transparent"
-                data-testid="input-title"
-              />
-            ) : (
-              <h1
-                className="text-3xl font-serif text-[#1C1C1C] mb-4 cursor-pointer hover:bg-amber-50/50 rounded px-1 -mx-1 transition-colors"
-                onClick={() => {
-                  setTitleValue(article.title);
-                  setEditingTitle(true);
-                }}
-                data-testid="text-article-title"
-              >
-                {article.title}
-              </h1>
-            )}
-
-            {article.excerpt !== null && (
-              editingExcerpt ? (
-                <textarea
-                  value={excerptValue}
-                  onChange={(e) => setExcerptValue(e.target.value)}
-                  onBlur={() => setEditingExcerpt(false)}
+            <div className="p-6 lg:p-8">
+              {editingTitle ? (
+                <input
+                  type="text"
+                  value={titleValue}
+                  onChange={(e) => setTitleValue(e.target.value)}
+                  onBlur={() => setEditingTitle(false)}
+                  onKeyDown={(e) => e.key === "Enter" && setEditingTitle(false)}
                   autoFocus
-                  rows={3}
-                  className="w-full text-lg text-stone-600 border-b-2 border-[#D4AF37] outline-none pb-1 mb-6 bg-transparent resize-none"
-                  data-testid="input-excerpt"
+                  className="w-full text-[2rem] md:text-[2.5rem] lg:text-[3rem] font-serif text-stone-900 leading-[1.1] border-b-2 border-[#D4AF37] outline-none pb-1 mb-6 bg-transparent"
+                  data-testid="input-title"
                 />
               ) : (
-                <p
-                  className="text-lg text-stone-600 mb-6 cursor-pointer hover:bg-amber-50/50 rounded px-1 -mx-1 transition-colors"
+                <h1
+                  className="text-[2rem] md:text-[2.5rem] lg:text-[3rem] font-serif text-stone-900 leading-[1.1] mb-6 cursor-pointer hover:bg-amber-50/50 px-1 -mx-1 transition-colors"
                   onClick={() => {
-                    setExcerptValue(article.excerpt || "");
-                    setEditingExcerpt(true);
+                    setTitleValue(article.title);
+                    setEditingTitle(true);
                   }}
-                  data-testid="text-article-excerpt"
+                  data-testid="text-article-title"
                 >
-                  {article.excerpt}
-                </p>
-              )
-            )}
+                  {article.title}
+                </h1>
+              )}
 
-            <div className="divide-y divide-stone-100">
-              {sections.map((section) => {
-                const existingComments = comments.filter((c) => c.sectionIndex === section.index);
-                const isOpen = openCommentSections.has(section.index);
-                const isHovered = hoveredSection === section.index;
+              {article.shortAnswer && (
+                <div className="bg-[#FAF8F5] border-l-2 border-[#B8965A] p-6 mb-10" data-testid="section-short-answer">
+                  <div className="flex items-start gap-3">
+                    <Lightbulb size={18} className="text-[#B8965A] mt-0.5 shrink-0" />
+                    <div>
+                      <h3 className="text-[11px] font-semibold text-[#B8965A] uppercase tracking-[0.15em] mb-2">Kort svar</h3>
+                      <p className="text-stone-700 leading-relaxed text-[15px]">{article.shortAnswer}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-                return (
-                  <div
-                    key={section.index}
-                    className="relative group py-4"
-                    onMouseEnter={() => setHoveredSection(section.index)}
-                    onMouseLeave={() => setHoveredSection(null)}
-                    data-testid={`section-${section.index}`}
+              {article.excerpt !== null && (
+                editingExcerpt ? (
+                  <textarea
+                    value={excerptValue}
+                    onChange={(e) => setExcerptValue(e.target.value)}
+                    onBlur={() => setEditingExcerpt(false)}
+                    autoFocus
+                    rows={3}
+                    className="w-full text-xl text-stone-600 leading-relaxed font-serif italic border-b-2 border-[#D4AF37] outline-none pb-1 mb-10 bg-transparent resize-none"
+                    data-testid="input-excerpt"
+                  />
+                ) : (
+                  <p
+                    className="text-xl text-stone-600 leading-relaxed mb-10 font-serif italic cursor-pointer hover:bg-amber-50/50 px-1 -mx-1 transition-colors"
+                    onClick={() => {
+                      setExcerptValue(article.excerpt || "");
+                      setEditingExcerpt(true);
+                    }}
+                    data-testid="text-article-excerpt"
                   >
-                    <div className="absolute -left-10 top-4 w-8 flex justify-center">
-                      {(isHovered || isOpen || existingComments.length > 0) && (
-                        <button
-                          onClick={() => toggleCommentSection(section.index)}
-                          className={`p-1 rounded transition-all ${
-                            isOpen || existingComments.length > 0
-                              ? "text-[#D4AF37] bg-amber-50"
-                              : "text-stone-500 hover:text-[#D4AF37] hover:bg-amber-50"
-                          }`}
-                          data-testid={`button-comment-${section.index}`}
-                        >
-                          <MessageSquare size={16} />
-                          {existingComments.length > 0 && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#D4AF37] text-[#1C1C1C] text-[9px] rounded-full flex items-center justify-center">
-                              {existingComments.length}
-                            </span>
-                          )}
-                        </button>
+                    {article.excerpt}
+                  </p>
+                )
+              )}
+
+              <div className="divide-y divide-stone-100">
+                {sections.map((section) => {
+                  const existingComments = comments.filter((c) => c.sectionIndex === section.index);
+                  const isOpen = openCommentSections.has(section.index);
+                  const isHovered = hoveredSection === section.index;
+
+                  return (
+                    <div
+                      key={section.index}
+                      className="relative group py-4"
+                      onMouseEnter={() => setHoveredSection(section.index)}
+                      onMouseLeave={() => setHoveredSection(null)}
+                      data-testid={`section-${section.index}`}
+                    >
+                      <div className="absolute -left-10 top-4 w-8 flex justify-center">
+                        {(isHovered || isOpen || existingComments.length > 0) && (
+                          <button
+                            onClick={() => toggleCommentSection(section.index)}
+                            className={`p-1 transition-all ${
+                              isOpen || existingComments.length > 0
+                                ? "text-[#D4AF37] bg-amber-50"
+                                : "text-stone-500 hover:text-[#D4AF37] hover:bg-amber-50"
+                            }`}
+                            data-testid={`button-comment-${section.index}`}
+                          >
+                            <MessageSquare size={16} />
+                            {existingComments.length > 0 && (
+                              <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#D4AF37] text-[#1C1C1C] text-[9px] flex items-center justify-center">
+                                {existingComments.length}
+                              </span>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        className="prose prose-stone prose-lg max-w-none
+                          prose-headings:font-serif prose-headings:text-stone-900 prose-headings:font-normal
+                          prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
+                          prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
+                          prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
+                          prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
+                          prose-strong:text-stone-900 prose-strong:font-semibold prose-em:text-stone-600
+                          prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
+                          prose-li:text-stone-700 prose-li:text-[16.5px]
+                          prose-img:w-full
+                          prose-hr:border-stone-200
+                          prose-ul:list-disc prose-ol:list-decimal
+                          review-content-styles"
+                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(section.htmlContent) }}
+                      />
+
+                      {existingComments.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          {existingComments.map((c) => (
+                            <div
+                              key={c.id}
+                              className="bg-amber-50 border border-amber-200 px-4 py-3 text-sm"
+                              data-testid={`existing-comment-${c.id}`}
+                            >
+                              <p className="text-stone-700">{c.comment}</p>
+                              <div className="flex items-center gap-3 mt-2 text-[11px] text-stone-500">
+                                <span>{formatDateShort(c.createdAt)}</span>
+                                {c.actionTaken && (
+                                  <span className="text-green-600 font-medium">✓ {c.actionTaken}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {isOpen && (
+                        <div className="mt-3" data-testid={`comment-input-${section.index}`}>
+                          <textarea
+                            value={sectionComments[section.index] || ""}
+                            onChange={(e) =>
+                              setSectionComments((prev) => ({
+                                ...prev,
+                                [section.index]: e.target.value,
+                              }))
+                            }
+                            placeholder="Skriv tilbakemelding for denne seksjonen..."
+                            rows={3}
+                            className="w-full border border-stone-200 px-3 py-2 text-sm outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 resize-none"
+                            data-testid={`textarea-comment-${section.index}`}
+                          />
+                        </div>
                       )}
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div
-                      className="prose prose-stone max-w-none"
-                      dangerouslySetInnerHTML={{ __html: section.htmlContent }}
-                    />
-
-                    {existingComments.length > 0 && (
-                      <div className="mt-3 space-y-2">
-                        {existingComments.map((c) => (
-                          <div
-                            key={c.id}
-                            className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm"
-                            data-testid={`existing-comment-${c.id}`}
-                          >
-                            <p className="text-stone-700">{c.comment}</p>
-                            <div className="flex items-center gap-3 mt-2 text-[11px] text-stone-500">
-                              <span>{formatDateShort(c.createdAt)}</span>
-                              {c.actionTaken && (
-                                <span className="text-green-600 font-medium">✓ {c.actionTaken}</span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+              {article.definitions && article.definitions.length > 0 && (
+                <section className="mt-16 pt-10 border-t border-stone-200" data-testid="section-definitions">
+                  <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3">
+                    <BookOpen size={20} className="text-[#B8965A]" /> Definisjoner
+                  </h2>
+                  <div className="space-y-4">
+                    {article.definitions.map((def: { term: string; definition: string }, i: number) => (
+                      <div key={i} className="border-b border-stone-100 pb-4 last:border-0">
+                        <dt className="font-semibold text-stone-900 mb-1 text-[15px]">{def.term}</dt>
+                        <dd className="text-stone-500 text-sm leading-relaxed">{def.definition}</dd>
                       </div>
-                    )}
-
-                    {isOpen && (
-                      <div className="mt-3" data-testid={`comment-input-${section.index}`}>
-                        <textarea
-                          value={sectionComments[section.index] || ""}
-                          onChange={(e) =>
-                            setSectionComments((prev) => ({
-                              ...prev,
-                              [section.index]: e.target.value,
-                            }))
-                          }
-                          placeholder="Skriv tilbakemelding for denne seksjonen..."
-                          rows={3}
-                          className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 resize-none"
-                          data-testid={`textarea-comment-${section.index}`}
-                        />
-                      </div>
-                    )}
+                    ))}
                   </div>
-                );
-              })}
+                </section>
+              )}
+
+              {article.faqSchema && article.faqSchema.length > 0 && (
+                <section className="mt-16 pt-10 border-t border-stone-200" data-testid="section-faq">
+                  <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3">
+                    <MessageSquare size={20} className="text-[#B8965A]" /> Vanlige spørsmål
+                  </h2>
+                  <div className="space-y-0">
+                    {article.faqSchema.map((faq: { question: string; answer: string }, i: number) => (
+                      <details key={i} className="group border-b border-stone-100 last:border-0">
+                        <summary className="cursor-pointer py-5 text-stone-900 font-medium text-[15px] flex items-center justify-between hover:text-[#B8965A] transition-colors">
+                          {faq.question}
+                          <ChevronRight size={15} className="text-stone-400 transition-transform group-open:rotate-90 shrink-0 ml-4" />
+                        </summary>
+                        <div className="pb-5 text-stone-600 text-sm leading-relaxed">{faq.answer}</div>
+                      </details>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {article.citations && article.citations.length > 0 && (
+                <section className="mt-16 pt-10 border-t border-stone-200" data-testid="section-citations">
+                  <h2 className="text-2xl font-serif text-stone-900 mb-6 flex items-center gap-3">
+                    <Quote size={20} className="text-[#B8965A]" /> Kilder og referanser
+                  </h2>
+                  <ol className="space-y-3 list-decimal list-inside">
+                    {article.citations.map((cite: { title: string; url: string; publisher: string }, i: number) => (
+                      <li key={i} className="text-stone-500 text-sm leading-relaxed">
+                        <a href={cite.url} target="_blank" rel="noopener noreferrer" className="text-[#B8965A] hover:underline">
+                          {cite.title}
+                        </a>
+                        {cite.publisher && <span className="text-stone-400"> — {cite.publisher}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
             </div>
           </div>
         </div>
@@ -448,7 +556,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={() => approveMutation.mutate()}
                 disabled={approveMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-green-600 text-white hover:bg-green-700 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-green-600 text-white hover:bg-green-700 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-approve"
               >
                 <Check size={16} />
@@ -458,7 +566,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={handleSendFeedback}
                 disabled={!hasComments || feedbackMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-send-feedback"
               >
                 <Send size={16} />
@@ -468,7 +576,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={() => rejectMutation.mutate()}
                 disabled={rejectMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-red-500 text-white hover:bg-red-600 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-red-500 text-white hover:bg-red-600 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-reject"
               >
                 <X size={16} />
@@ -479,7 +587,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 <button
                   onClick={() => magicLinkMutation.mutate()}
                   disabled={magicLinkMutation.isPending}
-                  className="w-full flex items-center justify-center gap-2 border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-2 border border-stone-200 text-stone-700 hover:bg-stone-50 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                   data-testid="button-magic-link"
                 >
                   <Link2 size={16} />
@@ -492,7 +600,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                       type="text"
                       value={magicLink}
                       readOnly
-                      className="flex-1 text-xs border border-stone-200 rounded-lg px-3 py-2 bg-stone-50 text-stone-600"
+                      className="flex-1 text-xs border border-stone-200 px-3 py-2 bg-stone-50 text-stone-600"
                       data-testid="input-magic-link"
                     />
                     <button
