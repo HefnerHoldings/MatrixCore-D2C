@@ -568,20 +568,23 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     }
   };
 
-  const handleAutoGenerateImages = async () => {
+  const handleAutoGenerateImages = async (force = false) => {
     if (!article?.id) {
       toast({ title: "Lagre først", description: "Artikkelen må lagres før bilder kan genereres automatisk." });
       return;
     }
     setIsAutoGeneratingImages(true);
     try {
-      const response = await apiRequest("POST", `/api/articles/${article.id}/generate-images`);
+      const url = force
+        ? `/api/articles/${article.id}/generate-images?force=true`
+        : `/api/articles/${article.id}/generate-images`;
+      const response = await apiRequest("POST", url);
       const result = await response.json();
       if (result.featuredImageUrl) {
         setFeaturedImageUrl(result.featuredImageUrl);
       }
       if (result.imageStatus === "complete") {
-        toast({ title: "Bilder generert", description: "Hovedbilde og innholdsbilder er lagt til." });
+        toast({ title: force ? "Bilder regenerert" : "Bilder generert", description: "Hovedbilde og innholdsbilder er lagt til." });
       } else if (result.imageStatus === "partial") {
         toast({ title: "Delvis generert", description: result.warnings?.join(". ") || "Noen bilder kunne ikke genereres." });
       } else {
@@ -1092,10 +1095,24 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                           alt={featuredImageAlt}
                           className="w-full h-80 object-cover"
                         />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                           <Button variant="secondary" size="sm" className="text-xs">
                             <Image size={14} className="mr-1" />
                             Endre bilde
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="text-xs"
+                            disabled={isAutoGeneratingImages}
+                            onClick={(e) => { e.stopPropagation(); handleAutoGenerateImages(true); }}
+                            data-testid="button-regenerate-images"
+                          >
+                            {isAutoGeneratingImages ? (
+                              <><RefreshCw size={12} className="mr-1 animate-spin" /> Regenererer...</>
+                            ) : (
+                              <><RefreshCw size={12} className="mr-1" /> Regenerer bilder</>
+                            )}
                           </Button>
                         </div>
                       </div>
@@ -1114,7 +1131,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                             variant="outline"
                             className="mb-3 text-xs border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10"
                             disabled={isAutoGeneratingImages}
-                            onClick={handleAutoGenerateImages}
+                            onClick={() => handleAutoGenerateImages(false)}
                             data-testid="button-auto-generate-images"
                           >
                             {isAutoGeneratingImages ? (
