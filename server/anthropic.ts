@@ -598,8 +598,14 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 <details><summary>Neste spørsmål</summary><div><p>Svar</p></div></details>
 </div>
 
-3. CTA-blokk (for konvertering, maks 2 per artikkel):
+3. CTA-blokk (for konvertering, plasser 2-3 per artikkel strategisk):
 <div data-widget="cta" data-title="Overskrift" data-description="Kort tekst" data-button-text="Bestill nå" data-button-url="/bestill" data-style="primary"></div>
+- Første CTA: Plasser etter ca. 30% av innholdet, når nok kjøpsgrunner er gitt. Bruk style="primary" (lys bakgrunn).
+- Andre CTA: Plasser etter ca. 65-70% av innholdet, etter en sterk punchline/argument. Bruk style="secondary" (mørk bakgrunn).
+- Tredje CTA (valgfri): Plasser rett før FAQ/definisjoner som en siste oppfordring. Bruk style="primary".
+- CTA-tekster skal være naturlige og relatert til seksjonens innhold, ikke generiske. Knytt fordeler fra teksten til Royal Tan.
+- Eksempler på gode CTA-titler: "Klar for naturlig glød?", "Gi huden din det den trenger", "Start din hudreise i dag"
+- Eksempler på gode beskrivelser: "Royal Tan med naturlig betakaroten gir huden din næring innenfra. Prøv 30 dagers forsyning.", "Tusenvis av nordmenn har oppdaget hemmeligheten bak naturlig solbrun glød."
 
 4. Relatert innhold (for internlinking, plasser 1-2 steder):
 <div data-widget="related-content" data-title="Les også">
@@ -612,7 +618,7 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 **WIDGET-REGLER:**
 - Bruk minst 1 callout (info eller success type) per artikkel
 - Bruk accordion for FAQ-seksjonen i stedet for vanlige H3-er
-- Bruk CTA-blokk ved naturlige pausepunkter (etter 30% og 70% av innholdet)
+- Bruk CTA-blokk strategisk: plasser etter overbevisende argumenter, aldri i starten. Første CTA etter ca. 30%, andre etter ca. 65-70% av innholdet. CTA-tekster MÅ referere til spesifikke fordeler fra artikkelen, ikke generiske salgsmeldinger.
 - Bruk related-content der internlenker passer naturlig
 - Plasser ${length === "short" ? "2" : length === "medium" ? "3" : "4-5"} kontekstuelle bilder i artikkelen.
 - BILDEPLASSERING: Sett første bilde rett etter første avsnitt under første H2. Sett påfølgende bilder etter første avsnitt under annenhver H2.

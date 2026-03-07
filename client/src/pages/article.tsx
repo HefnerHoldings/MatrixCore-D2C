@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { sanitizeHtml } from "@/lib/sanitize";
+import { processWidgets } from "@/lib/article-widgets";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 
 interface Article {
@@ -132,7 +133,9 @@ export default function ArticlePage() {
 
   const processedContent = useMemo(() => {
     if (!article) return "";
-    return addIdsToHeadings(article.content);
+    let html = addIdsToHeadings(article.content);
+    html = processWidgets(html);
+    return html;
   }, [article]);
 
   useEffect(() => {
