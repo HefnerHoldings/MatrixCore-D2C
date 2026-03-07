@@ -57,6 +57,7 @@ interface Article {
   llmScore?: number | null;
   imageStatus?: string | null;
   readabilityScore?: number | null;
+  planItemId?: string | null;
 }
 
 interface Category {
@@ -91,7 +92,12 @@ const SUB_NAV_ITEMS = [
   { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
 ];
 
-function SeoScoreBar({ score }: { score: number | null | undefined }) {
+function SeoScoreBar({ score, isDraft }: { score: number | null | undefined; isDraft?: boolean }) {
+  if (isDraft) {
+    return (
+      <span className="text-[10px] text-stone-400 italic" data-testid="seo-score-bar">Venter</span>
+    );
+  }
   const s = score ?? 0;
   const color = s >= 70 ? "bg-[#D4AF37]" : s >= 40 ? "bg-stone-500" : "bg-stone-800";
   return (
@@ -102,6 +108,11 @@ function SeoScoreBar({ score }: { score: number | null | undefined }) {
       <span className={`text-xs font-medium ${s >= 70 ? 'text-[#D4AF37]' : s >= 40 ? 'text-stone-600' : 'text-stone-800'}`}>{s}</span>
     </div>
   );
+}
+
+function getArticleOrigin(article: Article): { label: string; icon: typeof Sparkles } {
+  if (article.planItemId) return { label: "AI", icon: Sparkles };
+  return { label: "Manuell", icon: PenLine };
 }
 
 function ImageThumbnail({ url, status }: { url?: string | null; status?: string | null }) {
@@ -128,6 +139,7 @@ interface ArticleWarning {
 }
 
 function getArticleWarnings(article: Article): ArticleWarning[] {
+  if (article.status === "draft") return [];
   const warnings: ArticleWarning[] = [];
   if (!article.featuredImageUrl) warnings.push({ type: "image", label: "Mangler bilde" });
   if (!article.metaDescription || (article.metaDescription && article.metaDescription.length < 80)) warnings.push({ type: "meta", label: "Mangler metabeskrivelse" });
@@ -312,8 +324,9 @@ export function InnholdTab({
 
   const summaryStats = useMemo(() => {
     if (!articles) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
-    const missingImageArticles = articles.filter(a => !a.featuredImageUrl);
-    const lowSeoArticles = articles.filter(a => (a.seoScore ?? 0) < 40);
+    const nonDrafts = articles.filter(a => a.status !== "draft");
+    const missingImageArticles = nonDrafts.filter(a => !a.featuredImageUrl);
+    const lowSeoArticles = nonDrafts.filter(a => (a.seoScore ?? 0) < 40);
     return {
       missingImages: missingImageArticles.length,
       lowSeo: lowSeoArticles.length,
@@ -705,6 +718,9 @@ export function InnholdTab({
                   const stats = articleStats?.[article.id];
                   const warnings = getArticleWarnings(article);
                   const catName = article.categoryId ? categoryMap[article.categoryId] : null;
+                  const isDraft = article.status === "draft";
+                  const origin = getArticleOrigin(article);
+                  const OriginIcon = origin.icon;
 
                   return (
                     <tr
@@ -738,6 +754,17 @@ export function InnholdTab({
                               {article.title}
                             </button>
                             <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium border ${
+                                  origin.label === "AI"
+                                    ? "bg-[#D4AF37]/5 text-[#D4AF37] border-[#D4AF37]/20"
+                                    : "bg-stone-50 text-stone-500 border-stone-200"
+                                }`}
+                                data-testid={`badge-origin-${article.id}`}
+                              >
+                                <OriginIcon size={9} />
+                                {origin.label}
+                              </span>
                               {catName && (
                                 <span className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 border border-stone-200" data-testid={`badge-category-${article.id}`}>
                                   {catName}
@@ -765,18 +792,57 @@ export function InnholdTab({
                         </div>
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <SeoScoreBar score={article.seoScore} />
+                        <SeoScoreBar score={article.seoScore} isDraft={isDraft} />
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <span className={`px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
-                          {getStatusLabel(article.status)}
-                        </span>
+                        {isDraft ? (
+                          <div className="flex flex-col gap-1.5">
+                            <span className={`inline-block px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
+                              {getStatusLabel(article.status)}
+                            </span>
+                            <div className="flex gap-1">
+                              <button
+                                onClick={() => onEditArticle(article)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-stone-600 bg-stone-100 border border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
+                                data-testid={`button-draft-edit-${article.id}`}
+                              >
+                                <Edit size={10} />
+                                Rediger
+                              </button>
+                              {article.planItemId ? (
+                                <button
+                                  onClick={() => onReviewArticle(article.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#D4AF37] bg-[#D4AF37]/5 border border-[#D4AF37]/20 hover:border-[#D4AF37]/50 transition-colors"
+                                  data-testid={`button-draft-review-${article.id}`}
+                                >
+                                  <CheckCircle size={10} />
+                                  Gjennomgå
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={onNavigateToPipeline}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#D4AF37] bg-[#D4AF37]/5 border border-[#D4AF37]/20 hover:border-[#D4AF37]/50 transition-colors"
+                                  data-testid={`button-draft-pipeline-${article.id}`}
+                                >
+                                  <Sparkles size={10} />
+                                  AI-forbedre
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className={`px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
+                            {getStatusLabel(article.status)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-sm text-stone-600 text-right align-top" data-testid={`text-views-${article.id}`}>
-                        {article.views.toLocaleString("nb-NO")}
+                        {isDraft ? <span className="text-xs text-stone-400">—</span> : article.views.toLocaleString("nb-NO")}
                       </td>
                       <td className="px-3 py-3 text-right align-top">
-                        {stats && stats.revenue > 0 ? (
+                        {isDraft ? (
+                          <span className="text-xs text-stone-400" data-testid={`text-revenue-${article.id}`}>—</span>
+                        ) : stats && stats.revenue > 0 ? (
                           <div data-testid={`text-revenue-${article.id}`}>
                             <span className="text-sm font-medium text-[#D4AF37]">{formatCurrency(stats.revenue)}</span>
                             <div className="flex items-center justify-end gap-1 mt-0.5">
