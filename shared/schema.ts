@@ -104,6 +104,7 @@ export const articles = pgTable("articles", {
   lastScoredAt: timestamp("last_scored_at"),
   refreshedAt: timestamp("refreshed_at"),
   refreshCount: integer("refresh_count").default(0),
+  imageStatus: text("image_status").default("pending"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),

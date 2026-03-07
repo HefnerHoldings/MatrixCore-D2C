@@ -569,14 +569,21 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           console.error("[Scheduler] CTA generation failed:", ctaErr);
         }
 
+        let featuredImageOk = false;
+        let contextualImagesOk = true;
+
         try {
-          await generateArticleFeaturedImage(
+          const imgResult = await generateArticleFeaturedImage(
             article.id,
             fullArticle.title,
             fullArticle.excerpt,
             fullArticle.slug,
             fullArticle.keywords
           );
+          featuredImageOk = !!imgResult;
+          if (!imgResult) {
+            console.warn(`[Scheduler] Featured image returned null for article ${article.id}`);
+          }
         } catch (imgErr) {
           console.error("[Scheduler] Featured image generation failed:", imgErr);
         }
@@ -592,9 +599,18 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
             await storage.updateArticle(article.id, { content: currentContent });
             console.log(`[Scheduler] Article ${article.id} enriched with contextual images`);
           }
+          const remainingWidgets = (currentContent.match(/data-widget="contextual-image"/g) || []).length;
+          if (remainingWidgets > 0) contextualImagesOk = false;
         } catch (ctxImgErr) {
           console.error("[Scheduler] Contextual image processing failed:", ctxImgErr);
+          contextualImagesOk = false;
         }
+
+        const imageStatus = featuredImageOk && contextualImagesOk ? "complete"
+          : featuredImageOk || contextualImagesOk ? "partial"
+          : "failed";
+        await storage.updateArticle(article.id, { imageStatus });
+        console.log(`[Scheduler] Article ${article.id} imageStatus: ${imageStatus}`);
 
         try {
           const { getInternalLinkSuggestions } = await import("../internal-linker");

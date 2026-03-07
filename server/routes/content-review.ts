@@ -9,6 +9,7 @@ import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { reviseArticleSection } from "../anthropic";
 import { sendReviewEmail } from "../email";
+import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 
 const magicLinkLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -237,6 +238,7 @@ export function registerContentReviewRoutes(app: Express) {
       }
 
       let published = false;
+      const warnings: string[] = [];
       const updateData: Record<string, any> = {
         reviewStatus: "approved",
         updatedAt: new Date(),
@@ -248,6 +250,37 @@ export function registerContentReviewRoutes(app: Express) {
         updateData.status = "published";
         updateData.publishedAt = new Date();
         published = true;
+
+        if (!article.featuredImageUrl) {
+          try {
+            const imgResult = await generateArticleFeaturedImage(
+              article.id, article.title, article.excerpt, article.slug, article.keywords
+            );
+            if (!imgResult) {
+              warnings.push("Publisert uten hovedbilde");
+            }
+          } catch (imgErr) {
+            console.error("[Review Approve] Featured image failed:", imgErr);
+            warnings.push("Publisert uten hovedbilde");
+          }
+        }
+
+        const hasUnprocessed = /data-widget="contextual-image"/.test(article.content);
+        if (hasUnprocessed) {
+          try {
+            const enriched = await processArticleImages(article.id, article.content, article.slug);
+            if (enriched !== article.content) {
+              updateData.content = enriched;
+            }
+          } catch (ctxErr) {
+            console.error("[Review Approve] Contextual images failed:", ctxErr);
+            warnings.push("Noen innholdsbilder kunne ikke genereres");
+          }
+        }
+
+        if (warnings.length === 0) {
+          updateData.imageStatus = "complete";
+        }
       }
 
       await db
@@ -259,10 +292,10 @@ export function registerContentReviewRoutes(app: Express) {
         articleId,
         action: "review_approved",
         userMessage: published ? "Godkjent og publisert" : "Godkjent (planlagt)",
-        metadata: JSON.stringify({ published }),
+        metadata: JSON.stringify({ published, warnings }),
       });
 
-      res.json({ success: true, published });
+      res.json({ success: true, published, warnings: warnings.length > 0 ? warnings : undefined });
     } catch (error) {
       console.error("Kunne ikke godkjenne artikkel:", error);
       res.status(500).json({ error: "Kunne ikke godkjenne artikkel" });
