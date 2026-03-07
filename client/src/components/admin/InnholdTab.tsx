@@ -94,20 +94,48 @@ const SUB_NAV_ITEMS = [
   { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
 ];
 
-function SeoScoreBar({ score }: { score: number | null | undefined }) {
+function getSeoLabel(score: number): string {
+  if (score >= 80) return "Utmerket";
+  if (score >= 60) return "Bra";
+  if (score >= 40) return "Middels";
+  return "Svak";
+}
+
+function SeoScoreBar({ score, onScore, isScoring }: { score: number | null | undefined; onScore?: () => void; isScoring?: boolean }) {
   if (score === null || score === undefined) {
     return (
-      <span className="text-[10px] text-stone-400 italic" data-testid="seo-score-bar">Ikke scoret</span>
+      <div className="flex flex-col gap-1" data-testid="seo-score-bar">
+        <span className="text-[10px] text-stone-400 italic">Ikke scoret</span>
+        {onScore && (
+          <button
+            onClick={onScore}
+            disabled={isScoring}
+            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors disabled:opacity-50"
+            data-testid="button-score-article"
+          >
+            {isScoring ? (
+              <span className="inline-block w-2.5 h-2.5 border border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin rounded-full" />
+            ) : (
+              <Wand2 size={10} />
+            )}
+            {isScoring ? "Scorer..." : "Score nå"}
+          </button>
+        )}
+      </div>
     );
   }
   const s = score;
   const color = s >= 70 ? "bg-[#D4AF37]" : s >= 40 ? "bg-stone-500" : "bg-stone-800";
+  const label = getSeoLabel(s);
   return (
-    <div className="flex items-center gap-2" data-testid="seo-score-bar">
-      <div className="w-16 h-1.5 bg-stone-200 overflow-hidden">
-        <div className={`h-full ${color} transition-all`} style={{ width: `${Math.min(s, 100)}%` }} />
+    <div className="flex flex-col gap-0.5" data-testid="seo-score-bar">
+      <div className="flex items-center gap-2">
+        <div className="w-16 h-1.5 bg-stone-200 overflow-hidden">
+          <div className={`h-full ${color} transition-all`} style={{ width: `${Math.min(s, 100)}%` }} />
+        </div>
+        <span className={`text-xs font-medium ${s >= 70 ? 'text-[#D4AF37]' : s >= 40 ? 'text-stone-600' : 'text-stone-800'}`}>{s}</span>
       </div>
-      <span className={`text-xs font-medium ${s >= 70 ? 'text-[#D4AF37]' : s >= 40 ? 'text-stone-600' : 'text-stone-800'}`}>{s}</span>
+      <span className={`text-[10px] ${s >= 70 ? 'text-[#D4AF37]/70' : s >= 40 ? 'text-stone-500' : 'text-stone-600'}`}>{label}</span>
     </div>
   );
 }
@@ -162,8 +190,10 @@ function ActionMenu({
   onPublish,
   onGenerateCta,
   onGenerateImages,
+  onScoreArticle,
   onDelete,
   isCtaPending,
+  isScoring,
 }: {
   article: Article;
   onEdit: () => void;
@@ -171,8 +201,10 @@ function ActionMenu({
   onPublish: () => void;
   onGenerateCta: () => void;
   onGenerateImages: () => void;
+  onScoreArticle: () => void;
   onDelete: () => void;
   isCtaPending: boolean;
+  isScoring?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -204,6 +236,15 @@ function ActionMenu({
           <button onClick={() => { onReview(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-review-${article.id}`}>
             <CheckCircle size={14} className="text-stone-400" />
             SEO-gjennomgang
+          </button>
+          <button
+            onClick={() => { onScoreArticle(); setOpen(false); }}
+            disabled={isScoring}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left disabled:opacity-50"
+            data-testid={`action-score-${article.id}`}
+          >
+            <Wand2 size={14} className="text-stone-400" />
+            {article.seoScore != null ? "Oppdater SEO-score" : "Beregn SEO-score"}
           </button>
           <a href={`/${article.slug}`} target="_blank" className="flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors" data-testid={`action-view-${article.id}`}>
             <ExternalLink size={14} className="text-stone-400" />
@@ -407,6 +448,35 @@ export function InnholdTab({
     },
   });
 
+  const [scoringArticleId, setScoringArticleId] = useState<string | null>(null);
+  const scoreArticleMutation = useMutation({
+    mutationFn: (articleId: string) => {
+      setScoringArticleId(articleId);
+      return apiRequest("/api/content/score", { method: "POST", body: JSON.stringify({ articleId }) });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      setScoringArticleId(null);
+      toast({ title: "Artikkel scoret", description: "SEO-score er oppdatert." });
+    },
+    onError: (err: Error) => {
+      setScoringArticleId(null);
+      toast({ title: "Feil ved scoring", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const scoreAllMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ scored: number; total: number }>("/api/content-analytics/score-all", { method: "POST" }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      toast({ title: "SEO-scoring fullført", description: `${data.scored} av ${data.total} artikler ble scoret.` });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil ved SEO-scoring", description: err.message, variant: "destructive" });
+    },
+  });
+
   const singleImageMutation = useMutation({
     mutationFn: (id: string) =>
       apiRequest(`/api/articles/${id}/generate-images?force=true`, { method: "POST" }),
@@ -519,18 +589,41 @@ export function InnholdTab({
                       <span className="font-medium">{summaryStats.lowSeo}</span> publiserte artikkel{summaryStats.lowSeo > 1 ? "er" : ""} mangler eller har lav SEO-score
                     </span>
                   </div>
-                  <button
-                    onClick={() => {
-                      setFilterSeo("kritisk");
-                      setFilterStatus("published");
-                      setShowFilters(true);
-                    }}
-                    className="text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors flex items-center gap-1.5 px-3 py-1.5 border border-stone-300 hover:border-stone-400 bg-white"
-                    data-testid="button-show-low-seo"
-                  >
-                    <Filter size={12} />
-                    Vis artikler
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        toast({ title: "SEO-scoring startet", description: "Scorer alle publiserte artikler. Dette kan ta litt tid." });
+                        scoreAllMutation.mutate();
+                      }}
+                      disabled={scoreAllMutation.isPending}
+                      className="text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors disabled:opacity-50 flex items-center gap-1.5 px-3 py-1.5 border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 bg-white"
+                      data-testid="button-score-all"
+                    >
+                      {scoreAllMutation.isPending ? (
+                        <>
+                          <span className="inline-block w-3 h-3 border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin rounded-full" />
+                          Scorer...
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 size={12} />
+                          Score alle artikler
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setFilterSeo("kritisk");
+                        setFilterStatus("published");
+                        setShowFilters(true);
+                      }}
+                      className="text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors flex items-center gap-1.5 px-3 py-1.5 border border-stone-300 hover:border-stone-400 bg-white"
+                      data-testid="button-show-low-seo"
+                    >
+                      <Filter size={12} />
+                      Vis artikler
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -816,7 +909,11 @@ export function InnholdTab({
                         </div>
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <SeoScoreBar score={article.seoScore} />
+                        <SeoScoreBar
+                          score={article.seoScore}
+                          onScore={!isDraft ? () => scoreArticleMutation.mutate(article.id) : undefined}
+                          isScoring={scoringArticleId === article.id}
+                        />
                       </td>
                       <td className="px-3 py-3 align-top">
                         {isDraft ? (
@@ -889,8 +986,10 @@ export function InnholdTab({
                           onPublish={() => publishArticleMutation.mutate(article.id)}
                           onGenerateCta={() => generateCtaMutation.mutate(article.id)}
                           onGenerateImages={() => singleImageMutation.mutate(article.id)}
+                          onScoreArticle={() => scoreArticleMutation.mutate(article.id)}
                           onDelete={() => deleteArticleMutation.mutate(article.id)}
                           isCtaPending={generateCtaMutation.isPending}
+                          isScoring={scoringArticleId === article.id}
                         />
                       </td>
                     </tr>
