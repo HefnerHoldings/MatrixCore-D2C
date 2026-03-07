@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatDateShort, getStatusBadgeClass } from "@/lib/admin-utils";
 import { sanitizeHtml } from "@/lib/sanitize";
+import { processWidgets } from "@/lib/article-widgets";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import {
@@ -348,7 +349,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 )
               )}
 
-              <div className="divide-y divide-stone-100">
+              <div>
                 {sections.map((section) => {
                   const existingComments = comments.filter((c) => c.sectionIndex === section.index);
                   const isOpen = openCommentSections.has(section.index);
@@ -357,51 +358,53 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                   return (
                     <div
                       key={section.index}
-                      className="relative group py-4"
+                      className="relative group"
                       onMouseEnter={() => setHoveredSection(section.index)}
                       onMouseLeave={() => setHoveredSection(null)}
                       data-testid={`section-${section.index}`}
                     >
-                      <div className="absolute -left-10 top-4 w-8 flex justify-center">
-                        {(isHovered || isOpen || existingComments.length > 0) && (
+                      <div className="flex gap-3">
+                        <div
+                          className="article-body prose prose-stone prose-lg max-w-none flex-1 min-w-0
+                            prose-headings:font-serif prose-headings:text-stone-900 prose-headings:font-normal
+                            prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
+                            prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
+                            prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
+                            prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
+                            prose-strong:text-stone-900 prose-strong:font-semibold prose-em:text-stone-600
+                            prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
+                            prose-li:text-stone-700 prose-li:text-[16.5px]
+                            prose-img:w-full
+                            prose-hr:border-stone-200
+                            prose-ul:list-disc prose-ol:list-decimal
+                            review-content-styles"
+                          dangerouslySetInnerHTML={{ __html: sanitizeHtml(processWidgets(section.htmlContent)) }}
+                        />
+
+                        <div className="w-8 flex-shrink-0 pt-2">
                           <button
                             onClick={() => toggleCommentSection(section.index)}
-                            className={`p-1 transition-all ${
+                            className={`relative p-1.5 transition-all ${
                               isOpen || existingComments.length > 0
-                                ? "text-[#D4AF37] bg-amber-50"
-                                : "text-stone-500 hover:text-[#D4AF37] hover:bg-amber-50"
+                                ? "text-[#D4AF37] bg-amber-50 border border-[#D4AF37]/20"
+                                : isHovered
+                                  ? "text-stone-400 hover:text-[#D4AF37] hover:bg-amber-50 border border-transparent hover:border-[#D4AF37]/20"
+                                  : "text-transparent border border-transparent"
                             }`}
                             data-testid={`button-comment-${section.index}`}
                           >
-                            <MessageSquare size={16} />
+                            <MessageSquare size={14} />
                             {existingComments.length > 0 && (
-                              <span className="absolute -top-1 -right-1 w-4 h-4 bg-[#D4AF37] text-[#1C1C1C] text-[9px] flex items-center justify-center">
+                              <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-[#D4AF37] text-[#1C1C1C] text-[9px] flex items-center justify-center font-medium">
                                 {existingComments.length}
                               </span>
                             )}
                           </button>
-                        )}
+                        </div>
                       </div>
 
-                      <div
-                        className="prose prose-stone prose-lg max-w-none
-                          prose-headings:font-serif prose-headings:text-stone-900 prose-headings:font-normal
-                          prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
-                          prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
-                          prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
-                          prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
-                          prose-strong:text-stone-900 prose-strong:font-semibold prose-em:text-stone-600
-                          prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
-                          prose-li:text-stone-700 prose-li:text-[16.5px]
-                          prose-img:w-full
-                          prose-hr:border-stone-200
-                          prose-ul:list-disc prose-ol:list-decimal
-                          review-content-styles"
-                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(section.htmlContent) }}
-                      />
-
                       {existingComments.length > 0 && (
-                        <div className="mt-3 space-y-2">
+                        <div className="mt-3 mr-11 space-y-2">
                           {existingComments.map((c) => (
                             <div
                               key={c.id}
@@ -421,7 +424,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                       )}
 
                       {isOpen && (
-                        <div className="mt-3" data-testid={`comment-input-${section.index}`}>
+                        <div className="mt-3 mr-11" data-testid={`comment-input-${section.index}`}>
                           <textarea
                             value={sectionComments[section.index] || ""}
                             onChange={(e) =>
