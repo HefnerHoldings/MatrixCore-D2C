@@ -1,11 +1,10 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   FileText,
   CalendarDays,
   FileCode,
-  Plus,
   Sparkles,
   CheckCircle,
   Clock,
@@ -15,12 +14,16 @@ import {
   ImageIcon,
   PenLine,
   AlertTriangle,
-  TrendingUp,
   ArrowUpDown,
   Filter,
   Search,
   ChevronDown,
   ShoppingCart,
+  MoreHorizontal,
+  Send,
+  ExternalLink,
+  Wand2,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -90,27 +93,26 @@ const SUB_NAV_ITEMS = [
 
 function SeoScoreBar({ score }: { score: number | null | undefined }) {
   const s = score ?? 0;
-  const color = s >= 70 ? "bg-green-500" : s >= 40 ? "bg-amber-500" : "bg-red-500";
-  const textColor = s >= 70 ? "text-green-700" : s >= 40 ? "text-amber-700" : "text-red-700";
+  const color = s >= 70 ? "bg-[#D4AF37]" : s >= 40 ? "bg-stone-500" : "bg-stone-800";
   return (
     <div className="flex items-center gap-2" data-testid="seo-score-bar">
-      <div className="w-16 h-1.5 bg-stone-200 rounded-full overflow-hidden">
-        <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${Math.min(s, 100)}%` }} />
+      <div className="w-16 h-1.5 bg-stone-200 overflow-hidden">
+        <div className={`h-full ${color} transition-all`} style={{ width: `${Math.min(s, 100)}%` }} />
       </div>
-      <span className={`text-xs font-medium ${textColor}`}>{s}</span>
+      <span className={`text-xs font-medium ${s >= 70 ? 'text-[#D4AF37]' : s >= 40 ? 'text-stone-600' : 'text-stone-800'}`}>{s}</span>
     </div>
   );
 }
 
 function ImageThumbnail({ url, status }: { url?: string | null; status?: string | null }) {
-  const statusColor = status === "complete" ? "bg-green-500" : status === "partial" ? "bg-amber-500" : status === "failed" ? "bg-red-500" : "bg-stone-300";
+  const statusColor = status === "complete" ? "bg-[#D4AF37]" : status === "partial" ? "bg-stone-500" : status === "failed" ? "bg-stone-800" : "bg-stone-300";
   return (
-    <div className="relative w-14 h-14 flex-shrink-0 bg-stone-100 border border-stone-200 overflow-hidden" data-testid="article-thumbnail">
+    <div className="relative w-12 h-12 flex-shrink-0 bg-stone-100 border border-stone-200 overflow-hidden" data-testid="article-thumbnail">
       {url ? (
         <img src={url} alt="" className="w-full h-full object-cover" />
       ) : (
         <div className="w-full h-full flex items-center justify-center">
-          <ImageIcon size={18} className="text-stone-400" />
+          <ImageIcon size={16} className="text-stone-400" />
         </div>
       )}
       <div className={`absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full ${statusColor} border border-white`} />
@@ -118,18 +120,122 @@ function ImageThumbnail({ url, status }: { url?: string | null; status?: string 
   );
 }
 
-function getArticleWarnings(article: Article): string[] {
-  const warnings: string[] = [];
-  if (!article.featuredImageUrl) warnings.push("Mangler bilde");
-  if (!article.metaDescription || (article.metaDescription && article.metaDescription.length < 80)) warnings.push("Mangler metabeskrivelse");
-  if (!article.keywords || article.keywords.split(",").filter(k => k.trim()).length < 2) warnings.push("Mangler søkeord");
-  if ((article.seoScore ?? 0) < 40 && article.seoScore !== null) warnings.push("Lav SEO-score");
+type WarningType = "image" | "meta" | "keywords" | "seo";
+
+interface ArticleWarning {
+  type: WarningType;
+  label: string;
+}
+
+function getArticleWarnings(article: Article): ArticleWarning[] {
+  const warnings: ArticleWarning[] = [];
+  if (!article.featuredImageUrl) warnings.push({ type: "image", label: "Mangler bilde" });
+  if (!article.metaDescription || (article.metaDescription && article.metaDescription.length < 80)) warnings.push({ type: "meta", label: "Mangler metabeskrivelse" });
+  if (!article.keywords || article.keywords.split(",").filter(k => k.trim()).length < 2) warnings.push({ type: "keywords", label: "Mangler søkeord" });
+  if ((article.seoScore ?? 0) < 40 && article.seoScore !== null) warnings.push({ type: "seo", label: "Lav SEO" });
   return warnings;
 }
 
 function formatCurrency(value: number): string {
   if (value === 0) return "—";
   return `${Math.round(value / 100).toLocaleString("nb-NO")} kr`;
+}
+
+function ActionMenu({
+  article,
+  onEdit,
+  onReview,
+  onPublish,
+  onGenerateCta,
+  onGenerateImages,
+  onDelete,
+  isCtaPending,
+}: {
+  article: Article;
+  onEdit: () => void;
+  onReview: () => void;
+  onPublish: () => void;
+  onGenerateCta: () => void;
+  onGenerateImages: () => void;
+  onDelete: () => void;
+  isCtaPending: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        onClick={() => setOpen(!open)}
+        className="p-1.5 text-stone-500 hover:text-[#D4AF37] hover:bg-stone-100 transition-colors"
+        data-testid={`button-actions-${article.id}`}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-48 bg-white border border-stone-200 z-50 py-1" data-testid={`menu-actions-${article.id}`}>
+          <button onClick={() => { onEdit(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-edit-${article.id}`}>
+            <Edit size={14} className="text-stone-400" />
+            Rediger artikkel
+          </button>
+          <button onClick={() => { onReview(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-review-${article.id}`}>
+            <CheckCircle size={14} className="text-stone-400" />
+            SEO-gjennomgang
+          </button>
+          <a href={`/${article.slug}`} target="_blank" className="flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors" data-testid={`action-view-${article.id}`}>
+            <ExternalLink size={14} className="text-stone-400" />
+            Se på nettside
+          </a>
+          <div className="border-t border-stone-100 my-1" />
+          <button onClick={() => { onGenerateImages(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-images-${article.id}`}>
+            <ImageIcon size={14} className="text-stone-400" />
+            {article.featuredImageUrl ? "Regenerer bilder" : "Generer bilder"}
+          </button>
+          <button
+            onClick={() => { onGenerateCta(); setOpen(false); }}
+            disabled={isCtaPending}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left disabled:opacity-50"
+            data-testid={`action-cta-${article.id}`}
+          >
+            <Wand2 size={14} className="text-stone-400" />
+            {article.ctaHeadline ? "Regenerer CTA" : "Generer CTA"}
+          </button>
+          {article.status === "draft" && (
+            <>
+              <div className="border-t border-stone-100 my-1" />
+              <button onClick={() => { onPublish(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[#D4AF37] hover:bg-stone-50 transition-colors text-left" data-testid={`action-publish-${article.id}`}>
+                <Send size={14} />
+                Publiser artikkel
+              </button>
+            </>
+          )}
+          <div className="border-t border-stone-100 my-1" />
+          <button
+            onClick={() => {
+              if (confirm("Er du sikker på at du vil slette denne artikkelen?")) {
+                onDelete();
+                setOpen(false);
+              }
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors text-left"
+            data-testid={`action-delete-${article.id}`}
+          >
+            <Trash2 size={14} />
+            Slett artikkel
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function InnholdTab({
@@ -205,11 +311,15 @@ export function InnholdTab({
   }, [articles, searchQuery, filterStatus, filterCategory, filterSeo, filterImage, sortKey, sortDir, articleStats]);
 
   const summaryStats = useMemo(() => {
-    if (!articles) return { missingImages: 0, lowSeo: 0, totalRevenue: 0 };
+    if (!articles) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
+    const missingImageArticles = articles.filter(a => !a.featuredImageUrl);
+    const lowSeoArticles = articles.filter(a => (a.seoScore ?? 0) < 40);
     return {
-      missingImages: articles.filter(a => !a.featuredImageUrl).length,
-      lowSeo: articles.filter(a => (a.seoScore ?? 0) < 40).length,
+      missingImages: missingImageArticles.length,
+      lowSeo: lowSeoArticles.length,
       totalRevenue: Object.values(articleStats || {}).reduce((s, v) => s + v.revenue, 0),
+      missingImageIds: missingImageArticles.map(a => a.id),
+      lowSeoIds: lowSeoArticles.map(a => a.id),
     };
   }, [articles, articleStats]);
 
@@ -217,6 +327,8 @@ export function InnholdTab({
     if (sortKey === key) setSortDir(d => d === "asc" ? "desc" : "asc");
     else { setSortKey(key); setSortDir("desc"); }
   };
+
+  const activeFilterCount = [filterStatus, filterCategory, filterSeo, filterImage].filter(f => f !== "alle").length;
 
   const deleteArticleMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
@@ -272,6 +384,14 @@ export function InnholdTab({
       queryClient.invalidateQueries({ queryKey: ["articles"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
       setSelectedArticleIds(new Set());
+    },
+  });
+
+  const singleImageMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/articles/${id}/generate-images?force=true`, { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
     },
   });
 
@@ -335,16 +455,47 @@ export function InnholdTab({
           </div>
 
           {(summaryStats.missingImages > 0 || summaryStats.lowSeo > 0) && (
-            <div className="flex items-center gap-4 px-4 py-3 bg-amber-50 border border-amber-200 mb-4" data-testid="panel-improvement-summary">
-              <AlertTriangle size={16} className="text-amber-600 flex-shrink-0" />
-              <div className="flex gap-4 text-xs text-amber-700">
-                {summaryStats.missingImages > 0 && (
-                  <span data-testid="text-missing-images-count">{summaryStats.missingImages} artikkel{summaryStats.missingImages > 1 ? "er" : ""} mangler bilde</span>
-                )}
-                {summaryStats.lowSeo > 0 && (
-                  <span data-testid="text-low-seo-count">{summaryStats.lowSeo} artikkel{summaryStats.lowSeo > 1 ? "er" : ""} har lav SEO-score</span>
-                )}
-              </div>
+            <div className="bg-stone-100 border border-stone-200 mb-4" data-testid="panel-improvement-summary">
+              {summaryStats.missingImages > 0 && (
+                <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 last:border-0">
+                  <div className="flex items-center gap-3">
+                    <ImageIcon size={15} className="text-stone-500" />
+                    <span className="text-sm text-stone-700" data-testid="text-missing-images-count">
+                      <span className="font-medium">{summaryStats.missingImages}</span> artikkel{summaryStats.missingImages > 1 ? "er" : ""} mangler bilde
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => bulkImageMutation.mutate({ ids: summaryStats.missingImageIds })}
+                    disabled={bulkImageMutation.isPending}
+                    className="text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors disabled:opacity-50 flex items-center gap-1.5 px-3 py-1.5 border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 bg-white"
+                    data-testid="button-fix-missing-images"
+                  >
+                    <ImageIcon size={12} />
+                    {bulkImageMutation.isPending ? "Genererer..." : "Generer alle bilder"}
+                  </button>
+                </div>
+              )}
+              {summaryStats.lowSeo > 0 && (
+                <div className="flex items-center justify-between px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <AlertTriangle size={15} className="text-stone-500" />
+                    <span className="text-sm text-stone-700" data-testid="text-low-seo-count">
+                      <span className="font-medium">{summaryStats.lowSeo}</span> artikkel{summaryStats.lowSeo > 1 ? "er" : ""} har lav SEO-score
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setFilterSeo("kritisk");
+                      setShowFilters(true);
+                    }}
+                    className="text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors flex items-center gap-1.5 px-3 py-1.5 border border-stone-300 hover:border-stone-400 bg-white"
+                    data-testid="button-show-low-seo"
+                  >
+                    <Filter size={12} />
+                    Vis artikler
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -369,12 +520,15 @@ export function InnholdTab({
             >
               <Filter size={14} />
               Filter
+              {activeFilterCount > 0 && (
+                <span className="ml-0.5 w-4 h-4 flex items-center justify-center text-[10px] font-bold bg-[#D4AF37] text-white">{activeFilterCount}</span>
+              )}
               <ChevronDown size={12} className={`transition-transform ${showFilters ? 'rotate-180' : ''}`} />
             </Button>
           </div>
 
           {showFilters && (
-            <div className="flex gap-3 mb-4 flex-wrap" data-testid="panel-filters">
+            <div className="flex gap-3 mb-4 flex-wrap items-center" data-testid="panel-filters">
               <select
                 value={filterStatus}
                 onChange={e => setFilterStatus(e.target.value)}
@@ -418,23 +572,33 @@ export function InnholdTab({
                 <option value="har">Har bilde</option>
                 <option value="mangler">Mangler bilde</option>
               </select>
+              {activeFilterCount > 0 && (
+                <button
+                  onClick={() => { setFilterStatus("alle"); setFilterCategory("alle"); setFilterSeo("alle"); setFilterImage("alle"); }}
+                  className="text-xs text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors"
+                  data-testid="button-clear-filters"
+                >
+                  <X size={12} />
+                  Nullstill
+                </button>
+              )}
             </div>
           )}
 
           {selectedArticleIds.size > 0 && (
-            <div className="bg-stone-100 border-b border-stone-200 px-6 py-3 flex items-center gap-4 mb-4">
-              <span className="text-sm text-stone-600">
-                {selectedArticleIds.size} artikkel(er) valgt
+            <div className="bg-stone-100 border border-stone-200 px-4 py-3 flex items-center gap-4 mb-4">
+              <span className="text-sm text-stone-600 font-medium">
+                {selectedArticleIds.size} valgt
               </span>
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-1">
                 <Button
                   size="sm"
                   onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
                   disabled={bulkPublishMutation.isPending}
-                  className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white font-medium"
+                  className="flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#b8942e] text-white font-medium text-xs"
                   data-testid="button-bulk-publish"
                 >
-                  <CheckCircle className="h-4 w-4" />
+                  <Send className="h-3.5 w-3.5" />
                   Publiser
                 </Button>
                 <Button
@@ -442,27 +606,27 @@ export function InnholdTab({
                   variant="outline"
                   onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
                   disabled={bulkArchiveMutation.isPending}
-                  className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-100 font-medium"
+                  className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
                   data-testid="button-bulk-archive"
                 >
-                  <Clock className="h-4 w-4" />
+                  <Clock className="h-3.5 w-3.5" />
                   Arkiver
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  className="flex items-center gap-1.5 border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 font-medium"
+                  className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
                   onClick={() => bulkImageMutation.mutate({ ids: Array.from(selectedArticleIds) })}
                   disabled={bulkImageMutation.isPending}
                   data-testid="button-bulk-generate-images"
                 >
-                  <ImageIcon className="h-4 w-4" />
+                  <ImageIcon className="h-3.5 w-3.5" />
                   {bulkImageMutation.isPending ? "Genererer..." : "Generer bilder"}
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
-                  className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium"
+                  className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium text-xs"
                   onClick={() => {
                     if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
                       bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
@@ -471,23 +635,21 @@ export function InnholdTab({
                   disabled={bulkDeleteMutation.isPending}
                   data-testid="button-bulk-delete"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" />
                   Slett
                 </Button>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-stone-500 hover:text-stone-700"
+              <button
+                className="text-xs text-stone-500 hover:text-stone-700 transition-colors"
                 onClick={() => setSelectedArticleIds(new Set())}
               >
                 Avbryt
-              </Button>
+              </button>
             </div>
           )}
 
-          <div className="bg-white border border-stone-200 overflow-hidden">
-            <table className="w-full">
+          <div className="border border-stone-200 overflow-x-auto">
+            <table className="w-full min-w-[800px]">
               <thead className="bg-stone-50 border-b border-stone-200">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -501,41 +663,41 @@ export function InnholdTab({
                           setSelectedArticleIds(new Set());
                         }
                       }}
-                      className="rounded border-stone-300"
+                      className="border-stone-300"
                       data-testid="checkbox-select-all"
                     />
                   </th>
-                  <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Artikkel</th>
+                  <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide" style={{ minWidth: 280 }}>Artikkel</th>
                   <th
-                    className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none"
+                    className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                     onClick={() => toggleSort("seo")}
                     data-testid="header-seo"
                   >
                     <span className="flex items-center gap-1">SEO <ArrowUpDown size={10} /></span>
                   </th>
-                  <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Status</th>
+                  <th className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide whitespace-nowrap">Status</th>
                   <th
-                    className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none"
+                    className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                     onClick={() => toggleSort("views")}
                     data-testid="header-views"
                   >
-                    <span className="flex items-center gap-1">Visninger <ArrowUpDown size={10} /></span>
+                    <span className="flex items-center justify-end gap-1">Visninger <ArrowUpDown size={10} /></span>
                   </th>
                   <th
-                    className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none"
+                    className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                     onClick={() => toggleSort("revenue")}
                     data-testid="header-revenue"
                   >
-                    <span className="flex items-center gap-1">Inntekt <ArrowUpDown size={10} /></span>
+                    <span className="flex items-center justify-end gap-1">Inntekt <ArrowUpDown size={10} /></span>
                   </th>
                   <th
-                    className="text-left px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none"
+                    className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide cursor-pointer hover:text-stone-700 select-none whitespace-nowrap"
                     onClick={() => toggleSort("date")}
                     data-testid="header-date"
                   >
-                    <span className="flex items-center gap-1">Dato <ArrowUpDown size={10} /></span>
+                    <span className="flex items-center justify-end gap-1">Dato <ArrowUpDown size={10} /></span>
                   </th>
-                  <th className="text-right px-3 py-3 text-xs font-medium text-stone-500 uppercase tracking-wide">Handlinger</th>
+                  <th className="w-12 px-3 py-3"></th>
                 </tr>
               </thead>
               <tbody>
@@ -547,10 +709,10 @@ export function InnholdTab({
                   return (
                     <tr
                       key={article.id}
-                      className={`border-b border-stone-100 last:border-0 hover:bg-stone-50 transition-colors ${selectedArticleIds.has(article.id) ? 'bg-stone-100' : ''}`}
+                      className={`border-b border-stone-100 last:border-0 hover:bg-stone-50/50 transition-colors ${selectedArticleIds.has(article.id) ? 'bg-stone-100' : ''}`}
                       data-testid={`row-article-${article.id}`}
                     >
-                      <td className="w-10 px-3 py-3">
+                      <td className="w-10 px-3 py-3 align-top">
                         <input
                           type="checkbox"
                           checked={selectedArticleIds.has(article.id)}
@@ -560,47 +722,64 @@ export function InnholdTab({
                             else newSet.delete(article.id);
                             setSelectedArticleIds(newSet);
                           }}
-                          className="rounded border-stone-300"
+                          className="border-stone-300 mt-1"
                           data-testid={`checkbox-article-${article.id}`}
                         />
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3" style={{ minWidth: 280 }}>
                         <div className="flex items-start gap-3">
                           <ImageThumbnail url={article.featuredImageUrl} status={article.imageStatus} />
                           <div className="min-w-0 flex-1">
-                            <p className="font-medium text-[#1C1C1C] text-sm leading-tight truncate" data-testid={`text-title-${article.id}`}>{article.title}</p>
-                            <p className="text-xs text-stone-400 truncate mt-0.5">/{article.slug}</p>
-                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                            <button
+                              onClick={() => onEditArticle(article)}
+                              className="font-medium text-[#1C1C1C] text-sm leading-tight text-left hover:text-[#D4AF37] transition-colors line-clamp-2"
+                              data-testid={`text-title-${article.id}`}
+                            >
+                              {article.title}
+                            </button>
+                            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                               {catName && (
                                 <span className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 border border-stone-200" data-testid={`badge-category-${article.id}`}>
                                   {catName}
                                 </span>
                               )}
                               {warnings.map((w, i) => (
-                                <span key={i} className="px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200" data-testid={`badge-warning-${article.id}-${i}`}>
-                                  {w}
-                                </span>
+                                <button
+                                  key={i}
+                                  onClick={() => {
+                                    if (w.type === "image") {
+                                      singleImageMutation.mutate(article.id);
+                                    } else {
+                                      onEditArticle(article);
+                                    }
+                                  }}
+                                  className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-500 border border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors cursor-pointer"
+                                  title={w.type === "image" ? "Klikk for å generere bilde" : "Klikk for å redigere"}
+                                  data-testid={`badge-warning-${article.id}-${i}`}
+                                >
+                                  {w.label}
+                                </button>
                               ))}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3 align-top">
                         <SeoScoreBar score={article.seoScore} />
                       </td>
-                      <td className="px-3 py-3">
-                        <span className={`px-2 py-0.5 text-xs font-medium ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
+                      <td className="px-3 py-3 align-top">
+                        <span className={`px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
                           {getStatusLabel(article.status)}
                         </span>
                       </td>
-                      <td className="px-3 py-3 text-sm text-stone-600" data-testid={`text-views-${article.id}`}>
+                      <td className="px-3 py-3 text-sm text-stone-600 text-right align-top" data-testid={`text-views-${article.id}`}>
                         {article.views.toLocaleString("nb-NO")}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-3 py-3 text-right align-top">
                         {stats && stats.revenue > 0 ? (
                           <div data-testid={`text-revenue-${article.id}`}>
                             <span className="text-sm font-medium text-[#D4AF37]">{formatCurrency(stats.revenue)}</span>
-                            <div className="flex items-center gap-1 mt-0.5">
+                            <div className="flex items-center justify-end gap-1 mt-0.5">
                               <ShoppingCart size={10} className="text-stone-400" />
                               <span className="text-[10px] text-stone-500">{stats.conversions} salg</span>
                             </div>
@@ -609,64 +788,20 @@ export function InnholdTab({
                           <span className="text-xs text-stone-400" data-testid={`text-revenue-${article.id}`}>—</span>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-xs text-stone-500" data-testid={`text-date-${article.id}`}>
+                      <td className="px-3 py-3 text-xs text-stone-500 text-right whitespace-nowrap align-top" data-testid={`text-date-${article.id}`}>
                         {new Date(article.createdAt).toLocaleDateString("nb-NO")}
                       </td>
-                      <td className="px-3 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => onEditArticle(article)}
-                            className="p-1.5 text-stone-400 hover:text-[#D4AF37] transition-colors"
-                            title="Rediger"
-                            data-testid={`button-edit-${article.id}`}
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => onReviewArticle(article.id)}
-                            className="p-1.5 text-stone-400 hover:text-green-600 transition-colors"
-                            title="Gjennomgang"
-                            data-testid={`button-review-${article.id}`}
-                          >
-                            <CheckCircle size={14} />
-                          </button>
-                          <a
-                            href={`/${article.slug}`}
-                            target="_blank"
-                            className="p-1.5 text-stone-400 hover:text-[#D4AF37] transition-colors"
-                            title="Se artikkel"
-                            data-testid={`button-view-${article.id}`}
-                          >
-                            <Eye size={14} />
-                          </a>
-                          <button
-                            onClick={() => generateCtaMutation.mutate(article.id)}
-                            disabled={generateCtaMutation.isPending}
-                            className="p-1.5 text-stone-400 hover:text-[#D4AF37] transition-colors disabled:opacity-50"
-                            title={article.ctaHeadline ? "Regenerer CTA" : "Generer CTA"}
-                            data-testid={`button-cta-${article.id}`}
-                          >
-                            <Sparkles size={14} className={article.ctaHeadline ? "text-[#D4AF37]" : ""} />
-                          </button>
-                          {article.status === "draft" && (
-                            <button
-                              onClick={() => publishArticleMutation.mutate(article.id)}
-                              className="p-1.5 text-stone-400 hover:text-green-600 transition-colors"
-                              title="Publiser"
-                              data-testid={`button-publish-${article.id}`}
-                            >
-                              <TrendingUp size={14} />
-                            </button>
-                          )}
-                          <button
-                            onClick={() => deleteArticleMutation.mutate(article.id)}
-                            className="p-1.5 text-stone-400 hover:text-red-600 transition-colors"
-                            title="Slett"
-                            data-testid={`button-delete-${article.id}`}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                      <td className="w-12 px-3 py-3 align-top">
+                        <ActionMenu
+                          article={article}
+                          onEdit={() => onEditArticle(article)}
+                          onReview={() => onReviewArticle(article.id)}
+                          onPublish={() => publishArticleMutation.mutate(article.id)}
+                          onGenerateCta={() => generateCtaMutation.mutate(article.id)}
+                          onGenerateImages={() => singleImageMutation.mutate(article.id)}
+                          onDelete={() => deleteArticleMutation.mutate(article.id)}
+                          isCtaPending={generateCtaMutation.isPending}
+                        />
                       </td>
                     </tr>
                   );
