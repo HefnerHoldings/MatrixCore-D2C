@@ -30,6 +30,7 @@ import { SubNav } from "@/components/admin/shared/SubNav";
 import { ContentCalendar } from "@/components/ContentCalendar";
 import { PagesTab } from "@/components/admin/PagesTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
 
 interface Article {
   id: string;
@@ -270,6 +271,7 @@ export function InnholdTab({
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
   const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const { data: categories } = useQuery<Category[]>({
     queryKey: ["categories"],
@@ -302,8 +304,8 @@ export function InnholdTab({
       list = list.filter(a => a.categoryId === filterCategory);
     }
     if (filterSeo === "god") list = list.filter(a => (a.seoScore ?? 0) >= 70);
-    else if (filterSeo === "forbedring") list = list.filter(a => (a.seoScore ?? 0) < 70 && (a.seoScore ?? 0) >= 40);
-    else if (filterSeo === "kritisk") list = list.filter(a => (a.seoScore ?? 0) < 40);
+    else if (filterSeo === "forbedring") list = list.filter(a => a.seoScore !== null && a.seoScore !== undefined && a.seoScore < 70 && a.seoScore >= 40);
+    else if (filterSeo === "kritisk") list = list.filter(a => a.seoScore === null || a.seoScore === undefined || a.seoScore < 40);
 
     if (filterImage === "har") list = list.filter(a => a.featuredImageUrl);
     else if (filterImage === "mangler") list = list.filter(a => !a.featuredImageUrl);
@@ -398,6 +400,10 @@ export function InnholdTab({
       queryClient.invalidateQueries({ queryKey: ["articles"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
       setSelectedArticleIds(new Set());
+      toast({ title: "Bilder generert", description: "Bildene ble generert for valgte artikler." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil ved bildegenerering", description: err.message, variant: "destructive" });
     },
   });
 
@@ -406,6 +412,10 @@ export function InnholdTab({
       apiRequest(`/api/articles/${id}/generate-images?force=true`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
+      toast({ title: "Bilder generert", description: "Bildene ble generert for artikkelen." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil ved bildegenerering", description: err.message, variant: "destructive" });
     },
   });
 
@@ -479,13 +489,25 @@ export function InnholdTab({
                     </span>
                   </div>
                   <button
-                    onClick={() => bulkImageMutation.mutate({ ids: summaryStats.missingImageIds })}
+                    onClick={() => {
+                      toast({ title: "Bildegenerering startet", description: `Genererer bilder for ${summaryStats.missingImages} artikler. Dette kan ta noen minutter.` });
+                      bulkImageMutation.mutate({ ids: summaryStats.missingImageIds });
+                    }}
                     disabled={bulkImageMutation.isPending}
                     className="text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors disabled:opacity-50 flex items-center gap-1.5 px-3 py-1.5 border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 bg-white"
                     data-testid="button-fix-missing-images"
                   >
-                    <ImageIcon size={12} />
-                    {bulkImageMutation.isPending ? "Genererer..." : "Generer alle bilder"}
+                    {bulkImageMutation.isPending ? (
+                      <>
+                        <span className="inline-block w-3 h-3 border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin rounded-full" />
+                        Genererer...
+                      </>
+                    ) : (
+                      <>
+                        <ImageIcon size={12} />
+                        Generer alle bilder
+                      </>
+                    )}
                   </button>
                 </div>
               )}
@@ -500,6 +522,7 @@ export function InnholdTab({
                   <button
                     onClick={() => {
                       setFilterSeo("kritisk");
+                      setFilterStatus("published");
                       setShowFilters(true);
                     }}
                     className="text-xs font-medium text-stone-600 hover:text-stone-800 transition-colors flex items-center gap-1.5 px-3 py-1.5 border border-stone-300 hover:border-stone-400 bg-white"
