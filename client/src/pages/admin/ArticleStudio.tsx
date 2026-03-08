@@ -168,8 +168,9 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [mediaPage, setMediaPage] = useState(0);
   const MEDIA_PER_PAGE = 12;
   
-  const [linkSuggestions, setLinkSuggestions] = useState<{title: string; slug: string; url: string; relevance: string}[]>([]);
+  const [linkSuggestions, setLinkSuggestions] = useState<{title: string; slug: string; url: string; anchor?: string; relevance: string}[]>([]);
   const [isLoadingLinks, setIsLoadingLinks] = useState(false);
+  const [isEnhancingLinks, setIsEnhancingLinks] = useState(false);
   
   const [contentHistory, setContentHistory] = useState<string[]>([initialContent]);
   const [historyIndex, setHistoryIndex] = useState(0);
@@ -626,6 +627,53 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     } finally {
       setIsLoadingLinks(false);
     }
+  };
+
+  const handleEnhanceLinks = async () => {
+    if (!article?.id) {
+      toast({ title: "Lagre først", description: "Artikkelen må lagres før du kan forbedre lenker.", variant: "destructive" });
+      return;
+    }
+    setIsEnhancingLinks(true);
+    try {
+      const response = await apiRequest("POST", `/api/articles/${article.id}/enhance-links`, { content });
+      const result = await response.json();
+      if (result.content) {
+        setContent(result.content);
+        const editor = editorRef.current?.getEditor();
+        if (editor) {
+          editor.commands.setContent(result.content);
+        }
+      }
+      const parts: string[] = [];
+      if (result.internalAdded > 0) parts.push(`${result.internalAdded} interne`);
+      if (result.externalAdded > 0) parts.push(`${result.externalAdded} eksterne`);
+      if (parts.length > 0) {
+        toast({ title: "Lenker lagt til", description: `Lagt til ${parts.join(" og ")} lenker. Totalt: ${result.internalLinks} interne, ${result.externalLinks} eksterne.` });
+      } else {
+        toast({ title: "Ingen nye lenker", description: `Artikkelen har allerede ${result.internalLinks} interne og ${result.externalLinks} eksterne lenker.` });
+      }
+      if (result.warnings?.length > 0) {
+        toast({ title: "Advarsler", description: result.warnings.join(". "), variant: "destructive" });
+      }
+    } catch (error) {
+      toast({ title: "Feil", description: "Kunne ikke forbedre lenker.", variant: "destructive" });
+    } finally {
+      setIsEnhancingLinks(false);
+    }
+  };
+
+  const handleInsertLink = (url: string, anchor: string) => {
+    const editor = editorRef.current?.getEditor();
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    const hasSelection = from !== to;
+    if (hasSelection) {
+      editor.chain().focus().setLink({ href: url }).run();
+    } else {
+      editor.chain().focus().insertContent(`<a href="${url}">${anchor}</a> `).run();
+    }
+    toast({ title: "Lenke satt inn", description: anchor });
   };
 
   const handleSchedule = () => {
@@ -1289,25 +1337,58 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                             <span className="text-stone-500">Eksterne</span>
                             <span className="text-stone-700">{(content.match(/href=["']https?:\/\/[^"']+["']/g) || []).length}</span>
                           </div>
-                          <Button 
-                            variant="outline" 
-                            size="sm" 
-                            className="w-full text-xs h-7" 
-                            onClick={handleSuggestLinks}
-                            disabled={isLoadingLinks || !content}
-                            data-testid="button-suggest-links"
-                          >
-                            {isLoadingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Plus size={10} className="mr-1" />}
-                            Foreslå lenker
-                          </Button>
+                          <div className="grid grid-cols-2 gap-1">
+                            <Button 
+                              variant="outline" 
+                              size="sm" 
+                              className="text-xs h-7" 
+                              onClick={handleSuggestLinks}
+                              disabled={isLoadingLinks || !content}
+                              data-testid="button-suggest-links"
+                            >
+                              {isLoadingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Search size={10} className="mr-1" />}
+                              Foreslå
+                            </Button>
+                            <Button 
+                              variant="outline" 
+                              size="sm" 
+                              className="text-xs h-7" 
+                              onClick={handleEnhanceLinks}
+                              disabled={isEnhancingLinks || !article?.id}
+                              data-testid="button-enhance-links"
+                            >
+                              {isEnhancingLinks ? <RefreshCw size={10} className="mr-1 animate-spin" /> : <Wand2 size={10} className="mr-1" />}
+                              Auto-link
+                            </Button>
+                          </div>
                           {linkSuggestions.length > 0 && (
                             <div className="space-y-1 mt-2">
+                              <p className="text-[10px] text-stone-400 mb-1">Klikk + for å sette inn i editoren</p>
                               {linkSuggestions.map((link, i) => (
-                                <div key={i} className="flex items-center justify-between text-xs p-1.5 bg-stone-50 rounded">
-                                  <span className="text-stone-700 truncate flex-1">{link.title}</span>
-                                  <button onClick={() => window.open(link.url, "_blank")} className="ml-1 text-stone-500 hover:text-stone-600">
-                                    <ExternalLink size={10} />
-                                  </button>
+                                <div key={i} className="text-xs p-1.5 bg-stone-50 rounded">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-stone-700 truncate flex-1" title={link.relevance}>{link.title}</span>
+                                    <div className="flex items-center gap-1 ml-1">
+                                      <button 
+                                        onClick={() => handleInsertLink(link.url, link.anchor || link.title)} 
+                                        className="text-[#D4AF37] hover:text-[#b8962e]"
+                                        title="Sett inn lenke"
+                                        data-testid={`button-insert-link-${i}`}
+                                      >
+                                        <Plus size={12} />
+                                      </button>
+                                      <button 
+                                        onClick={() => window.open(link.url, "_blank")} 
+                                        className="text-stone-400 hover:text-stone-600"
+                                        title="Åpne artikkel"
+                                      >
+                                        <ExternalLink size={10} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  {link.anchor && (
+                                    <span className="text-[10px] text-stone-400 italic">"{link.anchor}"</span>
+                                  )}
                                 </div>
                               ))}
                             </div>
