@@ -962,6 +962,28 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.post("/api/articles/:id/regenerate-single-image", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query } = req.body;
+      if (!query) return res.status(400).json({ error: "Søkeord (query) er påkrevd" });
+
+      const { regenerateSingleImage } = await import("../image-pipeline");
+      const result = await regenerateSingleImage(query, article.id, article.slug);
+
+      if (!result) {
+        return res.status(500).json({ error: "Kunne ikke generere nytt bilde" });
+      }
+
+      res.json({ url: result.url, alt: result.alt });
+    } catch (error) {
+      console.error("Single image regen error:", error);
+      res.status(500).json({ error: "Kunne ikke regenerere bilde" });
+    }
+  });
+
   app.post("/api/articles/bulk/generate-images", requireAdmin, async (req, res) => {
     try {
       const { ids, force } = req.body as { ids?: string[]; force?: boolean };

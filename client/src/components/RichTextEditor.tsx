@@ -82,6 +82,7 @@ interface RichTextEditorProps {
   placeholder?: string;
   onImageRequest?: () => void;
   inline?: boolean;
+  articleId?: string;
 }
 
 const TEXT_STYLES = [
@@ -255,6 +256,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   placeholder = "Begynn å skrive...",
   onImageRequest,
   inline = false,
+  articleId,
 }: RichTextEditorProps, ref) {
   const [linkUrl, setLinkUrl] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
@@ -318,7 +320,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       EmbedExtension,
       ColumnLayoutExtension,
       ColumnItemExtension,
-      ContextualImageExtension,
+      ContextualImageExtension.configure({
+        articleId: articleId || "",
+      }),
     ],
     content,
     onUpdate: ({ editor }) => {

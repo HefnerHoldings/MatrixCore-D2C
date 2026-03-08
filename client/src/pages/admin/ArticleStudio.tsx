@@ -589,6 +589,10 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       }
       if (result.content && force) {
         setContent(result.content);
+        const editor = editorRef.current?.getEditor();
+        if (editor) {
+          editor.commands.setContent(result.content);
+        }
       }
       if (result.imageStatus === "complete") {
         toast({ title: force ? "Bilder regenerert" : "Bilder generert", description: "Hovedbilde og innholdsbilder er lagt til." });
@@ -1160,6 +1164,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                       onChange={handleContentChange}
                       placeholder="Begynn å skrive artikkelinnhold her... Bruk / for blokk-meny"
                       inline={true}
+                      articleId={article?.id}
                     />
                   </div>
                 </div>

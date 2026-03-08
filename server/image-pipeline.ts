@@ -506,6 +506,46 @@ async function saveImageResult(
   return { url: publicUrl, alt: altText };
 }
 
+export async function regenerateSingleImage(
+  query: string,
+  articleId: string,
+  slug?: string | null,
+): Promise<{ url: string; alt: string } | null> {
+  try {
+    console.log(`[ImagePipeline] Regenerating single image for query: "${query}"`);
+
+    const photo = await searchPexels(query);
+    if (photo) {
+      const downloaded = await downloadImage(photo.src.large);
+      if (downloaded) {
+        const alt = photo.alt || `Illustrasjon: ${query}`;
+        const result = await saveImageResult(articleId, downloaded, slug, query, alt, `contextual-regen`, false);
+        if (result) {
+          console.log(`[ImagePipeline] Single image regenerated (Pexels): ${result.url}`);
+          return result;
+        }
+      }
+    }
+
+    console.log("[ImagePipeline] Pexels failed for single regen — trying AI fallback");
+    const aiResult = await generateAIImage(query);
+    if (aiResult) {
+      const alt = `AI-illustrasjon: ${query}`;
+      const result = await saveImageResult(articleId, aiResult, slug, query, alt, `contextual-regen`, true);
+      if (result) {
+        console.log(`[ImagePipeline] Single image regenerated (AI): ${result.url}`);
+        return result;
+      }
+    }
+
+    console.log("[ImagePipeline] Single image regeneration failed");
+    return null;
+  } catch (error) {
+    console.error("[ImagePipeline] Single image regen error:", error);
+    return null;
+  }
+}
+
 export async function generateArticleFeaturedImage(
   articleId: string,
   title: string,
