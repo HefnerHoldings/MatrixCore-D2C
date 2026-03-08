@@ -913,12 +913,12 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
       let contentToProcess = article.content;
       if (force) {
-        const figureRegex = new RegExp('<figure class="contextual-image"[^>]*>[\\s\\S]*?<\\/figure>', 'g');
+        const figureRegex = /<figure[^>]*class="[^"]*contextual-image[^"]*"[^>]*>[\s\S]*?<\/figure>/gi;
         contentToProcess = contentToProcess.replace(figureRegex,
           (match) => {
             const altMatch = match.match(/alt="([^"]*)"/);
-            const captionMatch = match.match(/<figcaption[^>]*>(.*?)<\/figcaption>/);
-            const query = (altMatch?.[1] || "beauty skincare").replace(/^(Illustrasjon|AI-illustrasjon):\s*/i, "");
+            const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+            const query = (altMatch?.[1] || "beauty skincare").replace(/^(Illustrasjon|AI-illustrasjon|AI-generert illustrasjon):\s*/i, "");
             return `<div data-widget="contextual-image" data-query="${query}" data-alt="${altMatch?.[1] || ''}" data-caption="${captionMatch?.[1] || ''}"></div>`;
           }
         );
@@ -949,6 +949,8 @@ Svar KUN med valid JSON, ingen annen tekst.`
         results,
         imageStatus,
         featuredImageUrl: updated?.featuredImageUrl || null,
+        featuredImageAlt: updated?.featuredImageAlt || null,
+        content: updated?.content || null,
         warnings: warnings.length > 0 ? warnings : undefined,
       });
     } catch (error) {

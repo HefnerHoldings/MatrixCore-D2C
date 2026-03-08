@@ -436,7 +436,8 @@ export async function processArticleImages(
         }
 
         const ext = downloaded.contentType.includes("png") ? "png" : "jpg";
-        const filename = `${slug || articleId}-contextual-${imageIndex}.${ext}`;
+        const ctxCacheBuster = Date.now().toString(36);
+        const filename = `${slug || articleId}-contextual-${imageIndex}-${ctxCacheBuster}.${ext}`;
         const publicUrl = await uploadBufferToStorage(downloaded.buffer, filename, downloaded.contentType);
 
         if (!publicUrl) {
@@ -485,7 +486,8 @@ async function saveImageResult(
   aiGenerated: boolean
 ): Promise<{ url: string; alt: string } | null> {
   const ext = downloaded.contentType.includes("png") ? "png" : "jpg";
-  const filename = `${slug || articleId}-${suffix}.${ext}`;
+  const cacheBuster = Date.now().toString(36);
+  const filename = `${slug || articleId}-${suffix}-${cacheBuster}.${ext}`;
   const publicUrl = await uploadBufferToStorage(downloaded.buffer, filename, downloaded.contentType);
   if (!publicUrl) return null;
 
