@@ -252,7 +252,14 @@ export function registerContentRoutes(app: Express) {
 
   app.post("/api/articles", requireAdmin, async (req, res) => {
     try {
-      const parsed = insertArticleSchema.safeParse(req.body);
+      const body = { ...req.body };
+      const dateFields = ['publishedAt', 'scheduledAt', 'unpublishAt', 'reviewTokenExpires', 'lastScoredAt', 'refreshedAt'] as const;
+      for (const field of dateFields) {
+        if (typeof body[field] === 'string') {
+          body[field] = new Date(body[field]);
+        }
+      }
+      const parsed = insertArticleSchema.safeParse(body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.message });
       }
@@ -267,6 +274,12 @@ export function registerContentRoutes(app: Express) {
   app.put("/api/articles/:id", requireAdmin, async (req, res) => {
     try {
       const { expectedVersion, ...articleData } = req.body;
+      const dateFields = ['publishedAt', 'scheduledAt', 'unpublishAt', 'reviewTokenExpires', 'lastScoredAt', 'refreshedAt'] as const;
+      for (const field of dateFields) {
+        if (typeof articleData[field] === 'string') {
+          articleData[field] = new Date(articleData[field]);
+        }
+      }
       const updateSchema = insertArticleSchema.partial();
       const parsed = updateSchema.safeParse(articleData);
       if (!parsed.success) {
