@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers } from "@shared/schema";
-import { eq, sql, count, gte, and, desc, ne, isNull } from "drizzle-orm";
+import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory } from "@shared/schema";
+import { eq, sql, count, gte, and, desc, ne, isNull, or } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
@@ -1238,6 +1238,97 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
     } catch (error) {
       console.error("Subscription sync error:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere abonnementer" });
+    }
+  });
+
+  app.get("/api/admin/customer-intelligence/stats", requireAdmin, async (_req, res) => {
+    try {
+      const { getCustomerHistoryStats } = await import("../customer-intelligence");
+      const stats = await getCustomerHistoryStats();
+      res.json(stats);
+    } catch (error) {
+      console.error("Customer intelligence stats error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kundehistorikk-statistikk" });
+    }
+  });
+
+  app.get("/api/admin/customer-intelligence/high-risk", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 50, 1, 200);
+      const { getHighRiskCustomers } = await import("../customer-intelligence");
+      const customers = await getHighRiskCustomers(limit);
+      res.json(customers);
+    } catch (error) {
+      console.error("High risk customers error:", error);
+      res.status(500).json({ error: "Kunne ikke hente høyrisikokunder" });
+    }
+  });
+
+  app.get("/api/admin/customer-intelligence/lookup/:phone", requireAdmin, async (req, res) => {
+    try {
+      const { getCustomerHistoryByPhone } = await import("../customer-intelligence");
+      const history = await getCustomerHistoryByPhone(req.params.phone);
+      if (!history) {
+        return res.json(null);
+      }
+      let riskFlags: string[] = [];
+      try { riskFlags = history.riskFlags ? JSON.parse(history.riskFlags) : []; } catch { riskFlags = []; }
+      res.json({
+        ...history,
+        riskFlags,
+      });
+    } catch (error) {
+      console.error("Customer lookup error:", error);
+      res.status(500).json({ error: "Kunne ikke slå opp kundehistorikk" });
+    }
+  });
+
+  app.post("/api/admin/customer-intelligence/sync", requireAdmin, async (req, res) => {
+    try {
+      const incremental = req.body?.incremental === true;
+      const { syncCustomerHistory } = await import("../customer-intelligence");
+      const result = await syncCustomerHistory(incremental);
+      res.json({
+        ...result,
+        message: `Synkronisert ${result.total} kunder (${result.newCustomers} nye, ${result.updated} oppdatert, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk)`,
+      });
+    } catch (error) {
+      console.error("Customer intelligence sync error:", error);
+      res.status(500).json({ error: "Kunne ikke synkronisere kundehistorikk" });
+    }
+  });
+
+  app.get("/api/admin/customer-intelligence/all", requireAdmin, async (req, res) => {
+    try {
+      const limit = clampInt(req.query.limit as string | undefined, 100, 1, 500);
+      const offset = clampInt(req.query.offset as string | undefined, 0, 0, 100000);
+      const riskFilter = req.query.risk as string | undefined;
+
+      let query = db.select().from(customerHistory).orderBy(desc(customerHistory.riskScore)).limit(limit).offset(offset);
+
+      if (riskFilter && ["low", "medium", "high", "critical"].includes(riskFilter)) {
+        const results = await db.select().from(customerHistory)
+          .where(eq(customerHistory.riskLevel, riskFilter))
+          .orderBy(desc(customerHistory.riskScore)).limit(limit).offset(offset);
+        const countResult = await db.select({ count: count() }).from(customerHistory)
+          .where(eq(customerHistory.riskLevel, riskFilter));
+        const safeParseFlags = (f: string | null) => { try { return f ? JSON.parse(f) : []; } catch { return []; } };
+        return res.json({
+          customers: results.map(c => ({ ...c, riskFlags: safeParseFlags(c.riskFlags) })),
+          total: countResult[0]?.count || 0,
+        });
+      }
+
+      const results = await query;
+      const countResult = await db.select({ count: count() }).from(customerHistory);
+      const safeParseFlags = (f: string | null) => { try { return f ? JSON.parse(f) : []; } catch { return []; } };
+      res.json({
+        customers: results.map(c => ({ ...c, riskFlags: safeParseFlags(c.riskFlags) })),
+        total: countResult[0]?.count || 0,
+      });
+    } catch (error) {
+      console.error("Customer intelligence list error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kundeliste" });
     }
   });
 }

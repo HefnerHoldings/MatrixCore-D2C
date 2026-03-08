@@ -44,6 +44,16 @@ Preferred communication style: Simple, everyday language.
   - **Badges**: Flat `px-2 py-0.5 text-xs font-medium` without `rounded-full`. Status colors: green for success, amber for warning, red for error, stone for neutral/info.
   - **Reference pages** (correctly styled): FraudTab, WooCommerceTab, CustomersTab, ContentWorkspace, DashboardTab.
 
+### Customer Intelligence System
+- **Module**: `server/customer-intelligence.ts` — WooCommerce history sync, risk scoring, customer lookup
+- **Schema**: `customer_history` table — per-phone aggregated order/subscription history with risk scoring
+- **Risk Scoring**: 0-100 scale based on cancellation rate, refund count, failed payments, subscription churn. Levels: low (0-20), medium (21-40), high (41-60), critical (61+)
+- **Fraud Engine Integration**: `server/fraud-engine.ts` looks up customer history and adds scoring signals (critical=+50p, high=+25p, cancellation rate ≥60%=+20p, subscription churn=+30p)
+- **Conversion Gating**: `server/delayed-conversion.ts` blocks FB/Google conversion events for critical-risk and high-risk customers with high cancellation rates
+- **Scheduler**: Incremental sync every hour, full sync every 6 hours (in `server/scheduler/index.ts`)
+- **Admin UI**: `CustomerIntelligencePanel` in FraudTab — KPIs, risk distribution bar, filterable customer table, manual sync buttons. `WooCustomerHistoryCard` shows in-line customer history in fraud order details.
+- **API Endpoints**: `GET /api/admin/customer-intelligence/stats`, `GET /api/admin/customer-intelligence/high-risk`, `GET /api/admin/customer-intelligence/lookup/:phone`, `POST /api/admin/customer-intelligence/sync`, `GET /api/admin/customer-intelligence/all`
+
 ### Core Features and Design Decisions
 - **E-commerce Funnel**: Designed as a single-product funnel with a focus on conversion.
 - **AI Content Management System**: Admin panel with Claude integration for automated article generation, outlining, and topic proposals.

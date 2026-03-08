@@ -30,8 +30,28 @@ async function runQuickTasks(): Promise<void> {
     await processHypothesisLoopClosing();
     await processModelRetraining();
     await processSubscriptionSync();
+
+    const now = Date.now();
+    const ONE_HOUR = 60 * 60 * 1000;
+    if (now - lastIncrementalHistorySync > ONE_HOUR) {
+      await processCustomerHistorySync(false);
+      lastIncrementalHistorySync = now;
+    }
   } catch (error) {
     console.error("[Scheduler] Quick tasks error:", error);
+  }
+}
+
+let lastFullHistorySync = 0;
+let lastIncrementalHistorySync = 0;
+
+async function processCustomerHistorySync(isFull: boolean): Promise<void> {
+  try {
+    const { syncCustomerHistory } = await import("../customer-intelligence");
+    const result = await syncCustomerHistory(!isFull);
+    console.log(`[Scheduler] Kundehistorikk ${isFull ? "full" : "inkrementell"} synk: ${result.total} kunder, ${result.newCustomers} nye, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk`);
+  } catch (error) {
+    console.error("[Scheduler] Customer history sync error:", error);
   }
 }
 
@@ -47,6 +67,14 @@ export async function runScheduler(): Promise<void> {
     await processContentRefresh();
     await processWeeklyAdOptimization();
     await processMarketingAiScheduledJobs();
+
+    const now = Date.now();
+    const SIX_HOURS = 6 * 60 * 60 * 1000;
+    if (now - lastFullHistorySync > SIX_HOURS) {
+      await processCustomerHistorySync(true);
+      lastFullHistorySync = now;
+      lastIncrementalHistorySync = now;
+    }
 
     const dueSchedules = await storage.getDueSchedules();
     

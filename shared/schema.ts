@@ -2399,6 +2399,38 @@ export const insertAiReminderSchema = createInsertSchema(aiReminders).omit({
 export type InsertAiReminder = z.infer<typeof insertAiReminderSchema>;
 export type AiReminder = typeof aiReminders.$inferSelect;
 
+export const customerHistory = pgTable("customer_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull().unique(),
+  email: text("email"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  totalWooOrders: integer("total_woo_orders").default(0),
+  completedOrders: integer("completed_orders").default(0),
+  cancelledOrders: integer("cancelled_orders").default(0),
+  refundedOrders: integer("refunded_orders").default(0),
+  failedOrders: integer("failed_orders").default(0),
+  totalSpent: integer("total_spent").default(0),
+  cancellationRate: integer("cancellation_rate").default(0),
+  firstOrderDate: timestamp("first_order_date"),
+  lastOrderDate: timestamp("last_order_date"),
+  subscriptionStatus: text("subscription_status"),
+  subscriptionCancelCount: integer("subscription_cancel_count").default(0),
+  subscriptionRestartCount: integer("subscription_restart_count").default(0),
+  shortestSubscriptionDays: integer("shortest_subscription_days"),
+  riskLevel: text("risk_level").default("low"),
+  riskScore: integer("risk_score").default(0),
+  riskFlags: text("risk_flags"),
+  lastSyncedAt: timestamp("last_synced_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_history_phone_idx").on(table.phone),
+  index("customer_history_risk_idx").on(table.riskLevel),
+  index("customer_history_risk_score_idx").on(table.riskScore),
+]);
+
+export type CustomerHistory = typeof customerHistory.$inferSelect;
+
 export const aiContextSnapshots = pgTable("ai_context_snapshots", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   snapshotType: text("snapshot_type").notNull(),
