@@ -48,7 +48,12 @@ Preferred communication style: Simple, everyday language.
 - **Module**: `server/customer-intelligence.ts` — WooCommerce history sync, risk scoring, customer lookup
 - **Schema**: `customer_history` table — per-phone aggregated order/subscription history with risk scoring
 - **Risk Scoring**: 0-100 scale based on cancellation rate, refund count, failed payments, subscription churn. Levels: low (0-20), medium (21-40), high (41-60), critical (61+)
-- **Fraud Engine Integration**: `server/fraud-engine.ts` looks up customer history and adds scoring signals (critical=+50p, high=+25p, cancellation rate ≥60%=+20p, subscription churn=+30p)
+- **Fraud Engine Integration**: `server/fraud-engine.ts` looks up customer history and adds scoring signals (critical=+50p, high=+25p, cancellation rate ≥60%=+20p, subscription churn=+30p, refund history=+15p, refund+reorder<30d=+15p)
+- **Email Normalization**: `normalizeEmail()` strips Gmail dot-trick and +alias before matching against fraud profiles
+- **Norwegian Address Normalization**: `normalizeNorwegianAddress()` converts gate→gt, vei→vn, plass→pl, allé→alle, strips apartment numbers (H0102), normalizes postal codes. Used in `computeAddressHash()`.
+- **IP Velocity**: 5+ orders same IP/60min=+35p, 3+=+20p. Multi-identity (2+ phones on same IP)=+15-25p. IP shared with blocked profile=+30p.
+- **Address Alias Detection**: Blocked customer at same normalized address=+40p. Fraud profile address hash match=+35p.
+- **Address Hash Backfill**: `backfillNormalizedAddressHashes()` runs on startup to recompute hashes with new normalization logic
 - **Conversion Gating**: `server/delayed-conversion.ts` blocks FB/Google conversion events for critical-risk and high-risk customers with high cancellation rates
 - **Scheduler**: Incremental sync every hour, full sync every 6 hours (in `server/scheduler/index.ts`)
 - **Admin UI**: `CustomerIntelligencePanel` in FraudTab — KPIs, risk distribution bar, filterable customer table, manual sync buttons. `WooCustomerHistoryCard` shows in-line customer history in fraud order details.

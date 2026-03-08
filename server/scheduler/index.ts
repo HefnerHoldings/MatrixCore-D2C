@@ -108,6 +108,10 @@ export function startScheduler(intervalMinutes: number = 180): void {
   }
 
   console.log(`[Scheduler] Starting — full pipeline every ${intervalMinutes}min, quick tasks every 5min`);
+
+  import("../fraud-engine").then(({ backfillNormalizedAddressHashes }) => {
+    backfillNormalizedAddressHashes().catch(() => {});
+  }).catch(() => {});
   
   runScheduler();
 
