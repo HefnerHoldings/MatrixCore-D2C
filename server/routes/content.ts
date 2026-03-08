@@ -544,7 +544,8 @@ ${JSON.stringify(articleList, null, 2)}
 Returner et JSON-array med maksimalt 5 forslag. Hvert forslag skal ha:
 - title: Tittelen på artikkelen
 - slug: Slug for lenken
-- url: URL med ledende slash (f.eks. "/artikkel-slug")
+- url: URL i formatet "/blogg/{slug}" (f.eks. "/blogg/betakaroten-fordeler")
+- anchor: Foreslått ankertekst som passer naturlig i en setning
 - relevance: Kort forklaring på hvorfor denne lenken er relevant
 
 Svar KUN med valid JSON, ingen annen tekst.`
@@ -558,14 +559,94 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
 
       try {
-        const suggestions = JSON.parse(textContent.text);
-        res.json({ suggestions: Array.isArray(suggestions) ? suggestions : [] });
+        const raw = JSON.parse(textContent.text);
+        const suggestions = (Array.isArray(raw) ? raw : []).map((s: any) => ({
+          title: String(s.title || ''),
+          slug: String(s.slug || ''),
+          url: s.slug ? `/blogg/${String(s.slug).replace(/^\/?(blogg\/)?/, '')}` : String(s.url || '/'),
+          anchor: String(s.anchor || s.title || ''),
+          relevance: String(s.relevance || ''),
+        })).filter((s: any) => s.title && s.slug);
+        res.json({ suggestions });
       } catch (parseError) {
         res.json({ suggestions: [] });
       }
     } catch (error: any) {
       console.error("Link suggestion error:", error);
       res.status(500).json({ error: "Kunne ikke generere lenkeforslag" });
+    }
+  });
+
+  // Auto-enhance article with internal + external links
+  app.post("/api/articles/:id/enhance-links", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      let currentContent = (req.body?.content as string) || article.content;
+      const warnings: string[] = [];
+      let internalAdded = 0;
+      let externalAdded = 0;
+
+      const existingInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+      const existingExternalLinks = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+
+      try {
+        const { getInternalLinkSuggestions } = await import("../internal-linker");
+        const linkSuggestions = await getInternalLinkSuggestions(
+          article.id, currentContent, article.categoryId || null, article.keywords, 7
+        );
+        if (linkSuggestions.length > 0) {
+          const neededLinks = Math.max(5 - existingInternalLinks, 2);
+          const linksToAdd = linkSuggestions
+            .slice(0, Math.min(neededLinks, linkSuggestions.length))
+            .map(l => ({ slug: l.slug, title: l.title, anchor: l.suggestedAnchor }));
+          const { enhanceWithInternalLinks } = await import("../anthropic");
+          const enhanced = await enhanceWithInternalLinks(currentContent, linksToAdd);
+          if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+            const afterCount = (enhanced.content.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+            internalAdded = afterCount - existingInternalLinks;
+            currentContent = enhanced.content;
+          }
+        }
+      } catch (err) {
+        console.error("[enhance-links] Internal linking failed:", err);
+        warnings.push("Intern-linking feilet");
+      }
+
+      try {
+        const keyword = article.keywords?.split(",")[0]?.trim() || article.title;
+        const { enhanceWithExternalLinks } = await import("../anthropic");
+        const enhanced = await enhanceWithExternalLinks(currentContent, keyword);
+        if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+          const afterCount = (enhanced.content.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          const prevCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          externalAdded = afterCount - prevCount;
+          currentContent = enhanced.content;
+        }
+      } catch (err) {
+        console.error("[enhance-links] External linking failed:", err);
+        warnings.push("Ekstern-linking feilet");
+      }
+
+      await storage.updateArticle(article.id, { content: currentContent });
+
+      const totalInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+      const totalExternalLinks = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+
+      res.json({
+        content: currentContent,
+        internalLinks: totalInternalLinks,
+        externalLinks: totalExternalLinks,
+        internalAdded,
+        externalAdded,
+        warnings,
+      });
+    } catch (error: any) {
+      console.error("[enhance-links] Error:", error);
+      res.status(500).json({ error: "Kunne ikke forbedre lenker" });
     }
   });
 
