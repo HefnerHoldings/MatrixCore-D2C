@@ -43,6 +43,11 @@ import {
   Linkedin,
   Facebook,
   Copy,
+  Play,
+  Settings,
+  ToggleLeft,
+  ToggleRight,
+  Rocket,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,6 +109,8 @@ interface PipelineSettings {
   defaultAudience: string | null;
   defaultLength: string | null;
   autoGenerateProposals: boolean;
+  autoPublish: boolean;
+  daysBeforePublish: number | null;
   lastProposalGeneratedAt: string | null;
 }
 
@@ -247,6 +254,34 @@ export function ContentPipeline() {
       apiRequest(`/api/admin/pipeline/proposals/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
+    },
+  });
+
+  const runFullPipelineMutation = useMutation({
+    mutationFn: ({ id, autoPublish }: { id: string; autoPublish?: boolean }) =>
+      apiRequest(`/api/admin/pipeline/proposals/${id}/run-full`, {
+        method: "POST",
+        body: JSON.stringify({ autoPublish }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      toast({ title: "Pipeline fullført", description: "Artikkelen har gått gjennom hele pipelinen" });
+    },
+    onError: (err: any) => {
+      toast({ title: err.message || "Pipeline feilet", variant: "destructive" });
+    },
+  });
+
+  const toggleAutoPublishMutation = useMutation({
+    mutationFn: (autoPublish: boolean) =>
+      apiRequest("/api/admin/pipeline/settings", {
+        method: "PUT",
+        body: JSON.stringify({ autoPublish }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pipeline-settings"] });
+      toast({ title: "Innstilling oppdatert" });
     },
   });
 
@@ -414,8 +449,14 @@ export function ContentPipeline() {
       {activeView === "calendar" && (
         <CalendarView
           proposals={proposals}
+          allProposals={allProposals}
           calendarMonth={calendarMonth}
           setCalendarMonth={setCalendarMonth}
+          setDetailProposal={setDetailProposal}
+          getNextAction={getNextAction}
+          settings={settings}
+          toggleAutoPublishMutation={toggleAutoPublishMutation}
+          runFullPipelineMutation={runFullPipelineMutation}
         />
       )}
 
@@ -427,6 +468,7 @@ export function ContentPipeline() {
           getNextAction={getNextAction}
           publishMutation={publishMutation}
           articleSlugMap={articleSlugMap}
+          runFullPipelineMutation={runFullPipelineMutation}
         />
       )}
     </div>
@@ -1255,13 +1297,27 @@ function ArticlePreview({ content, slug, status }: { content: string; slug?: str
 
 function CalendarView({
   proposals,
+  allProposals,
   calendarMonth,
   setCalendarMonth,
+  setDetailProposal,
+  getNextAction,
+  settings,
+  toggleAutoPublishMutation,
+  runFullPipelineMutation,
 }: {
   proposals: ContentProposal[];
+  allProposals: ContentProposal[];
   calendarMonth: Date;
   setCalendarMonth: (d: Date) => void;
+  setDetailProposal: (p: ContentProposal | null) => void;
+  getNextAction: (p: ContentProposal) => any;
+  settings?: PipelineSettings;
+  toggleAutoPublishMutation: any;
+  runFullPipelineMutation: any;
 }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const year = calendarMonth.getFullYear();
   const month = calendarMonth.getMonth();
   const firstDay = new Date(year, month, 1);
@@ -1269,7 +1325,29 @@ function CalendarView({
   const startPad = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
   const totalDays = lastDay.getDate();
 
-  const scheduledProposals = proposals.filter(p => p.scheduledDate);
+  const [quickAddDate, setQuickAddDate] = useState<string | null>(null);
+  const [quickAddKeyword, setQuickAddKeyword] = useState("");
+  const [quickAddTitle, setQuickAddTitle] = useState("");
+
+  const createProposalMutation = useMutation({
+    mutationFn: (data: { keyword: string; title: string; scheduledDate: string }) =>
+      apiRequest("/api/admin/pipeline/proposals", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
+      setQuickAddDate(null);
+      setQuickAddKeyword("");
+      setQuickAddTitle("");
+      toast({ title: "Forslag opprettet", description: "Nytt innholdsforslag lagt til i kalenderen" });
+    },
+    onError: (err: any) => {
+      toast({ title: err.message || "Kunne ikke opprette forslag", variant: "destructive" });
+    },
+  });
+
+  const scheduledProposals = allProposals.filter(p => p.scheduledDate);
   const getProposalsForDay = (day: number) => {
     const date = new Date(year, month, day);
     return scheduledProposals.filter(p => {
@@ -1278,17 +1356,83 @@ function CalendarView({
     });
   };
 
+  const today = new Date();
+  const upcomingItems = useMemo(() => {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const weekLater = new Date(now);
+    weekLater.setDate(weekLater.getDate() + 7);
+    return scheduledProposals
+      .filter(p => {
+        const sd = new Date(p.scheduledDate!);
+        sd.setHours(0, 0, 0, 0);
+        return sd >= now && sd <= weekLater && p.status !== "rejected";
+      })
+      .sort((a, b) => new Date(a.scheduledDate!).getTime() - new Date(b.scheduledDate!).getTime());
+  }, [scheduledProposals]);
+
   const monthNames = ["Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"];
   const dayNames = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"];
 
+  const handleQuickAdd = () => {
+    if (!quickAddKeyword.trim() || !quickAddTitle.trim() || !quickAddDate) return;
+    createProposalMutation.mutate({
+      keyword: quickAddKeyword.trim(),
+      title: quickAddTitle.trim(),
+      scheduledDate: quickAddDate,
+    });
+  };
+
   return (
     <div className="border-t border-stone-200 pt-5">
-      <div className="flex items-center justify-between mb-5">
+      <div className="flex items-center justify-between mb-3">
         <h3 className="text-lg font-bold text-stone-900">{monthNames[month]} {year}</h3>
-        <div className="flex border border-stone-200 divide-x divide-stone-200">
-          <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}>&larr;</button>
-          <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date())}>I dag</button>
-          <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}>&rarr;</button>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 text-[10px]">
+            {PIPELINE_STEPS.map(step => {
+              const config = STATUS_CONFIG[step];
+              return (
+                <div key={step} className="flex items-center gap-1">
+                  <div className={`w-2 h-2 rounded-full ${config.dot}`} />
+                  <span className="text-stone-500">{config.label}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex border border-stone-200 divide-x divide-stone-200">
+            <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date(year, month - 1, 1))} data-testid="button-calendar-prev">&larr;</button>
+            <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date())} data-testid="button-calendar-today">I dag</button>
+            <button className="px-3 py-1.5 text-sm text-stone-600 hover:bg-stone-50 transition-colors" onClick={() => setCalendarMonth(new Date(year, month + 1, 1))} data-testid="button-calendar-next">&rarr;</button>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between mb-5 px-3 py-2.5 bg-stone-50 border border-stone-200">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => toggleAutoPublishMutation.mutate(!settings?.autoPublish)}
+            disabled={toggleAutoPublishMutation.isPending}
+            className="flex items-center gap-2 text-sm"
+            data-testid="button-toggle-autopublish"
+          >
+            {settings?.autoPublish ? (
+              <ToggleRight size={20} className="text-emerald-600" />
+            ) : (
+              <ToggleLeft size={20} className="text-stone-400" />
+            )}
+            <span className={`font-medium ${settings?.autoPublish ? "text-emerald-700" : "text-stone-500"}`}>
+              Autopublisering
+            </span>
+          </button>
+          <span className="text-[11px] text-stone-500">
+            {settings?.autoPublish
+              ? "Artikler publiseres automatisk på planlagt dato"
+              : "Artikler forblir som utkast etter generering"}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-stone-500">
+          <Settings size={12} />
+          <span>Generering {settings?.daysBeforePublish ?? 3} dager før publisering</span>
         </div>
       </div>
 
@@ -1297,31 +1441,183 @@ function CalendarView({
           <div key={d} className="text-center text-xs font-medium text-stone-500 uppercase tracking-wide py-2 border-b border-stone-200 bg-stone-50">{d}</div>
         ))}
         {Array.from({ length: startPad }).map((_, i) => (
-          <div key={`pad-${i}`} className="h-24 bg-stone-50/50 border-b border-r border-stone-200" />
+          <div key={`pad-${i}`} className="h-28 bg-stone-50/50 border-b border-r border-stone-200" />
         ))}
         {Array.from({ length: totalDays }).map((_, i) => {
           const day = i + 1;
           const dayProposals = getProposalsForDay(day);
-          const isToday = new Date().toDateString() === new Date(year, month, day).toDateString();
+          const isToday = today.toDateString() === new Date(year, month, day).toDateString();
+          const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
           return (
-            <div key={day} className={`h-24 border-b border-r border-stone-200 p-1.5 overflow-hidden ${isToday ? "bg-amber-50/50" : "bg-white"}`}>
-              <div className={`text-xs font-medium mb-1 ${isToday ? "text-stone-900 font-bold" : "text-stone-500"}`}>{day}</div>
+            <div
+              key={day}
+              className={`h-28 border-b border-r border-stone-200 p-1.5 overflow-hidden group relative ${isToday ? "bg-amber-50/60 border-l-[3px] border-l-[#B8965A]" : "bg-white"}`}
+              data-testid={`calendar-day-${dateStr}`}
+            >
+              <div className="flex items-center justify-between mb-1">
+                <div className={`text-xs font-medium ${isToday ? "text-[#B8965A] font-bold" : "text-stone-500"}`}>
+                  {day}
+                  {isToday && <span className="ml-1 text-[9px] font-semibold uppercase tracking-wider">i dag</span>}
+                </div>
+                {dayProposals.length === 0 && (
+                  <button
+                    onClick={() => setQuickAddDate(dateStr)}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 text-stone-400 hover:text-stone-700"
+                    data-testid={`button-quickadd-${dateStr}`}
+                    title="Legg til innhold"
+                  >
+                    <Plus size={12} />
+                  </button>
+                )}
+              </div>
               <div className="space-y-0.5">
                 {dayProposals.slice(0, 2).map(p => {
                   const config = STATUS_CONFIG[p.status] || STATUS_CONFIG.suggested;
+                  const StatusIcon = config.icon;
                   return (
-                    <div key={p.id} className={`text-[10px] leading-tight px-1 py-0.5 truncate ${config.bg} ${config.color}`} title={p.title}>
-                      {p.title}
-                    </div>
+                    <button
+                      key={p.id}
+                      onClick={() => setDetailProposal(p)}
+                      className={`w-full text-left text-[10px] leading-tight px-1 py-0.5 truncate flex items-center gap-1 ${config.bg} ${config.color} hover:opacity-80 transition-opacity cursor-pointer`}
+                      title={`${config.label}: ${p.title}`}
+                      data-testid={`calendar-item-${p.id}`}
+                    >
+                      <StatusIcon size={9} className="shrink-0" />
+                      <span className="truncate">{p.title}</span>
+                    </button>
                   );
                 })}
-                {dayProposals.length > 2 && <div className="text-[10px] text-stone-500">+{dayProposals.length - 2} til</div>}
+                {dayProposals.length > 2 && (
+                  <div className="text-[10px] text-stone-500 pl-1">+{dayProposals.length - 2} til</div>
+                )}
               </div>
             </div>
           );
         })}
       </div>
+
+      {quickAddDate && (
+        <Dialog open onOpenChange={() => setQuickAddDate(null)}>
+          <DialogContent className="max-w-md rounded-none p-0 gap-0">
+            <DialogHeader className="px-6 pt-5 pb-3 border-b border-stone-200">
+              <DialogTitle className="text-base font-bold text-stone-900">
+                Nytt innhold — {new Date(quickAddDate + "T12:00:00").toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" })}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Søkeord</label>
+                <Input
+                  value={quickAddKeyword}
+                  onChange={(e) => setQuickAddKeyword(e.target.value)}
+                  placeholder="f.eks. betakaroten fordeler"
+                  className="rounded-none border-stone-200"
+                  data-testid="input-quickadd-keyword"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Tittel</label>
+                <Input
+                  value={quickAddTitle}
+                  onChange={(e) => setQuickAddTitle(e.target.value)}
+                  placeholder="f.eks. Alt du trenger å vite om betakaroten"
+                  className="rounded-none border-stone-200"
+                  data-testid="input-quickadd-title"
+                  onKeyDown={(e) => e.key === "Enter" && handleQuickAdd()}
+                />
+              </div>
+            </div>
+            <div className="px-6 py-3 border-t border-stone-200 flex items-center justify-end gap-2">
+              <Button variant="ghost" onClick={() => setQuickAddDate(null)} className="rounded-none h-8 text-xs">
+                Avbryt
+              </Button>
+              <Button
+                onClick={handleQuickAdd}
+                disabled={!quickAddKeyword.trim() || !quickAddTitle.trim() || createProposalMutation.isPending}
+                className="bg-stone-900 hover:bg-stone-800 text-white rounded-none h-8 text-xs"
+                data-testid="button-quickadd-submit"
+              >
+                {createProposalMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Plus size={12} className="mr-1" />}
+                Opprett forslag
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {upcomingItems.length > 0 && (
+        <div className="mt-6 border border-stone-200 bg-white">
+          <div className="px-5 py-3 border-b border-stone-200 bg-stone-50">
+            <h4 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+              <Calendar size={14} className="text-[#B8965A]" />
+              Kommende innhold (neste 7 dager)
+            </h4>
+          </div>
+          <div className="divide-y divide-stone-100">
+            {upcomingItems.map(p => {
+              const config = STATUS_CONFIG[p.status] || STATUS_CONFIG.suggested;
+              const StatusIcon = config.icon;
+              const nextAction = getNextAction(p);
+              const scheduledDate = new Date(p.scheduledDate!);
+              const daysUntil = Math.ceil((scheduledDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+              return (
+                <div key={p.id} className="px-5 py-3 flex items-center gap-4 hover:bg-stone-50/50 transition-colors" data-testid={`upcoming-item-${p.id}`}>
+                  <div className="text-center shrink-0 w-12">
+                    <div className="text-xs font-bold text-stone-900">{scheduledDate.getDate()}</div>
+                    <div className="text-[10px] text-stone-500">{monthNames[scheduledDate.getMonth()]?.slice(0, 3)}</div>
+                  </div>
+                  <div className={`w-1 h-8 shrink-0 ${config.dot}`} />
+                  <button
+                    className="flex-1 text-left min-w-0"
+                    onClick={() => setDetailProposal(p)}
+                    data-testid={`button-upcoming-detail-${p.id}`}
+                  >
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 ${config.bg} ${config.color}`}>
+                        <StatusIcon size={9} />
+                        {config.label}
+                      </span>
+                      {daysUntil === 0 && <span className="text-[10px] font-semibold text-[#B8965A]">I dag</span>}
+                      {daysUntil === 1 && <span className="text-[10px] font-medium text-stone-500">I morgen</span>}
+                      {daysUntil > 1 && <span className="text-[10px] text-stone-500">Om {daysUntil} dager</span>}
+                    </div>
+                    <p className="text-sm font-medium text-stone-900 truncate">{p.title}</p>
+                    <p className="text-xs text-stone-500 truncate">{p.keyword}</p>
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {p.status !== "published" && p.status !== "rejected" && (
+                      <Button
+                        size="sm"
+                        onClick={() => runFullPipelineMutation.mutate({ id: p.id, autoPublish: true })}
+                        disabled={runFullPipelineMutation.isPending}
+                        className="bg-[#D4AF37] hover:bg-[#C4A030] text-white text-xs h-7 rounded-none"
+                        data-testid={`button-upcoming-runfull-${p.id}`}
+                      >
+                        {runFullPipelineMutation.isPending ? <RefreshCw size={11} className="animate-spin mr-1" /> : <Rocket size={11} className="mr-1" />}
+                        Kjør hele løpet
+                      </Button>
+                    )}
+                    {nextAction && (
+                      <Button
+                        size="sm"
+                        onClick={nextAction.action}
+                        disabled={nextAction.loading}
+                        className="bg-stone-900 hover:bg-stone-800 text-white text-xs h-7 rounded-none"
+                        data-testid={`button-upcoming-action-${p.id}`}
+                      >
+                        {nextAction.loading ? <RefreshCw size={11} className="animate-spin mr-1" /> : <nextAction.icon size={11} className="mr-1" />}
+                        {nextAction.label}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1361,6 +1657,7 @@ function ProposalDetailDialog({
   getNextAction,
   publishMutation,
   articleSlugMap,
+  runFullPipelineMutation,
 }: {
   proposal: ContentProposal;
   onClose: () => void;
@@ -1368,6 +1665,7 @@ function ProposalDetailDialog({
   getNextAction: (p: ContentProposal) => any;
   publishMutation: any;
   articleSlugMap: Map<string, string>;
+  runFullPipelineMutation?: any;
 }) {
   const queryClient = useQueryClient();
   const nextAction = getNextAction(proposal);
@@ -1809,6 +2107,17 @@ function ProposalDetailDialog({
         </div>
 
         <div className="border-t border-stone-200 bg-white px-8 py-3 flex items-center gap-2">
+          {proposal.status !== "published" && proposal.status !== "rejected" && runFullPipelineMutation && (
+            <Button
+              onClick={() => runFullPipelineMutation.mutate({ id: proposal.id, autoPublish: true })}
+              disabled={runFullPipelineMutation.isPending}
+              className="bg-[#D4AF37] hover:bg-[#C4A030] text-white rounded-none h-8 px-4 text-xs font-medium"
+              data-testid="button-run-full-pipeline"
+            >
+              {runFullPipelineMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1.5" /> : <Rocket size={12} className="mr-1.5" />}
+              Kjør hele løpet
+            </Button>
+          )}
           {nextAction && (
             <Button
               onClick={async () => {

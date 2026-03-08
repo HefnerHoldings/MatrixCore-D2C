@@ -769,6 +769,7 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   maxRevisionRounds: integer("max_revision_rounds").default(3),
   generationHour: integer("generation_hour").default(6),
   daysBeforePublish: integer("days_before_publish").default(3),
+  autoPublish: boolean("auto_publish").default(false),
   researchEnabled: boolean("research_enabled").default(false),
   researchFrequency: integer("research_frequency").default(1),
   pillarFrequency: integer("pillar_frequency").default(2),
