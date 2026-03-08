@@ -488,6 +488,7 @@ function CustomerIntelligencePanel() {
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Fullført</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Kansellert</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Rate</th>
+              <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Refundert</th>
               <th className="text-center py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Risiko</th>
               <th className="text-left py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Flagg</th>
               <th className="text-right py-2.5 px-4 text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Siste ordre</th>
@@ -506,6 +507,7 @@ function CustomerIntelligencePanel() {
                   <td className="py-2.5 px-4 text-center text-green-700 font-medium">{c.completedOrders}</td>
                   <td className={`py-2.5 px-4 text-center font-medium ${c.cancelledOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.cancelledOrders}</td>
                   <td className={`py-2.5 px-4 text-center font-medium ${c.cancellationRate >= 50 ? "text-red-600" : c.cancellationRate >= 25 ? "text-amber-600" : "text-stone-800"}`}>{c.cancellationRate}%</td>
+                  <td className={`py-2.5 px-4 text-center font-medium ${c.refundedOrders > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.refundedOrders || 0}</td>
                   <td className="py-2.5 px-4 text-center">
                     <span className={`px-2 py-0.5 text-[10px] font-semibold ${rl.bg} ${rl.color}`} data-testid={`ci-risk-${c.phone}`}>
                       {rl.label} ({c.riskScore}p)
@@ -527,7 +529,7 @@ function CustomerIntelligencePanel() {
             })}
             {customers.length === 0 && (
               <tr>
-                <td colSpan={8} className="py-12 text-center text-stone-500">
+                <td colSpan={9} className="py-12 text-center text-stone-500">
                   <Database size={32} className="mx-auto text-stone-300 mb-2" />
                   <p>Ingen kundedata synkronisert ennå</p>
                   <p className="text-xs mt-1">Klikk «Full synk» for å hente historikk fra royaltan.no</p>
@@ -1064,16 +1066,30 @@ export function FraudTab({ onNavigate, onBack }: FraudTabProps) {
                         <h3 className="hidden print:block text-sm font-bold text-stone-800 border-b border-stone-300 pb-1 mb-3">3. Svindelflagg</h3>
                         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Svindelflagg – poengfordeling ({flags.length} regler)</p>
                         <div className="space-y-1.5">
-                          {parseFraudFlagBreakdown(order.fraudFlags).map((item, i) => (
-                            <div key={i} className="flex items-center gap-2" data-testid={`tag-flag-${order.id}-${i}`}>
-                              <span className="px-2 py-1 bg-red-50 text-red-700 text-xs border border-red-100 flex-1">
-                                {item.rule}
-                              </span>
-                              {item.points !== null && (
-                                <span className="text-xs font-bold text-red-600 tabular-nums shrink-0 w-10 text-right">+{item.points}p</span>
-                              )}
-                            </div>
-                          ))}
+                          {parseFraudFlagBreakdown(order.fraudFlags).map((item, i) => {
+                            const r = item.rule.toLowerCase();
+                            const isIp = r.includes('ip') || r.includes('vpn') || r.includes('proxy');
+                            const isAddr = r.includes('adresse') || r.includes('address');
+                            const isWoo = r.includes('royaltan') || r.includes('kundehistorikk') || r.includes('abonnementssvindel') || r.includes('kanselleringsrate') || r.includes('refund');
+                            const isIdentity = r.includes('alias') || r.includes('e-post') || r.includes('telefon');
+
+                            const cat = isIp ? { icon: <Globe size={10} className="shrink-0" />, bg: "bg-purple-50", text: "text-purple-700", border: "border-purple-100" }
+                              : isAddr ? { icon: <MapPin size={10} className="shrink-0" />, bg: "bg-orange-50", text: "text-orange-700", border: "border-orange-100" }
+                              : isWoo ? { icon: <Database size={10} className="shrink-0" />, bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-100" }
+                              : isIdentity ? { icon: <User size={10} className="shrink-0" />, bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-100" }
+                              : { icon: null, bg: "bg-red-50", text: "text-red-700", border: "border-red-100" };
+
+                            return (
+                              <div key={i} className="flex items-center gap-2" data-testid={`tag-flag-${order.id}-${i}`}>
+                                <span className={`px-2 py-1 ${cat.bg} ${cat.text} text-xs border ${cat.border} flex-1 flex items-center gap-1.5`}>
+                                  {cat.icon} {item.rule}
+                                </span>
+                                {item.points !== null && (
+                                  <span className={`text-xs font-bold ${cat.text} tabular-nums shrink-0 w-10 text-right`}>+{item.points}p</span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                         <div className="mt-2 pt-2 border-t border-stone-100 flex items-center justify-between">
                           <span className="text-[10px] text-stone-500 uppercase tracking-wider font-semibold">Total svindelscore</span>
