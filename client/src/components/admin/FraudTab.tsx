@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
@@ -34,6 +34,7 @@ import {
   Database,
   BarChart3,
   Users,
+  Calendar,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -334,6 +335,7 @@ function CustomerIntelligencePanel() {
   const queryClient = useQueryClient();
   const [ciPage, setCiPage] = useState(1);
   const [riskFilter, setRiskFilter] = useState<string>("all");
+  const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
   const CI_PAGE_SIZE = 20;
 
   const { data: stats } = useQuery<CIStats>({
@@ -497,34 +499,128 @@ function CustomerIntelligencePanel() {
           <tbody className="divide-y divide-stone-100">
             {customers.map(c => {
               const rl = riskLevelConfig[c.riskLevel] || riskLevelConfig.low;
+              const isExpanded = expandedCustomer === c.phone;
               return (
-                <tr key={c.phone} className="hover:bg-stone-50 transition-colors" data-testid={`row-ci-${c.phone}`}>
-                  <td className="py-2.5 px-4">
-                    <div className="text-sm font-medium text-stone-800">{c.firstName} {c.lastName}</div>
-                    <div className="text-xs text-stone-500 flex items-center gap-1"><Phone size={10} /> {c.phone}</div>
-                  </td>
-                  <td className="py-2.5 px-4 text-center font-medium text-stone-800">{c.totalWooOrders}</td>
-                  <td className="py-2.5 px-4 text-center text-green-700 font-medium">{c.completedOrders}</td>
-                  <td className={`py-2.5 px-4 text-center font-medium ${c.cancelledOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.cancelledOrders}</td>
-                  <td className={`py-2.5 px-4 text-center font-medium ${c.cancellationRate >= 50 ? "text-red-600" : c.cancellationRate >= 25 ? "text-amber-600" : "text-stone-800"}`}>{c.cancellationRate}%</td>
-                  <td className={`py-2.5 px-4 text-center font-medium ${c.refundedOrders > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.refundedOrders || 0}</td>
-                  <td className="py-2.5 px-4 text-center">
-                    <span className={`px-2 py-0.5 text-[10px] font-semibold ${rl.bg} ${rl.color}`} data-testid={`ci-risk-${c.phone}`}>
-                      {rl.label} ({c.riskScore}p)
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-4 max-w-xs">
-                    <div className="flex flex-wrap gap-1">
-                      {(c.riskFlags || []).slice(0, 2).map((flag, i) => (
-                        <span key={i} className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600">{flag}</span>
-                      ))}
-                      {(c.riskFlags || []).length > 2 && (
-                        <span className="text-[10px] text-stone-400">+{c.riskFlags.length - 2}</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-4 text-right text-xs text-stone-500">{c.lastOrderDate ? formatShortDate(c.lastOrderDate) : "—"}</td>
-                </tr>
+                <React.Fragment key={c.phone}>
+                  <tr
+                    className={`cursor-pointer transition-colors ${isExpanded ? "bg-stone-50" : "hover:bg-stone-50"}`}
+                    onClick={() => setExpandedCustomer(isExpanded ? null : c.phone)}
+                    data-testid={`row-ci-${c.phone}`}
+                  >
+                    <td className="py-2.5 px-4">
+                      <div className="flex items-center gap-2">
+                        <ChevronDown size={12} className={`text-stone-400 transition-transform shrink-0 ${isExpanded ? "rotate-180" : ""}`} />
+                        <div>
+                          <div className="text-sm font-medium text-stone-800">{c.firstName} {c.lastName}</div>
+                          <div className="text-xs text-stone-500 flex items-center gap-1"><Phone size={10} /> {c.phone}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 text-center font-medium text-stone-800">{c.totalWooOrders}</td>
+                    <td className="py-2.5 px-4 text-center text-green-700 font-medium">{c.completedOrders}</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancelledOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.cancelledOrders}</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancellationRate >= 50 ? "text-red-600" : c.cancellationRate >= 25 ? "text-amber-600" : "text-stone-800"}`}>{c.cancellationRate}%</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.refundedOrders > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.refundedOrders || 0}</td>
+                    <td className="py-2.5 px-4 text-center">
+                      <span className={`px-2 py-0.5 text-[10px] font-semibold ${rl.bg} ${rl.color}`} data-testid={`ci-risk-${c.phone}`}>
+                        {rl.label} ({c.riskScore}p)
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 max-w-xs">
+                      <div className="flex flex-wrap gap-1">
+                        {(c.riskFlags || []).slice(0, 2).map((flag, i) => (
+                          <span key={i} className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600">{flag}</span>
+                        ))}
+                        {(c.riskFlags || []).length > 2 && (
+                          <span className="text-[10px] text-stone-400">+{c.riskFlags.length - 2}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 text-right text-xs text-stone-500">{c.lastOrderDate ? formatShortDate(c.lastOrderDate) : "—"}</td>
+                  </tr>
+                  {isExpanded && (
+                    <tr data-testid={`detail-ci-${c.phone}`}>
+                      <td colSpan={9} className="px-0 py-0">
+                        <div className="bg-stone-50 border-t border-stone-200 px-6 py-4">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4 mb-4">
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">E-post</p>
+                              <p className="text-xs text-stone-700 flex items-center gap-1"><Mail size={10} /> {c.email || "—"}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Total brukt</p>
+                              <p className="text-xs font-medium text-stone-800">{formatCurrency(c.totalSpent)}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Første ordre</p>
+                              <p className="text-xs text-stone-700 flex items-center gap-1"><Calendar size={10} /> {c.firstOrderDate ? formatShortDate(c.firstOrderDate) : "—"}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Siste ordre</p>
+                              <p className="text-xs text-stone-700 flex items-center gap-1"><Calendar size={10} /> {c.lastOrderDate ? formatShortDate(c.lastOrderDate) : "—"}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abonnement</p>
+                              <p className={`text-xs font-medium ${c.subscriptionStatus === "active" ? "text-green-700" : c.subscriptionStatus === "cancelled" ? "text-red-600" : "text-stone-700"}`}>
+                                {c.subscriptionStatus || "—"}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Feilede ordrer</p>
+                              <p className={`text-xs font-medium ${c.failedOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.failedOrders}</p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abb. kanselleringer</p>
+                              <p className={`text-xs font-medium ${c.subscriptionCancelCount > 0 ? "text-red-600" : "text-stone-800"}`}>{c.subscriptionCancelCount}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abb. omstart</p>
+                              <p className={`text-xs font-medium ${c.subscriptionRestartCount > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.subscriptionRestartCount}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Korteste abb. (dager)</p>
+                              <p className={`text-xs font-medium ${c.shortestSubscriptionDays !== null && c.shortestSubscriptionDays < 14 ? "text-red-600" : "text-stone-800"}`}>
+                                {c.shortestSubscriptionDays !== null ? c.shortestSubscriptionDays : "—"}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Sist synkronisert</p>
+                              <p className="text-xs text-stone-500">{c.lastSyncedAt ? formatDate(c.lastSyncedAt) : "—"}</p>
+                            </div>
+                          </div>
+
+                          {(c.riskFlags || []).length > 0 && (
+                            <div data-testid={`ci-detail-flags-${c.phone}`}>
+                              <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-2">Alle risikoflagg</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {c.riskFlags.map((flag, i) => (
+                                  <span key={i} className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 bg-stone-100 text-stone-600 border border-stone-200">
+                                    <AlertTriangle size={9} className="text-amber-500" /> {flag}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-3 mt-4 pt-3 border-t border-stone-200">
+                            <div className={`px-3 py-1.5 text-xs font-semibold ${rl.bg} ${rl.color}`}>
+                              Risikonivå: {rl.label} — {c.riskScore} poeng
+                            </div>
+                            <div className="flex-1 h-2 bg-stone-200 overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${c.riskScore >= 60 ? "bg-red-500" : c.riskScore >= 30 ? "bg-orange-500" : c.riskScore >= 15 ? "bg-amber-500" : "bg-green-500"}`}
+                                style={{ width: `${Math.min(c.riskScore, 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
               );
             })}
             {customers.length === 0 && (
