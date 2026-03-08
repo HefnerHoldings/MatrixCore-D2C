@@ -1,0 +1,373 @@
+Lag 1 — Datamodell og Global Identity Foundation
+T002: Komplett datamodell — alle nye tabeller i shared/schema.ts
+Blocked By: [T001]
+
+Details: Legg til følgende 9 tabeller:
+
+global_customer_identities — master-identitet på tvers av hele konsernet
+
+id (uuid PK), tenantId
+resolvedEmail (varchar, kanonisk e-post), resolvedPhone, resolvedName
+globalNoiseScore (integer 0-100), globalValueScore (integer 0-100), globalNetScore (integer -100–100)
+globalTier: vip | prioriter | standard | lav | avvis
+blockStatus: none | watchlist | soft_block | hard_block
+blockReason (text), blockCriteria (jsonb — hvilke signaler utløste blokken)
+blockedAt (timestamp), blockedBy (userId), blockExpiresAt (timestamp nullable)
+totalInteractionCount (integer), totalOrderCount (integer), totalSupportCost (integer cents)
+isPubliclyNegative (boolean default false), publicNegativeEvidence (jsonb)
+createdAt, updatedAt
+global_customer_links — kobler lokale kundeoppføringer til GCI
+
+id, globalCustomerId (ref global_customer_identities), localCustomerId (ref customers.id)
+tenantId, companyId, brandId, sourceId
+matchConfidence (float 0-1), matchMethod: email | phone | name_address | manual
+linkedAt, linkedBy (userId nullable — null = auto)
+customer_embeddings — vektorembeddings av alle kundeinteraksjoner
+
+id, tenantId, globalCustomerId (nullable, ref GCI), localCustomerId
+sourceType: ticket | order | email | note | vo_record | chat | review
+sourceId, content (text), embedding (jsonb number[]), metadata (jsonb), createdAt
+customer_communication_analysis — AI-analyse per interaksjon
+
+id, tenantId, globalCustomerId, localCustomerId, sourceType, sourceId
+sentiment: positive | neutral | negative | toxic
+intent: inquiry | complaint | compliment | churn_risk | refund_demand | escalation | praise | threat
+behaviorSignals (jsonb string[]) — f.eks. ["aggressive_tone", "price_sensitive", "loyal_advocate", "publicly_threatens"]
+noiseScore (0-100), valueSignal (0-100), summary (text), analyzedAt
+customer_value_scores — sammensatt score per lokal kundepost (per brand/company)
+
+id, tenantId, localCustomerId, globalCustomerId
+valueScore (0-100), noiseScore (0-100), netScore (-100–100)
+tier: vip | prioriter | standard | lav | avvis
+signals (jsonb — alle score-drivere med vekter)
+recommendedAction (text), recalculatedAt
+customer_interaction_profiles — aggregert adferdsprofil (global per GCI)
+
+id, tenantId, globalCustomerId
+avgResponseSentiment (float), escalationRate (float), complaintFrequency (float)
+paymentPromptness (float), engagementQuality (float), supportCostIndex (float)
+channelPreference (jsonb), peakActivityPattern (jsonb), crossBrandBehaviorNotes (text)
+updatedAt
+customer_patterns — oppdagede adferdsmønstre på tvers av kunder
+
+id, tenantId, name, description
+behaviorSignals (jsonb string[]) — signaturen
+avgNoiseScore (float), avgValueScore (float), dominantTier, memberCount (integer)
+isAutoDiscovered (boolean), riskLevel: low | medium | high | critical
+createdAt, updatedAt
+customer_pattern_members — kobler GCI til mønstre
+
+id, globalCustomerId, patternId, matchScore (float 0-1), assignedAt
+gci_identity_signals — alle identitetssignaler sett for en GCI (epost, telefon, navn, selskapsnavn)
+
+id, tenantId, globalCustomerId
+signalType: email | phone | name | company_name | email_alias | phone_variant
+rawValue (varchar) — original verdi slik den ble mottatt
+normalizedValue (varchar) — kanonisk normalisert form (brukes for matching)
+confidence (float 0-1) — tillit til at dette signalet tilhører GCI-en
+sourceType: order | customer_profile | b2b_checkout | vo_import | manual
+sourceId (varchar nullable), firstSeenAt, lastSeenAt, seenCount (integer)
+gci_address_history — aggregert adressehistorikk på tvers av alle brands/companies per GCI
+
+id, tenantId, globalCustomerId
+rawLine1, rawLine2, rawCity, rawPostalCode, rawCountry — original
+normalizedLine1, normalizedCity, normalizedPostalCode — normalisert for matching (norsk adressenormalisering)
+addressHash (varchar) — SHA-256 av normalisert form for rask duplikatsjekk
+firstSeenAt, lastSeenAt, orderCount (integer — antall ordre brukt denne adressen)
+companyId, brandId, sourceId — hvilken virksomhet adressen ble sett hos
+isFlagged (boolean default false) — flagget som mistenkelig adresse
+ticket_escalation_risks — eskaleringsrisikovurdering per ticket
+
+id, tenantId, ticketId, globalCustomerId, localCustomerId
+escalationProbability (float 0-1)
+riskLevel: low | medium | high | critical
+riskDrivers (jsonb — rangert med vekter)
+suggestedTreatments (jsonb string[]) — prioritert liste
+similarCases (jsonb — historiske saker med utfall)
+calculatedAt
+I tillegg defineres to tabeller i shared/schema.ts som en del av henholdsvis T003c og T003d (inkluderes her for at schema.ts er komplett fra start):
+
+gci_block_lookup — flat write-through cache for lynrask blokkoppslag (se T003c)
+gci_device_signals — kobling mellom GCI og enhet/IP/fingerprint (se T003d)
+Totalt 13 nye tabeller i shared/schema.ts. Legg til insert-schemas, insert-types og select-types for alle tabeller.
+
+Files: shared/schema.ts
+Acceptance: Alle tabeller og Zod-schemas korrekt definert
+Lag 2 — Global Identity og Blokkering
+T003: Global Customer Identity Resolution Service med Fuzzy Matching
+Blocked By: [T002]
+
+Details:
+
+Ny fil server/services/globalCustomerIdentityService.ts
+Ny fil server/services/identityNormalizationService.ts — rene normaliseringsfunksjoner
+Normaliseringslag (identityNormalizationService.ts):
+
+normalizeEmail(email):
+Lowercase hele adressen
+Gmail-dot trick: a.n.d.r.e@gmail.com → andre@gmail.com (fjern dots i local-part for gmail/googlemail)
+Strip +alias: andre+shop@domain.com → andre@domain.com
+Kanonisk form lagres i gci_identity_signals.normalizedValue
+normalizePhone(phone):
+Fjern mellomrom, bindestrek, parenteser
+Normalisér landkode: 0047, +47, 47 → kanonisk +47XXXXXXXX
+Håndterer norske mobilformat (8 siffer etter landkode)
+normalizeName(name):
+Lowercase, trim
+Norsk tegnnormalisering for matching: ø→o, æ→ae, å→aa (kun for fuzzy-sammenligning, raw beholdes)
+Initial-deteksjon: "A. Hefner" → forsøk å matche "Andre Hefner", "Andreas Hefner" osv.
+Rekkefølgeinvariant: "Hefner Andre" = "Andre Hefner"
+normalizeAddress(line1, city, postalCode):
+Norsk adresseabbreviering: "Storgata" / "Storgaten" / "Storgate" / "Storgt." → "storgt"
+"gate"→"gt", "gata"→"gt", "vei"→"vn", "veien"→"vn", "plass"→"pl", "allé"→"alle"
+Fjern leilighetsnummer (H0102, U0301 o.l.) for baseoppslag
+Postnummer normaliseres til 4 siffer
+Generer addressHash (SHA-256) av normalisert form
+Konfidens-kaskade for GCI-matching:
+
+Eksakt normalisert e-post                              → 1.00 — øyeblikkelig link
+Eksakt normalisert telefon                             → 0.90
+E-post + fuzzy navn (Levenshtein ≤ 2)                 → 0.85
+Telefon + fuzzy navn                                  → 0.80
+Postnummer + fuzzy adresse + fuzzy navn               → 0.75 — auto-link
+addressHash-match + fuzzy navn                        → 0.72 — auto-link
+Fuzzy adresse + fuzzy navn (Levenshtein ≤ 3)          → 0.65 — flagges for manuell review
+Navn alene (Levenshtein ≤ 1)                          → 0.40 — kandidat, ikke auto-link
+Auto-link skjer ved konfidens ≥ 0.72; under dette → GCI-kandidat krever manuell bekreftelse
+
+Adressehistorikk-aggregering:
+
+Etter hver GCI-link: hent alle orders.billingAddress + orders.shippingAddress fra linked records
+Normaliser og lagre unike adresser i gci_address_history med orderCount og firstSeenAt
+Enhver ny ordre med kjent addressHash → oppdater lastSeenAt og orderCount uten duplikat
+getAddressHistory(gcId) — returnerer alle kjente adresser for en GCI, sortert på brukshyppighet
+Kjernefunksjoner:
+
+resolveIdentity(tenantId, {email, phone, name, address}) → finn eller opprett GCI, returner matchResult med konfidenscore
+linkCustomerToGci(tenantId, localCustomerId, gcId, matchMethod, confidence) — opprett link
+mergeIdentities(gcId1, gcId2, resolvedBy) — manuell sammenslåing, overfør alle links og signaler
+findDuplicateCandidates(tenantId) — finn par av GCI-er som sannsynligvis er samme person
+getGlobalTimeline(gcId) — unified tidslinje fra alle brands/companies
+recordIdentitySignal(tenantId, gcId, signalType, rawValue) — logg signal og normaliser
+EventBus: customer.created, order.created (ny e-post/tlf/adresse) → trigger identitetsoppløsning JobOrchestrator: global_identity_resolution — ukentlig bulk-kjøring + duplikatfunn REST: GET /api/m/customer360/identities/:gcId, POST /api/m/customer360/identities/resolve, POST /api/m/customer360/identities/:gcId/merge, GET /api/m/customer360/identities/duplicates
+
+Files: server/services/globalCustomerIdentityService.ts, server/services/identityNormalizationService.ts, ny modul server/modules/customer360/
+Acceptance: Samme person med forskjellig e-post/telefon/adressevariant på tvers av brands kobles korrekt til én GCI; norsk adressenormalisering fungerer; adressehistorikk aggregeres
+T003b: Alias- og Fakturasvindel-deteksjon
+Blocked By: [T003]
+
+Details:
+
+Ny fil server/services/aliasAndInvoiceFraudService.ts
+Utvid AIFraudScoringService med nye signaler spesifikt for identitetsaliasering og fakturabedrageri
+Nye svindelsignaler (legges til fraud_extended_signals):
+
+Signal	Vekt	Beskrivelse
+alias_of_blocked_gci	95	Fuzzy match (konfidens ≥ 0.70) mot en blokkert GCI — kritisk
+address_matches_blocked_gci	80	Leveringsadresse tidligere brukt av blokkert GCI
+phone_matches_blocked_gci	75	Normalisert telefon matcher blokkert GCI
+cross_brand_unpaid_invoices	60	Ubetalte fakturaer hos annen brand/company i konsernet
+invoice_first_order_high_value	45	Første faktura-ordre + ordresum > 2000 kr
+multiple_name_variants	35	Samme adresse/tlf, men ulike navnevarianter tidligere sett (alias-mønster)
+previous_chargebacks	40	Implementerer stubet signal — faktiske chargebacks fra orders-historikk
+new_identity_invoice_abuse	50	Ny GCI (< 7 dager) + faktura + adresse tidligere brukt av annen GCI
+Implementasjon av stubet previous_chargebacks:
+
+Hent alle ordre for kunden med paymentStatus: "refunded" eller paymentStatus: "disputed"
+Teller chargebacks siste 12 måneder → trigges ved ≥ 1 chargeback
+Fakturasjeckout pre-validering (b2bPortalPublicRoutes.ts linje ~927):
+
+Steg 1: Løs identitet → finn eller opprett GCI fra {email, phone, name, shippingAddress}
+Steg 2: Sjekk blockStatus på GCI → hard_block → return 403 med norsk feilmelding
+Steg 3: Kjør alias-sjekk → søk i gci_identity_signals med fuzzy match
+         → score > 0.70 mot blokkert GCI → legg til kritisk fraud signal → hold ordre
+Steg 4: Sjekk gci_address_history → leveringsadresse brukt av blokkert GCI → kritisk signal
+Steg 5: Sjekk cross-brand ubetalte fakturaer (b2bOrders paymentStatus: "pending" > 60 dager)
+Steg 6: Sjekk creditLimit (b2bCustomers) mot currentBalance + ordresum → avvis ved overskridelse
+Steg 7: Aggreger alle signaler → returner FraudScore → ved riskLevel "critical": auto-hold ordre
+Storefront faktura-beskyttelse (storefrontRoutes.ts):
+
+Dersom storefront støtter faktura/Klarna Invoice: identisk alias-sjekk ved checkout complete
+GCI-oppløsning basert på ordre-email + leveringsadresse
+checkInvoiceOrderRisk(tenantId, {email, phone, name, address, amount, paymentMethod}):
+
+Koordinerer alle stegene over, returnerer: {gcId, riskLevel, signals[], recommendation, shouldBlock}
+
+Files: server/services/aliasAndInvoiceFraudService.ts, oppdater server/b2bPortalPublicRoutes.ts, server/routes/storefrontRoutes.ts, server/services/aiFraudScoringService.ts
+
+Acceptance: Kjent aliasert blokkert kunde avvises ved fakturacheckout; cross-brand gjeld flagges; previous_chargebacks-signal fungerer med reell data
+
+T003d: Device & IP Fingerprint Svindelsignaler
+Blocked By: [T003]
+
+Details:
+
+Ny tabell gci_device_signals i shared/schema.ts — kobler kjente enheter og IP-er til GCI-er:
+id, tenantId, gcId (ref global_customer_identities)
+deviceFingerprint (varchar, INDEX) — fra eksisterende user_devices.deviceFingerprint
+ipNormalized (varchar, INDEX) — normalisert IP (uten port, IPv6 normalisert)
+userAgent (text)
+deviceType, browser, os — parsede verdier
+geoCountry, geoCity — fra GeoIP (allerede innhentet i analytics_sessions)
+isVpn, isProxy, isTor (boolean) — fra ASN-sjekk
+firstSeenAt, lastSeenAt, sessionCount (integer)
+associatedGcIds (jsonb string[]) — alle andre GCI-er sett fra denne enheten/IP-en
+Populering av tabellen:
+Checkout-tidspunkt: hent analytics_sessions via journey_metadata.sessionId fra ordren → les device og geo → match mot user_devices på anon_id → upsert gci_device_signals med den løste GCI-en
+Kjøring av resolveIdentity() ved nye ordre → trigger device-kobling
+JobOrchestrator: gci_device_signal_backfill — kjør én gang over historiske ordre for å bygge opp tabellen
+VPN/proxy-deteksjon: sjekk IP mot ASN-database (ASN-lister for kjente datacenter-/VPN-ASN-er lagret lokalt som konfigurasjon i tenant_integrations, eller via ip-api.com som allerede brukes). Felt isVpn/isProxy settes ved populering
+Nye svindelsignaler (legges til AIFraudScoringService + aliasAndInvoiceFraudService):
+Signal	Vekt	Beskrivelse
+device_fingerprint_matches_blocked_gci	90	Eksakt fingerprint-match mot hard_blocked GCI — kritisk
+ip_matches_blocked_gci	70	Normalisert IP brukt av hard_blocked GCI siste 90 dager
+device_shared_across_identities	60	Fingerprint sett med 3+ forskjellige e-poster/navn (mulig svindel-farm)
+ip_velocity_fraud	55	5+ checkout-forsøk fra samme IP siste 60 minutter
+vpn_proxy_tor_detected	35	IP tilhører kjent VPN/proxy/Tor exit node
+ip_country_mismatch	25	GeoIP-land stemmer ikke med faktura-/leveringsland
+Funksjon enrichOrderWithDeviceSignals(tenantId, orderId, sessionId, gcId):
+Les analytics_sessions via sessionId → hent device + geo + IP
+Slå opp/oppdater gci_device_signals for denne GCI-en
+Kjør alle device-baserte signalsjekker
+Returner signal-array som appends til eksisterende fraud-score
+Integrasjon: kall enrichOrderWithDeviceSignals fra aliasAndInvoiceFraudService.checkInvoiceOrderRisk() og fra AIFraudScoringService sin order-scoring-flyt
+Files: shared/schema.ts (ny tabell), server/services/gciDeviceSignalService.ts (ny), oppdater server/services/aliasAndInvoiceFraudService.ts, server/services/aiFraudScoringService.ts
+Acceptance: Device-signaler beregnes ved checkout; VPN-deteksjon fungerer; historisk device-data matches korrekt mot blokkerte GCI-er
+T003c: GCI Fast Block Lookup Cache
+Blocked By: [T003]
+Details:
+Ny tabell gci_block_lookup i shared/schema.ts — denormalisert, flat tabell optimert for lynrask oppslag i checkout-stien:
+id, tenantId, gcId (ref global_customer_identities)
+normalizedEmail (varchar, UNIQUE INDEX per tenant)
+normalizedPhone (varchar, INDEX)
+normalizedAddressHash (varchar, INDEX)
+blockStatus: none | watchlist | soft_block | hard_block
+riskLevel: low | medium | high | critical
+updatedAt
+Tabellen er en write-through cache — ikke en kilde til sannhet, men en speilkopi av blockStatus fra global_customer_identities optimert for enkeltsøk
+Oppdateringsregler:
+Ny GCI opprettes → insert rad med blockStatus "none"
+Nytt identitetssignal registreres (ny epost/tlf/adresse) → insert/upsert ny rad
+global_customer_identities.blockStatus endres → umiddelbar oppdatering av alle rader for GCI-en
+Bruk av tabellen:
+Pre-checkout B2B (b2bPortalPublicRoutes.ts): SELECT blockStatus FROM gci_block_lookup WHERE tenantId=$1 AND normalizedEmail=$2 LIMIT 1 — én indeksert spørring, ~1-2ms
+Pre-checkout storefront (storefrontRoutes.ts): samme mønster
+ConversionGateService: rask GCI-sjekk med normalisert e-post fra orden
+updateLookupForGci(tenantId, gcId) — synk lookup-tabellen for én GCI
+checkBlocked(tenantId, normalizedEmail?, normalizedPhone?, normalizedAddressHash?) — kombinert OR-søk, returnerer høyeste risikonivå blant treff
+Files: shared/schema.ts (ny tabell), server/services/globalCustomerIdentityService.ts (updateLookup), server/services/aliasAndInvoiceFraudService.ts (checkBlocked)
+Acceptance: Enkelt-email-lookup returnerer blokkstatus på < 5ms; oppdateres automatisk ved blokkendringer
+T004: Cross-Group Blokkering med Propagering
+Blocked By: [T003, T003b, T003c]
+Details:
+Ny fil server/services/globalBlockingService.ts
+Blokkeringstyper og effekter:
+watchlist: alle transaksjoner flagges for manuell gjennomgang; ingen automatisk blokkering
+soft_block: nye ordre krever manuell godkjenning; eksisterende ordre påvirkes ikke
+hard_block: alle nye ordre avvises automatisk; checkout feiler med tilpasset feilmelding
+Blokkutløsere (auto + manuell):
+Auto: globalNoiseScore > 85 + netScore < -30 → foreslår soft_block til admin
+Auto: 3+ returnerte betalinger → foreslår hard_block
+Auto: isPubliclyNegative = true + tier "avvis" → foreslår watchlist
+Manuell: admin velger type, årsak og eventuell utløpsdato
+Propagering: ved blokkering → oppdater alle linked customers.creditStatus til blocked/unwanted
+Blokksjekk i ordre-flyt:
+server/storage/orders.repository.ts → createOrderWithItems (linje ~1170): sjekk GCI blockStatus
+server/routes/storefrontRoutes.ts → checkout complete (linje ~994): sjekk ved betaling
+Kast 403 med norsk feilmelding ved hard_block; kast 402 med flagg ved soft_block
+Blokklogg: alle blokk-hendelser loggføres med årsak, utløser (auto/manuell), og ansvarlig
+EventBus: publiser customer.blocked, customer.unblocked, customer.watchlisted
+REST: POST /api/m/customer360/identities/:gcId/block, DELETE .../block, GET .../block-history
+Files: server/services/globalBlockingService.ts, oppdater orders.repository.ts, storefrontRoutes.ts
+Acceptance: Hard-blocked GCI avviser checkout; propagering oppdaterer alle linked kundeoppføringer
+T004b: Analytics Event Forwarding Buffer — Hold & Release
+Blocked By: [T004, T003c]
+
+Details: Alle marketing-events (add to cart, view product, start checkout, purchase) holdes tilbake og videresendes aldri umiddelbart til Meta CAPI / Google Ads. Events lagres allerede i vår analytics_events-tabell — vi legger til en kolonne for fremsendingsstatus og implementerer hold/release-logikken.
+
+Ny kolonne på analytics_events-tabellen:
+
+forwardStatus: held | released | suppressed (default: held for alle checkout-relaterte events, released for ikke-sensitige events som pageview)
+holdSessionId (varchar, INDEX) — kobler til analytics_sessions for batch-frigjøring
+heldEventType: pre_purchase | purchase — skiller mellom "trygt å frigjøre etter timeout" og "aldri frigjøre uten bekreftet kjøp"
+Ny kolonne på analytics_sessions:
+
+checkoutOutcome: pending | completed_cleared | completed_blocked | abandoned (default: pending)
+checkoutResolvedAt (timestamp)
+Frigjøringsregler:
+
+1. CHECKOUT OK + GCI CLEARED:
+   → analytics_sessions.checkoutOutcome = "completed_cleared"
+   → Alle held events for sessionId → forwardStatus = "released"
+   → Umiddelbar videresending til Meta CAPI + Google Ads
+2. CHECKOUT BLOKKERT (hard_block / critical fraud):
+   → analytics_sessions.checkoutOutcome = "completed_blocked"
+   → Alle held events for sessionId → forwardStatus = "suppressed"
+   → Send ExcludeFromAudience til Meta + Google for alle kjente identifiers fra sesjonen
+   → INGEN events sendes — verken pre-purchase eller purchase
+3. FORLATT UTEN KJØP (20 min timeout):
+   → Cron hvert minutt: finn sessions der siste aktivitet > 20 min + checkoutOutcome = "pending"
+   → analytics_sessions.checkoutOutcome = "abandoned"
+   → Pre-purchase events (heldEventType = "pre_purchase"): forwardStatus = "released" → send
+   → Purchase-events (heldEventType = "purchase"): forwardStatus = "suppressed" → forkast
+Hvilke events er held vs direkte released:
+
+held (pre_purchase): AddToCart, InitiateCheckout, AddPaymentInfo, ViewContent på produktside i checkout-kontekst
+held (purchase): Purchase, OrderCompleted, Conversion
+Direkte released (ikke sensitiv): Pageview, Search, ViewContent (generell browsing)
+Teknisk implementasjon:
+
+Ny tjeneste server/services/analyticsEventBufferService.ts:
+holdEvent(sessionId, eventId, heldEventType) — setter forwardStatus til held
+releaseSession(sessionId) — alle held → released, trigger CAPI-forwarding
+suppressSession(sessionId) — alle held → suppressed, trigger ExcludeFromAudience
+processAbandonedSessions() — kjøres av cron, frigjør/undertrykker etter 20 min
+Oppdater analyticsEventBusListener.ts: sjekk forwardStatus før videresending til capiService
+Oppdater checkout-completion-punkt i storefrontRoutes.ts og b2bPortalPublicRoutes.ts: kall releaseSession / suppressSession basert på GCI-sjekk utfall
+Cron via jobOrchestrator: analytics_event_buffer_cleanup — hvert minutt, håndterer abandonerte sesjoner
+Viktig: Eksisterende CAPI-flyt:
+
+capiService.ts sjekker nå forwardStatus = "released" før sending — eksisterende events som allerede er merket released påvirkes ikke
+
+Alle source.order.created / source.order.status_changed events som går gjennom conversionGateService → disse styres fortsatt av conversionGateService sin logikk, men suppleres av buffer-logikken
+
+Files: shared/schema.ts (ny kolonne på analytics_events og analytics_sessions), server/services/analyticsEventBufferService.ts (ny), oppdater server/modules/analytics/services/capiService.ts, server/services/analyticsEventBusListener.ts, server/routes/storefrontRoutes.ts, server/b2bPortalPublicRoutes.ts
+
+Acceptance: Add-to-cart og start-checkout videresendes ikke til Meta/Google ved ordre; blokkerte kunder undertrykker alle events; forlatte sesjoner etter 20 min frigir kun pre-purchase events
+
+Lag 3 — Datainnsamling og Analyse
+T005: VO Data Connector
+Blocked By: [T003]
+Details:
+Ny fil server/modules/customer360/voConnector.ts
+Kobling mot VO ERP/CRM via REST API (URL + API-nøkkel fra env/tenant_integrations)
+Hent kunder, ordrehistorikk, fakturaer, betalingsstatus — match via e-post/telefon
+Lagre i customer_embeddings med sourceType "vo_record"; trigger identitetsoppløsning
+JobOrchestrator: vo_customer_sync (daglig + on-demand)
+REST: POST /api/m/customer360/vo/sync, GET /api/m/customer360/vo/status
+Files: server/modules/customer360/voConnector.ts
+Acceptance: VO-kunder matches/opprettes; data tilgjengelig i GCI-tidslinje
+T006: Customer Embedding Pipeline
+Blocked By: [T002]
+Details:
+Ny fil server/services/customerEmbeddingService.ts
+Henter alt tekstinnhold per GCI: tickets, ordre-notater, interne notater, VO-data, e-poster, anmeldelser
+orchestratorEmbed (text-embedding-3-small, 1536 dim) → lagres i customer_embeddings
+Begge globalCustomerId og localCustomerId settes ved lagring
+semanticCustomerSearch(tenantId, query, limit) — cosine similarity over alle embeddings, kan filtrere per GCI eller per lokal kunde
+EventBus: ticket.created, order.created, note.created → incremental re-embedding
+JobOrchestrator: customer_embedding_backfill — bulk-prosessering av historikk
+Files: server/services/customerEmbeddingService.ts
+Acceptance: Embeddings genereres; semantisk søk fungerer på tvers av brands
+T007: Communication Analysis Service
+Blocked By: [T002, T006]
+Details:
+Ny fil server/services/customerCommunicationAnalysisService.ts
+Kaller orchestratorRun med purpose: "analysis" per interaksjon
+Output: sentiment, intent, behaviorSignals[], noiseScore, valueSignal, summary
+Spesielt flagging av: publicly_threatens (sosiale medier/Google-anmeldelser), payment_dispute_pattern, unrealistic_demands
+Oppdater customer_interaction_profiles etter analyse (rullerende gjennomsnitt per GCI)
+EventBus: ny ticket/e-post → auto-analyse → oppdater GCI sin globalNoiseScore øyeblikkelig
+JobOrchestrator: communication_analysis_backfill
+Files: server/services/customerCommunicationAnalysisService.ts
+Acceptance: Strukturert analyse lagres; interaction profile oppdateres; flagging fungerer

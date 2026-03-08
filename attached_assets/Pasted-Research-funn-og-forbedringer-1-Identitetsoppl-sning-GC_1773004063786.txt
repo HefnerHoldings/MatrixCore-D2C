@@ -1,0 +1,56 @@
+Research-funn og forbedringer
+1. Identitetsoppløsning (GCI)
+Hva bransjen bruker:
+Fellegi-Sunter-modellen er det matematiske fundamentet for probabilistisk matching — vår konfidens-kaskade er riktig tilnærming. Det beste åpne verktøyet akkurat nå er Splink (brukt av UK Ministry of Justice), som løser 1 million poster på under 1 minutt på en vanlig laptop.
+
+Konkrete forbedringer til vår plan:
+
+Jaro-Winkler i stedet for ren Levenshtein for navn — Jaro-Winkler er spesifikt designet for navne-phonetisk likhet og håndterer "Jon Smith" vs "John Smyth" langt bedre enn edit-distance alene
+Blokkeringssteg før matching — industristandarder reduserer sammenligningsrommet drastisk ved å først gruppere på blokkeringsvariabler (postnummer, e-postdomene) og bare sammenligne innen grupper. Uten dette skalerer matching kvadratisk. Legg til et dedikert blokkeringssteg i resolveIdentity()
+ROC-kalibrering av terskler — vår 0.72-terskel er rimelig, men ROC-analyse bør kjøres på historiske data for å optimalisere sensitivitet/spesifisitet for akkurat vår use case (svindelprevensjon = strengere enn markedsføring)
+Bloom-filter-basert PPRL for kryssorganisatorisk matching — Bloom-filtre koder PII til binære vektorer som ikke kan rekonstrueres, gir ~99.3% nøyaktighet, og er GDPR-vennlig. Spesielt relevant hvis vi på sikt matcher mot andre konserners data
+2. Lynrask svindelsjekk ved checkout
+Hva bransjen gjør:
+Industristandarden er en 4-lags modell:
+
+Regelbasert pre-filter (sub-millisekund) — eksakt match mot kjent blokkert, enkle velocity-regler
+Lett ML-scoring (10-50ms) — for ambivalente tilfeller
+Tung analyse (100-500ms) — bare for høyrisikoordre
+Manuell gjennomgang — bare for de vanskeligste
+Vår gci_block_lookup-tabell er nøyaktig det industristandarden kaller "Layer 1 Feature Store" — korrekt arkitektur. Forter (stor e-handelssvindeldetektor) bruker en dedikert Aerospike-database og oppnår 1.3ms gjennomsnitt med 180 000 skrivinger per sekund.
+
+Forbedring:
+
+Legg til lastEvaluatedAt og cacheVersion i gci_block_lookup for cache-invalidering
+Vurder å skille mellom "hot lookup" (bare blockStatus) og "enriched lookup" (alle signaler) som to separate oppslag med ulik latensbudsjett
+3. Device-fingerprinting og IP-svindel
+Hva som finnes:
+
+For VPN/proxy/Tor-deteksjon er ip-api.com (som vi allerede bruker!) sitt API gratis og inkluderer feltene proxy, hosting, og mobile — vi trenger ikke en ny tjeneste for basisdeteksjon.
+
+For mer avansert bruk:
+
+MaxMind minFraud — industristandard for e-handel, 1000 gratis oppslag/dag, inkluderer VPN/proxy/Tor-deteksjon
+IPQualityScore — 25+ datapunkter per IP, høy nøyaktighet
+Graf-tilnærming for svindelringer:
+Forskning fra 2024 viser at Graph Neural Networks oppdager svindelringer ved å modellere relasjoner: Konto → Enhet → IP → E-post som et heterogent graf. Vår associatedGcIds-liste i gci_device_signals er riktig instinkt, men kan styrkes:
+
+Bygg ut en eksplisitt graff av koblinger: DELER_ENHET, DELER_IP, DELER_ADRESSE
+En enkel traverseringsalgoritme (ikke GNN, men graph-walk) over disse koblingene gir samme innsikt uten ML-overhead: "Enhet X er brukt av 4 GCI-er — 2 er blokkert" er allerede nok informasjon
+Konkret forbedring:
+Legg til en device_network_risk_score som beregnes ved checkout: tell antall blokkerte GCI-er som har brukt samme enhet/IP de siste 90 dagene — dette er "mini-GNN uten modelltrening"
+
+4. Event-buffer og konversjons-suppresjon
+Viktig funn — Meta har endret reglene:
+Meta fjernet "detailed targeting exclusions" i 2024. Custom audience-eksklusjoner er nå den eneste måten å ekskludere på — vår tilnærming med ExcludeFromAudience er derfor ikke bare "nice to have" men den eneste mulige mekanismen. Dette styrker argumentet for systemet betraktelig.
+
+Event Match Quality (EMQ):
+Meta scorer kvaliteten på events 0-10 (mål: 7.5+). Å sende client_ip_address og client_user_agent direkte i CAPI-payloaden øker EMQ-scoren. Vi bør sende disse for alle events vi frigir — vi samler dem allerede i analytics_sessions.
+
+Event-deduplisering er kritisk:
+Meta krever en unik event_id for å slå sammen klient-Pixel og server-CAPI events til én hendelse — uten dette telles kjøp dobbelt. Vår buffer-tjeneste må:
+
+Generere og lagre event_id ved event-mottak
+Sende samme event_id ved frigjøring til CAPI
+Forbedring til T004b:
+Legg til eventId (uuid, generert ved mottak) på alle bufrede events, og clientIpAddress + clientUserAgent som skal sendes med ved CAPI-frigjøring for høy EMQ-score.
