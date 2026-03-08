@@ -4,6 +4,7 @@ import { objectStorageClient } from "./replit_integrations/object_storage/object
 import { articles } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 
 const PEXELS_BASE = "https://api.pexels.com/v1";
 
@@ -307,6 +308,86 @@ function buildPhotorealisticPrompt(basePrompt: string): string {
   ].join("\n");
 }
 
+async function generateContextualPrompt(
+  articleTitle: string,
+  sectionContext: string,
+  existingQuery: string,
+): Promise<string> {
+  try {
+    const anthropic = new Anthropic();
+    const response = await anthropic.messages.create({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 300,
+      messages: [{
+        role: "user",
+        content: `Du er en art director for en helse/skjønnhets-blogg. Lag en UNIK fotobeskrivelse for et AI-bildeverktøy.
+
+ARTIKKEL: "${articleTitle}"
+SEKSJONSINNHOLD (nærliggende tekst): "${sectionContext.slice(0, 500)}"
+OPPRINNELIG SØKEORD: "${existingQuery}"
+
+Krav:
+- Beskriv en SPESIFIKK, UNIK scene som er direkte relatert til seksjonens innhold
+- Ikke gjenta standardbilder (unngå generiske: "woman smiling", "healthy food on table")
+- Inkluder spesifikke detaljer: sted, lys, handling, objekter, farger
+- Scenen skal visuelt fortelle noe om det seksjonen handler om
+- Bruk engelsk, 2-4 setninger
+- Aldri nevn tekst/logo/watermark i beskrivelsen
+
+Svar KUN med bildebeskrivelsen, ingen annen tekst.`
+      }],
+    });
+    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    if (text.length > 20) return text;
+  } catch (err) {
+    console.warn("[ImagePipeline] AI prompt generation failed, using enhanced fallback:", err);
+  }
+  const timestamp = Date.now();
+  const variation = timestamp % 7;
+  const angles = ["close-up", "wide shot", "overhead view", "side angle", "environmental portrait", "detail shot", "candid moment"];
+  return `${existingQuery}, ${angles[variation]}, unique composition, editorial style photography`;
+}
+
+async function generateFeaturedPrompt(
+  title: string,
+  excerpt: string | null | undefined,
+  keywords: string | null | undefined,
+): Promise<string> {
+  try {
+    const anthropic = new Anthropic();
+    const response = await anthropic.messages.create({
+      model: "claude-sonnet-4-20250514",
+      max_tokens: 400,
+      messages: [{
+        role: "user",
+        content: `Du er en art director for betakaroten.plus — en luksuriøs helse/skjønnhets-blogg om betakaroten og naturlig hudpleie.
+
+Lag en UNIK og SPESIFIKK fotobeskrivelse for hovedbildet til denne artikkelen:
+
+TITTEL: "${title}"
+UTDRAG: "${(excerpt || "").slice(0, 300)}"
+NØKKELORD: "${keywords || ""}"
+
+Krav:
+- Beskriv en helt unik scene som INGEN annen artikkel ville brukt
+- Scenen skal visuelt representere artikkelen tema på en kreativ måte
+- Inkluder spesifikke detaljer: sted, tidspunkt, lys, farger, objekter, handling
+- Tonen skal matche luxury lifestyle — varm, autentisk, premium
+- Bildet skal fungere som et sterk hero-bilde i widescreen-format
+- Bruk engelsk, 3-5 setninger
+- Aldri nevn tekst/logo/watermark
+
+Svar KUN med bildebeskrivelsen.`
+      }],
+    });
+    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    if (text.length > 30) return text;
+  } catch (err) {
+    console.warn("[ImagePipeline] Featured prompt generation failed:", err);
+  }
+  return `Editorial lifestyle photograph related to: ${title}. Unique composition, luxury aesthetic, warm natural lighting, premium feel`;
+}
+
 async function generateAIImage(
   prompt: string,
   size: "1024x1024" | "1536x1024" | "1024x1536" = "1536x1024"
@@ -366,10 +447,24 @@ async function generateAIImage(
   }
 }
 
+function extractSectionContext(html: string, widgetPosition: number): string {
+  const before = html.substring(Math.max(0, widgetPosition - 1000), widgetPosition);
+  const after = html.substring(widgetPosition, Math.min(html.length, widgetPosition + 1000));
+
+  const h2Before = before.lastIndexOf('<h2');
+  const sectionStart = h2Before >= 0 ? before.substring(h2Before) : before.substring(Math.max(0, before.length - 400));
+
+  const h2After = after.indexOf('<h2', 10);
+  const sectionEnd = h2After >= 0 ? after.substring(0, h2After) : after.substring(0, Math.min(after.length, 400));
+
+  return (sectionStart + sectionEnd).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export async function processArticleImages(
   articleId: string,
   htmlContent: string,
-  slug?: string | null
+  slug?: string | null,
+  articleTitle?: string,
 ): Promise<string> {
   try {
     const regex = /<div\s+data-widget="contextual-image"\s+data-query="([^"]*)"\s+data-alt="([^"]*)"\s+data-caption="([^"]*)"[^>]*><\/div>/gi;
@@ -386,6 +481,12 @@ export async function processArticleImages(
 
     console.log(`[ImagePipeline] Found ${matches.length} contextual-image widget(s) in article ${articleId}`);
 
+    let title = articleTitle || "";
+    if (!title) {
+      const art = await storage.getArticleById(articleId);
+      title = art?.title || "";
+    }
+
     let processedHtml = htmlContent;
     let imageIndex = 0;
 
@@ -398,34 +499,24 @@ export async function processArticleImages(
         let altText = alt || `Illustrasjon: ${query}`;
         let isAiGenerated = false;
 
-        const photo = await searchPexels(query);
-        if (photo) {
-          downloaded = await downloadImage(photo.src.large);
-          if (downloaded) {
-            altText = alt || photo.alt || `Illustrasjon: ${query}`;
-          }
+        const sectionContext = extractSectionContext(htmlContent, match.index);
+        const contextualPrompt = await generateContextualPrompt(title, sectionContext, query);
+        console.log(`[ImagePipeline] Contextual prompt for image ${imageIndex}: "${contextualPrompt.substring(0, 150)}..."`);
+
+        downloaded = await generateAIImage(contextualPrompt, "1536x1024");
+        if (downloaded) {
+          isAiGenerated = true;
+          altText = alt || `Illustrasjon: ${query}`;
         }
 
         if (!downloaded) {
-          const simplifiedQuery = query.split(" ").slice(0, 3).join(" ");
-          if (simplifiedQuery !== query) {
-            console.log(`[ImagePipeline] Pexels retry with simplified query: "${simplifiedQuery}"`);
-            const retryPhoto = await searchPexels(simplifiedQuery);
-            if (retryPhoto) {
-              downloaded = await downloadImage(retryPhoto.src.large);
-              if (downloaded) {
-                altText = alt || retryPhoto.alt || `Illustrasjon: ${query}`;
-              }
+          console.log(`[ImagePipeline] AI failed for "${query}" — trying Pexels fallback`);
+          const photo = await searchPexels(query);
+          if (photo) {
+            downloaded = await downloadImage(photo.src.large);
+            if (downloaded) {
+              altText = alt || photo.alt || `Illustrasjon: ${query}`;
             }
-          }
-        }
-
-        if (!downloaded) {
-          console.log(`[ImagePipeline] Pexels failed for "${query}" — trying gpt-image-1`);
-          downloaded = await generateAIImage(query, "1536x1024");
-          if (downloaded) {
-            isAiGenerated = true;
-            altText = alt || `AI-illustrasjon: ${query}`;
           }
         }
 
@@ -510,10 +601,29 @@ export async function regenerateSingleImage(
   query: string,
   articleId: string,
   slug?: string | null,
+  articleTitle?: string,
+  sectionContext?: string,
 ): Promise<{ url: string; alt: string } | null> {
   try {
     console.log(`[ImagePipeline] Regenerating single image for query: "${query}"`);
 
+    const title = articleTitle || query;
+    const context = sectionContext || "";
+
+    const uniquePrompt = await generateContextualPrompt(title, context, query);
+    console.log(`[ImagePipeline] AI-generated unique prompt: "${uniquePrompt.substring(0, 200)}..."`);
+
+    const aiResult = await generateAIImage(uniquePrompt);
+    if (aiResult) {
+      const alt = `Illustrasjon: ${query}`;
+      const result = await saveImageResult(articleId, aiResult, slug, query, alt, `contextual-regen`, true);
+      if (result) {
+        console.log(`[ImagePipeline] Single image regenerated (AI): ${result.url}`);
+        return result;
+      }
+    }
+
+    console.log("[ImagePipeline] AI generation failed, trying Pexels as fallback");
     const photo = await searchPexels(query);
     if (photo) {
       const downloaded = await downloadImage(photo.src.large);
@@ -521,20 +631,9 @@ export async function regenerateSingleImage(
         const alt = photo.alt || `Illustrasjon: ${query}`;
         const result = await saveImageResult(articleId, downloaded, slug, query, alt, `contextual-regen`, false);
         if (result) {
-          console.log(`[ImagePipeline] Single image regenerated (Pexels): ${result.url}`);
+          console.log(`[ImagePipeline] Single image regenerated (Pexels fallback): ${result.url}`);
           return result;
         }
-      }
-    }
-
-    console.log("[ImagePipeline] Pexels failed for single regen — trying AI fallback");
-    const aiResult = await generateAIImage(query);
-    if (aiResult) {
-      const alt = `AI-illustrasjon: ${query}`;
-      const result = await saveImageResult(articleId, aiResult, slug, query, alt, `contextual-regen`, true);
-      if (result) {
-        console.log(`[ImagePipeline] Single image regenerated (AI): ${result.url}`);
-        return result;
       }
     }
 
@@ -556,48 +655,12 @@ export async function generateArticleFeaturedImage(
   try {
     console.log(`[ImagePipeline] Generating featured image for "${title}"`);
 
-    const searchQuery = buildSearchQuery(title, keywords);
-    console.log(`[ImagePipeline] Pexels query: "${searchQuery}"`);
-
-    const photo = await searchPexels(searchQuery);
-
-    if (photo) {
-      const downloaded = await downloadImage(photo.src.large);
-      if (downloaded) {
-        const alt = photo.alt || `Illustrasjon for ${title}`;
-        const result = await saveImageResult(articleId, downloaded, slug, title, alt, "featured", false);
-        if (result) {
-          await db.update(articles)
-            .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
-            .where(eq(articles.id, articleId));
-          console.log(`[ImagePipeline] Featured image (Pexels): ${result.url}`);
-          return result;
-        }
-      }
-    }
-
-    console.log("[ImagePipeline] Pexels failed — trying gpt-image-1 fallback");
-    const titleLower = title.toLowerCase();
-    let aiSubject: string;
-    if (titleLower.includes("sol") || titleLower.includes("brun") || titleLower.includes("tan")) {
-      aiSubject = "A young woman with warm golden-tanned skin sitting on a wooden dock by a calm lake at golden hour. She wears a loose linen shirt and looks relaxed, gazing at the sunset. Warm summer atmosphere, bokeh water reflections";
-    } else if (titleLower.includes("hud") || titleLower.includes("skin") || titleLower.includes("glow")) {
-      aiSubject = "Close-up candid portrait of a woman with clear healthy skin, minimal makeup, morning light illuminating her face from the side through a sheer curtain. She has a relaxed genuine half-smile, natural freckles and skin texture visible";
-    } else if (titleLower.includes("hår") || titleLower.includes("hair")) {
-      aiSubject = "A woman running her fingers through thick healthy hair while standing on an outdoor terrace. Wind catches strands naturally. Bright daylight, lush green background slightly out of focus";
-    } else if (titleLower.includes("mat") || titleLower.includes("ernæring") || titleLower.includes("vitamin") || titleLower.includes("kosttilskudd")) {
-      aiSubject = "Overhead shot of a rustic wooden table with colorful fresh produce — bright orange carrots, dark green kale, sliced mango, scattered almonds, and a small ceramic bowl with golden supplement capsules. Morning kitchen light from a nearby window, lived-in authentic food styling";
-    } else if (titleLower.includes("søvn") || titleLower.includes("sleep") || titleLower.includes("hvile")) {
-      aiSubject = "A person peacefully sleeping in a comfortable bed with white linen sheets, soft warm morning light filtering through curtains. Calm bedroom atmosphere, a small plant and a glass of water on the bedside table";
-    } else if (titleLower.includes("trening") || titleLower.includes("aktiv") || titleLower.includes("fitness")) {
-      aiSubject = "A person jogging on a trail through a sunlit forest in early morning. Wearing simple athletic clothes. Dappled light through tree leaves, slight motion blur suggesting natural movement";
-    } else {
-      aiSubject = "A woman sitting cross-legged on a sun-drenched wooden balcony overlooking green hills, holding a warm cup of tea. She wears comfortable casual clothing and looks content and relaxed. Natural morning light, organic materials, warm tones";
-    }
+    const aiSubject = await generateFeaturedPrompt(title, excerpt, keywords);
+    console.log(`[ImagePipeline] Featured AI prompt: "${aiSubject.substring(0, 200)}..."`);
     const aiResult = await generateAIImage(aiSubject);
 
     if (aiResult) {
-      const alt = `AI-generert illustrasjon: ${title}`;
+      const alt = `Illustrasjon: ${title}`;
       const result = await saveImageResult(articleId, aiResult, slug, title, alt, "featured", true);
       if (result) {
         await db.update(articles)
@@ -608,7 +671,25 @@ export async function generateArticleFeaturedImage(
       }
     }
 
-    console.log("[ImagePipeline] Both Pexels and gpt-image-1 failed — no featured image");
+    console.log("[ImagePipeline] AI failed — trying Pexels fallback for featured image");
+    const searchQuery = buildSearchQuery(title, keywords);
+    const photo = await searchPexels(searchQuery);
+    if (photo) {
+      const downloaded = await downloadImage(photo.src.large);
+      if (downloaded) {
+        const alt = photo.alt || `Illustrasjon for ${title}`;
+        const result = await saveImageResult(articleId, downloaded, slug, title, alt, "featured", false);
+        if (result) {
+          await db.update(articles)
+            .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
+            .where(eq(articles.id, articleId));
+          console.log(`[ImagePipeline] Featured image (Pexels fallback): ${result.url}`);
+          return result;
+        }
+      }
+    }
+
+    console.log("[ImagePipeline] Both AI and Pexels failed — no featured image");
     return null;
   } catch (error) {
     console.error("[ImagePipeline] Error generating featured image:", error);
