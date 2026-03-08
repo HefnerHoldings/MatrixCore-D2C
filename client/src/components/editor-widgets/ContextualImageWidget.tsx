@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewProps } from "@tiptap/react";
-import { ImageIcon, RefreshCw, Trash2 } from "lucide-react";
+import { ImageIcon, RefreshCw, Trash2, Sparkles, Check, X, Eye, Pencil, Wand2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
 function extractSectionContext(editor: any, nodePos: number): string {
@@ -18,6 +18,8 @@ function extractSectionContext(editor: any, nodePos: number): string {
   }
 }
 
+type PreviewStep = "idle" | "generating-prompt" | "editing-prompt" | "generating-image" | "previewing";
+
 function ContextualImageComponent({ node, updateAttributes, deleteNode, selected, extension, getPos, editor }: NodeViewProps) {
   const query = node.attrs.query as string || "";
   const alt = node.attrs.alt as string || "";
@@ -25,28 +27,71 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
   const src = node.attrs.src as string || "";
   const articleId = extension.options.articleId || "";
 
-  const [isRegenerating, setIsRegenerating] = useState(false);
+  const [step, setStep] = useState<PreviewStep>("idle");
+  const [prompt, setPrompt] = useState("");
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [previewAlt, setPreviewAlt] = useState("");
+  const [error, setError] = useState("");
 
-  const handleRegenerate = async () => {
+  const getSectionContext = useCallback(() => {
+    const pos = typeof getPos === 'function' ? getPos() : 0;
+    return extractSectionContext(editor, pos);
+  }, [editor, getPos]);
+
+  const handleStartGeneration = async () => {
     if (!articleId || !query) return;
-    setIsRegenerating(true);
+    setError("");
+    setStep("generating-prompt");
     try {
-      const pos = typeof getPos === 'function' ? getPos() : 0;
-      const sectionContext = extractSectionContext(editor, pos);
-      
-      const res = await apiRequest<{ url: string; alt: string }>(
-        `/api/articles/${articleId}/regenerate-single-image`,
-        { method: "POST", body: JSON.stringify({ query, sectionContext }) }
+      const res = await apiRequest<{ prompt: string }>(
+        `/api/articles/${articleId}/generate-image-prompt`,
+        { method: "POST", body: JSON.stringify({ query, sectionContext: getSectionContext() }) }
       );
-      if (res.url) {
-        updateAttributes({ src: res.url, alt: res.alt || alt });
-      }
-    } catch (err) {
-      console.error("Failed to regenerate image:", err);
-    } finally {
-      setIsRegenerating(false);
+      setPrompt(res.prompt);
+      setStep("editing-prompt");
+    } catch (err: any) {
+      setError(err.message || "Kunne ikke generere prompt");
+      setStep("idle");
     }
   };
+
+  const handleGenerateImage = async () => {
+    setError("");
+    setStep("generating-image");
+    try {
+      const res = await apiRequest<{ url: string; alt: string; prompt: string }>(
+        `/api/articles/${articleId}/generate-image-from-prompt`,
+        { method: "POST", body: JSON.stringify({ prompt, query, suffix: "contextual" }) }
+      );
+      setPreviewUrl(res.url);
+      setPreviewAlt(res.alt);
+      setStep("previewing");
+    } catch (err: any) {
+      setError(err.message || "Kunne ikke generere bilde");
+      setStep("editing-prompt");
+    }
+  };
+
+  const handleApprove = () => {
+    updateAttributes({ src: previewUrl, alt: previewAlt || alt });
+    setStep("idle");
+    setPreviewUrl("");
+    setPrompt("");
+  };
+
+  const handleReject = () => {
+    setStep("editing-prompt");
+    setPreviewUrl("");
+  };
+
+  const handleCancel = () => {
+    setStep("idle");
+    setPrompt("");
+    setPreviewUrl("");
+    setError("");
+  };
+
+  const isProcessing = step === "generating-prompt" || step === "generating-image";
 
   return (
     <NodeViewWrapper className="my-4">
@@ -55,95 +100,206 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
         data-testid="widget-contextual-image"
       >
         <div className="absolute top-2 right-2 flex gap-1 z-10">
-          {src && articleId && (
+          {src && articleId && step === "idle" && (
             <button
-              onClick={handleRegenerate}
-              disabled={isRegenerating}
-              className="p-1.5 bg-black/50 hover:bg-black/70 text-white disabled:opacity-50"
-              title="Regenerer bilde"
+              onClick={handleStartGeneration}
+              className="p-1.5 bg-black/50 hover:bg-black/70 text-white"
+              title="Regenerer bilde med forhåndsvisning"
               data-testid="button-regenerate-contextual-image"
             >
-              <RefreshCw size={14} className={isRegenerating ? "animate-spin" : ""} />
+              <RefreshCw size={14} />
             </button>
           )}
-          <button
-            onClick={deleteNode}
-            className="p-1.5 bg-black/50 hover:bg-black/70 text-white"
-            data-testid="button-delete-contextual-image"
-          >
-            <Trash2 size={14} />
-          </button>
+          {step === "idle" && (
+            <button
+              onClick={deleteNode}
+              className="p-1.5 bg-black/50 hover:bg-black/70 text-white"
+              data-testid="button-delete-contextual-image"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
 
-        {src ? (
-          <img
-            src={src}
-            alt={alt}
-            className="w-full object-cover max-h-[400px]"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center py-12 bg-stone-50 text-stone-400">
-            <ImageIcon size={48} className="mb-2" />
-            <p className="text-sm">Bilde genereres automatisk</p>
-            {query && <p className="text-xs mt-1 text-stone-300">Søk: {query}</p>}
-            {articleId && query && (
+        {step !== "idle" && (
+          <div className="bg-stone-50 border-b border-stone-200">
+            <div className="flex items-center justify-between px-3 py-2 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-xs font-medium text-stone-600">
+                <Wand2 size={13} className="text-[#D4AF37]" />
+                {step === "generating-prompt" && "Genererer prompt..."}
+                {step === "editing-prompt" && "Rediger prompt — klikk Generer når klar"}
+                {step === "generating-image" && "Genererer bilde..."}
+                {step === "previewing" && "Forhåndsvisning — godkjenn eller prøv på nytt"}
+              </div>
               <button
-                onClick={handleRegenerate}
-                disabled={isRegenerating}
-                className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors disabled:opacity-50"
-                data-testid="button-generate-contextual-image"
+                onClick={handleCancel}
+                className="text-stone-400 hover:text-stone-600 p-0.5"
+                title="Avbryt"
+                data-testid="button-cancel-preview"
               >
-                <RefreshCw size={12} className={isRegenerating ? "animate-spin" : ""} />
-                {isRegenerating ? "Genererer..." : "Generer bilde"}
+                <X size={14} />
               </button>
+            </div>
+
+            {(step === "generating-prompt" || step === "generating-image") && (
+              <div className="flex items-center justify-center py-10">
+                <div className="flex items-center gap-2 text-sm text-stone-500">
+                  <RefreshCw size={14} className="animate-spin" />
+                  {step === "generating-prompt" ? "Lager AI-prompt basert på kontekst..." : "Genererer bilde fra prompt..."}
+                </div>
+              </div>
+            )}
+
+            {step === "editing-prompt" && (
+              <div className="p-3 space-y-2">
+                <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">AI-prompt (rediger fritt)</label>
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  rows={4}
+                  className="w-full bg-white border border-stone-200 px-2 py-1.5 text-sm outline-none focus:border-[#D4AF37] resize-y font-mono"
+                  data-testid="textarea-image-prompt"
+                />
+                {error && <p className="text-xs text-red-600">{error}</p>}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleGenerateImage}
+                    disabled={!prompt.trim()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-white hover:bg-[#b8962e] disabled:opacity-40 transition-colors"
+                    data-testid="button-generate-from-prompt"
+                  >
+                    <Sparkles size={12} />
+                    Generer bilde
+                  </button>
+                  <button
+                    onClick={handleStartGeneration}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
+                    data-testid="button-regenerate-prompt"
+                  >
+                    <RefreshCw size={12} />
+                    Ny prompt
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {step === "previewing" && previewUrl && (
+              <div className="space-y-0">
+                <div className="relative">
+                  <img
+                    src={previewUrl}
+                    alt={previewAlt}
+                    className="w-full object-cover max-h-[400px]"
+                  />
+                  <div className="absolute top-2 left-2 bg-black/60 text-white text-[10px] font-medium px-2 py-0.5 flex items-center gap-1">
+                    <Eye size={10} /> FORHÅNDSVISNING
+                  </div>
+                </div>
+                <div className="p-3 flex items-center gap-2">
+                  <button
+                    onClick={handleApprove}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                    data-testid="button-approve-image"
+                  >
+                    <Check size={12} />
+                    Godkjenn
+                  </button>
+                  <button
+                    onClick={handleReject}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
+                    data-testid="button-retry-image"
+                  >
+                    <RefreshCw size={12} />
+                    Prøv igjen
+                  </button>
+                  <button
+                    onClick={handleCancel}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-400 hover:text-stone-600 transition-colors"
+                    data-testid="button-discard-preview"
+                  >
+                    Forkast
+                  </button>
+                </div>
+                <div className="px-3 pb-3">
+                  <details className="text-xs text-stone-400">
+                    <summary className="cursor-pointer hover:text-stone-600 flex items-center gap-1">
+                      <Pencil size={10} /> Vis prompt som ble brukt
+                    </summary>
+                    <p className="mt-1 font-mono text-[11px] text-stone-500 bg-stone-100 p-2 border border-stone-200">{prompt}</p>
+                  </details>
+                </div>
+              </div>
             )}
           </div>
         )}
 
-        {isRegenerating && src && (
-          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-            <div className="bg-white px-4 py-2 flex items-center gap-2 text-sm font-medium text-stone-700">
-              <RefreshCw size={14} className="animate-spin" /> Regenererer...
+        {step === "idle" && (
+          <>
+            {src ? (
+              <img
+                src={src}
+                alt={alt}
+                className="w-full object-cover max-h-[400px]"
+                loading="lazy"
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-12 bg-stone-50 text-stone-400">
+                <ImageIcon size={48} className="mb-2" />
+                <p className="text-sm">Bilde genereres med forhåndsvisning</p>
+                {query && <p className="text-xs mt-1 text-stone-300">Søk: {query}</p>}
+                {articleId && query && (
+                  <button
+                    onClick={handleStartGeneration}
+                    disabled={isProcessing}
+                    className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors disabled:opacity-50"
+                    data-testid="button-generate-contextual-image"
+                  >
+                    <Sparkles size={12} />
+                    Generer bilde
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {step === "idle" && (
+          <div className="p-3 bg-white space-y-2">
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Søkeord / beskrivelse</label>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => updateAttributes({ query: e.target.value })}
+                placeholder="f.eks. woman skincare beauty..."
+                className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
+                data-testid="input-contextual-image-query"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Alt-tekst</label>
+              <input
+                type="text"
+                value={alt}
+                onChange={(e) => updateAttributes({ alt: e.target.value })}
+                placeholder="Beskrivende alt-tekst..."
+                className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
+                data-testid="input-contextual-image-alt"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Bildetekst</label>
+              <input
+                type="text"
+                value={caption}
+                onChange={(e) => updateAttributes({ caption: e.target.value })}
+                placeholder="Kort bildetekst..."
+                className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
+                data-testid="input-contextual-image-caption"
+              />
             </div>
           </div>
         )}
-
-        <div className="p-3 bg-white space-y-2">
-          <div>
-            <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Søkeord (Pexels)</label>
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => updateAttributes({ query: e.target.value })}
-              placeholder="f.eks. woman skincare beauty..."
-              className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
-              data-testid="input-contextual-image-query"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Alt-tekst</label>
-            <input
-              type="text"
-              value={alt}
-              onChange={(e) => updateAttributes({ alt: e.target.value })}
-              placeholder="Beskrivende alt-tekst..."
-              className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
-              data-testid="input-contextual-image-alt"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">Bildetekst</label>
-            <input
-              type="text"
-              value={caption}
-              onChange={(e) => updateAttributes({ caption: e.target.value })}
-              placeholder="Kort bildetekst..."
-              className="w-full bg-stone-50 border border-stone-200 px-2 py-1 text-sm outline-none focus:border-[#D4AF37]"
-              data-testid="input-contextual-image-caption"
-            />
-          </div>
-        </div>
       </div>
     </NodeViewWrapper>
   );

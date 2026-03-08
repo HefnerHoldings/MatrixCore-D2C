@@ -37,6 +37,7 @@ interface PipelineSettings {
   reviewerName: string | null;
   brandMentionLevel: string;
   imagePreference: string;
+  imageStyleDirective: string | null;
   maxRevisionRounds: number;
   generationHour: number;
   daysBeforePublish: number;
@@ -265,6 +266,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
   const [defaultLength, setDefaultLength] = useState("medium");
   const [brandMentionLevel, setBrandMentionLevel] = useState("subtil");
   const [imagePreference, setImagePreference] = useState("stock");
+  const [imageStyleDirective, setImageStyleDirective] = useState("Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys.");
 
   const [categoryDistribution, setCategoryDistribution] = useState<Record<string, number>>({});
 
@@ -313,6 +315,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       setDefaultLength(settings.defaultLength);
       setBrandMentionLevel(settings.brandMentionLevel);
       setImagePreference(settings.imagePreference);
+      setImageStyleDirective(settings.imageStyleDirective || "");
       setCategoryDistribution(settings.categoryDistribution ? JSON.parse(settings.categoryDistribution) : {});
       setReviewerEmail(settings.reviewerEmail || "");
       setReviewerName(settings.reviewerName || "");
@@ -417,6 +420,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       defaultLength,
       brandMentionLevel,
       imagePreference,
+      imageStyleDirective: imageStyleDirective || null,
       categoryDistribution: JSON.stringify(categoryDistribution),
       reviewerEmail: reviewerEmail || null,
       reviewerName: reviewerName || null,
@@ -1012,6 +1016,19 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
                   <option value="none">Ingen</option>
                 </select>
               </div>
+            </div>
+
+            <div className="mt-6">
+              <label className="text-sm font-medium text-stone-700 block mb-1.5">Bildestil-direktiv</label>
+              <p className="text-xs text-stone-500 mb-2">Dette direktivet legges til alle AI-bildeprompts. Bruk det til å styre utseende, stil og estetikk for genererte bilder.</p>
+              <textarea
+                value={imageStyleDirective}
+                onChange={(e) => setImageStyleDirective(e.target.value)}
+                rows={4}
+                placeholder="F.eks: Nordisk utseende med lyst hår, lys hud. Skandinavisk estetikk."
+                className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full resize-y"
+                data-testid="textarea-image-style-directive"
+              />
             </div>
           </div>
         )}

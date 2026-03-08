@@ -1,12 +1,32 @@
 import { storage } from "./storage";
 import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
-import { articles } from "@shared/schema";
+import { articles, pipelineSettings } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 
 const PEXELS_BASE = "https://api.pexels.com/v1";
+
+const DEFAULT_STYLE_DIRECTIVE = "Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys.";
+
+let cachedStyleDirective: string | null = null;
+let styleDirectiveCachedAt = 0;
+const STYLE_CACHE_TTL = 5 * 60 * 1000;
+
+async function getImageStyleDirective(): Promise<string> {
+  if (cachedStyleDirective !== null && Date.now() - styleDirectiveCachedAt < STYLE_CACHE_TTL) {
+    return cachedStyleDirective;
+  }
+  try {
+    const rows = await db.select({ imageStyleDirective: pipelineSettings.imageStyleDirective }).from(pipelineSettings).limit(1);
+    cachedStyleDirective = rows[0]?.imageStyleDirective || DEFAULT_STYLE_DIRECTIVE;
+    styleDirectiveCachedAt = Date.now();
+    return cachedStyleDirective;
+  } catch {
+    return cachedStyleDirective || DEFAULT_STYLE_DIRECTIVE;
+  }
+}
 
 interface PexelsPhoto {
   id: number;
@@ -313,6 +333,7 @@ async function generateContextualPrompt(
   sectionContext: string,
   existingQuery: string,
 ): Promise<string> {
+  const styleDirective = await getImageStyleDirective();
   try {
     const anthropic = new Anthropic();
     const response = await anthropic.messages.create({
@@ -325,6 +346,7 @@ async function generateContextualPrompt(
 ARTIKKEL: "${articleTitle}"
 SEKSJONSINNHOLD (nærliggende tekst): "${sectionContext.slice(0, 500)}"
 OPPRINNELIG SØKEORD: "${existingQuery}"
+${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}
 
 Krav:
 - Beskriv en SPESIFIKK, UNIK scene som er direkte relatert til seksjonens innhold
@@ -353,6 +375,7 @@ async function generateFeaturedPrompt(
   excerpt: string | null | undefined,
   keywords: string | null | undefined,
 ): Promise<string> {
+  const styleDirective = await getImageStyleDirective();
   try {
     const anthropic = new Anthropic();
     const response = await anthropic.messages.create({
@@ -367,6 +390,7 @@ Lag en UNIK og SPESIFIKK fotobeskrivelse for hovedbildet til denne artikkelen:
 TITTEL: "${title}"
 UTDRAG: "${(excerpt || "").slice(0, 300)}"
 NØKKELORD: "${keywords || ""}"
+${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}
 
 Krav:
 - Beskriv en helt unik scene som INGEN annen artikkel ville brukt
@@ -387,6 +411,8 @@ Svar KUN med bildebeskrivelsen.`
   }
   return `Editorial lifestyle photograph related to: ${title}. Unique composition, luxury aesthetic, warm natural lighting, premium feel`;
 }
+
+export { generateContextualPrompt, generateFeaturedPrompt, buildPhotorealisticPrompt, saveImageResult as saveImageToStorage };
 
 async function generateAIImage(
   prompt: string,
