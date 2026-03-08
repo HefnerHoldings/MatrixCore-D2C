@@ -809,6 +809,61 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
   }
 }
 
+export async function processScheduledPublishing(): Promise<void> {
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    if (!settings?.autoPublish) return;
+
+    const now = new Date();
+
+    const readyItems = await db
+      .select()
+      .from(contentPlanItems)
+      .where(
+        and(
+          eq(contentPlanItems.status, "generated"),
+          lte(contentPlanItems.publishDate, now)
+        )
+      )
+      .limit(5);
+
+    if (readyItems.length === 0) return;
+
+    console.log(`[Scheduler] Auto-publish: ${readyItems.length} generated item(s) with past publish date`);
+
+    for (const item of readyItems) {
+      if (!item.articleId) continue;
+
+      try {
+        const article = await storage.getArticleById(item.articleId);
+        if (!article) {
+          console.warn(`[Scheduler] Auto-publish: article ${item.articleId} not found`);
+          continue;
+        }
+
+        if (article.status === "published") {
+          await db.update(contentPlanItems).set({ status: "published" }).where(eq(contentPlanItems.id, item.id));
+          continue;
+        }
+
+        await storage.updateArticle(item.articleId, {
+          status: "published",
+          publishedAt: item.publishDate || now,
+          reviewStatus: "approved",
+        });
+
+        await db.update(contentPlanItems).set({ status: "published" }).where(eq(contentPlanItems.id, item.id));
+
+        console.log(`[Scheduler] Auto-published: "${article.title}" (article ${item.articleId})`);
+      } catch (pubErr) {
+        console.error(`[Scheduler] Auto-publish failed for item ${item.id}:`, pubErr);
+      }
+    }
+  } catch (error) {
+    console.error("[Scheduler] Scheduled publishing error:", error);
+  }
+}
+
 let lastContentRefreshRun: string | null = null;
 
 export async function processContentRefresh(): Promise<void> {

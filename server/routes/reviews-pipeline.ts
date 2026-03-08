@@ -2,11 +2,14 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
-import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline } from "../anthropic";
+import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline, generateArticleCTA, enhanceWithInternalLinks, enhanceWithExternalLinks } from "../anthropic";
 import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
 import { db } from "../db";
-import { contentPlanItems, pipelineSettings, keywordSuggestions } from "@shared/schema";
+import { contentPlanItems, pipelineSettings, keywordSuggestions, articles } from "@shared/schema";
 import { eq, and, gte, lte, inArray, sql, desc } from "drizzle-orm";
+import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
+import { scoreArticle } from "../seo-scorer";
+import { getInternalLinkSuggestions } from "../internal-linker";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 
 export function registerReviewsPipelineRoutes(app: Express) {
@@ -395,6 +398,27 @@ export function registerReviewsPipelineRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/pipeline/proposals", requireAdmin, async (req, res) => {
+    try {
+      const { keyword, title, scheduledDate } = req.body;
+      if (!keyword || !title) {
+        return res.status(400).json({ error: "Søkeord og tittel er påkrevd" });
+      }
+      const created = await storage.createContentProposal({
+        keyword,
+        title,
+        reasoning: "Manuelt opprettet via kalender",
+        introPreview: "",
+        status: "suggested",
+        scheduledDate: scheduledDate ? new Date(scheduledDate) : null,
+      });
+      res.json(created);
+    } catch (error: any) {
+      console.error("Intern feil:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
   app.post("/api/admin/pipeline/generate-proposals", requireAdmin, async (req, res) => {
     try {
       const { count } = req.body;
@@ -640,6 +664,326 @@ export function registerReviewsPipelineRoutes(app: Express) {
     } catch (error: any) {
       console.error("Intern feil:", error);
       res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/run-full", requireAdmin, async (req, res) => {
+    try {
+      const proposalId = req.params.id;
+      let proposal = await storage.getContentProposalById(proposalId);
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+
+      const { autoPublish } = req.body || {};
+      const completedSteps: string[] = [];
+
+      if (proposal.status === "rejected") {
+        return res.status(400).json({ error: "Kan ikke kjøre pipeline for avviste forslag" });
+      }
+
+      if (proposal.status === "published") {
+        return res.status(400).json({ error: "Forslaget er allerede publisert" });
+      }
+
+      if (proposal.status === "suggested") {
+        await storage.updateContentProposal(proposalId, {
+          status: "approved",
+          reviewedAt: new Date(),
+        });
+        proposal = (await storage.getContentProposalById(proposalId))!;
+        completedSteps.push("approved");
+      }
+
+      if (proposal.status === "approved") {
+        const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
+        const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+
+        const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
+        const outline = await generateArticleOutline(
+          proposal.keyword,
+          proposal.title,
+          articleList,
+          proposal.targetAudience || undefined,
+          proposal.tone || undefined,
+          proposal.editorialNotes || undefined,
+          contentGoals
+        );
+
+        await storage.updateContentProposal(proposalId, {
+          status: "structured",
+          outline: JSON.stringify(outline),
+          internalLinks: JSON.stringify(outline.internalLinkSuggestions),
+          externalLinks: JSON.stringify(outline.externalLinkSuggestions),
+          faqItems: JSON.stringify(outline.faqItems),
+        });
+        proposal = (await storage.getContentProposalById(proposalId))!;
+        completedSteps.push("structured");
+      }
+
+      if (proposal.status === "structured") {
+        if (!proposal.outline) {
+          return res.status(400).json({ error: "Struktur mangler" });
+        }
+        const outline = JSON.parse(proposal.outline);
+        const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
+        const articleLength = (proposal.articleLength as "short" | "medium" | "long") || "medium";
+
+        const fullArticle = await generateFullArticleFromOutline(
+          proposal.keyword,
+          proposal.title,
+          outline,
+          articleLength,
+          proposal.targetAudience || undefined,
+          proposal.tone || undefined,
+          proposal.editorialNotes || undefined,
+          contentGoals
+        );
+
+        await storage.updateContentProposal(proposalId, {
+          status: "written",
+          generatedContent: JSON.stringify(fullArticle),
+          title: fullArticle.title,
+          faqItems: JSON.stringify(fullArticle.faqSchema),
+          internalLinks: JSON.stringify(fullArticle.internalLinks),
+          externalLinks: JSON.stringify(fullArticle.externalLinks),
+        });
+        proposal = (await storage.getContentProposalById(proposalId))!;
+        completedSteps.push("written");
+      }
+
+      if (proposal.status === "written") {
+        if (!proposal.generatedContent) {
+          return res.status(400).json({ error: "Artikkel ikke generert ennå" });
+        }
+        if (proposal.articleId) {
+          return res.status(400).json({ error: "Artikkelen er allerede publisert" });
+        }
+
+        const generated = JSON.parse(proposal.generatedContent);
+        const scheduledDate = proposal.scheduledDate ? new Date(proposal.scheduledDate) : null;
+        const now = new Date();
+        const shouldPublish = autoPublish === true && (!scheduledDate || scheduledDate <= now);
+
+        const newArticle = await storage.createArticle({
+          title: generated.title || proposal.title,
+          slug: generated.slug,
+          content: generated.content,
+          excerpt: generated.excerpt,
+          metaTitle: generated.metaTitle,
+          metaDescription: generated.metaDescription,
+          keywords: generated.keywords,
+          status: shouldPublish ? "published" : "draft",
+          categoryId: proposal.categoryId,
+          publishedAt: shouldPublish ? now : null,
+          scheduledAt: (!shouldPublish && autoPublish && scheduledDate && scheduledDate > now) ? scheduledDate : null,
+          authorId: null,
+        });
+
+        let currentContent = generated.content;
+
+        try {
+          const cta = await generateArticleCTA(generated.title || proposal.title, generated.excerpt, currentContent);
+          await storage.updateArticle(newArticle.id, {
+            ctaHeadline: cta.headline,
+            ctaSubheadline: cta.subheadline,
+            ctaCallToAction: cta.callToAction,
+          });
+        } catch (ctaErr) {
+          console.error("[RunFull] CTA generation failed:", ctaErr);
+        }
+
+        try {
+          await generateArticleFeaturedImage(
+            newArticle.id,
+            generated.title || proposal.title,
+            generated.excerpt,
+            generated.slug,
+            generated.keywords
+          );
+        } catch (imgErr) {
+          console.error("[RunFull] Featured image generation failed:", imgErr);
+        }
+
+        try {
+          const enrichedContent = await processArticleImages(
+            newArticle.id,
+            currentContent,
+            generated.slug
+          );
+          if (enrichedContent !== currentContent) {
+            currentContent = enrichedContent;
+            await storage.updateArticle(newArticle.id, { content: currentContent });
+          }
+        } catch (ctxImgErr) {
+          console.error("[RunFull] Contextual image processing failed:", ctxImgErr);
+        }
+
+        try {
+          const linkSuggestions = await getInternalLinkSuggestions(
+            newArticle.id, currentContent, proposal.categoryId || null, generated.keywords, 5
+          );
+          const existingInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+          if (existingInternalLinks < 3 && linkSuggestions.length > 0) {
+            const neededLinks = Math.max(3 - existingInternalLinks, 3);
+            const linksToAdd = linkSuggestions
+              .slice(0, Math.min(neededLinks, linkSuggestions.length))
+              .map(l => ({ slug: l.slug, title: l.title, anchor: l.suggestedAnchor }));
+            const enhanced = await enhanceWithInternalLinks(currentContent, linksToAdd);
+            if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+              currentContent = enhanced.content;
+              await storage.updateArticle(newArticle.id, { content: currentContent });
+            }
+          }
+        } catch (ilErr) {
+          console.error("[RunFull] Internal link enhancement failed:", ilErr);
+        }
+
+        try {
+          const externalLinkCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          if (externalLinkCount < 2) {
+            const enhanced = await enhanceWithExternalLinks(currentContent, proposal.keyword);
+            if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+              currentContent = enhanced.content;
+              await storage.updateArticle(newArticle.id, { content: currentContent });
+            }
+          }
+        } catch (elErr) {
+          console.error("[RunFull] External link enhancement failed:", elErr);
+        }
+
+        try {
+          const updatedArticle = await storage.getArticleById(newArticle.id);
+          if (updatedArticle) {
+            const scores = scoreArticle({
+              content: updatedArticle.content,
+              title: updatedArticle.title,
+              metaTitle: updatedArticle.metaTitle,
+              metaDescription: updatedArticle.metaDescription,
+              keywords: updatedArticle.keywords,
+              featuredImageUrl: updatedArticle.featuredImageUrl,
+              featuredImageAlt: updatedArticle.featuredImageAlt,
+              faqSchema: generated.faqSchema,
+              shortAnswer: generated.shortAnswer,
+              definitions: generated.definitions,
+              howToSteps: generated.howToSteps,
+              citations: generated.citations,
+            });
+
+            await db.update(articles).set({
+              seoScore: scores.seoScore,
+              readabilityScore: scores.readabilityScore,
+              llmScore: scores.llmScore,
+              faqSchema: generated.faqSchema,
+              shortAnswer: generated.shortAnswer,
+              definitions: generated.definitions,
+              howToSteps: generated.howToSteps,
+              citations: generated.citations,
+            }).where(eq(articles.id, newArticle.id));
+          }
+        } catch (scoreErr) {
+          console.error("[RunFull] SEO scoring failed:", scoreErr);
+        }
+
+        if (generated.faqSchema && generated.faqSchema.length > 0) {
+          try {
+            await storage.createStructuredData({
+              pageType: "article",
+              pagePath: `/${generated.slug}`,
+              schemaType: "FAQPage",
+              jsonLd: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "FAQPage",
+                mainEntity: generated.faqSchema.map((f: any) => ({
+                  "@type": "Question",
+                  name: f.question,
+                  acceptedAnswer: { "@type": "Answer", text: f.answer }
+                }))
+              }),
+              isActive: true,
+            });
+          } catch (e) {
+            console.error("[RunFull] Failed to create FAQ structured data:", e);
+          }
+        }
+
+        if (generated.howToSteps && generated.howToSteps.length > 0) {
+          try {
+            await storage.createStructuredData({
+              pageType: "article",
+              pagePath: `/${generated.slug}`,
+              schemaType: "HowTo",
+              jsonLd: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "HowTo",
+                name: generated.title,
+                description: generated.metaDescription,
+                step: generated.howToSteps.map((s: any, i: number) => ({
+                  "@type": "HowToStep",
+                  position: i + 1,
+                  name: s.name,
+                  text: s.text
+                }))
+              }),
+              isActive: true,
+            });
+          } catch (e) {
+            console.error("[RunFull] Failed to create HowTo structured data:", e);
+          }
+        }
+
+        try {
+          await storage.createStructuredData({
+            pageType: "article",
+            pagePath: `/${generated.slug}`,
+            schemaType: "Article",
+            jsonLd: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Article",
+              headline: generated.metaTitle || generated.title,
+              description: generated.metaDescription,
+              keywords: generated.keywords,
+              author: { "@type": "Organization", name: "Royal Tan" },
+              publisher: { "@type": "Organization", name: "Royal Tan", url: "https://betakaroten.plus" },
+              ...(generated.shortAnswer && { abstract: generated.shortAnswer }),
+              ...(generated.citations && generated.citations.length > 0 && {
+                citation: generated.citations.map((c: any) => ({
+                  "@type": "CreativeWork",
+                  name: c.title,
+                  url: c.url,
+                  publisher: { "@type": "Organization", name: c.publisher }
+                }))
+              })
+            }),
+            isActive: true,
+          });
+        } catch (e) {
+          console.error("[RunFull] Failed to create Article structured data:", e);
+        }
+
+        await storage.updateContentProposal(proposalId, {
+          status: shouldPublish ? "published" : "written",
+          articleId: newArticle.id,
+        });
+
+        completedSteps.push(shouldPublish ? "published" : "article_created");
+
+        const finalArticle = await storage.getArticleById(newArticle.id);
+
+        return res.json({
+          success: true,
+          completedSteps,
+          article: finalArticle || newArticle,
+          proposalStatus: shouldPublish ? "published" : "written",
+        });
+      }
+
+      res.json({
+        success: true,
+        completedSteps,
+        proposalStatus: proposal.status,
+      });
+    } catch (error: any) {
+      console.error("[RunFull] Pipeline error:", error);
+      res.status(500).json({ error: "Feil under kjøring av full pipeline: " + (error.message || "Ukjent feil") });
     }
   });
 

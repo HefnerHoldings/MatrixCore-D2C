@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, recoverStuckItems } from "./content-jobs";
+import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
 import { processRankTracking, processAutoTuning } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync } from "./ecommerce-jobs";
@@ -21,6 +21,7 @@ async function runQuickTasks(): Promise<void> {
       console.log(`[Scheduler] Unpublished ${unpublishedCount} article(s)`);
     }
 
+    await processScheduledPublishing();
     await processAbandonedCartsJob();
     await processAdSync();
     await processDropoutAnalysis();
