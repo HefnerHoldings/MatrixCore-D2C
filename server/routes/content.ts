@@ -1043,6 +1043,75 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.post("/api/articles/:id/generate-image-prompt", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query, sectionContext, type } = req.body;
+      if (!query && type !== "featured") return res.status(400).json({ error: "Søkeord (query) er påkrevd" });
+
+      if (type === "featured") {
+        const { generateFeaturedPrompt } = await import("../image-pipeline");
+        const prompt = await generateFeaturedPrompt(article.title, article.excerpt, article.keywords);
+        return res.json({ prompt });
+      }
+
+      const { generateContextualPrompt } = await import("../image-pipeline");
+      const prompt = await generateContextualPrompt(article.title, sectionContext || "", query);
+      res.json({ prompt });
+    } catch (error) {
+      console.error("Prompt generation error:", error);
+      res.status(500).json({ error: "Kunne ikke generere prompt" });
+    }
+  });
+
+  app.post("/api/articles/:id/generate-image-from-prompt", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { prompt, query, suffix } = req.body;
+      if (!prompt) return res.status(400).json({ error: "Prompt er påkrevd" });
+
+      const { default: OpenAI } = await import("openai");
+      const { buildPhotorealisticPrompt, saveImageToStorage } = await import("../image-pipeline");
+      
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+      const safePrompt = buildPhotorealisticPrompt(prompt);
+      console.log(`[ImagePreview] Generating from prompt: "${prompt.substring(0, 150)}..."`);
+
+      const response = await openai.images.generate({
+        model: "gpt-image-1",
+        prompt: safePrompt,
+        n: 1,
+        size: "1536x1024",
+        quality: "high",
+      } as any);
+
+      const b64 = response.data?.[0]?.b64_json;
+      if (!b64) return res.status(500).json({ error: "Bildegenerering feilet" });
+
+      const buffer = Buffer.from(b64, "base64");
+      const altText = query ? `Illustrasjon: ${query}` : `Illustrasjon: ${article.title}`;
+      const result = await saveImageToStorage(
+        article.id, { buffer, contentType: "image/png" },
+        article.slug, article.title, altText,
+        suffix || "preview", true
+      );
+
+      if (!result) return res.status(500).json({ error: "Kunne ikke lagre bilde" });
+
+      res.json({ url: result.url, alt: result.alt, prompt });
+    } catch (error: any) {
+      if (error?.code === "content_policy_violation" || error?.message?.includes("content_policy")) {
+        return res.status(400).json({ error: "Bildet ble blokkert av innholdsfilter. Prøv en annen prompt." });
+      }
+      console.error("Image from prompt error:", error);
+      res.status(500).json({ error: "Kunne ikke generere bilde" });
+    }
+  });
+
   app.post("/api/articles/:id/regenerate-single-image", requireAdmin, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
