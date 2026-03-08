@@ -5,7 +5,7 @@ import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clam
 import { generateTopicProposals, generateArticleOutline, generateFullArticleFromOutline, generateArticleCTA, enhanceWithInternalLinks, enhanceWithExternalLinks } from "../anthropic";
 import { enrichKeywords, isDataForSEOConfigured } from "../dataforseo";
 import { db } from "../db";
-import { contentPlanItems, pipelineSettings, keywordSuggestions, articles } from "@shared/schema";
+import { contentPlanItems, contentProposals, pipelineSettings, keywordSuggestions, articles } from "@shared/schema";
 import { eq, and, gte, lte, inArray, sql, desc } from "drizzle-orm";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import { scoreArticle } from "../seo-scorer";
@@ -398,9 +398,29 @@ export function registerReviewsPipelineRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/pipeline/quick-suggestions", requireAdmin, async (req, res) => {
+    try {
+      const existingKeywordsSub = db.select({ kw: sql<string>`LOWER(${contentProposals.keyword})` }).from(contentProposals);
+
+      const suggestions = await db.select()
+        .from(keywordSuggestions)
+        .where(and(
+          eq(keywordSuggestions.used, false),
+          sql`LOWER(${keywordSuggestions.keyword}) NOT IN (${existingKeywordsSub})`
+        ))
+        .orderBy(sql`COALESCE(${keywordSuggestions.relevanceScore}, 0) * COALESCE(${keywordSuggestions.estimatedTraffic}, 100) DESC`)
+        .limit(6);
+
+      res.json(suggestions);
+    } catch (error: any) {
+      console.error("Quick suggestions error:", error);
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
   app.post("/api/admin/pipeline/proposals", requireAdmin, async (req, res) => {
     try {
-      const { keyword, title, scheduledDate } = req.body;
+      const { keyword, title, scheduledDate, categoryId, articleLength, searchIntent, runFull } = req.body;
       if (!keyword || !title) {
         return res.status(400).json({ error: "Søkeord og tittel er påkrevd" });
       }
@@ -411,6 +431,9 @@ export function registerReviewsPipelineRoutes(app: Express) {
         introPreview: "",
         status: "suggested",
         scheduledDate: scheduledDate ? new Date(scheduledDate) : null,
+        categoryId: categoryId || null,
+        articleLength: articleLength || null,
+        searchIntent: searchIntent || null,
       });
       res.json(created);
     } catch (error: any) {

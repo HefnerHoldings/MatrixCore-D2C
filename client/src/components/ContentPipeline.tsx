@@ -457,6 +457,7 @@ export function ContentPipeline() {
           settings={settings}
           toggleAutoPublishMutation={toggleAutoPublishMutation}
           runFullPipelineMutation={runFullPipelineMutation}
+          categories={categories}
         />
       )}
 
@@ -1305,6 +1306,7 @@ function CalendarView({
   settings,
   toggleAutoPublishMutation,
   runFullPipelineMutation,
+  categories,
 }: {
   proposals: ContentProposal[];
   allProposals: ContentProposal[];
@@ -1315,6 +1317,7 @@ function CalendarView({
   settings?: PipelineSettings;
   toggleAutoPublishMutation: any;
   runFullPipelineMutation: any;
+  categories: Category[];
 }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -1328,19 +1331,57 @@ function CalendarView({
   const [quickAddDate, setQuickAddDate] = useState<string | null>(null);
   const [quickAddKeyword, setQuickAddKeyword] = useState("");
   const [quickAddTitle, setQuickAddTitle] = useState("");
+  const [quickAddCategory, setQuickAddCategory] = useState("");
+  const [quickAddLength, setQuickAddLength] = useState("medium");
+  const [quickAddIntent, setQuickAddIntent] = useState("");
+  const [quickAddRunFull, setQuickAddRunFull] = useState(false);
+
+  const { data: quickSuggestions = [] } = useQuery<any[]>({
+    queryKey: ["quick-suggestions"],
+    queryFn: () => apiRequest<any[]>("/api/admin/pipeline/quick-suggestions"),
+    enabled: !!quickAddDate,
+    staleTime: 60000,
+  });
+
+  const resetQuickAdd = () => {
+    setQuickAddDate(null);
+    setQuickAddKeyword("");
+    setQuickAddTitle("");
+    setQuickAddCategory("");
+    setQuickAddLength("medium");
+    setQuickAddIntent("");
+    setQuickAddRunFull(false);
+  };
 
   const createProposalMutation = useMutation({
-    mutationFn: (data: { keyword: string; title: string; scheduledDate: string }) =>
-      apiRequest("/api/admin/pipeline/proposals", {
+    mutationFn: async (data: { keyword: string; title: string; scheduledDate: string; categoryId?: string; articleLength?: string; searchIntent?: string }) => {
+      const proposal = await apiRequest<any>("/api/admin/pipeline/proposals", {
         method: "POST",
         body: JSON.stringify(data),
-      }),
-    onSuccess: () => {
+      });
+      return proposal;
+    },
+    onSuccess: async (proposal: any) => {
       queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
-      setQuickAddDate(null);
-      setQuickAddKeyword("");
-      setQuickAddTitle("");
-      toast({ title: "Forslag opprettet", description: "Nytt innholdsforslag lagt til i kalenderen" });
+      queryClient.invalidateQueries({ queryKey: ["quick-suggestions"] });
+      const shouldRunFull = quickAddRunFull;
+      resetQuickAdd();
+      if (shouldRunFull && proposal?.id) {
+        toast({ title: "Forslag opprettet — starter pipeline...", description: "Kjører hele løpet automatisk" });
+        try {
+          await apiRequest(`/api/admin/pipeline/proposals/${proposal.id}/run-full`, {
+            method: "POST",
+            body: JSON.stringify({ autoPublish: settings?.autoPublish }),
+          });
+          queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
+          queryClient.invalidateQueries({ queryKey: ["articles"] });
+          toast({ title: "Pipeline fullført", description: "Artikkelen er ferdig generert" });
+        } catch (e: any) {
+          toast({ title: "Forslaget ble opprettet, men pipeline feilet", description: e.message || "Prøv å kjøre pipeline manuelt", variant: "destructive" });
+        }
+      } else {
+        toast({ title: "Forslag opprettet", description: "Nytt innholdsforslag lagt til i kalenderen" });
+      }
     },
     onError: (err: any) => {
       toast({ title: err.message || "Kunne ikke opprette forslag", variant: "destructive" });
@@ -1380,7 +1421,17 @@ function CalendarView({
       keyword: quickAddKeyword.trim(),
       title: quickAddTitle.trim(),
       scheduledDate: quickAddDate,
+      ...(quickAddCategory && { categoryId: quickAddCategory }),
+      ...(quickAddLength && { articleLength: quickAddLength }),
+      ...(quickAddIntent && { searchIntent: quickAddIntent }),
     });
+  };
+
+  const handleSelectSuggestion = (s: any) => {
+    setQuickAddKeyword(s.keyword);
+    setQuickAddTitle(s.keyword.charAt(0).toUpperCase() + s.keyword.slice(1));
+    if (s.categoryId) setQuickAddCategory(s.categoryId);
+    if (s.searchIntent) setQuickAddIntent(s.searchIntent);
   };
 
   return (
@@ -1499,49 +1550,149 @@ function CalendarView({
 
       {quickAddDate && (
         <Dialog open onOpenChange={() => setQuickAddDate(null)}>
-          <DialogContent className="max-w-md rounded-none p-0 gap-0">
-            <DialogHeader className="px-6 pt-5 pb-3 border-b border-stone-200">
-              <DialogTitle className="text-base font-bold text-stone-900">
-                Nytt innhold — {new Date(quickAddDate + "T12:00:00").toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" })}
+          <DialogContent className="max-w-2xl rounded-none p-0 gap-0">
+            <DialogHeader className="px-6 pt-5 pb-3 bg-[#1C1C1C]">
+              <DialogTitle className="text-base font-bold text-white flex items-center gap-2">
+                <Calendar size={16} className="text-[#D4AF37]" />
+                Planlegg innhold — {new Date(quickAddDate + "T12:00:00").toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" })}
               </DialogTitle>
             </DialogHeader>
-            <div className="px-6 py-5 space-y-4">
-              <div>
-                <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Søkeord</label>
-                <Input
-                  value={quickAddKeyword}
-                  onChange={(e) => setQuickAddKeyword(e.target.value)}
-                  placeholder="f.eks. betakaroten fordeler"
-                  className="rounded-none border-stone-200"
-                  data-testid="input-quickadd-keyword"
-                  autoFocus
-                />
+
+            {quickSuggestions.length > 0 && !quickAddKeyword && (
+              <div className="px-6 py-4 border-b border-stone-200 bg-amber-50/50">
+                <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                  <Sparkles size={11} className="text-[#D4AF37]" />
+                  Foreslåtte emner med størst potensial
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {quickSuggestions.map((s: any) => (
+                    <button
+                      key={s.id}
+                      onClick={() => handleSelectSuggestion(s)}
+                      className="text-left px-3 py-2.5 border border-stone-200 bg-white hover:border-[#D4AF37] hover:bg-amber-50/30 transition-all group"
+                      data-testid={`button-suggestion-${s.id}`}
+                    >
+                      <p className="text-sm font-medium text-stone-900 group-hover:text-[#B8965A] transition-colors truncate">{s.keyword}</p>
+                      <div className="flex items-center gap-3 mt-1">
+                        {s.searchVolume && (
+                          <span className="text-[10px] text-stone-500 flex items-center gap-0.5">
+                            <BarChart3 size={9} /> {formatVolume(s.searchVolume)}/mnd
+                          </span>
+                        )}
+                        {s.difficulty !== null && s.difficulty !== undefined && (
+                          <span className={`text-[10px] font-medium ${s.difficulty <= 30 ? "text-green-600" : s.difficulty <= 60 ? "text-amber-600" : "text-red-600"}`}>
+                            KD: {s.difficulty}
+                          </span>
+                        )}
+                        {s.searchIntent && (
+                          <span className="text-[10px] text-stone-400 capitalize">{s.searchIntent}</span>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div>
-                <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Tittel</label>
-                <Input
-                  value={quickAddTitle}
-                  onChange={(e) => setQuickAddTitle(e.target.value)}
-                  placeholder="f.eks. Alt du trenger å vite om betakaroten"
-                  className="rounded-none border-stone-200"
-                  data-testid="input-quickadd-title"
-                  onKeyDown={(e) => e.key === "Enter" && handleQuickAdd()}
-                />
+            )}
+
+            <div className="px-6 py-5 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Søkeord *</label>
+                  <Input
+                    value={quickAddKeyword}
+                    onChange={(e) => setQuickAddKeyword(e.target.value)}
+                    placeholder="f.eks. betakaroten fordeler"
+                    className="rounded-none border-stone-200"
+                    data-testid="input-quickadd-keyword"
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Tittel *</label>
+                  <Input
+                    value={quickAddTitle}
+                    onChange={(e) => setQuickAddTitle(e.target.value)}
+                    placeholder="f.eks. Alt du trenger å vite om betakaroten"
+                    className="rounded-none border-stone-200"
+                    data-testid="input-quickadd-title"
+                    onKeyDown={(e) => e.key === "Enter" && handleQuickAdd()}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Kategori</label>
+                  <Select value={quickAddCategory} onValueChange={setQuickAddCategory}>
+                    <SelectTrigger className="rounded-none border-stone-200 h-9 text-sm" data-testid="select-quickadd-category">
+                      <SelectValue placeholder="Velg kategori" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map(c => (
+                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Lengde</label>
+                  <Select value={quickAddLength} onValueChange={setQuickAddLength}>
+                    <SelectTrigger className="rounded-none border-stone-200 h-9 text-sm" data-testid="select-quickadd-length">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="short">Kort (800–1 200 ord)</SelectItem>
+                      <SelectItem value="medium">Medium (1 500–2 000 ord)</SelectItem>
+                      <SelectItem value="long">Lang (2 500–3 500 ord)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block mb-1.5">Søkeintensjon</label>
+                  <Select value={quickAddIntent} onValueChange={setQuickAddIntent}>
+                    <SelectTrigger className="rounded-none border-stone-200 h-9 text-sm" data-testid="select-quickadd-intent">
+                      <SelectValue placeholder="Velg type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="informational">Informasjonell</SelectItem>
+                      <SelectItem value="commercial">Kommersiell</SelectItem>
+                      <SelectItem value="transactional">Transaksjonell</SelectItem>
+                      <SelectItem value="navigational">Navigasjonell</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
-            <div className="px-6 py-3 border-t border-stone-200 flex items-center justify-end gap-2">
-              <Button variant="ghost" onClick={() => setQuickAddDate(null)} className="rounded-none h-8 text-xs">
-                Avbryt
-              </Button>
-              <Button
-                onClick={handleQuickAdd}
-                disabled={!quickAddKeyword.trim() || !quickAddTitle.trim() || createProposalMutation.isPending}
-                className="bg-stone-900 hover:bg-stone-800 text-white rounded-none h-8 text-xs"
-                data-testid="button-quickadd-submit"
+
+            <div className="px-6 py-3 border-t border-stone-200 flex items-center justify-between">
+              <button
+                onClick={() => setQuickAddRunFull(!quickAddRunFull)}
+                className="flex items-center gap-2 text-sm"
+                data-testid="button-quickadd-runfull-toggle"
               >
-                {createProposalMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : <Plus size={12} className="mr-1" />}
-                Opprett forslag
-              </Button>
+                {quickAddRunFull ? (
+                  <ToggleRight size={20} className="text-[#D4AF37]" />
+                ) : (
+                  <ToggleLeft size={20} className="text-stone-400" />
+                )}
+                <span className={`font-medium ${quickAddRunFull ? "text-[#D4AF37]" : "text-stone-500"}`}>
+                  Kjør hele løpet automatisk
+                </span>
+              </button>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" onClick={() => setQuickAddDate(null)} className="rounded-none h-8 text-xs">
+                  Avbryt
+                </Button>
+                <Button
+                  onClick={handleQuickAdd}
+                  disabled={!quickAddKeyword.trim() || !quickAddTitle.trim() || createProposalMutation.isPending}
+                  className={`rounded-none h-8 text-xs text-white ${quickAddRunFull ? "bg-[#D4AF37] hover:bg-[#C4A030]" : "bg-stone-900 hover:bg-stone-800"}`}
+                  data-testid="button-quickadd-submit"
+                >
+                  {createProposalMutation.isPending ? <RefreshCw size={12} className="animate-spin mr-1" /> : quickAddRunFull ? <Rocket size={12} className="mr-1" /> : <Plus size={12} className="mr-1" />}
+                  {quickAddRunFull ? "Opprett og kjør pipeline" : "Opprett forslag"}
+                </Button>
+              </div>
             </div>
           </DialogContent>
         </Dialog>
