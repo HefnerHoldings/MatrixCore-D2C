@@ -264,6 +264,36 @@ function buildSearchQuery(title: string, keywords?: string | null): string {
   return fallbacks[Math.floor(Math.random() * fallbacks.length)];
 }
 
+function buildRealisticDallePrompt(basePrompt: string): string {
+  const hasPerson = /person|woman|man|people|face|skin|portrait|someone/i.test(basePrompt);
+
+  const cameraSpecs = [
+    "shot on Sony A7III with 85mm f/1.8 lens",
+    "shot on Canon EOS R5 with 50mm f/1.4 lens",
+    "shot on Nikon Z6 with 35mm f/1.8 lens",
+    "shot on full-frame DSLR with 85mm f/1.4 lens",
+  ];
+  const camera = cameraSpecs[Math.floor(Math.random() * cameraSpecs.length)];
+
+  const lightingOptions = [
+    "soft natural daylight from a window",
+    "golden hour warm sunlight with gentle shadows",
+    "overcast natural diffused lighting",
+    "soft morning light with warm color temperature",
+  ];
+  const lighting = lightingOptions[Math.floor(Math.random() * lightingOptions.length)];
+
+  const skinTexture = hasPerson
+    ? ", natural skin texture with visible pores, subtle imperfections, no airbrushing, no beauty filter, no AI smoothing, candid natural expression, realistic unposed moment"
+    : "";
+
+  const textureDetails = !hasPerson
+    ? ", natural material textures, organic imperfections, realistic surface details"
+    : "";
+
+  return `Photo of ${basePrompt}. ${camera}, ${lighting}, shallow depth of field with soft bokeh background${skinTexture}${textureDetails}. Editorial documentary photography style, slight film grain, natural color grading, authentic atmosphere. No text, no logos, no watermarks, no perfect symmetry, no artificial glow, no plastic look.`;
+}
+
 async function generateDalleImage(
   prompt: string,
   size: "1024x1024" | "1792x1024" | "1024x1792" = "1792x1024"
@@ -277,14 +307,16 @@ async function generateDalleImage(
   try {
     const openai = new OpenAI({ apiKey });
 
-    const safePrompt = `Professional editorial photograph: ${prompt}. Natural lighting, high resolution, realistic stock photo style. No text, no logos, no watermarks.`;
+    const safePrompt = buildRealisticDallePrompt(prompt);
+    console.log(`[ImagePipeline] DALL-E prompt: ${safePrompt.substring(0, 200)}...`);
 
     const response = await openai.images.generate({
       model: "dall-e-3",
       prompt: safePrompt,
       n: 1,
       size,
-      quality: "standard",
+      quality: "hd",
+      style: "natural",
       response_format: "b64_json",
     });
 
@@ -300,13 +332,14 @@ async function generateDalleImage(
       console.warn("[ImagePipeline] DALL-E content filter — trying product fallback");
       try {
         const openai2 = new OpenAI({ apiKey });
-        const fallbackPrompt = `Professional product photography: supplement capsules on a clean marble surface with fresh fruits and natural ingredients. Bright natural lighting, minimal aesthetic. No text, no logos.`;
+        const fallbackPrompt = `Photo of natural supplement capsules scattered on a rustic wooden cutting board alongside fresh orange carrots, mango slices, and green herbs. Shot on full-frame DSLR with 50mm f/1.8 lens, soft morning window light, shallow depth of field, slight film grain, natural color grading, authentic food photography style. No text, no logos, no watermarks, no perfect arrangement.`;
         const fallbackResponse = await openai2.images.generate({
           model: "dall-e-3",
           prompt: fallbackPrompt,
           n: 1,
           size,
-          quality: "standard",
+          quality: "hd",
+          style: "natural",
           response_format: "b64_json",
         });
         const fallbackB64 = fallbackResponse.data?.[0]?.b64_json;
@@ -363,9 +396,22 @@ export async function processArticleImages(
         }
 
         if (!downloaded) {
+          const simplifiedQuery = query.split(" ").slice(0, 3).join(" ");
+          if (simplifiedQuery !== query) {
+            console.log(`[ImagePipeline] Pexels retry with simplified query: "${simplifiedQuery}"`);
+            const retryPhoto = await searchPexels(simplifiedQuery);
+            if (retryPhoto) {
+              downloaded = await downloadImage(retryPhoto.src.large);
+              if (downloaded) {
+                altText = alt || retryPhoto.alt || `Illustrasjon: ${query}`;
+              }
+            }
+          }
+        }
+
+        if (!downloaded) {
           console.log(`[ImagePipeline] Pexels failed for "${query}" — trying DALL-E`);
-          const dallePrompt = `${query}. Lifestyle editorial photography, natural lighting, warm tones.`;
-          downloaded = await generateDalleImage(dallePrompt, "1792x1024");
+          downloaded = await generateDalleImage(query, "1792x1024");
           if (downloaded) {
             isAiGenerated = true;
             altText = alt || `AI-illustrasjon: ${query}`;
@@ -400,7 +446,7 @@ export async function processArticleImages(
           aiGenerated: isAiGenerated,
         });
 
-        const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${publicUrl}" alt="${altText}" loading="lazy" style="width: 100%; border-radius: 0.5rem;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
+        const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${publicUrl}" alt="${altText}" loading="lazy" style="width: 100%;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
 
         processedHtml = processedHtml.replace(fullMatch, figureHtml);
         console.log(`[ImagePipeline] Contextual image ${imageIndex} (${isAiGenerated ? 'DALL-E' : 'Pexels'}): ${publicUrl}`);
@@ -478,8 +524,18 @@ export async function generateArticleFeaturedImage(
     }
 
     console.log("[ImagePipeline] Pexels failed — trying DALL-E fallback");
-    const dallePrompt = `A ${title.includes("sol") || title.includes("brun") ? "person with a beautiful golden tan enjoying sunshine" : "woman with healthy radiant skin in natural daylight"}. Editorial beauty photography, warm tones.`;
-    const dalleResult = await generateDalleImage(dallePrompt);
+    const titleLower = title.toLowerCase();
+    let dalleSubject: string;
+    if (titleLower.includes("sol") || titleLower.includes("brun") || titleLower.includes("tan")) {
+      dalleSubject = "a person with warm golden tan skin relaxing outdoors in natural sunshine, casual summer clothing, candid relaxed pose";
+    } else if (titleLower.includes("hud") || titleLower.includes("skin") || titleLower.includes("glow")) {
+      dalleSubject = "a woman with naturally healthy skin in a candid close-up portrait, minimal makeup, relaxed genuine smile";
+    } else if (titleLower.includes("mat") || titleLower.includes("ernæring") || titleLower.includes("vitamin")) {
+      dalleSubject = "colorful fresh vegetables and fruits arranged casually on a rustic kitchen counter, natural imperfect arrangement";
+    } else {
+      dalleSubject = "a person in a candid moment enjoying a healthy lifestyle outdoors, natural environment, authentic relaxed expression";
+    }
+    const dalleResult = await generateDalleImage(dalleSubject);
 
     if (dalleResult) {
       const alt = `AI-generert illustrasjon: ${title}`;
