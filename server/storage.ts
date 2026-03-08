@@ -324,6 +324,7 @@ export interface IStorage {
   getWooSyncLogs(limit?: number): Promise<WooSyncLog[]>;
 
   // Order extensions
+  markOrderFraudReviewed(id: string): Promise<Order | undefined>;
   updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined>;
   updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined>;
   updateOrderFbPurchase(id: string, firedAt: Date): Promise<Order | undefined>;
@@ -2296,6 +2297,11 @@ export class DatabaseStorage implements IStorage {
 
   async getWooSyncLogs(limit?: number): Promise<WooSyncLog[]> {
     return db.select().from(wooSyncLog).orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
+  }
+
+  async markOrderFraudReviewed(id: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ fraudReviewed: true, fraudReviewedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated;
   }
 
   async updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined> {

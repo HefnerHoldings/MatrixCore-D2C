@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers } from "@shared/schema";
+import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers } from "@shared/schema";
 import { eq, sql, count, gte, and, desc, ne, isNull } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
@@ -115,6 +115,7 @@ export function registerIntelligenceRoutes(app: Express) {
         if (wooResult.success && wooResult.orderId) {
           await storage.updateOrderStatus(order.id, 'woo_created');
           await storage.updateOrderWooStatus(order.id, 'processing');
+          await storage.markOrderFraudReviewed(order.id);
           const baseUrl = `https://${req.headers.host}`;
           await createPendingConversionFn({
             orderId: order.id,
@@ -139,6 +140,7 @@ export function registerIntelligenceRoutes(app: Express) {
         res.json({ success: true, action: 'approved' });
       } else if (action === 'reject') {
         await storage.updateOrderStatus(order.id, 'cancelled');
+        await storage.markOrderFraudReviewed(order.id);
         const pending = await storage.getPendingConversionByOrderId(order.id);
         if (pending) {
           await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Fraud review rejected' });
@@ -192,15 +194,58 @@ export function registerIntelligenceRoutes(app: Express) {
       const [customerCount] = await db.select({ count: count() }).from(orders).where(
         gte(orders.createdAt, today)
       );
+      const [reviewCount] = await db.select({ count: count() }).from(articles).where(
+        eq(articles.reviewStatus, 'pending_review')
+      );
 
       res.json({
         orders: orderCount?.count || 0,
         fraud: fraudCount?.count || 0,
         customers: customerCount?.count || 0,
+        pendingReviews: reviewCount?.count || 0,
       });
     } catch (error) {
       console.error("Badge counts error:", error);
-      res.json({ orders: 0, fraud: 0, customers: 0 });
+      res.json({ orders: 0, fraud: 0, customers: 0, pendingReviews: 0 });
+    }
+  });
+
+  app.get("/api/admin/action-items", requireAdmin, async (req, res) => {
+    try {
+      const pendingReviewArticles = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        createdAt: articles.createdAt,
+        updatedAt: articles.updatedAt,
+        categoryId: articles.categoryId,
+      }).from(articles).where(
+        eq(articles.reviewStatus, 'pending_review')
+      ).orderBy(desc(articles.createdAt)).limit(10);
+
+      const fraudHeldOrders = await db.select({
+        id: orders.id,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        email: orders.email,
+        phone: orders.phone,
+        fraudScore: orders.fraudScore,
+        orderValue: orders.orderValue,
+        createdAt: orders.createdAt,
+      }).from(orders).where(
+        and(
+          eq(orders.status, 'fraud_held'),
+          eq(orders.fraudReviewed, false)
+        )
+      ).orderBy(desc(orders.createdAt)).limit(10);
+
+      res.json({
+        pendingReviewArticles,
+        fraudHeldOrders,
+      });
+    } catch (error) {
+      console.error("Action items error:", error);
+      res.json({ pendingReviewArticles: [], fraudHeldOrders: [] });
     }
   });
 
