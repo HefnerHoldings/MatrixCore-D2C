@@ -13,6 +13,7 @@ import { TableHeader } from "@tiptap/extension-table-header";
 import { TableCell } from "@tiptap/extension-table-cell";
 import Dropcursor from "@tiptap/extension-dropcursor";
 import Superscript from "@tiptap/extension-superscript";
+import { ARTICLE_PROSE_CLASSES, ARTICLE_CONTENT_CSS } from "@/lib/article-styles";
 import Subscript from "@tiptap/extension-subscript";
 import { 
   Bold, 
@@ -271,13 +272,13 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       }),
       Image.configure({
         HTMLAttributes: {
-          class: "max-w-full h-auto rounded-xl shadow-lg my-6",
+          class: "w-full h-auto my-6",
         },
       }),
       Link.configure({
         openOnClick: false,
         HTMLAttributes: {
-          class: "text-[#D4AF37] no-underline hover:underline",
+          class: "text-[#B8965A] no-underline hover:underline font-normal",
         },
       }),
       Placeholder.configure({
@@ -587,21 +588,11 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         {isInTable && <TableToolbar />}
         <EditorContent 
           editor={editor} 
-          className="prose prose-lg prose-stone max-w-none focus:outline-none
-            prose-headings:font-serif prose-headings:text-stone-900 prose-headings:font-normal
-            prose-h1:text-4xl prose-h1:font-bold prose-h1:mb-4
-            prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
-            prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
-            prose-h4:text-lg prose-h4:mt-6 prose-h4:mb-2
-            prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
-            prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
-            prose-strong:text-stone-900 prose-strong:font-semibold
-            prose-ul:my-6 prose-li:my-2 prose-li:text-stone-700 prose-li:text-[16.5px]
-            prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
-            prose-img:w-full"
+          className={`${ARTICLE_PROSE_CLASSES} focus:outline-none`}
           style={{ color: '#44403c' }}
         />
         <style>{editorCSS}</style>
+        <style dangerouslySetInnerHTML={{ __html: ARTICLE_CONTENT_CSS }} />
       </>
     );
   }
@@ -768,7 +759,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         <BlockHandleControls editor={editor} />
         <EditorContent 
           editor={editor} 
-          className="prose prose-stone max-w-none p-4 pl-10 min-h-[300px] focus:outline-none"
+          className={`${ARTICLE_PROSE_CLASSES} p-4 pl-10 min-h-[300px] focus:outline-none`}
           style={{ color: '#44403c' }}
         />
       </div>
@@ -832,6 +823,8 @@ const editorCSS = `
   }
   .ProseMirror p {
     color: #44403c;
+    font-size: 16.5px;
+    line-height: 1.8;
   }
   .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
     color: #1C1C1C;
@@ -839,17 +832,51 @@ const editorCSS = `
     font-weight: 400;
   }
   .ProseMirror h2 {
+    font-size: 1.5rem;
+    margin-top: 3rem;
+    margin-bottom: 1rem;
     padding-bottom: 0.75rem;
     border-bottom: 1px solid #f5f5f4;
   }
+  .ProseMirror h3 {
+    font-size: 1.25rem;
+    margin-top: 2rem;
+    margin-bottom: 0.75rem;
+  }
   .ProseMirror blockquote {
+    border-left-color: #B8965A;
     color: #57534e;
+    font-style: normal;
+    font-family: 'Playfair Display', serif;
+    font-size: 1.25rem;
+    padding-left: 1.5rem;
   }
   .ProseMirror strong {
     color: #1C1C1C;
+    font-weight: 600;
+  }
+  .ProseMirror em {
+    color: #57534e;
   }
   .ProseMirror li {
     color: #44403c;
+    font-size: 16.5px;
+  }
+  .ProseMirror a {
+    color: #B8965A;
+    text-decoration: none;
+  }
+  .ProseMirror a:hover {
+    text-decoration: underline;
+  }
+  .ProseMirror hr {
+    border-color: #e7e5e4;
+  }
+  .ProseMirror ul {
+    list-style-type: disc;
+  }
+  .ProseMirror ol {
+    list-style-type: decimal;
   }
   .ProseMirror p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
@@ -859,10 +886,9 @@ const editorCSS = `
     height: 0;
   }
   .ProseMirror img {
-    max-width: 100%;
+    width: 100%;
     height: auto;
-    border-radius: 12px;
-    margin: 1.5rem 0;
+    margin: 2rem 0;
   }
   .ProseMirror:focus {
     outline: none;

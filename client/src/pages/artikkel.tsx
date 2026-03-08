@@ -10,6 +10,7 @@ import { OrderSection } from "@/components/landing/OrderSection";
 import type { Article, Category } from "@shared/schema";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { processWidgets } from "@/lib/article-widgets";
+import { ARTICLE_PROSE_CLASSES, ARTICLE_CONTENT_CSS } from "@/lib/article-styles";
 
 export default function Artikkel() {
   const { slug } = useParams<{ slug: string }>();
@@ -163,19 +164,12 @@ export default function Artikkel() {
         {/* Article Content */}
         <article className="py-12 bg-white">
           <div className="container mx-auto px-4 max-w-3xl">
+            <style dangerouslySetInnerHTML={{ __html: ARTICLE_CONTENT_CSS }} />
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.2 }}
-              className="prose prose-lg prose-stone max-w-none
-                prose-headings:font-serif prose-headings:text-stone-900
-                prose-h2:text-2xl prose-h2:mt-10 prose-h2:mb-4
-                prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
-                prose-p:text-stone-700 prose-p:leading-relaxed
-                prose-a:text-[#D4AF37] prose-a:no-underline hover:prose-a:underline
-                prose-strong:text-stone-900
-                prose-ul:my-6 prose-li:text-stone-700
-                prose-blockquote:border-l-[#D4AF37] prose-blockquote:text-stone-600 prose-blockquote:italic"
+              className={ARTICLE_PROSE_CLASSES}
               dangerouslySetInnerHTML={{ __html: sanitizeHtml(processWidgets(article.content.replace(/\n/g, "<br />"))) }}
             />
 
