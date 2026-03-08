@@ -268,7 +268,7 @@ export function registerContentReviewRoutes(app: Express) {
         const hasUnprocessed = /data-widget="contextual-image"/.test(article.content);
         if (hasUnprocessed) {
           try {
-            const enriched = await processArticleImages(article.id, article.content, article.slug);
+            const enriched = await processArticleImages(article.id, article.content, article.slug, article.title);
             if (enriched !== article.content) {
               updateData.content = enriched;
             }

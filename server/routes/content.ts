@@ -387,7 +387,7 @@ export function registerContentRoutes(app: Express) {
         let contentUpdate: string | undefined;
         if (hasUnprocessedWidgets) {
           try {
-            const enriched = await processArticleImages(existing.id, existing.content, existing.slug);
+            const enriched = await processArticleImages(existing.id, existing.content, existing.slug, existing.title);
             if (enriched !== existing.content) contentUpdate = enriched;
           } catch {
             warnings.push("Noen innholdsbilder kunne ikke genereres");
@@ -677,7 +677,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(existing.content);
       if (hasUnprocessedWidgets) {
         try {
-          const enriched = await processArticleImages(existing.id, existing.content, existing.slug);
+          const enriched = await processArticleImages(existing.id, existing.content, existing.slug, existing.title);
           if (enriched !== existing.content) {
             contentToUpdate = enriched;
           }
@@ -759,7 +759,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
         }
 
         try {
-          const enriched = await processArticleImages(article.id, generated.content, generated.slug);
+          const enriched = await processArticleImages(article.id, generated.content, generated.slug, generated.title);
           if (enriched !== generated.content) {
             await storage.updateArticle(article.id, { content: enriched });
             generated.content = enriched;
@@ -1012,7 +1012,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       if (hasUnprocessedWidgets) {
         try {
           const widgetCount = (contentToProcess.match(/data-widget="contextual-image"/g) || []).length;
-          const enriched = await processArticleImages(article.id, contentToProcess, article.slug);
+          const enriched = await processArticleImages(article.id, contentToProcess, article.slug, article.title);
           if (enriched !== contentToProcess) {
             await storage.updateArticle(article.id, { content: enriched });
             const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;
@@ -1048,11 +1048,14 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const article = await storage.getArticleById(req.params.id);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
 
-      const { query } = req.body;
+      const { query, sectionContext } = req.body;
       if (!query) return res.status(400).json({ error: "Søkeord (query) er påkrevd" });
 
       const { regenerateSingleImage } = await import("../image-pipeline");
-      const result = await regenerateSingleImage(query, article.id, article.slug);
+      const result = await regenerateSingleImage(
+        query, article.id, article.slug,
+        article.title, sectionContext || ""
+      );
 
       if (!result) {
         return res.status(500).json({ error: "Kunne ikke generere nytt bilde" });
@@ -1097,7 +1100,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
           const hasWidgets = /data-widget="contextual-image"/.test(article.content);
           if (hasWidgets) {
             const widgetCount = (article.content.match(/data-widget="contextual-image"/g) || []).length;
-            const enriched = await processArticleImages(article.id, article.content, article.slug);
+            const enriched = await processArticleImages(article.id, article.content, article.slug, article.title);
             if (enriched !== article.content) {
               await storage.updateArticle(article.id, { content: enriched });
               const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;

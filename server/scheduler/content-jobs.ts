@@ -592,7 +592,8 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           const enrichedContent = await processArticleImages(
             article.id,
             currentContent,
-            fullArticle.slug
+            fullArticle.slug,
+            fullArticle.title
           );
           if (enrichedContent !== currentContent) {
             currentContent = enrichedContent;
@@ -1187,7 +1188,8 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
       const enrichedContent = await processArticleImages(
         article.id,
         generatedArticle.content,
-        generatedArticle.slug
+        generatedArticle.slug,
+        generatedArticle.title
       );
       if (enrichedContent !== generatedArticle.content) {
         await storage.updateArticle(article.id, { content: enrichedContent });
@@ -1299,7 +1301,8 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
       const enrichedContent = await processArticleImages(
         article.id,
         generatedArticle.content,
-        generatedArticle.slug
+        generatedArticle.slug,
+        generatedArticle.title
       );
       if (enrichedContent !== generatedArticle.content) {
         await storage.updateArticle(article.id, { content: enrichedContent });

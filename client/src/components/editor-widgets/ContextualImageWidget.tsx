@@ -4,7 +4,21 @@ import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewProps } from "@tiptap/r
 import { ImageIcon, RefreshCw, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
-function ContextualImageComponent({ node, updateAttributes, deleteNode, selected, extension }: NodeViewProps) {
+function extractSectionContext(editor: any, nodePos: number): string {
+  if (!editor) return "";
+  try {
+    const doc = editor.state.doc;
+    const startPos = Math.max(0, nodePos - 500);
+    const endPos = Math.min(doc.content.size, nodePos + 500);
+    const beforeText = doc.textBetween(startPos, nodePos, ' ', ' ');
+    const afterText = doc.textBetween(Math.min(nodePos + 1, endPos), endPos, ' ', ' ');
+    return (beforeText.slice(-300) + ' ' + afterText.slice(0, 300)).trim();
+  } catch {
+    return "";
+  }
+}
+
+function ContextualImageComponent({ node, updateAttributes, deleteNode, selected, extension, getPos, editor }: NodeViewProps) {
   const query = node.attrs.query as string || "";
   const alt = node.attrs.alt as string || "";
   const caption = node.attrs.caption as string || "";
@@ -17,9 +31,12 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
     if (!articleId || !query) return;
     setIsRegenerating(true);
     try {
+      const pos = typeof getPos === 'function' ? getPos() : 0;
+      const sectionContext = extractSectionContext(editor, pos);
+      
       const res = await apiRequest<{ url: string; alt: string }>(
         `/api/articles/${articleId}/regenerate-single-image`,
-        { method: "POST", body: JSON.stringify({ query }) }
+        { method: "POST", body: JSON.stringify({ query, sectionContext }) }
       );
       if (res.url) {
         updateAttributes({ src: res.url, alt: res.alt || alt });

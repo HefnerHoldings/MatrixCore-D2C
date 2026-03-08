@@ -830,7 +830,8 @@ export function registerReviewsPipelineRoutes(app: Express) {
           const enrichedContent = await processArticleImages(
             newArticle.id,
             currentContent,
-            generated.slug
+            generated.slug,
+            generated.title
           );
           if (enrichedContent !== currentContent) {
             currentContent = enrichedContent;
