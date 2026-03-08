@@ -588,17 +588,17 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         <EditorContent 
           editor={editor} 
           className="prose prose-lg prose-stone max-w-none focus:outline-none
-            prose-headings:font-serif prose-headings:text-[#1C1C1C]
+            prose-headings:font-serif prose-headings:text-stone-900 prose-headings:font-normal
             prose-h1:text-4xl prose-h1:font-bold prose-h1:mb-4
-            prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4
+            prose-h2:text-2xl prose-h2:mt-12 prose-h2:mb-4 prose-h2:pb-3 prose-h2:border-b prose-h2:border-stone-100
             prose-h3:text-xl prose-h3:mt-8 prose-h3:mb-3
             prose-h4:text-lg prose-h4:mt-6 prose-h4:mb-2
-            prose-p:text-stone-700 prose-p:leading-relaxed
-            prose-a:text-[#D4AF37] prose-a:no-underline hover:prose-a:underline
-            prose-strong:text-[#1C1C1C]
-            prose-ul:my-6 prose-li:my-2
-            prose-blockquote:border-l-[#D4AF37] prose-blockquote:text-stone-600 prose-blockquote:italic
-            prose-img:rounded-xl prose-img:shadow-lg"
+            prose-p:text-stone-700 prose-p:leading-[1.8] prose-p:text-[16.5px]
+            prose-a:text-[#B8965A] prose-a:no-underline hover:prose-a:underline prose-a:font-normal
+            prose-strong:text-stone-900 prose-strong:font-semibold
+            prose-ul:my-6 prose-li:my-2 prose-li:text-stone-700 prose-li:text-[16.5px]
+            prose-blockquote:border-[#B8965A] prose-blockquote:text-stone-600 prose-blockquote:not-italic prose-blockquote:font-serif prose-blockquote:text-xl prose-blockquote:pl-6
+            prose-img:w-full"
           style={{ color: '#44403c' }}
         />
         <style>{editorCSS}</style>
@@ -836,9 +836,11 @@ const editorCSS = `
   .ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4 {
     color: #1C1C1C;
     font-family: 'Playfair Display', serif;
+    font-weight: 400;
   }
-  .ProseMirror h2, .ProseMirror h3 {
-    color: #B8860B;
+  .ProseMirror h2 {
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid #f5f5f4;
   }
   .ProseMirror blockquote {
     color: #57534e;

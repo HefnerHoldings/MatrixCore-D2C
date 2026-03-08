@@ -1005,7 +1005,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         <main className={`flex-1 bg-stone-100 flex flex-col overflow-hidden transition-all ${focusMode ? "bg-white" : ""}`}>
           <div className="flex-1 overflow-y-auto">
             <div className={`mx-auto py-8 px-6 transition-all ${focusMode ? "max-w-2xl" : "max-w-3xl"}`}>
-              <article className="bg-white rounded-xl shadow-sm border border-stone-200 overflow-hidden">
+              <article className="bg-white border border-stone-200 overflow-hidden">
                 <div className="p-8 sm:p-12 text-[#1C1C1C]" style={{ color: '#1C1C1C' }}>
                   {/* Category Badge */}
                   <div className="mb-6">
@@ -1088,7 +1088,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                   <div className="mb-10">
                     {featuredImageUrl ? (
                       <div 
-                        className="relative group cursor-pointer rounded-xl overflow-hidden"
+                        className="relative group cursor-pointer overflow-hidden"
                         onClick={() => setShowImageModal(true)}
                       >
                         <img 
@@ -1118,7 +1118,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                         </div>
                       </div>
                     ) : (
-                      <div className="w-full h-52 border-2 border-dashed border-stone-200 rounded-xl flex flex-col items-center justify-center">
+                      <div className="w-full h-52 border-2 border-dashed border-stone-200 flex flex-col items-center justify-center">
                         <div 
                           className="flex-1 w-full flex flex-col items-center justify-center cursor-pointer hover:bg-stone-50 transition-all"
                           onClick={() => setShowImageModal(true)}
