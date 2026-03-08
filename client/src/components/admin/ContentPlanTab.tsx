@@ -15,7 +15,13 @@ import {
   Sparkles,
   X,
   FileText,
+  Clock,
 } from "lucide-react";
+
+interface ActionItemsData {
+  pendingReviewArticles: { id: string; title: string; slug: string; createdAt: string; updatedAt: string; categoryId: string; }[];
+  fraudHeldOrders: { id: string; firstName: string; lastName: string; email: string; phone: string; fraudScore: number; orderValue: number; createdAt: string; }[];
+}
 
 interface KeywordSuggestion {
   id: string;
@@ -624,8 +630,70 @@ function PlansSubTab() {
     });
   };
 
+  const { data: actionItems } = useQuery<ActionItemsData>({
+    queryKey: ["/api/admin/action-items"],
+    queryFn: () => apiRequest<ActionItemsData>("/api/admin/action-items"),
+    refetchInterval: 30000,
+  });
+  const pendingArticles = actionItems?.pendingReviewArticles || [];
+
+  const approveMutation = useMutation({
+    mutationFn: (articleId: string) =>
+      apiRequest(`/api/admin/review/${articleId}/approve`, { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/action-items"] });
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      toast({ title: "Artikkel godkjent" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil ved godkjenning", description: err.message, variant: "destructive" });
+    },
+  });
+
   return (
     <div className="space-y-6" data-testid="panel-plans">
+      {pendingArticles.length > 0 && (
+        <div className="bg-white border border-amber-200 p-5" data-testid="panel-pending-reviews">
+          <div className="flex items-center gap-2 mb-4">
+            <span className="w-5 h-5 bg-amber-100 flex items-center justify-center flex-shrink-0">
+              <Clock size={12} className="text-amber-600" />
+            </span>
+            <h3 className="text-sm font-semibold text-stone-900">Venter på godkjenning</h3>
+            <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5">{pendingArticles.length}</span>
+          </div>
+          <div className="space-y-1.5">
+            {pendingArticles.map((article) => (
+              <div key={article.id}
+                className="flex items-center gap-3 px-3 py-2.5 border border-stone-100 hover:border-stone-200 transition-colors"
+                data-testid={`row-pending-review-${article.id}`}
+              >
+                <FileText size={14} className="text-amber-500 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
+                  <p className="text-[11px] text-stone-500">
+                    {article.categoryId && categories.length > 0 && (
+                      <span className="mr-2">{categories.find(c => c.id === article.categoryId)?.name || ""}</span>
+                    )}
+                    {article.createdAt && <span>Opprettet {formatDateShort(article.createdAt)}</span>}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button
+                    onClick={() => approveMutation.mutate(article.id)}
+                    disabled={approveMutation.isPending}
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors"
+                    data-testid={`button-approve-article-${article.id}`}
+                  >
+                    <Check size={12} />
+                    Godkjenn
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="bg-white border border-stone-200 p-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <h3 className="text-lg font-serif text-[#1C1C1C]">Publiseringsplaner</h3>

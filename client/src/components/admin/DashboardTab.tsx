@@ -26,7 +26,8 @@ import {
   Settings2,
   Plus,
   Trash2,
-
+  AlertTriangle,
+  Eye,
   Target,
   CheckCircle2,
   AlertCircle,
@@ -203,6 +204,97 @@ interface AiStrategyPlan {
   prioritizedActions: Array<{ title: string; description: string; impact: string; priority: string; timeframe: string }>;
   weeklyPlan: Array<{ week: string; focus: string; actions: string[] }>;
   risks: string[];
+}
+
+interface ActionItem {
+  id: string;
+  title: string;
+  slug?: string;
+  createdAt: string;
+  updatedAt?: string;
+  categoryId?: string;
+}
+
+interface FraudActionItem {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  fraudScore: number;
+  orderValue: number;
+  createdAt: string;
+}
+
+interface ActionItemsData {
+  pendingReviewArticles: ActionItem[];
+  fraudHeldOrders: FraudActionItem[];
+}
+
+function ActionItemsPanel({ onNavigate }: { onNavigate: (tab: string) => void }) {
+  const { data } = useQuery<ActionItemsData>({
+    queryKey: ["/api/admin/action-items"],
+    queryFn: () => apiRequest<ActionItemsData>("/api/admin/action-items"),
+    refetchInterval: 30000,
+  });
+
+  const totalItems = (data?.pendingReviewArticles?.length || 0) + (data?.fraudHeldOrders?.length || 0);
+  if (!totalItems) return null;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.28 }}
+      className="pt-5 pb-5 border-b border-stone-200" data-testid="panel-action-items">
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
+          <span className="w-5 h-5 bg-amber-100 flex items-center justify-center flex-shrink-0">
+            <AlertTriangle size={12} className="text-amber-600" />
+          </span>
+          Krever handling
+          <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5">{totalItems}</span>
+        </h3>
+      </div>
+      <div className="space-y-1.5">
+        {(data?.pendingReviewArticles || []).map((article) => (
+          <button
+            key={`review-${article.id}`}
+            onClick={() => onNavigate("articles")}
+            className="w-full flex items-center gap-3 px-3 py-2 hover:bg-stone-50 text-left transition-colors group"
+            data-testid={`action-review-${article.id}`}
+          >
+            <div className="w-7 h-7 bg-amber-50 flex items-center justify-center flex-shrink-0">
+              <Eye size={13} className="text-amber-600" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[13px] font-medium text-stone-700 truncate">{article.title || "Uten tittel"}</p>
+              <p className="text-[11px] text-stone-500">Artikkel venter på godkjenning</p>
+            </div>
+            <span className="text-[10px] font-semibold px-2 py-0.5 bg-amber-100 text-amber-700 flex-shrink-0">GJENNOMGANG</span>
+            <ArrowUpRight size={12} className="text-stone-400 group-hover:text-stone-600 flex-shrink-0" />
+          </button>
+        ))}
+        {(data?.fraudHeldOrders || []).map((order) => (
+          <button
+            key={`fraud-${order.id}`}
+            onClick={() => onNavigate("fraud")}
+            className="w-full flex items-center gap-3 px-3 py-2 hover:bg-stone-50 text-left transition-colors group"
+            data-testid={`action-fraud-${order.id}`}
+          >
+            <div className="w-7 h-7 bg-red-50 flex items-center justify-center flex-shrink-0">
+              <AlertTriangle size={13} className="text-red-500" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[13px] font-medium text-stone-700 truncate">
+                {order.firstName} {order.lastName} — {formatCurrency(order.orderValue || 0)}
+              </p>
+              <p className="text-[11px] text-stone-500">Svindelvurdering (score: {order.fraudScore})</p>
+            </div>
+            <span className="text-[10px] font-semibold px-2 py-0.5 bg-red-100 text-red-700 flex-shrink-0">SVINDEL</span>
+            <ArrowUpRight size={12} className="text-stone-400 group-hover:text-stone-600 flex-shrink-0" />
+          </button>
+        ))}
+      </div>
+    </motion.div>
+  );
 }
 
 interface DashboardTabProps {
@@ -755,6 +847,8 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
           </div>
         </motion.div>
       )}
+
+      <ActionItemsPanel onNavigate={nav} />
 
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown">
         <div className="flex items-center justify-between mb-4">
