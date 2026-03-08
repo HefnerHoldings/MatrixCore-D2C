@@ -918,8 +918,11 @@ Svar KUN med valid JSON, ingen annen tekst.`
           (match) => {
             const altMatch = match.match(/alt="([^"]*)"/);
             const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
-            const query = (altMatch?.[1] || "beauty skincare").replace(/^(Illustrasjon|AI-illustrasjon|AI-generert illustrasjon):\s*/i, "");
-            return `<div data-widget="contextual-image" data-query="${query}" data-alt="${altMatch?.[1] || ''}" data-caption="${captionMatch?.[1] || ''}"></div>`;
+            const rawAlt = altMatch?.[1] || '';
+            const rawCaption = captionMatch?.[1] || '';
+            const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const query = (rawAlt || "beauty skincare").replace(/^(Illustrasjon|AI-illustrasjon|AI-generert illustrasjon):\s*/i, "");
+            return `<div data-widget="contextual-image" data-query="${escAttr(query)}" data-alt="${escAttr(rawAlt)}" data-caption="${escAttr(rawCaption)}"></div>`;
           }
         );
       }

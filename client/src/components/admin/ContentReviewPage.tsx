@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatDateShort, getStatusBadgeClass } from "@/lib/admin-utils";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { processWidgets } from "@/lib/article-widgets";
 import { ARTICLE_PROSE_CLASSES, ARTICLE_CONTENT_CSS } from "@/lib/article-styles";
 import { useToast } from "@/hooks/use-toast";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowLeft,
   MessageSquare,
@@ -22,11 +22,36 @@ import {
   BookOpen,
   Quote,
   ChevronRight,
+  BarChart3,
+  TrendingUp,
+  Zap,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle,
+  ChevronDown,
+  Sparkles,
+  Bot,
 } from "lucide-react";
 
 interface ContentReviewPageProps {
   articleId: string;
   onBack?: () => void;
+}
+
+interface ScoreDetail {
+  name: string;
+  score: number;
+  maxScore: number;
+  status: 'good' | 'warning' | 'bad';
+  suggestion?: string;
+}
+
+interface AISuggestion {
+  category: string;
+  priority: string;
+  title: string;
+  description: string;
+  expectedImpact: string;
 }
 
 interface ReviewData {
@@ -41,6 +66,11 @@ interface ReviewData {
     status: string;
     reviewStatus: string | null;
     aiQualityScore: number | null;
+    seoScore: number | null;
+    llmScore: number | null;
+    readabilityScore: number | null;
+    seoDetails: ScoreDetail[] | null;
+    llmDetails: ScoreDetail[] | null;
     searchPhrase: string | null;
     scheduledAt: string | null;
     categoryId: string | null;
@@ -98,6 +128,54 @@ function QualityScoreCircle({ score }: { score: number | null }) {
   );
 }
 
+function getScoreColor(score: number): string {
+  if (score < 40) return '#ef4444';
+  if (score < 65) return '#eab308';
+  return '#16a34a';
+}
+
+function getLIXGrade(lix: number): string {
+  if (lix < 25) return 'Veldig lett';
+  if (lix < 35) return 'Lett (ideell)';
+  if (lix < 45) return 'Middels';
+  if (lix < 55) return 'Vanskelig';
+  return 'Veldig vanskelig';
+}
+
+function ScoreBar({ label, score, max, status }: { label: string; score: number; max: number; status: string }) {
+  const pct = max > 0 ? (score / max) * 100 : 0;
+  const barColor = status === 'good' ? 'bg-green-500' : status === 'warning' ? 'bg-amber-500' : 'bg-red-500';
+  return (
+    <div className="flex items-center gap-2" data-testid={`score-bar-${label}`}>
+      <span className="text-[11px] text-stone-500 w-24 truncate" title={label}>{label}</span>
+      <div className="flex-1 h-1.5 bg-stone-100 overflow-hidden">
+        <div className={`h-full ${barColor} transition-all duration-500`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="text-[10px] text-stone-400 w-8 text-right">{score}/{max}</span>
+    </div>
+  );
+}
+
+function ScoreCircleSmall({ score, label, color }: { score: number; label: string; color: string }) {
+  const radius = 22;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (score / 100) * circumference;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative w-[52px] h-[52px]">
+        <svg width="52" height="52" className="-rotate-90">
+          <circle cx="26" cy="26" r={radius} fill="none" stroke="#e5e7eb" strokeWidth="4" />
+          <circle cx="26" cy="26" r={radius} fill="none" stroke={color} strokeWidth="4"
+            strokeDasharray={circumference} strokeDashoffset={offset} strokeLinecap="round"
+            className="transition-all duration-700" />
+        </svg>
+        <span className="absolute inset-0 flex items-center justify-center text-sm font-bold" style={{ color }}>{score}</span>
+      </div>
+      <span className="text-[10px] text-stone-400">{label}</span>
+    </div>
+  );
+}
+
 export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -110,6 +188,12 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
   const [excerptValue, setExcerptValue] = useState("");
   const [magicLink, setMagicLink] = useState<string | null>(null);
   const [hoveredSection, setHoveredSection] = useState<number | null>(null);
+  const [scoreExpanded, setScoreExpanded] = useState<'seo' | 'llm' | null>(null);
+  const [aiSuggestions, setAiSuggestions] = useState<AISuggestion[] | null>(null);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
+  const [isAutoImproving, setIsAutoImproving] = useState(false);
+  const [isScoring, setIsScoring] = useState(false);
 
   const { data: reviewData, isLoading } = useQuery<ReviewData>({
     queryKey: ["review", articleId],
@@ -203,6 +287,72 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
   };
 
   const hasComments = Object.values(sectionComments).some((c) => c.trim());
+
+  const handleRescore = async () => {
+    setIsScoring(true);
+    try {
+      await apiRequest(`/api/content/score`, {
+        method: "POST",
+        body: JSON.stringify({ articleId }),
+      });
+      queryClient.invalidateQueries({ queryKey: ["review", articleId] });
+      toast({ title: "Score oppdatert" });
+    } catch {
+      toast({ title: "Kunne ikke score artikkelen", variant: "destructive" });
+    } finally {
+      setIsScoring(false);
+    }
+  };
+
+  const handleFetchAISuggestions = async () => {
+    setIsLoadingSuggestions(true);
+    try {
+      const res = await apiRequest<any>(`/api/content-analytics/ai-improve`, {
+        method: "POST",
+        body: JSON.stringify({ articleId }),
+      });
+      setAiSuggestions(res.suggestions || []);
+      setAiSummary(res.summary || null);
+    } catch {
+      toast({ title: "Kunne ikke hente forslag", variant: "destructive" });
+    } finally {
+      setIsLoadingSuggestions(false);
+    }
+  };
+
+  const handleAutoImprove = async () => {
+    if (!reviewData) return;
+    setIsAutoImproving(true);
+    try {
+      const instructions = (aiSuggestions || [])
+        .map((s, i) => `${i + 1}. [${s.category}/${s.priority}] ${s.title}: ${s.description}`)
+        .join("\n");
+
+      const res = await apiRequest<any>(`/api/ai/improve-article`, {
+        method: "POST",
+        body: JSON.stringify({
+          content: reviewData.article.content,
+          instructions: `Forbedre denne artikkelen basert på følgende forslag. Behold alle eksisterende HTML-tags, bilder, widgets og strukturen intakt. Kun gjør innholdsforbedringer:\n\n${instructions}`,
+        }),
+      });
+
+      if (res.content) {
+        await apiRequest(`/api/articles/${articleId}`, {
+          method: "PUT",
+          body: JSON.stringify({ content: res.content }),
+        });
+        queryClient.invalidateQueries({ queryKey: ["review", articleId] });
+        setAiSuggestions(null);
+        setAiSummary(null);
+        toast({ title: "Artikkel forbedret", description: "Innholdet er oppdatert. Scorer på nytt..." });
+        setTimeout(handleRescore, 1000);
+      }
+    } catch {
+      toast({ title: "Kunne ikke forbedre", variant: "destructive" });
+    } finally {
+      setIsAutoImproving(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -479,15 +629,208 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
 
         {/* Right Column: Sidebar */}
         <div className="lg:col-span-3 space-y-4">
-          {/* Quality Score */}
-          <div className="bg-white border border-stone-200 p-6" data-testid="panel-quality-score">
-            <h3 className="text-sm font-semibold text-stone-900 mb-4">Kvalitetsscore</h3>
-            <div className="flex justify-center relative">
-              <QualityScoreCircle score={article.aiQualityScore} />
+          {/* Score Overview */}
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-score-overview">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold text-stone-900">Innholdsanalyse</h3>
+              <button
+                onClick={handleRescore}
+                disabled={isScoring}
+                className="text-[11px] text-[#D4AF37] hover:text-[#b8962e] flex items-center gap-1 disabled:opacity-50"
+                data-testid="button-rescore"
+              >
+                <RefreshCw size={11} className={isScoring ? 'animate-spin' : ''} />
+                {isScoring ? 'Scorer...' : 'Oppdater'}
+              </button>
             </div>
-            <p className="text-center text-[11px] text-stone-500 mt-3">
-              AI-generert kvalitetsvurdering
-            </p>
+
+            <div className="flex justify-around mb-4">
+              <ScoreCircleSmall
+                score={article.seoScore ?? 0}
+                label="SEO"
+                color={getScoreColor(article.seoScore ?? 0)}
+              />
+              <ScoreCircleSmall
+                score={article.llmScore ?? 0}
+                label="LLM/GEO"
+                color={getScoreColor(article.llmScore ?? 0)}
+              />
+              <ScoreCircleSmall
+                score={Math.min(100, Math.max(0, 100 - Math.abs((article.readabilityScore ?? 35) - 35) * 2))}
+                label="Lesbarhet"
+                color={getScoreColor(Math.min(100, Math.max(0, 100 - Math.abs((article.readabilityScore ?? 35) - 35) * 2)))}
+              />
+            </div>
+
+            {article.readabilityScore != null && (
+              <div className="text-center text-[10px] text-stone-400 mb-3">
+                LIX: {article.readabilityScore} ({getLIXGrade(article.readabilityScore)})
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <button
+                onClick={() => setScoreExpanded(scoreExpanded === 'seo' ? null : 'seo')}
+                className="w-full flex items-center justify-between py-1.5 text-xs text-stone-600 hover:text-stone-900"
+                data-testid="button-expand-seo"
+              >
+                <span className="flex items-center gap-1.5"><BarChart3 size={12} /> SEO-detaljer</span>
+                <ChevronDown size={12} className={`transition-transform ${scoreExpanded === 'seo' ? 'rotate-180' : ''}`} />
+              </button>
+              <AnimatePresence>
+                {scoreExpanded === 'seo' && article.seoDetails && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="space-y-1.5 py-2" data-testid="panel-seo-details">
+                      {article.seoDetails.map((d, i) => (
+                        <ScoreBar key={i} label={d.name} score={d.score} max={d.maxScore} status={d.status} />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <button
+                onClick={() => setScoreExpanded(scoreExpanded === 'llm' ? null : 'llm')}
+                className="w-full flex items-center justify-between py-1.5 text-xs text-stone-600 hover:text-stone-900"
+                data-testid="button-expand-llm"
+              >
+                <span className="flex items-center gap-1.5"><Bot size={12} /> LLM/GEO-detaljer</span>
+                <ChevronDown size={12} className={`transition-transform ${scoreExpanded === 'llm' ? 'rotate-180' : ''}`} />
+              </button>
+              <AnimatePresence>
+                {scoreExpanded === 'llm' && article.llmDetails && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="space-y-1.5 py-2" data-testid="panel-llm-details">
+                      {article.llmDetails.map((d, i) => (
+                        <ScoreBar key={i} label={d.name} score={d.score} max={d.maxScore} status={d.status} />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* Improvement Suggestions from Score */}
+          {(() => {
+            const allDetails = [
+              ...(article.seoDetails || []).map(d => ({ ...d, source: 'SEO' })),
+              ...(article.llmDetails || []).map(d => ({ ...d, source: 'LLM' })),
+            ];
+            const issues = allDetails.filter(d => d.suggestion && d.status !== 'good');
+            if (issues.length === 0) return null;
+            return (
+              <div className="bg-white border border-stone-200 p-6" data-testid="panel-score-suggestions">
+                <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
+                  <AlertTriangle size={14} className="text-amber-500" />
+                  Forbedringsområder ({issues.length})
+                </h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {issues
+                    .sort((a, b) => (a.score / a.maxScore) - (b.score / b.maxScore))
+                    .map((issue, i) => (
+                    <div key={i} className="border-l-2 pl-3 py-1.5"
+                      style={{ borderColor: issue.status === 'bad' ? '#ef4444' : '#eab308' }}
+                      data-testid={`suggestion-${i}`}
+                    >
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className={`text-[9px] px-1.5 py-0.5 font-medium ${
+                          issue.source === 'SEO' ? 'bg-stone-100 text-stone-600' : 'bg-[#D4AF37]/10 text-[#9a7d24]'
+                        }`}>{issue.source}</span>
+                        <span className="text-[11px] font-medium text-stone-700">{issue.name}</span>
+                        <span className="text-[10px] text-stone-400 ml-auto">{issue.score}/{issue.maxScore}</span>
+                      </div>
+                      <p className="text-[11px] text-stone-500 leading-snug">{issue.suggestion}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* AI Suggestions */}
+          <div className="bg-white border border-stone-200 p-6" data-testid="panel-ai-suggestions">
+            <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
+              <Sparkles size={14} className="text-[#D4AF37]" />
+              AI-forbedringsforslag
+            </h3>
+
+            {(!aiSuggestions || aiSuggestions.length === 0) && (
+              <button
+                onClick={handleFetchAISuggestions}
+                disabled={isLoadingSuggestions}
+                className="w-full flex items-center justify-center gap-2 border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                data-testid="button-fetch-ai-suggestions"
+              >
+                {isLoadingSuggestions ? (
+                  <><RefreshCw size={14} className="animate-spin" /> Analyserer...</>
+                ) : (
+                  <><Sparkles size={14} /> {aiSuggestions?.length === 0 ? 'Prøv igjen' : 'Hent AI-analyse'}</>
+                )}
+              </button>
+            )}
+            {aiSuggestions?.length === 0 && !isLoadingSuggestions && (
+              <p className="text-[11px] text-stone-400 text-center mt-2" data-testid="text-no-suggestions">
+                Ingen konkrete forbedringsforslag funnet.
+              </p>
+            )}
+
+            {aiSummary && (
+              <p className="text-[11px] text-stone-500 mb-3 italic leading-snug" data-testid="text-ai-summary">{aiSummary}</p>
+            )}
+
+            {aiSuggestions && aiSuggestions.length > 0 && (
+              <div className="space-y-2 max-h-72 overflow-y-auto" data-testid="list-ai-suggestions">
+                {aiSuggestions.map((s, i) => (
+                  <div key={i} className="border border-stone-100 p-3" data-testid={`ai-suggestion-${i}`}>
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span className={`text-[9px] px-1.5 py-0.5 font-medium ${
+                        s.category === 'SEO' ? 'bg-stone-100 text-stone-600'
+                          : s.category === 'LLM' ? 'bg-[#D4AF37]/10 text-[#9a7d24]'
+                          : 'bg-stone-50 text-stone-500'
+                      }`}>{s.category}</span>
+                      <span className={`text-[9px] px-1.5 py-0.5 font-medium ${
+                        s.priority === 'Høy' ? 'bg-red-50 text-red-600'
+                          : s.priority === 'Medium' ? 'bg-amber-50 text-amber-600'
+                          : 'bg-stone-50 text-stone-500'
+                      }`}>{s.priority}</span>
+                    </div>
+                    <p className="text-[12px] font-medium text-stone-800 mb-0.5">{s.title}</p>
+                    <p className="text-[11px] text-stone-500 leading-snug">{s.description}</p>
+                    {s.expectedImpact && (
+                      <p className="text-[10px] text-[#9a7d24] mt-1 flex items-center gap-1">
+                        <TrendingUp size={10} /> {s.expectedImpact}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {aiSuggestions && aiSuggestions.length > 0 && (
+              <button
+                onClick={handleAutoImprove}
+                disabled={isAutoImproving}
+                className="w-full mt-3 flex items-center justify-center gap-2 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                data-testid="button-auto-improve"
+              >
+                {isAutoImproving ? (
+                  <><RefreshCw size={14} className="animate-spin" /> Forbedrer innhold...</>
+                ) : (
+                  <><Zap size={14} /> Auto-forbedre artikkel</>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Metadata */}
