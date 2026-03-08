@@ -584,6 +584,12 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
       if (result.featuredImageUrl) {
         setFeaturedImageUrl(result.featuredImageUrl);
       }
+      if (result.featuredImageAlt) {
+        setFeaturedImageAlt(result.featuredImageAlt);
+      }
+      if (result.content && force) {
+        setContent(result.content);
+      }
       if (result.imageStatus === "complete") {
         toast({ title: force ? "Bilder regenerert" : "Bilder generert", description: "Hovedbilde og innholdsbilder er lagt til." });
       } else if (result.imageStatus === "partial") {
