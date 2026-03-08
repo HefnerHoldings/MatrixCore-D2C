@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory } from "@shared/schema";
+import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, contentPlans } from "@shared/schema";
 import { eq, sql, count, gte, and, desc, ne, isNull, or } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
@@ -230,6 +230,7 @@ export function registerIntelligenceRoutes(app: Express) {
         email: orders.email,
         phone: orders.phone,
         fraudScore: orders.fraudScore,
+        fraudFlags: orders.fraudFlags,
         orderValue: orders.orderValue,
         createdAt: orders.createdAt,
       }).from(orders).where(
@@ -239,9 +240,21 @@ export function registerIntelligenceRoutes(app: Express) {
         )
       ).orderBy(desc(orders.createdAt)).limit(10);
 
+      const pendingContentPlans = await db.select({
+        id: contentPlans.id,
+        month: contentPlans.month,
+        year: contentPlans.year,
+        status: contentPlans.status,
+        totalArticles: contentPlans.totalArticles,
+        createdAt: contentPlans.createdAt,
+      }).from(contentPlans).where(
+        eq(contentPlans.status, 'draft')
+      ).orderBy(desc(contentPlans.createdAt)).limit(5);
+
       res.json({
         pendingReviewArticles,
         fraudHeldOrders,
+        pendingContentPlans,
       });
     } catch (error) {
       console.error("Action items error:", error);

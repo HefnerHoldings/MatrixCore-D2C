@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
@@ -549,15 +549,23 @@ function CustomerIntelligencePanel() {
 interface FraudTabProps {
   onNavigate?: (tab: string, filter?: { search: string }) => void;
   onBack?: () => void;
+  initialExpandOrder?: string | null;
 }
 
-export function FraudTab({ onNavigate, onBack }: FraudTabProps) {
+export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabProps) {
   const queryClient = useQueryClient();
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
-  const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(initialExpandOrder || null);
   const [highRiskPage, setHighRiskPage] = useState(1);
   const [profilesPage, setProfilesPage] = useState(1);
-  const [filterView, setFilterView] = useState<"all" | "pending" | "reviewed">("all");
+  const [filterView, setFilterView] = useState<"all" | "pending" | "reviewed">(initialExpandOrder ? "pending" : "all");
+
+  useEffect(() => {
+    if (initialExpandOrder) {
+      setExpandedOrder(initialExpandOrder);
+      setFilterView("pending");
+    }
+  }, [initialExpandOrder]);
   const [orderAssessments, setOrderAssessments] = useState<Record<string, FraudAssessment>>({});
   const [assessmentLoading, setAssessmentLoading] = useState<Record<string, boolean>>({});
   const PAGE_SIZE = 20;
