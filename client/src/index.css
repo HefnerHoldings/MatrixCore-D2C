@@ -59,7 +59,7 @@
 
 .article-body {
   font-family: 'DM Sans', sans-serif;
-  font-size: 1.0625rem;
+  font-size: 16.5px;
   line-height: 1.8;
   color: #44403c;
 }
@@ -70,38 +70,39 @@
 
 .article-body h2 {
   font-family: 'Playfair Display', serif;
-  font-size: 1.625rem;
-  font-weight: 700;
+  font-size: 1.5rem;
+  font-weight: 400;
   color: #1c1c1c;
-  margin-top: 2.5em;
-  margin-bottom: 0.75em;
-  padding-bottom: 0.4em;
-  border-bottom: 1px solid #e7e5e4;
+  margin-top: 3rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f5f5f4;
 }
 
 .article-body h3 {
   font-family: 'Playfair Display', serif;
   font-size: 1.25rem;
-  font-weight: 600;
+  font-weight: 400;
   color: #1c1c1c;
-  margin-top: 2em;
-  margin-bottom: 0.5em;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
 }
 
 .article-body h4 {
   font-size: 1.1rem;
-  font-weight: 600;
+  font-weight: 400;
   color: #1c1c1c;
   margin-top: 1.5em;
   margin-bottom: 0.5em;
 }
 
 .article-body blockquote {
-  border-left: 3px solid #D4AF37;
+  border-left: 3px solid #B8965A;
   margin: 2em 0;
   padding: 1em 0 1em 1.5em;
-  font-style: italic;
-  font-size: 1.125rem;
+  font-style: normal;
+  font-family: 'Playfair Display', serif;
+  font-size: 1.25rem;
   color: #57534e;
 }
 
@@ -110,19 +111,22 @@
 }
 
 .article-body a {
-  color: #D4AF37;
+  color: #B8965A;
   text-decoration: none;
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.2s;
+  font-weight: 400;
 }
 
 .article-body a:hover {
-  border-bottom-color: #D4AF37;
+  text-decoration: underline;
 }
 
 .article-body strong {
   color: #1c1c1c;
   font-weight: 600;
+}
+
+.article-body em {
+  color: #57534e;
 }
 
 .article-body ul,
@@ -133,6 +137,7 @@
 
 .article-body li {
   margin-bottom: 0.5em;
+  font-size: 16.5px;
 }
 
 .article-body ul li {
@@ -150,7 +155,7 @@
 }
 
 .article-body img {
-  max-width: 100%;
+  width: 100%;
   height: auto;
   margin: 2em 0;
 }
@@ -158,19 +163,25 @@
 .article-body table {
   width: 100%;
   border-collapse: collapse;
-  margin: 2em 0;
-}
-
-.article-body th,
-.article-body td {
-  padding: 0.75em 1em;
-  border-bottom: 1px solid #e7e5e4;
-  text-align: left;
+  margin: 1.5rem 0;
 }
 
 .article-body th {
+  background: #fafaf9;
   font-weight: 600;
   color: #1c1c1c;
+  font-family: 'Playfair Display', serif;
+  font-size: 0.875rem;
+  padding: 0.75rem 1rem;
+  text-align: left;
+  border: 1px solid #e7e5e4;
+}
+
+.article-body td {
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+  color: #44403c;
+  border: 1px solid #e7e5e4;
 }
 
 .admin-panel {
