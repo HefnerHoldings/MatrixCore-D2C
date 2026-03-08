@@ -264,61 +264,72 @@ function buildSearchQuery(title: string, keywords?: string | null): string {
   return fallbacks[Math.floor(Math.random() * fallbacks.length)];
 }
 
-function buildRealisticDallePrompt(basePrompt: string): string {
-  const hasPerson = /person|woman|man|people|face|skin|portrait|someone/i.test(basePrompt);
+function buildPhotorealisticPrompt(basePrompt: string): string {
+  const hasPerson = /person|woman|man|people|face|skin|portrait|someone|relaxing|enjoying|smiling|chef|sailor/i.test(basePrompt);
 
-  const cameraSpecs = [
-    "shot on Sony A7III with 85mm f/1.8 lens",
-    "shot on Canon EOS R5 with 50mm f/1.4 lens",
-    "shot on Nikon Z6 with 35mm f/1.8 lens",
-    "shot on full-frame DSLR with 85mm f/1.4 lens",
-  ];
-  const camera = cameraSpecs[Math.floor(Math.random() * cameraSpecs.length)];
+  const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
-  const lightingOptions = [
-    "soft natural daylight from a window",
-    "golden hour warm sunlight with gentle shadows",
-    "overcast natural diffused lighting",
-    "soft morning light with warm color temperature",
-  ];
-  const lighting = lightingOptions[Math.floor(Math.random() * lightingOptions.length)];
+  const camera = pick([
+    "50mm lens, f/1.8 aperture",
+    "85mm lens, f/1.4 aperture",
+    "35mm lens, f/2.0 aperture",
+    "70mm lens, f/2.8 aperture",
+  ]);
 
-  const skinTexture = hasPerson
-    ? ", natural skin texture with visible pores, subtle imperfections, no airbrushing, no beauty filter, no AI smoothing, candid natural expression, realistic unposed moment"
-    : "";
+  const lighting = pick([
+    "soft diffused natural daylight",
+    "golden hour warm backlight with gentle lens flare",
+    "overcast even lighting with soft shadows",
+    "morning side-light from a large window",
+    "bright coastal daylight with natural color temperature",
+  ]);
 
-  const textureDetails = !hasPerson
-    ? ", natural material textures, organic imperfections, realistic surface details"
-    : "";
+  const composition = pick([
+    "eye-level medium shot, rule of thirds",
+    "slightly elevated angle, tight framing on subject",
+    "eye-level close-up with shallow depth of field",
+    "environmental portrait, subject placed off-center",
+  ]);
 
-  return `Photo of ${basePrompt}. ${camera}, ${lighting}, shallow depth of field with soft bokeh background${skinTexture}${textureDetails}. Editorial documentary photography style, slight film grain, natural color grading, authentic atmosphere. No text, no logos, no watermarks, no perfect symmetry, no artificial glow, no plastic look.`;
+  let subjectDetails = "";
+  if (hasPerson) {
+    subjectDetails = "Natural skin texture with visible pores and subtle imperfections. Candid unposed expression, relaxed and authentic body language. No retouching, no beauty filters, no airbrushing.";
+  } else {
+    subjectDetails = "Natural material textures — visible wood grain, fabric weave, surface imperfections. Organic and lived-in feel, nothing artificially arranged.";
+  }
+
+  return [
+    `Scene: ${basePrompt}.`,
+    `Photography: ${camera}, ${composition}. ${lighting}, shallow depth of field with soft bokeh.`,
+    `Details: ${subjectDetails}`,
+    `Style: Editorial lifestyle photography. Warm natural color grading, authentic atmosphere.`,
+    `Constraints: No text, no logos, no watermarks, no overlays. No perfect symmetry. Photorealistic only.`,
+  ].join("\n");
 }
 
-async function generateDalleImage(
+async function generateAIImage(
   prompt: string,
-  size: "1024x1024" | "1792x1024" | "1024x1792" = "1792x1024"
+  size: "1024x1024" | "1536x1024" | "1024x1536" = "1536x1024"
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
-    console.warn("[ImagePipeline] No OPENAI_API_KEY — skipping DALL-E fallback");
+    console.warn("[ImagePipeline] No OPENAI_API_KEY — skipping AI image generation");
     return null;
   }
 
   try {
     const openai = new OpenAI({ apiKey });
 
-    const safePrompt = buildRealisticDallePrompt(prompt);
-    console.log(`[ImagePipeline] DALL-E prompt: ${safePrompt.substring(0, 200)}...`);
+    const safePrompt = buildPhotorealisticPrompt(prompt);
+    console.log(`[ImagePipeline] gpt-image-1 prompt:\n${safePrompt.substring(0, 300)}...`);
 
     const response = await openai.images.generate({
-      model: "dall-e-3",
+      model: "gpt-image-1",
       prompt: safePrompt,
       n: 1,
       size,
-      quality: "hd",
-      style: "natural",
-      response_format: "b64_json",
-    });
+      quality: "high",
+    } as any);
 
     const b64 = response.data?.[0]?.b64_json;
     if (!b64) return null;
@@ -329,28 +340,28 @@ async function generateDalleImage(
     };
   } catch (err: any) {
     if (err?.code === "content_policy_violation" || err?.message?.includes("content_policy")) {
-      console.warn("[ImagePipeline] DALL-E content filter — trying product fallback");
+      console.warn("[ImagePipeline] Content filter triggered — trying safe product fallback");
       try {
         const openai2 = new OpenAI({ apiKey });
-        const fallbackPrompt = `Photo of natural supplement capsules scattered on a rustic wooden cutting board alongside fresh orange carrots, mango slices, and green herbs. Shot on full-frame DSLR with 50mm f/1.8 lens, soft morning window light, shallow depth of field, slight film grain, natural color grading, authentic food photography style. No text, no logos, no watermarks, no perfect arrangement.`;
+        const fallbackPrompt = buildPhotorealisticPrompt(
+          "A rustic kitchen counter with fresh orange carrots, sliced mango, leafy greens, and natural supplement capsules in a small ceramic bowl. Warm inviting food photography scene"
+        );
         const fallbackResponse = await openai2.images.generate({
-          model: "dall-e-3",
+          model: "gpt-image-1",
           prompt: fallbackPrompt,
           n: 1,
           size,
-          quality: "hd",
-          style: "natural",
-          response_format: "b64_json",
-        });
+          quality: "high",
+        } as any);
         const fallbackB64 = fallbackResponse.data?.[0]?.b64_json;
         if (!fallbackB64) return null;
         return { buffer: Buffer.from(fallbackB64, "base64"), contentType: "image/png" };
       } catch (fallbackErr) {
-        console.error("[ImagePipeline] DALL-E fallback also failed:", fallbackErr);
+        console.error("[ImagePipeline] Product fallback also failed:", fallbackErr);
         return null;
       }
     }
-    console.error("[ImagePipeline] DALL-E generation failed:", err);
+    console.error("[ImagePipeline] AI image generation failed:", err);
     return null;
   }
 }
@@ -410,8 +421,8 @@ export async function processArticleImages(
         }
 
         if (!downloaded) {
-          console.log(`[ImagePipeline] Pexels failed for "${query}" — trying DALL-E`);
-          downloaded = await generateDalleImage(query, "1792x1024");
+          console.log(`[ImagePipeline] Pexels failed for "${query}" — trying gpt-image-1`);
+          downloaded = await generateAIImage(query, "1536x1024");
           if (downloaded) {
             isAiGenerated = true;
             altText = alt || `AI-illustrasjon: ${query}`;
@@ -419,7 +430,7 @@ export async function processArticleImages(
         }
 
         if (!downloaded) {
-          console.warn(`[ImagePipeline] Both Pexels and DALL-E failed for "${query}", removing marker`);
+          console.warn(`[ImagePipeline] Both Pexels and gpt-image-1 failed for "${query}", removing marker`);
           processedHtml = processedHtml.replace(fullMatch, '');
           continue;
         }
@@ -449,7 +460,7 @@ export async function processArticleImages(
         const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${publicUrl}" alt="${altText}" loading="lazy" style="width: 100%;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
 
         processedHtml = processedHtml.replace(fullMatch, figureHtml);
-        console.log(`[ImagePipeline] Contextual image ${imageIndex} (${isAiGenerated ? 'DALL-E' : 'Pexels'}): ${publicUrl}`);
+        console.log(`[ImagePipeline] Contextual image ${imageIndex} (${isAiGenerated ? 'gpt-image-1' : 'Pexels'}): ${publicUrl}`);
 
       } catch (imgErr) {
         console.warn(`[ImagePipeline] Error processing contextual image "${query}":`, imgErr);
@@ -523,33 +534,39 @@ export async function generateArticleFeaturedImage(
       }
     }
 
-    console.log("[ImagePipeline] Pexels failed — trying DALL-E fallback");
+    console.log("[ImagePipeline] Pexels failed — trying gpt-image-1 fallback");
     const titleLower = title.toLowerCase();
-    let dalleSubject: string;
+    let aiSubject: string;
     if (titleLower.includes("sol") || titleLower.includes("brun") || titleLower.includes("tan")) {
-      dalleSubject = "a person with warm golden tan skin relaxing outdoors in natural sunshine, casual summer clothing, candid relaxed pose";
+      aiSubject = "A young woman with warm golden-tanned skin sitting on a wooden dock by a calm lake at golden hour. She wears a loose linen shirt and looks relaxed, gazing at the sunset. Warm summer atmosphere, bokeh water reflections";
     } else if (titleLower.includes("hud") || titleLower.includes("skin") || titleLower.includes("glow")) {
-      dalleSubject = "a woman with naturally healthy skin in a candid close-up portrait, minimal makeup, relaxed genuine smile";
-    } else if (titleLower.includes("mat") || titleLower.includes("ernæring") || titleLower.includes("vitamin")) {
-      dalleSubject = "colorful fresh vegetables and fruits arranged casually on a rustic kitchen counter, natural imperfect arrangement";
+      aiSubject = "Close-up candid portrait of a woman with clear healthy skin, minimal makeup, morning light illuminating her face from the side through a sheer curtain. She has a relaxed genuine half-smile, natural freckles and skin texture visible";
+    } else if (titleLower.includes("hår") || titleLower.includes("hair")) {
+      aiSubject = "A woman running her fingers through thick healthy hair while standing on an outdoor terrace. Wind catches strands naturally. Bright daylight, lush green background slightly out of focus";
+    } else if (titleLower.includes("mat") || titleLower.includes("ernæring") || titleLower.includes("vitamin") || titleLower.includes("kosttilskudd")) {
+      aiSubject = "Overhead shot of a rustic wooden table with colorful fresh produce — bright orange carrots, dark green kale, sliced mango, scattered almonds, and a small ceramic bowl with golden supplement capsules. Morning kitchen light from a nearby window, lived-in authentic food styling";
+    } else if (titleLower.includes("søvn") || titleLower.includes("sleep") || titleLower.includes("hvile")) {
+      aiSubject = "A person peacefully sleeping in a comfortable bed with white linen sheets, soft warm morning light filtering through curtains. Calm bedroom atmosphere, a small plant and a glass of water on the bedside table";
+    } else if (titleLower.includes("trening") || titleLower.includes("aktiv") || titleLower.includes("fitness")) {
+      aiSubject = "A person jogging on a trail through a sunlit forest in early morning. Wearing simple athletic clothes. Dappled light through tree leaves, slight motion blur suggesting natural movement";
     } else {
-      dalleSubject = "a person in a candid moment enjoying a healthy lifestyle outdoors, natural environment, authentic relaxed expression";
+      aiSubject = "A woman sitting cross-legged on a sun-drenched wooden balcony overlooking green hills, holding a warm cup of tea. She wears comfortable casual clothing and looks content and relaxed. Natural morning light, organic materials, warm tones";
     }
-    const dalleResult = await generateDalleImage(dalleSubject);
+    const aiResult = await generateAIImage(aiSubject);
 
-    if (dalleResult) {
+    if (aiResult) {
       const alt = `AI-generert illustrasjon: ${title}`;
-      const result = await saveImageResult(articleId, dalleResult, slug, title, alt, "featured", true);
+      const result = await saveImageResult(articleId, aiResult, slug, title, alt, "featured", true);
       if (result) {
         await db.update(articles)
           .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
           .where(eq(articles.id, articleId));
-        console.log(`[ImagePipeline] Featured image (DALL-E): ${result.url}`);
+        console.log(`[ImagePipeline] Featured image (gpt-image-1): ${result.url}`);
         return result;
       }
     }
 
-    console.log("[ImagePipeline] Both Pexels and DALL-E failed — no featured image");
+    console.log("[ImagePipeline] Both Pexels and gpt-image-1 failed — no featured image");
     return null;
   } catch (error) {
     console.error("[ImagePipeline] Error generating featured image:", error);
