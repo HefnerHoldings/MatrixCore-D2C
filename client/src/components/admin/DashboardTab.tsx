@@ -222,29 +222,45 @@ interface FraudActionItem {
   email: string;
   phone: string;
   fraudScore: number;
+  fraudFlags: string | null;
   orderValue: number;
+  createdAt: string;
+}
+
+interface ContentPlanActionItem {
+  id: string;
+  month: number;
+  year: number;
+  status: string;
+  totalArticles: number;
   createdAt: string;
 }
 
 interface ActionItemsData {
   pendingReviewArticles: ActionItem[];
   fraudHeldOrders: FraudActionItem[];
+  pendingContentPlans?: ContentPlanActionItem[];
 }
 
-function ActionItemsPanel({ onNavigate }: { onNavigate: (tab: string) => void }) {
+const MONTH_NAMES = ["", "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"];
+
+function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: string, filter?: any) => void; onReviewArticle?: (id: string) => void }) {
   const { data } = useQuery<ActionItemsData>({
     queryKey: ["/api/admin/action-items"],
     queryFn: () => apiRequest<ActionItemsData>("/api/admin/action-items"),
     refetchInterval: 30000,
   });
 
-  const totalItems = (data?.pendingReviewArticles?.length || 0) + (data?.fraudHeldOrders?.length || 0);
+  const fraudCount = data?.fraudHeldOrders?.length || 0;
+  const articleCount = data?.pendingReviewArticles?.length || 0;
+  const planCount = data?.pendingContentPlans?.length || 0;
+  const totalItems = fraudCount + articleCount + planCount;
   if (!totalItems) return null;
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.28 }}
       className="pt-5 pb-5 border-b border-stone-200" data-testid="panel-action-items">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
           <span className="w-5 h-5 bg-amber-100 flex items-center justify-center flex-shrink-0">
             <AlertTriangle size={12} className="text-amber-600" />
@@ -253,55 +269,115 @@ function ActionItemsPanel({ onNavigate }: { onNavigate: (tab: string) => void })
           <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5">{totalItems}</span>
         </h3>
       </div>
-      <div className="space-y-1.5">
-        {(data?.pendingReviewArticles || []).map((article) => (
-          <button
-            key={`review-${article.id}`}
-            onClick={() => onNavigate("articles")}
-            className="w-full flex items-center gap-3 px-3 py-2 hover:bg-stone-50 text-left transition-colors group"
-            data-testid={`action-review-${article.id}`}
-          >
-            <div className="w-7 h-7 bg-amber-50 flex items-center justify-center flex-shrink-0">
-              <Eye size={13} className="text-amber-600" />
+
+      <div className="space-y-4">
+        {fraudCount > 0 && (
+          <div data-testid="action-group-fraud">
+            <div className="flex items-center gap-2 mb-1.5 px-1">
+              <AlertTriangle size={11} className="text-red-500" />
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelsaker ({fraudCount})</span>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-medium text-stone-700 truncate">{article.title || "Uten tittel"}</p>
-              <p className="text-[11px] text-stone-500">Artikkel venter på godkjenning</p>
+            <div className="border border-stone-200 divide-y divide-stone-100">
+              {(data?.fraudHeldOrders || []).map((order) => {
+                const topFlag = order.fraudFlags ? (() => { try { const f = JSON.parse(order.fraudFlags); return Array.isArray(f) && f.length > 0 ? f[0] : null; } catch { return null; } })() : null;
+                const flagText = typeof topFlag === 'string' ? topFlag.replace(/\s*\(\+\d+p\)$/,'') : (topFlag && typeof topFlag === 'object' && topFlag.rule) ? topFlag.rule : null;
+                return (
+                  <button
+                    key={`fraud-${order.id}`}
+                    onClick={() => onNavigate("fraud", { search: order.id })}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-red-50/40 text-left transition-colors group bg-white"
+                    data-testid={`action-fraud-${order.id}`}
+                  >
+                    <div className="w-8 h-8 bg-red-50 flex items-center justify-center flex-shrink-0">
+                      <AlertTriangle size={14} className="text-red-500" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13px] font-medium text-stone-800 truncate">
+                        {order.firstName} {order.lastName}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">
+                        {flagText || `Svindelvurdering`} · {formatCurrency(order.orderValue || 0)}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold text-red-600 tabular-nums flex-shrink-0">{order.fraudScore}p</span>
+                    <ArrowUpRight size={12} className="text-stone-300 group-hover:text-red-500 flex-shrink-0" />
+                  </button>
+                );
+              })}
             </div>
-            <span className="text-[10px] font-semibold px-2 py-0.5 bg-amber-100 text-amber-700 flex-shrink-0">GJENNOMGANG</span>
-            <ArrowUpRight size={12} className="text-stone-400 group-hover:text-stone-600 flex-shrink-0" />
-          </button>
-        ))}
-        {(data?.fraudHeldOrders || []).map((order) => (
-          <button
-            key={`fraud-${order.id}`}
-            onClick={() => onNavigate("fraud")}
-            className="w-full flex items-center gap-3 px-3 py-2 hover:bg-stone-50 text-left transition-colors group"
-            data-testid={`action-fraud-${order.id}`}
-          >
-            <div className="w-7 h-7 bg-red-50 flex items-center justify-center flex-shrink-0">
-              <AlertTriangle size={13} className="text-red-500" />
+          </div>
+        )}
+
+        {articleCount > 0 && (
+          <div data-testid="action-group-articles">
+            <div className="flex items-center gap-2 mb-1.5 px-1">
+              <Eye size={11} className="text-amber-600" />
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Artikler til gjennomgang ({articleCount})</span>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-[13px] font-medium text-stone-700 truncate">
-                {order.firstName} {order.lastName} — {formatCurrency(order.orderValue || 0)}
-              </p>
-              <p className="text-[11px] text-stone-500">Svindelvurdering (score: {order.fraudScore})</p>
+            <div className="border border-stone-200 divide-y divide-stone-100">
+              {(data?.pendingReviewArticles || []).map((article) => (
+                <button
+                  key={`review-${article.id}`}
+                  onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-amber-50/40 text-left transition-colors group bg-white"
+                  data-testid={`action-review-${article.id}`}
+                >
+                  <div className="w-8 h-8 bg-amber-50 flex items-center justify-center flex-shrink-0">
+                    <FileText size={14} className="text-amber-600" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
+                    <p className="text-[11px] text-stone-500">Venter på godkjenning</p>
+                  </div>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 bg-amber-100 text-amber-700 flex-shrink-0">GJENNOMGANG</span>
+                  <ArrowUpRight size={12} className="text-stone-300 group-hover:text-amber-600 flex-shrink-0" />
+                </button>
+              ))}
             </div>
-            <span className="text-[10px] font-semibold px-2 py-0.5 bg-red-100 text-red-700 flex-shrink-0">SVINDEL</span>
-            <ArrowUpRight size={12} className="text-stone-400 group-hover:text-stone-600 flex-shrink-0" />
-          </button>
-        ))}
+          </div>
+        )}
+
+        {planCount > 0 && (
+          <div data-testid="action-group-plans">
+            <div className="flex items-center gap-2 mb-1.5 px-1">
+              <Layers size={11} className="text-stone-500" />
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Publiseringsplaner ({planCount})</span>
+            </div>
+            <div className="border border-stone-200 divide-y divide-stone-100">
+              {(data?.pendingContentPlans || []).map((plan) => (
+                <button
+                  key={`plan-${plan.id}`}
+                  onClick={() => onNavigate("marketing-center")}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50 text-left transition-colors group bg-white"
+                  data-testid={`action-plan-${plan.id}`}
+                >
+                  <div className="w-8 h-8 bg-stone-100 flex items-center justify-center flex-shrink-0">
+                    <Layers size={14} className="text-stone-500" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[13px] font-medium text-stone-800">
+                      {MONTH_NAMES[plan.month]} {plan.year}
+                    </p>
+                    <p className="text-[11px] text-stone-500">{plan.totalArticles || 0} artikler planlagt · venter på godkjenning</p>
+                  </div>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-600 flex-shrink-0">GODKJENN</span>
+                  <ArrowUpRight size={12} className="text-stone-300 group-hover:text-stone-600 flex-shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );
 }
 
 interface DashboardTabProps {
-  onNavigate?: (tab: string) => void;
+  onNavigate?: (tab: string, filter?: any) => void;
+  onReviewArticle?: (articleId: string) => void;
 }
 
-export function DashboardTab({ onNavigate }: DashboardTabProps) {
+export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps) {
   const [days, setDays] = useState(7);
   const [dateRange, setDateRange] = useState<{ from?: Date; to?: Date }>({});
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -560,7 +636,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
       .reduce((sum, s) => sum + s.sessions, 0);
   }, [sourceAttribution]);
 
-  const nav = (tab: string) => onNavigate?.(tab);
+  const nav = (tab: string, filter?: any) => onNavigate?.(tab, filter);
 
   const goalCurrentValues = useMemo(() => {
     const map: Record<string, number> = {};
@@ -848,7 +924,7 @@ export function DashboardTab({ onNavigate }: DashboardTabProps) {
         </motion.div>
       )}
 
-      <ActionItemsPanel onNavigate={nav} />
+      <ActionItemsPanel onNavigate={nav} onReviewArticle={onReviewArticle} />
 
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown">
         <div className="flex items-center justify-between mb-4">

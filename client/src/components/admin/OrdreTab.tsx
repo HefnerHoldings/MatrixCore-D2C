@@ -97,6 +97,7 @@ export function OrdreTab({ initialSearch, initialSection, onNavigate }: OrdreTab
 
       {activeSection === "svindel" && (
         <FraudTab
+          initialExpandOrder={initialSearch || null}
           onBack={() => setActiveSection("salg")}
           onNavigate={(tab, filter) => {
             if (tab === "orders") {

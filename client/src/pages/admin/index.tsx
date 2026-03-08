@@ -364,7 +364,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
 
         <main className="lg:ml-64 flex-1 p-4 lg:p-8 pt-16 lg:pt-8">
           {activeTab === "dashboard" && (
-            <DashboardTab onNavigate={(tab) => handleNavigate(tab)} />
+            <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
           )}
 
           {activeTab === "ordre" && (
