@@ -144,7 +144,7 @@ const PIPELINE_STEPS = ["suggested", "approved", "structured", "written", "publi
 
 type PipelineView = "inbox" | "keywords" | "calendar";
 
-export function ContentPipeline() {
+export function ContentPipeline({ onOpenWizard }: { onOpenWizard?: () => void } = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [activeView, setActiveView] = useState<PipelineView>("inbox");
@@ -439,6 +439,7 @@ export function ContentPipeline() {
           deleteMutation={deleteMutation}
           publishMutation={publishMutation}
           articleSlugMap={articleSlugMap}
+          onOpenWizard={onOpenWizard}
         />
       )}
 
@@ -541,6 +542,7 @@ function InboxView({
   deleteMutation,
   publishMutation,
   articleSlugMap,
+  onOpenWizard,
 }: {
   proposals: ContentProposal[];
   categories: Category[];
@@ -556,6 +558,7 @@ function InboxView({
   deleteMutation: any;
   publishMutation: any;
   articleSlugMap: Map<string, string>;
+  onOpenWizard?: () => void;
 }) {
   return (
     <div className="space-y-0">
@@ -597,7 +600,17 @@ function InboxView({
         <div className="text-center py-16 border-t border-stone-200">
           <Lightbulb size={40} className="mx-auto text-stone-500 mb-3" />
           <h3 className="text-base font-medium text-stone-700 mb-1">Ingen forslag ennå</h3>
-          <p className="text-sm text-stone-500">Klikk «Generer nye forslag» for å la AI foreslå artikkelideer</p>
+          <p className="text-sm text-stone-500 mb-4">Klikk «Generer nye forslag» for å la AI foreslå artikkelideer</p>
+          {onOpenWizard && (
+            <button
+              onClick={onOpenWizard}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D4AF37] text-white text-xs font-semibold hover:bg-[#C4A030] transition-colors"
+              data-testid="button-pipeline-empty-wizard"
+            >
+              <Rocket size={13} />
+              Start produksjonsveiviser
+            </button>
+          )}
         </div>
       ) : (
         <div className="divide-y divide-stone-200 border-t border-stone-200">

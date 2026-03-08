@@ -249,7 +249,7 @@ const PRESETS: Record<string, { label: string; description: string; values: Reco
   },
 };
 
-export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: (tab: string) => void; onOpenWizard?: () => void }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [activeSection, setActiveSection] = useState("overview");
@@ -643,6 +643,23 @@ export function ContentSettingsTab({ onNavigate }: { onNavigate?: (tab: string) 
       <div className="bg-white border border-stone-200 p-6">
         {activeSection === "overview" && (
           <div data-testid="section-overview" className="space-y-6">
+            {onOpenWizard && (
+              <div className="border border-[#D4AF37]/30 bg-[#D4AF37]/5 p-4" data-testid="wizard-strategy-cta">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-stone-900">Produksjonsveiviser</h4>
+                    <p className="text-xs text-stone-500 mt-0.5">Konfigurer alle innstillinger med AI-anbefalinger basert på dine data</p>
+                  </div>
+                  <button
+                    onClick={onOpenWizard}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-white text-xs font-semibold hover:bg-[#C4A030] transition-colors"
+                    data-testid="button-strategy-wizard"
+                  >
+                    Åpne veiviser
+                  </button>
+                </div>
+              </div>
+            )}
             <div className={`border p-5 ${phaseInfo.bgColor} ${phaseInfo.borderColor}`} data-testid="panel-phase-indicator">
               <div className="flex items-start gap-4">
                 <span className="text-3xl">{phaseInfo.icon}</span>
