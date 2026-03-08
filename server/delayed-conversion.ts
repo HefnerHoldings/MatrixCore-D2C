@@ -33,6 +33,28 @@ export async function createPendingConversion(params: {
 }): Promise<void> {
   const eventId = generateEventId();
 
+  let shouldBlock = params.fraudBlocked || false;
+  let blockReason = params.fraudBlocked ? "Fraud score" : "";
+
+  if (!shouldBlock && params.phone) {
+    try {
+      const { getCustomerHistoryByPhone } = await import('./customer-intelligence');
+      const history = await getCustomerHistoryByPhone(params.phone);
+      if (history) {
+        if (history.riskLevel === 'critical') {
+          shouldBlock = true;
+          blockReason = `Kritisk kundehistorikk (score: ${history.riskScore}, ${history.cancelledOrders} kanselleringer)`;
+          console.log(`[DelayedConversion] Blocked conversion for ${params.orderId}: ${blockReason}`);
+        } else if (history.riskLevel === 'high' && (history.cancellationRate || 0) >= 60) {
+          shouldBlock = true;
+          blockReason = `Høyrisiko kunde med ${history.cancellationRate}% kanselleringsrate`;
+          console.log(`[DelayedConversion] Blocked conversion for ${params.orderId}: ${blockReason}`);
+        }
+      }
+    } catch {
+    }
+  }
+
   try {
     await storage.createPendingConversion({
       orderId: params.orderId,
@@ -57,12 +79,13 @@ export async function createPendingConversion(params: {
       utmCampaign: params.utmCampaign || null,
       utmTerm: params.utmTerm || null,
       utmContent: params.utmContent || null,
-      status: params.fraudBlocked ? 'fraud_blocked' : 'pending',
+      status: shouldBlock ? 'fraud_blocked' : 'pending',
       fraudScore: params.fraudScore || 0,
-      fraudBlocked: params.fraudBlocked || false,
+      fraudBlocked: shouldBlock,
+      cancelReason: shouldBlock ? blockReason : null,
     });
 
-    console.log(`[DelayedConversion] Pending conversion saved for order ${params.orderId} (woo: ${params.wooOrderId}), eventId=${eventId}, fraud=${params.fraudBlocked ? 'BLOCKED' : 'ok'}`);
+    console.log(`[DelayedConversion] Pending conversion saved for order ${params.orderId} (woo: ${params.wooOrderId}), eventId=${eventId}, fraud=${shouldBlock ? 'BLOCKED' : 'ok'}`);
   } catch (error) {
     console.error(`[DelayedConversion] Failed to save pending conversion for order ${params.orderId}:`, error);
     throw error;

@@ -173,6 +173,40 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
     flags.push('VPN/proxy mistenkt (tidssone-mismatch)');
   }
 
+  try {
+    const { getCustomerHistoryByPhone } = await import('./customer-intelligence');
+    const history = await getCustomerHistoryByPhone(input.phone);
+    if (history) {
+      if (history.riskLevel === 'critical') {
+        const pts = 50;
+        score += pts;
+        details['woo_history_critical'] = pts;
+        flags.push(`Kritisk kundehistorikk — ${history.cancelledOrders} kanselleringer, ${history.cancellationRate}% rate`);
+      } else if (history.riskLevel === 'high') {
+        const pts = 25;
+        score += pts;
+        details['woo_history_high'] = pts;
+        flags.push(`Høyrisiko kundehistorikk (score: ${history.riskScore})`);
+      }
+
+      if ((history.cancellationRate || 0) >= 60 && !details['woo_history_critical']) {
+        const pts = 20;
+        score += pts;
+        details['woo_cancellation_rate'] = pts;
+        flags.push(`Høy kanselleringsrate fra royaltan.no (${history.cancellationRate}%)`);
+      }
+
+      if ((history.subscriptionRestartCount || 0) >= 2) {
+        const pts = 30;
+        score += pts;
+        details['woo_subscription_churn'] = pts;
+        flags.push(`Gjentatt abonnementssvindel (${history.subscriptionRestartCount} ganger)`);
+      }
+    }
+  } catch (err) {
+    // Customer history lookup failed — continue without it
+  }
+
   score = Math.min(score, 100);
 
   return {
