@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { storage } from "../storage";
+import { db } from "../db";
 import { requireAdmin } from "../auth";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
@@ -1063,6 +1064,160 @@ Svar KUN med valid JSON, ingen annen tekst.`
     } catch (error) {
       console.error("Prompt generation error:", error);
       res.status(500).json({ error: "Kunne ikke generere prompt" });
+    }
+  });
+
+  app.post("/api/articles/:id/suggest-image-prompt", requireAdmin, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query, sectionContext, userFeedback, previousPrompt, previousReasoning } = req.body;
+      
+      const { imagePromptFeedback } = await import("@shared/schema");
+      const { desc, eq, and } = await import("drizzle-orm");
+
+      const pastFeedback = await db
+        .select({
+          suggestedPrompt: imagePromptFeedback.suggestedPrompt,
+          reasoning: imagePromptFeedback.reasoning,
+          userFeedback: imagePromptFeedback.userFeedback,
+          correctedPrompt: imagePromptFeedback.correctedPrompt,
+          wasApproved: imagePromptFeedback.wasApproved,
+        })
+        .from(imagePromptFeedback)
+        .where(eq(imagePromptFeedback.articleId, article.id))
+        .orderBy(desc(imagePromptFeedback.createdAt))
+        .limit(5);
+
+      const globalLearnings = await db
+        .select({
+          userFeedback: imagePromptFeedback.userFeedback,
+          correctedPrompt: imagePromptFeedback.correctedPrompt,
+          reasoning: imagePromptFeedback.reasoning,
+        })
+        .from(imagePromptFeedback)
+        .where(
+          and(
+            eq(imagePromptFeedback.wasApproved, true),
+          )
+        )
+        .orderBy(desc(imagePromptFeedback.createdAt))
+        .limit(10);
+
+      const Anthropic = (await import("@anthropic-ai/sdk")).default;
+      const anthropic = new Anthropic();
+      
+      let styleDirective = "";
+      try {
+        const { pipelineSettings } = await import("@shared/schema");
+        const rows = await db.select({ imageStyleDirective: pipelineSettings.imageStyleDirective }).from(pipelineSettings).limit(1);
+        styleDirective = rows[0]?.imageStyleDirective || "";
+      } catch {}
+
+      let learningBlock = "";
+      if (pastFeedback.length > 0) {
+        const entries = pastFeedback
+          .filter(f => f.userFeedback || f.wasApproved)
+          .map(f => {
+            let entry = `- Forslag: "${f.suggestedPrompt?.slice(0, 100)}..."`;
+            if (f.userFeedback) entry += `\n  Feedback: "${f.userFeedback}"`;
+            if (f.correctedPrompt) entry += `\n  Korrigert prompt: "${f.correctedPrompt.slice(0, 100)}..."`;
+            if (f.wasApproved) entry += `\n  → GODKJENT`;
+            return entry;
+          });
+        if (entries.length > 0) {
+          learningBlock = `\n\nTIDLIGERE FEEDBACK FOR DENNE ARTIKKELEN:\n${entries.join("\n")}`;
+        }
+      }
+
+      if (globalLearnings.length > 0) {
+        const globalEntries = globalLearnings
+          .filter(f => f.userFeedback)
+          .map(f => `- Feedback: "${f.userFeedback}" → Godkjent prompt: "${f.correctedPrompt?.slice(0, 80) || "original"}..."`)
+          .slice(0, 5);
+        if (globalEntries.length > 0) {
+          learningBlock += `\n\nGENERELLE LÆRDOMMER FRA TIDLIGERE GODKJENTE BILDER:\n${globalEntries.join("\n")}`;
+        }
+      }
+
+      let feedbackBlock = "";
+      if (userFeedback && previousPrompt) {
+        feedbackBlock = `\n\nBRUKEREN GA DENNE FEEDBACKEN PÅ FORRIGE FORSLAG:
+Forrige prompt: "${previousPrompt}"
+Forrige begrunnelse: "${previousReasoning || ""}"
+Brukerens feedback: "${userFeedback}"
+
+Du SKAL ta hensyn til denne feedbacken og justere forslaget ditt.`;
+      }
+
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 800,
+        messages: [{
+          role: "user",
+          content: `Du er en kreativ art director for betakaroten.plus — en luksuriøs helse/skjønnhets-blogg.
+
+Analyser artikkelteksten rundt bildeplasseringen og foreslå en billedprompt. Du skal FORKLARE din tankegang.
+
+ARTIKKEL: "${article.title}"
+SØKEORD/TEMA: "${query || ""}"
+TEKST FØR BILDET: "${(sectionContext || "").slice(0, 600)}"
+${styleDirective ? `STILDIREKTIV: ${styleDirective}` : ""}
+${learningBlock}${feedbackBlock}
+
+Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
+{
+  "prompt": "Din engelskspråklige bildebeskrivelse for AI-bildegenerering, 2-4 setninger, spesifikk og unik",
+  "reasoning": "Din begrunnelse på norsk, 2-3 setninger. Forklar: 1) Hva i teksten inspirerte valget, 2) Hvorfor dette bildet passer visuelt ved dette punktet i artikkelen, 3) Hvilken stemning/følelse bildet skal formidle"
+}`
+        }],
+      });
+
+      const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+      
+      let parsed;
+      try {
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+      } catch {
+        parsed = { prompt: text, reasoning: "Kunne ikke analysere AI-respons strukturert." };
+      }
+
+      res.json({
+        prompt: parsed.prompt || "",
+        reasoning: parsed.reasoning || "",
+      });
+    } catch (error) {
+      console.error("Suggest image prompt error:", error);
+      res.status(500).json({ error: "Kunne ikke generere forslag" });
+    }
+  });
+
+  app.post("/api/articles/:id/image-prompt-feedback", requireAdmin, async (req, res) => {
+    try {
+      const { imagePromptFeedback } = await import("@shared/schema");
+      const { suggestedPrompt, reasoning, userFeedback, correctedPrompt, wasApproved, sectionContext, originalQuery } = req.body;
+
+      if (!suggestedPrompt || !reasoning) {
+        return res.status(400).json({ error: "suggestedPrompt og reasoning er påkrevd" });
+      }
+
+      const result = await db.insert(imagePromptFeedback).values({
+        articleId: req.params.id,
+        sectionContext: sectionContext || null,
+        originalQuery: originalQuery || null,
+        suggestedPrompt,
+        reasoning,
+        userFeedback: userFeedback || null,
+        correctedPrompt: correctedPrompt || null,
+        wasApproved: wasApproved || false,
+      }).returning();
+
+      res.json({ saved: true, id: result[0]?.id });
+    } catch (error) {
+      console.error("Image prompt feedback error:", error);
+      res.status(500).json({ error: "Kunne ikke lagre feedback" });
     }
   });
 
