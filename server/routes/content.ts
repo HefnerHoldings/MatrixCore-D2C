@@ -1047,6 +1047,75 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
+  app.post("/api/articles/bulk/generate-images", requireAdmin, async (req, res) => {
+    try {
+      const { ids, force } = req.body as { ids?: string[]; force?: boolean };
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: "Ingen artikkel-IDer oppgitt" });
+      }
+
+      const results: Array<{ id: string; title: string; status: string; featuredImage: boolean; contextualImages: number; warnings?: string[] }> = [];
+
+      for (const id of ids) {
+        const article = await storage.getArticleById(id);
+        if (!article) {
+          results.push({ id, title: "Ukjent", status: "not_found", featuredImage: false, contextualImages: 0 });
+          continue;
+        }
+
+        const articleResult = { id, title: article.title, status: "complete", featuredImage: false, contextualImages: 0, warnings: [] as string[] };
+
+        try {
+          if (!article.featuredImageUrl || force) {
+            const imgResult = await generateArticleFeaturedImage(
+              article.id, article.title, article.excerpt, article.slug, article.keywords
+            );
+            articleResult.featuredImage = !!imgResult;
+            if (!imgResult) articleResult.warnings.push("Hovedbilde feilet");
+          } else {
+            articleResult.featuredImage = true;
+          }
+
+          const hasWidgets = /data-widget="contextual-image"/.test(article.content);
+          if (hasWidgets) {
+            const widgetCount = (article.content.match(/data-widget="contextual-image"/g) || []).length;
+            const enriched = await processArticleImages(article.id, article.content, article.slug, article.title);
+            if (enriched !== article.content) {
+              await storage.updateArticle(article.id, { content: enriched });
+              const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;
+              articleResult.contextualImages = widgetCount - remaining;
+            }
+          }
+
+          articleResult.status = articleResult.warnings.length === 0 ? "complete" : (articleResult.featuredImage ? "partial" : "failed");
+          await storage.updateArticle(article.id, { imageStatus: articleResult.status });
+        } catch (err) {
+          console.error(`[BulkImages] Error for article ${id}:`, err);
+          articleResult.status = "failed";
+          articleResult.warnings.push("Generell feil under bildegenerering");
+          await storage.updateArticle(article.id, { imageStatus: "failed" });
+        }
+
+        results.push(articleResult);
+      }
+
+      const completed = results.filter(r => r.status === "complete").length;
+      const failed = results.filter(r => r.status === "failed").length;
+
+      res.json({
+        success: true,
+        total: ids.length,
+        completed,
+        failed,
+        partial: ids.length - completed - failed,
+        results,
+      });
+    } catch (error) {
+      console.error("Kunne ikke kjøre bulk bildegenerering:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre bulk bildegenerering" });
+    }
+  });
+
   app.post("/api/articles/:id/generate-images", requireAdmin, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
@@ -1381,72 +1450,4 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.post("/api/articles/bulk/generate-images", requireAdmin, async (req, res) => {
-    try {
-      const { ids, force } = req.body as { ids?: string[]; force?: boolean };
-      if (!ids || !Array.isArray(ids) || ids.length === 0) {
-        return res.status(400).json({ error: "Ingen artikkel-IDer oppgitt" });
-      }
-
-      const results: Array<{ id: string; title: string; status: string; featuredImage: boolean; contextualImages: number; warnings?: string[] }> = [];
-
-      for (const id of ids) {
-        const article = await storage.getArticleById(id);
-        if (!article) {
-          results.push({ id, title: "Ukjent", status: "not_found", featuredImage: false, contextualImages: 0 });
-          continue;
-        }
-
-        const articleResult = { id, title: article.title, status: "complete", featuredImage: false, contextualImages: 0, warnings: [] as string[] };
-
-        try {
-          if (!article.featuredImageUrl || force) {
-            const imgResult = await generateArticleFeaturedImage(
-              article.id, article.title, article.excerpt, article.slug, article.keywords
-            );
-            articleResult.featuredImage = !!imgResult;
-            if (!imgResult) articleResult.warnings.push("Hovedbilde feilet");
-          } else {
-            articleResult.featuredImage = true;
-          }
-
-          const hasWidgets = /data-widget="contextual-image"/.test(article.content);
-          if (hasWidgets) {
-            const widgetCount = (article.content.match(/data-widget="contextual-image"/g) || []).length;
-            const enriched = await processArticleImages(article.id, article.content, article.slug, article.title);
-            if (enriched !== article.content) {
-              await storage.updateArticle(article.id, { content: enriched });
-              const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;
-              articleResult.contextualImages = widgetCount - remaining;
-            }
-          }
-
-          articleResult.status = articleResult.warnings.length === 0 ? "complete" : (articleResult.featuredImage ? "partial" : "failed");
-          await storage.updateArticle(article.id, { imageStatus: articleResult.status });
-        } catch (err) {
-          console.error(`[BulkImages] Error for article ${id}:`, err);
-          articleResult.status = "failed";
-          articleResult.warnings.push("Generell feil under bildegenerering");
-          await storage.updateArticle(article.id, { imageStatus: "failed" });
-        }
-
-        results.push(articleResult);
-      }
-
-      const completed = results.filter(r => r.status === "complete").length;
-      const failed = results.filter(r => r.status === "failed").length;
-
-      res.json({
-        success: true,
-        total: ids.length,
-        completed,
-        failed,
-        partial: ids.length - completed - failed,
-        results,
-      });
-    } catch (error) {
-      console.error("Kunne ikke kjøre bulk bildegenerering:", error);
-      res.status(500).json({ error: "Kunne ikke kjøre bulk bildegenerering" });
-    }
-  });
 }
