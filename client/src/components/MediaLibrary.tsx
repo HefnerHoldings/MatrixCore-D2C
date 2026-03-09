@@ -14,7 +14,8 @@ import {
   Target,
   FileText,
   Link2,
-  AlertCircle
+  AlertCircle,
+  Camera
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +33,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { useUpload } from "@/hooks/use-upload";
+import { PexelsPanel } from "@/components/admin/PexelsPanel";
 
 interface MediaAsset {
   id: string;
@@ -80,6 +82,7 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
   const [showAiImageDialog, setShowAiImageDialog] = useState(false);
   const [aiImagePrompt, setAiImagePrompt] = useState("");
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [showPexelsDialog, setShowPexelsDialog] = useState(false);
   const [activeTab, setActiveTab] = useState<"info" | "focal" | "usage">("info");
   const focalPointRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -252,6 +255,16 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
             </button>
           ))}
         </div>
+
+        <Button
+          onClick={() => setShowPexelsDialog(true)}
+          variant="outline"
+          className="gap-2 border-stone-300"
+          data-testid="button-open-pexels"
+        >
+          <Camera size={16} />
+          Pexels
+        </Button>
 
         <Button
           onClick={() => setShowAiImageDialog(true)}
@@ -565,6 +578,28 @@ export function MediaLibrary({ onSelect, selectionMode = false }: MediaLibraryPr
               </div>
             </Tabs>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showPexelsDialog} onOpenChange={setShowPexelsDialog}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Camera size={20} className="text-[#D4AF37]" />
+              Pexels mediearkiv
+            </DialogTitle>
+          </DialogHeader>
+          <PexelsPanel
+            mode="both"
+            onSelectImage={(url, alt) => {
+              queryClient.invalidateQueries({ queryKey: ["media-assets"] });
+              setShowPexelsDialog(false);
+            }}
+            onSelectVideo={(url) => {
+              queryClient.invalidateQueries({ queryKey: ["media-assets"] });
+              setShowPexelsDialog(false);
+            }}
+          />
         </DialogContent>
       </Dialog>
 

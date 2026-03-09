@@ -50,6 +50,7 @@ import { AICopilotChat } from "@/components/AICopilotChat";
 import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
 import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
+import { PexelsPanel } from "@/components/admin/PexelsPanel";
 
 interface ArticleInput {
   id?: string;
@@ -160,6 +161,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [isAutoGeneratingImages, setIsAutoGeneratingImages] = useState(false);
   
   const [showImageModal, setShowImageModal] = useState(false);
+  const [imageModalTab, setImageModalTab] = useState<"library" | "pexels">("library");
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -1698,23 +1700,59 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                 />
               </div>
             )}
-            <div className="grid grid-cols-4 gap-3 max-h-96 overflow-y-auto">
-              {mediaAssets.map((asset: any) => (
-                <button
-                  key={asset.id}
-                  className={`aspect-square rounded border-2 overflow-hidden transition-colors ${
-                    featuredImageUrl === asset.url ? "border-[#D4AF37]" : "border-stone-200 hover:border-stone-400"
-                  }`}
-                  onClick={() => {
-                    setFeaturedImageUrl(asset.url);
-                    setFeaturedImageAlt(asset.altText || "");
-                  }}
-                  data-testid={`button-modal-media-${asset.id}`}
-                >
-                  <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
-                </button>
-              ))}
+
+            <div className="flex gap-1 border-b border-stone-200 mb-2">
+              <button
+                className={`px-4 py-2 text-sm font-medium transition-colors ${
+                  imageModalTab === "library"
+                    ? "text-[#D4AF37] border-b-2 border-[#D4AF37]"
+                    : "text-stone-500 hover:text-stone-700"
+                }`}
+                onClick={() => setImageModalTab("library")}
+                data-testid="tab-image-library"
+              >
+                Mediebibliotek
+              </button>
+              <button
+                className={`px-4 py-2 text-sm font-medium transition-colors ${
+                  imageModalTab === "pexels"
+                    ? "text-[#D4AF37] border-b-2 border-[#D4AF37]"
+                    : "text-stone-500 hover:text-stone-700"
+                }`}
+                onClick={() => setImageModalTab("pexels")}
+                data-testid="tab-image-pexels"
+              >
+                Pexels-arkiv
+              </button>
             </div>
+
+            {imageModalTab === "library" ? (
+              <div className="grid grid-cols-4 gap-3 max-h-96 overflow-y-auto">
+                {mediaAssets.map((asset: any) => (
+                  <button
+                    key={asset.id}
+                    className={`aspect-square rounded border-2 overflow-hidden transition-colors ${
+                      featuredImageUrl === asset.url ? "border-[#D4AF37]" : "border-stone-200 hover:border-stone-400"
+                    }`}
+                    onClick={() => {
+                      setFeaturedImageUrl(asset.url);
+                      setFeaturedImageAlt(asset.altText || "");
+                    }}
+                    data-testid={`button-modal-media-${asset.id}`}
+                  >
+                    <img src={asset.url} alt={asset.altText || ""} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <PexelsPanel
+                mode="photo"
+                onSelectImage={(url, alt) => {
+                  setFeaturedImageUrl(url);
+                  setFeaturedImageAlt(alt);
+                }}
+              />
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowImageModal(false)}>Avbryt</Button>
