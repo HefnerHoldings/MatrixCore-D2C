@@ -762,6 +762,7 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   styleGuide: text("style_guide"),
   publishDays: text("publish_days"),
   categoryDistribution: text("category_distribution"),
+  articleTypeDistribution: text("article_type_distribution"),
   reviewerEmail: text("reviewer_email"),
   reviewerName: text("reviewer_name"),
   brandMentionLevel: text("brand_mention_level").default("subtle"),

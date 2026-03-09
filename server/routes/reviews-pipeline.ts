@@ -1586,6 +1586,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
         focusKeywords, focusTopics, publishDays, articlesPerWeek,
         generationHour, daysBeforePublish, defaultTone, defaultAudience,
         defaultLength, brandMentionLevel, styleGuide, categoryDistribution,
+        articleTypeDistribution,
         autoGenerateProposals, autoPublish, researchEnabled,
         pillarFrequency, researchFrequency,
       } = req.body;
@@ -1603,6 +1604,7 @@ export function registerReviewsPipelineRoutes(app: Express) {
       if (brandMentionLevel !== undefined) settingsData.brandMentionLevel = brandMentionLevel;
       if (styleGuide !== undefined) settingsData.styleGuide = styleGuide;
       if (categoryDistribution !== undefined) settingsData.categoryDistribution = JSON.stringify(categoryDistribution);
+      if (articleTypeDistribution !== undefined) settingsData.articleTypeDistribution = JSON.stringify(articleTypeDistribution);
       if (autoGenerateProposals !== undefined) settingsData.autoGenerateProposals = autoGenerateProposals;
       if (autoPublish !== undefined) settingsData.autoPublish = autoPublish;
       if (researchEnabled !== undefined) settingsData.researchEnabled = researchEnabled;
