@@ -418,14 +418,14 @@ export function ProductionWizard({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-md p-0 border-0 rounded-none overflow-hidden" data-testid="dialog-wizard-success" aria-describedby={undefined}>
           <VisuallyHidden><DialogTitle>Autopilot aktivert</DialogTitle></VisuallyHidden>
-          <div className="flex flex-col items-center justify-center py-16 px-8 bg-[#1C1C1C] text-white">
-            <div className="w-20 h-20 flex items-center justify-center bg-[#D4AF37] mb-6" style={{ animation: "successPulse 0.8s ease-out" }}>
-              <Check size={40} className="text-[#1C1C1C]" />
+          <div className="flex flex-col items-center justify-center py-16 px-8 bg-white">
+            <div className="w-20 h-20 flex items-center justify-center bg-[#D4AF37]/10 border-2 border-[#D4AF37] mb-6" style={{ animation: "successPulse 0.8s ease-out" }}>
+              <Check size={40} className="text-[#D4AF37]" />
             </div>
-            <h2 className="text-xl font-bold mb-2 text-center">Autopilot aktivert!</h2>
-            <p className="text-stone-400 text-sm text-center mb-4">Innholdsproduksjonen er i gang</p>
-            <div className="flex items-center gap-2 text-xs text-stone-500">
-              <div className="w-1.5 h-1.5 bg-[#D4AF37] animate-pulse" />
+            <h2 className="text-xl font-bold mb-2 text-center text-stone-900">Autopilot aktivert!</h2>
+            <p className="text-stone-500 text-sm text-center mb-4">Innholdsproduksjonen er i gang</p>
+            <div className="flex items-center gap-2 text-xs text-stone-400">
+              <div className="w-1.5 h-1.5 bg-[#D4AF37] rounded-full animate-pulse" />
               Lukker automatisk...
             </div>
           </div>
@@ -445,22 +445,22 @@ export function ProductionWizard({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl max-h-[92vh] p-0 border-0 rounded-none overflow-hidden" data-testid="dialog-production-wizard" aria-describedby={undefined}>
         <VisuallyHidden><DialogTitle>Produksjonsveiviser</DialogTitle></VisuallyHidden>
-        <div className="bg-[#1C1C1C] px-6 py-4">
+        <div className="bg-white border-b border-stone-200 px-6 py-4">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 bg-[#D4AF37] flex items-center justify-center">
-                <Rocket size={18} className="text-[#1C1C1C]" />
+              <div className="w-9 h-9 bg-[#D4AF37]/10 border border-[#D4AF37]/20 flex items-center justify-center">
+                <Rocket size={18} className="text-[#D4AF37]" />
               </div>
               <div>
-                <h2 className="text-white font-bold text-base tracking-tight">Produksjonsveiviser</h2>
-                <p className="text-stone-500 text-[11px]">Konfigurer innholdsproduksjon med AI-drevne anbefalinger</p>
+                <h2 className="text-stone-900 font-bold text-base tracking-tight">Produksjonsveiviser</h2>
+                <p className="text-stone-400 text-[11px]">Konfigurer innholdsproduksjon med AI-drevne anbefalinger</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
               {step < 5 && recs && (
                 <button
                   onClick={applyAllWands}
-                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:bg-[#D4AF37]/10 transition-colors"
+                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-colors"
                   data-testid="button-fill-all"
                 >
                   <Sparkles size={12} />
@@ -469,7 +469,7 @@ export function ProductionWizard({
               )}
               <button
                 onClick={() => onOpenChange(false)}
-                className="text-stone-500 hover:text-white transition-colors p-1"
+                className="text-stone-400 hover:text-stone-700 transition-colors p-1"
                 data-testid="button-close-wizard"
               >
                 <X size={18} />
@@ -495,31 +495,31 @@ export function ProductionWizard({
                   >
                     <div className={`w-7 h-7 flex items-center justify-center shrink-0 transition-all ${
                       isActive
-                        ? "bg-[#D4AF37] text-[#1C1C1C]"
+                        ? "bg-[#D4AF37] text-white"
                         : isDone
-                        ? "bg-white/15 text-[#D4AF37]"
-                        : "bg-white/5 text-stone-500 group-hover:text-stone-400"
+                        ? "bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/20"
+                        : "bg-stone-100 text-stone-400 group-hover:text-stone-500"
                     }`}>
                       {isDone ? <Check size={12} /> : <Icon size={12} />}
                     </div>
                     <div className="hidden lg:block min-w-0">
                       <p className={`text-[10px] font-semibold truncate ${
-                        isActive ? "text-[#D4AF37]" : isDone ? "text-white/80" : "text-stone-500"
+                        isActive ? "text-[#D4AF37]" : isDone ? "text-stone-800" : "text-stone-400"
                       }`}>
                         {label}
                       </p>
-                      <p className="text-[9px] text-stone-600 truncate">{STEP_DESCRIPTIONS[i]}</p>
+                      <p className="text-[9px] text-stone-400 truncate">{STEP_DESCRIPTIONS[i]}</p>
                     </div>
                   </button>
                   {i < STEP_LABELS.length - 1 && (
-                    <div className={`w-4 h-px shrink-0 ${isDone ? "bg-[#D4AF37]/40" : "bg-white/10"}`} />
+                    <div className={`w-4 h-px shrink-0 ${isDone ? "bg-[#D4AF37]/40" : "bg-stone-200"}`} />
                   )}
                 </div>
               );
             })}
           </div>
 
-          <div className="mt-2 h-0.5 bg-white/5 relative overflow-hidden">
+          <div className="mt-2 h-0.5 bg-stone-100 relative overflow-hidden">
             <div
               className="absolute left-0 top-0 h-full bg-[#D4AF37] transition-all duration-500 ease-out"
               style={{ width: `${((step + 1) / STEP_LABELS.length) * 100}%` }}
@@ -532,8 +532,8 @@ export function ProductionWizard({
             {recsLoading ? (
               <div className="flex items-center justify-center py-24" data-testid="wizard-loading">
                 <div className="text-center">
-                  <div className="w-10 h-10 border-2 border-[#D4AF37] border-t-transparent animate-spin mx-auto mb-4" />
-                  <p className="text-stone-600 text-sm font-medium">Analyserer systemdata...</p>
+                  <div className="w-10 h-10 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+                  <p className="text-stone-700 text-sm font-medium">Analyserer systemdata...</p>
                   <p className="text-stone-400 text-xs mt-1">Henter anbefalinger fra analytics, søkeord og konverteringsdata</p>
                 </div>
               </div>
@@ -571,7 +571,7 @@ export function ProductionWizard({
             <button
               onClick={() => setStep(s => Math.min(5, s + 1))}
               disabled={!canProceed}
-              className="flex items-center gap-1.5 px-5 py-2 text-xs font-semibold bg-[#1C1C1C] text-white hover:bg-stone-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-5 py-2 text-xs font-semibold bg-stone-800 text-white hover:bg-stone-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
               data-testid="button-wizard-next"
             >
               Neste
@@ -581,11 +581,11 @@ export function ProductionWizard({
             <button
               onClick={() => completeMutation.mutate(state)}
               disabled={completeMutation.isPending}
-              className="flex items-center gap-2 px-7 py-2.5 text-sm font-bold bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(212,175,55,0.3)]"
+              className="flex items-center gap-2 px-7 py-2.5 text-sm font-bold bg-[#D4AF37] text-white hover:bg-[#C4A030] disabled:opacity-50 transition-all hover:shadow-[0_0_20px_rgba(212,175,55,0.3)]"
               data-testid="button-activate-autopilot"
             >
               {completeMutation.isPending ? (
-                <div className="w-4 h-4 border-2 border-[#1C1C1C] border-t-transparent animate-spin" />
+                <div className="w-4 h-4 border-2 border-white border-t-transparent animate-spin" />
               ) : (
                 <Rocket size={15} />
               )}
@@ -623,7 +623,7 @@ function StepHeader({ title, description, onWand, wandApplied, wandLabel }: {
         className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold transition-all ${
           wandApplied
             ? "bg-[#D4AF37]/10 text-[#B8965A] border border-[#D4AF37]/30"
-            : "bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] shadow-[0_0_12px_rgba(212,175,55,0.2)]"
+            : "bg-[#D4AF37] text-white hover:bg-[#C4A030] shadow-[0_0_12px_rgba(212,175,55,0.15)]"
         }`}
         data-testid="button-magic-wand"
       >
@@ -818,7 +818,7 @@ function StepSchedule({
                     onClick={() => toggleDay(d.key)}
                     className={`relative py-3 text-xs font-medium border transition-all ${
                       isSelected
-                        ? "bg-[#1C1C1C] text-white border-[#1C1C1C]"
+                        ? "bg-stone-800 text-white border-stone-800"
                         : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"
                     }`}
                     data-testid={`button-day-${d.key}`}
