@@ -141,6 +141,7 @@ interface WizardState {
   brandMentionLevel: string;
   styleGuide: string;
   categoryDistribution: Record<string, number>;
+  articleTypeDistribution: Record<string, number>;
   autoGenerateProposals: boolean;
   autoPublish: boolean;
   researchEnabled: boolean;
@@ -225,6 +226,15 @@ const BRAND_LEVELS = [
   { value: "fremtredende", label: "Fremtredende" },
 ];
 
+const ARTICLE_TYPES = [
+  { key: "guide", label: "Guide / Veiledning", desc: "Dyptgående artikler med trinn-for-trinn-forklaring" },
+  { key: "listicle", label: "Listicle / Topp-liste", desc: "«5 beste…», «7 grunner til…»-format" },
+  { key: "pillar", label: "Pillar / Hovedartikkel", desc: "Omfattende autoritetssider som dekker et helt emne" },
+  { key: "comparison", label: "Sammenligning", desc: "Produkt- eller metode-sammenligninger" },
+  { key: "faq", label: "FAQ / Spørsmål og svar", desc: "Artikler som besvarer vanlige spørsmål" },
+  { key: "news", label: "Nyheter / Aktuelt", desc: "Korte oppdateringer om trender og forskning" },
+];
+
 function getDifficultyBadge(difficulty: number | null) {
   if (difficulty === null) return null;
   if (difficulty <= 30) return <span className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600 border border-stone-200">Lett</span>;
@@ -258,6 +268,7 @@ export function ProductionWizard({
     brandMentionLevel: "subtil",
     styleGuide: "",
     categoryDistribution: {},
+    articleTypeDistribution: { guide: 30, listicle: 25, pillar: 20, comparison: 10, faq: 10, news: 5 },
     autoGenerateProposals: true,
     autoPublish: false,
     researchEnabled: true,
@@ -352,8 +363,14 @@ export function ProductionWizard({
     update("defaultTone", recs.strategy.recommendedTone);
     update("defaultLength", recs.strategy.recommendedLength);
     update("defaultAudience", recs.strategy.recommendedAudience);
+    const phase = recs.strategy.contentPhase;
+    if (phase === "cold_start") {
+      update("articleTypeDistribution", { guide: 35, listicle: 25, pillar: 15, faq: 15, comparison: 5, news: 5 });
+    } else {
+      update("articleTypeDistribution", { guide: 25, listicle: 20, pillar: 25, comparison: 15, faq: 10, news: 5 });
+    }
     markWand(2);
-    toast({ title: "AI fylte inn strategi" });
+    toast({ title: "AI fylte inn strategi", description: "Tone, lengde, målgruppe og artikkelfordeling satt." });
   }, [recs, update, markWand, toast]);
 
   const applyCategoriesWand = useCallback(() => {
@@ -960,6 +977,8 @@ function StepStrategy({
   onWand: () => void;
   wandApplied: boolean;
 }) {
+  const articleTypeTotal = Object.values(state.articleTypeDistribution).reduce((s, v) => s + v, 0);
+
   return (
     <div>
       <StepHeader title="Innholdsstrategi" description="Definer tone, publikum og stil for AI-generert innhold" onWand={onWand} wandApplied={wandApplied} />
@@ -1029,6 +1048,51 @@ function StepStrategy({
               className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-style-guide"
             />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-semibold text-stone-600">Artikkeltype-fordeling</label>
+              <span className={`text-[10px] font-medium ${
+                articleTypeTotal === 100 ? "text-stone-400" : "text-[#B8965A]"
+              }`}>
+                {articleTypeTotal}%{articleTypeTotal !== 100 && " (bør være 100%)"}
+              </span>
+            </div>
+            <div className="space-y-1">
+              {ARTICLE_TYPES.map(at => {
+                const pct = state.articleTypeDistribution[at.key] || 0;
+                return (
+                  <div key={at.key} className="flex items-center gap-2.5 border border-stone-200 px-3 py-2 hover:bg-stone-50/50 transition-colors" data-testid={`type-row-${at.key}`}>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium text-stone-800">{at.label}</p>
+                      <p className="text-[10px] text-stone-400 truncate">{at.desc}</p>
+                    </div>
+                    <div className="w-20 h-2 bg-stone-100 relative overflow-hidden shrink-0">
+                      <div
+                        className="absolute left-0 top-0 h-full bg-[#D4AF37] transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={pct}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(100, Number(e.target.value)));
+                          update("articleTypeDistribution", { ...state.articleTypeDistribution, [at.key]: val });
+                        }}
+                        className="w-14 text-center border-stone-200 rounded-none text-sm h-7 text-stone-900 bg-white"
+                        data-testid={`input-type-${at.key}`}
+                      />
+                      <span className="text-[10px] text-stone-400">%</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -1481,6 +1545,17 @@ function StepSummary({
             <span className="px-1.5 py-0.5 bg-stone-100 border border-stone-200 text-stone-700">{state.brandMentionLevel}</span>
           </div>
           <p className="text-[11px] text-stone-400 mt-1.5">Målgruppe: {state.defaultAudience}</p>
+          {Object.keys(state.articleTypeDistribution).length > 0 && (
+            <div className="flex flex-wrap gap-1 text-[10px] mt-1.5">
+              {Object.entries(state.articleTypeDistribution)
+                .filter(([, v]) => v > 0)
+                .sort(([, a], [, b]) => b - a)
+                .map(([key, pct]) => {
+                  const label = ARTICLE_TYPES.find(t => t.key === key)?.label.split(" / ")[0] || key;
+                  return <span key={key} className="px-1.5 py-0.5 bg-[#D4AF37]/5 border border-[#D4AF37]/15 text-[#B8965A]">{label}: {pct}%</span>;
+                })}
+            </div>
+          )}
         </SummaryCard>
 
         <SummaryCard icon={Layers} title="Kategorier">
