@@ -2432,6 +2432,21 @@ export const customerHistory = pgTable("customer_history", {
 
 export type CustomerHistory = typeof customerHistory.$inferSelect;
 
+export const imagePromptFeedback = pgTable("image_prompt_feedback", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").notNull(),
+  sectionContext: text("section_context"),
+  originalQuery: text("original_query"),
+  suggestedPrompt: text("suggested_prompt").notNull(),
+  reasoning: text("reasoning").notNull(),
+  userFeedback: text("user_feedback"),
+  correctedPrompt: text("corrected_prompt"),
+  wasApproved: boolean("was_approved").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ImagePromptFeedback = typeof imagePromptFeedback.$inferSelect;
+
 export const aiContextSnapshots = pgTable("ai_context_snapshots", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   snapshotType: text("snapshot_type").notNull(),

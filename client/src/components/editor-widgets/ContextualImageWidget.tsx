@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewProps } from "@tiptap/react";
-import { ImageIcon, RefreshCw, Trash2, Sparkles, Check, X, Eye, Pencil, Wand2, Info, FileText } from "lucide-react";
+import { ImageIcon, RefreshCw, Trash2, Sparkles, Check, X, Eye, Pencil, Wand2, Info, FileText, MessageSquare, Brain, Send, ThumbsUp } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
 function extractSectionContext(editor: any, nodePos: number): string {
@@ -18,7 +18,7 @@ function extractSectionContext(editor: any, nodePos: number): string {
   }
 }
 
-type PreviewStep = "idle" | "details" | "generating-prompt" | "editing-prompt" | "generating-image" | "previewing";
+type PreviewStep = "idle" | "details" | "thinking" | "suggestion" | "generating-image" | "previewing";
 
 function ContextualImageComponent({ node, updateAttributes, deleteNode, selected, extension, getPos, editor }: NodeViewProps) {
   const query = node.attrs.query as string || "";
@@ -29,10 +29,14 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
 
   const [step, setStep] = useState<PreviewStep>("idle");
   const [prompt, setPrompt] = useState("");
+  const [reasoning, setReasoning] = useState("");
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewAlt, setPreviewAlt] = useState("");
   const [error, setError] = useState("");
   const [sectionContext, setSectionContext] = useState("");
+  const [feedbackInput, setFeedbackInput] = useState("");
+  const [feedbackCount, setFeedbackCount] = useState(0);
+  const [isEditingPrompt, setIsEditingPrompt] = useState(false);
 
   const getSectionContext = useCallback(() => {
     const pos = typeof getPos === 'function' ? getPos() : 0;
@@ -45,24 +49,62 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
     setError("");
     setPreviewUrl("");
     setPrompt("");
+    setReasoning("");
+    setFeedbackInput("");
+    setFeedbackCount(0);
+    setIsEditingPrompt(false);
     setStep("details");
   };
 
-  const handleStartGeneration = async () => {
-    if (!articleId || !query) return;
+  const handleSuggestPrompt = async (feedback?: string) => {
+    if (!articleId) return;
     setError("");
-    setStep("generating-prompt");
+    setStep("thinking");
     try {
-      const res = await apiRequest<{ prompt: string }>(
-        `/api/articles/${articleId}/generate-image-prompt`,
-        { method: "POST", body: JSON.stringify({ query, sectionContext }) }
+      const res = await apiRequest<{ prompt: string; reasoning: string }>(
+        `/api/articles/${articleId}/suggest-image-prompt`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            query,
+            sectionContext,
+            userFeedback: feedback || undefined,
+            previousPrompt: prompt || undefined,
+            previousReasoning: reasoning || undefined,
+          }),
+        }
       );
       setPrompt(res.prompt);
-      setStep("editing-prompt");
+      setReasoning(res.reasoning);
+      setFeedbackInput("");
+      setIsEditingPrompt(false);
+      setStep("suggestion");
     } catch (err: any) {
-      setError(err.message || "Kunne ikke generere prompt");
+      setError(err.message || "Kunne ikke generere forslag");
       setStep("details");
     }
+  };
+
+  const handleSendFeedback = async () => {
+    if (!feedbackInput.trim()) return;
+    setFeedbackCount(fc => fc + 1);
+
+    await apiRequest<{ saved: boolean }>(
+      `/api/articles/${articleId}/image-prompt-feedback`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          suggestedPrompt: prompt,
+          reasoning,
+          userFeedback: feedbackInput,
+          sectionContext,
+          originalQuery: query,
+          wasApproved: false,
+        }),
+      }
+    ).catch(() => {});
+
+    handleSuggestPrompt(feedbackInput);
   };
 
   const handleGenerateImage = async () => {
@@ -78,37 +120,57 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
       setStep("previewing");
     } catch (err: any) {
       setError(err.message || "Kunne ikke generere bilde");
-      setStep("editing-prompt");
+      setStep("suggestion");
     }
   };
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
+    await apiRequest<{ saved: boolean }>(
+      `/api/articles/${articleId}/image-prompt-feedback`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          suggestedPrompt: prompt,
+          reasoning,
+          correctedPrompt: prompt,
+          sectionContext,
+          originalQuery: query,
+          wasApproved: true,
+        }),
+      }
+    ).catch(() => {});
+
     updateAttributes({ src: previewUrl, alt: previewAlt || alt });
     setStep("idle");
     setPreviewUrl("");
     setPrompt("");
+    setReasoning("");
   };
 
   const handleReject = () => {
-    setStep("editing-prompt");
+    setStep("suggestion");
     setPreviewUrl("");
   };
 
   const handleCancel = () => {
     setStep("idle");
     setPrompt("");
+    setReasoning("");
     setPreviewUrl("");
     setError("");
     setSectionContext("");
+    setFeedbackInput("");
+    setFeedbackCount(0);
+    setIsEditingPrompt(false);
   };
 
   const stepLabel: Record<PreviewStep, string> = {
     idle: "",
-    details: "Detaljer — kontroller før generering",
-    "generating-prompt": "Genererer prompt...",
-    "editing-prompt": "Rediger prompt — klikk Generer når klar",
-    "generating-image": "Genererer bilde...",
-    previewing: "Forhåndsvisning — godkjenn eller prøv på nytt",
+    details: "Detaljer — kontroller før AI-analyse",
+    thinking: "AI analyserer kontekst...",
+    suggestion: "AI-forslag med begrunnelse",
+    "generating-image": "Genererer bilde fra prompt...",
+    previewing: "Forhåndsvisning — godkjenn eller prøv igjen",
   };
 
   return (
@@ -122,7 +184,7 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
             <button
               onClick={handleShowDetails}
               className="p-1.5 bg-black/50 hover:bg-black/70 text-white"
-              title="Regenerer bilde med forhåndsvisning"
+              title="Regenerer bilde med AI-analyse"
               data-testid="button-regenerate-contextual-image"
             >
               <RefreshCw size={14} />
@@ -143,7 +205,11 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
           <div className="bg-stone-50 border-b border-stone-200">
             <div className="flex items-center justify-between px-3 py-2 border-b border-stone-100">
               <div className="flex items-center gap-2 text-xs font-medium text-stone-600">
-                <Wand2 size={13} className="text-[#D4AF37]" />
+                {step === "thinking" || step === "generating-image" ? (
+                  <RefreshCw size={13} className="text-[#D4AF37] animate-spin" />
+                ) : (
+                  <Brain size={13} className="text-[#D4AF37]" />
+                )}
                 {stepLabel[step]}
               </div>
               <button
@@ -160,39 +226,37 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
               <div className="p-3 space-y-3">
                 <div>
                   <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1">
-                    <Info size={10} /> Søkeord / beskrivelse
+                    <Info size={10} /> Søkeord / tema
                   </label>
                   <p className="text-sm text-stone-700 bg-white border border-stone-200 px-2 py-1.5">{query || <span className="text-stone-300 italic">Ikke angitt</span>}</p>
                 </div>
                 <div>
                   <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1">
-                    <FileText size={10} /> Kontekst fra artikkel
+                    <FileText size={10} /> Kontekst rundt bildet
                   </label>
-                  <p className="text-xs text-stone-500 bg-white border border-stone-200 px-2 py-1.5 max-h-24 overflow-y-auto leading-relaxed">
-                    {sectionContext ? sectionContext.slice(0, 400) + (sectionContext.length > 400 ? "..." : "") : <span className="text-stone-300 italic">Ingen kontekst funnet rundt bildet</span>}
+                  <p className="text-xs text-stone-500 bg-white border border-stone-200 px-2 py-1.5 max-h-28 overflow-y-auto leading-relaxed">
+                    {sectionContext ? sectionContext.slice(0, 500) + (sectionContext.length > 500 ? "..." : "") : <span className="text-stone-300 italic">Ingen kontekst funnet</span>}
                   </p>
                 </div>
                 {src && (
                   <div>
                     <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium mb-1 block">Nåværende bilde</label>
-                    <img src={src} alt={alt} className="w-full max-h-32 object-cover border border-stone-200" />
+                    <img src={src} alt={alt} className="w-full max-h-28 object-cover border border-stone-200" />
                   </div>
                 )}
                 {error && <p className="text-xs text-red-600">{error}</p>}
                 <div className="flex gap-2 pt-1">
                   <button
-                    onClick={handleStartGeneration}
-                    disabled={!query}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-white hover:bg-[#b8962e] disabled:opacity-40 transition-colors"
-                    data-testid="button-start-prompt-generation"
+                    onClick={() => handleSuggestPrompt()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-white hover:bg-[#b8962e] transition-colors"
+                    data-testid="button-start-ai-analysis"
                   >
-                    <Sparkles size={12} />
-                    Generer AI-prompt
+                    <Brain size={12} />
+                    Analyser og foreslå
                   </button>
                   <button
                     onClick={handleCancel}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
-                    data-testid="button-cancel-details"
                   >
                     Avbryt
                   </button>
@@ -200,26 +264,67 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
               </div>
             )}
 
-            {(step === "generating-prompt" || step === "generating-image") && (
+            {step === "thinking" && (
+              <div className="flex flex-col items-center justify-center py-10 gap-2">
+                <div className="flex items-center gap-2 text-sm text-stone-500">
+                  <Brain size={16} className="text-[#D4AF37] animate-pulse" />
+                  Analyserer artikkeltekst og kontekst...
+                </div>
+                {feedbackCount > 0 && (
+                  <p className="text-xs text-stone-400">Tar hensyn til din feedback ({feedbackCount} korrigering{feedbackCount > 1 ? "er" : ""})</p>
+                )}
+              </div>
+            )}
+
+            {step === "generating-image" && (
               <div className="flex items-center justify-center py-10">
                 <div className="flex items-center gap-2 text-sm text-stone-500">
                   <RefreshCw size={14} className="animate-spin" />
-                  {step === "generating-prompt" ? "Lager AI-prompt basert på kontekst..." : "Genererer bilde fra prompt..."}
+                  Genererer bilde fra godkjent prompt...
                 </div>
               </div>
             )}
 
-            {step === "editing-prompt" && (
-              <div className="p-3 space-y-2">
-                <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium">AI-prompt (rediger fritt)</label>
-                <textarea
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  rows={4}
-                  className="w-full bg-white border border-stone-200 px-2 py-1.5 text-sm outline-none focus:border-[#D4AF37] resize-y font-mono"
-                  data-testid="textarea-image-prompt"
-                />
+            {step === "suggestion" && (
+              <div className="p-3 space-y-3">
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1">
+                    <Brain size={10} /> AI-begrunnelse
+                  </label>
+                  <div className="text-sm text-stone-600 bg-amber-50/50 border border-amber-200/60 px-3 py-2 leading-relaxed">
+                    {reasoning}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1">
+                      <Sparkles size={10} /> Foreslått prompt
+                    </label>
+                    <button
+                      onClick={() => setIsEditingPrompt(!isEditingPrompt)}
+                      className="text-[10px] text-stone-400 hover:text-[#D4AF37] flex items-center gap-0.5"
+                      data-testid="button-toggle-edit-prompt"
+                    >
+                      <Pencil size={9} />
+                      {isEditingPrompt ? "Lås" : "Rediger"}
+                    </button>
+                  </div>
+                  {isEditingPrompt ? (
+                    <textarea
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                      rows={3}
+                      className="w-full bg-white border border-stone-200 px-2 py-1.5 text-sm outline-none focus:border-[#D4AF37] resize-y font-mono"
+                      data-testid="textarea-image-prompt"
+                    />
+                  ) : (
+                    <p className="text-sm text-stone-700 bg-white border border-stone-200 px-2 py-1.5 font-mono leading-relaxed">{prompt}</p>
+                  )}
+                </div>
+
                 {error && <p className="text-xs text-red-600">{error}</p>}
+
                 <div className="flex gap-2">
                   <button
                     onClick={handleGenerateImage}
@@ -231,13 +336,42 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
                     Generer bilde
                   </button>
                   <button
-                    onClick={handleStartGeneration}
+                    onClick={() => handleSuggestPrompt()}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
-                    data-testid="button-regenerate-prompt"
+                    data-testid="button-new-suggestion"
                   >
                     <RefreshCw size={12} />
-                    Ny prompt
+                    Nytt forslag
                   </button>
+                </div>
+
+                <div className="border-t border-stone-200 pt-3">
+                  <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1.5">
+                    <MessageSquare size={10} /> Gi feedback til AI
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={feedbackInput}
+                      onChange={(e) => setFeedbackInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && feedbackInput.trim() && handleSendFeedback()}
+                      placeholder="F.eks: Mer fokus på naturen, unngå personer..."
+                      className="flex-1 bg-white border border-stone-200 px-2 py-1.5 text-sm outline-none focus:border-[#D4AF37]"
+                      data-testid="input-prompt-feedback"
+                    />
+                    <button
+                      onClick={handleSendFeedback}
+                      disabled={!feedbackInput.trim()}
+                      className="px-2.5 py-1.5 bg-stone-700 text-white hover:bg-stone-800 disabled:opacity-40 transition-colors"
+                      title="Send feedback og få nytt forslag"
+                      data-testid="button-send-feedback"
+                    >
+                      <Send size={12} />
+                    </button>
+                  </div>
+                  {feedbackCount > 0 && (
+                    <p className="text-[10px] text-stone-400 mt-1">{feedbackCount} korrigering{feedbackCount > 1 ? "er" : ""} gitt — AI tar hensyn til all feedback</p>
+                  )}
                 </div>
               </div>
             )}
@@ -254,37 +388,41 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
                     <Eye size={10} /> FORHÅNDSVISNING
                   </div>
                 </div>
-                <div className="p-3 flex items-center gap-2">
-                  <button
-                    onClick={handleApprove}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
-                    data-testid="button-approve-image"
-                  >
-                    <Check size={12} />
-                    Godkjenn
-                  </button>
-                  <button
-                    onClick={handleReject}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
-                    data-testid="button-retry-image"
-                  >
-                    <RefreshCw size={12} />
-                    Prøv igjen
-                  </button>
-                  <button
-                    onClick={handleCancel}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-400 hover:text-stone-600 transition-colors"
-                    data-testid="button-discard-preview"
-                  >
-                    Forkast
-                  </button>
-                </div>
-                <div className="px-3 pb-3">
+
+                <div className="p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleApprove}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                      data-testid="button-approve-image"
+                    >
+                      <Check size={12} />
+                      Godkjenn
+                    </button>
+                    <button
+                      onClick={handleReject}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
+                      data-testid="button-retry-image"
+                    >
+                      <RefreshCw size={12} />
+                      Tilbake til prompt
+                    </button>
+                    <button
+                      onClick={handleCancel}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-400 hover:text-stone-600 transition-colors"
+                      data-testid="button-discard-preview"
+                    >
+                      Forkast
+                    </button>
+                  </div>
                   <details className="text-xs text-stone-400">
                     <summary className="cursor-pointer hover:text-stone-600 flex items-center gap-1">
-                      <Pencil size={10} /> Vis prompt som ble brukt
+                      <Brain size={10} /> Begrunnelse og prompt
                     </summary>
-                    <p className="mt-1 font-mono text-[11px] text-stone-500 bg-stone-100 p-2 border border-stone-200">{prompt}</p>
+                    <div className="mt-1 space-y-1">
+                      <p className="text-[11px] text-stone-500 bg-amber-50/50 p-2 border border-amber-200/60">{reasoning}</p>
+                      <p className="font-mono text-[11px] text-stone-500 bg-stone-100 p-2 border border-stone-200">{prompt}</p>
+                    </div>
                   </details>
                 </div>
               </div>
@@ -304,7 +442,7 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
             ) : (
               <div className="flex flex-col items-center justify-center py-12 bg-stone-50 text-stone-400">
                 <ImageIcon size={48} className="mb-2" />
-                <p className="text-sm">Bilde genereres med forhåndsvisning</p>
+                <p className="text-sm">AI-analysert bildegenerering</p>
                 {query && <p className="text-xs mt-1 text-stone-300">Søk: {query}</p>}
                 {articleId && query && (
                   <button
@@ -312,8 +450,8 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
                     className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors"
                     data-testid="button-generate-contextual-image"
                   >
-                    <Sparkles size={12} />
-                    Generer bilde
+                    <Brain size={12} />
+                    Analyser og generer
                   </button>
                 )}
               </div>
