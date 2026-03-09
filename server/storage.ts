@@ -50,6 +50,8 @@ import {
   type AiConversation, type InsertAiConversation, aiConversations,
   type AiReminder, type InsertAiReminder, aiReminders,
   aiContextSnapshots,
+  type AuditLog, type InsertAuditLog, auditLogs,
+  type SiteSetting, siteSettings,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -414,6 +416,17 @@ export interface IStorage {
   // AI Context Snapshots
   createAiContextSnapshot(snapshotType: string, data: Record<string, unknown>): Promise<void>;
   getLatestAiContextSnapshot(snapshotType: string): Promise<{ id: number; snapshotType: string; data: unknown; createdAt: Date } | undefined>;
+
+  // Audit Logs
+  createAuditLog(log: InsertAuditLog): Promise<AuditLog>;
+  getAuditLogs(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]>;
+  getAuditLogCount(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number>;
+
+  // Site Settings
+  getSiteSettings(): Promise<Record<string, string | null>>;
+  getSiteSetting(key: string): Promise<string | null>;
+  upsertSiteSetting(key: string, value: string | null): Promise<SiteSetting>;
+  upsertSiteSettings(settings: Record<string, string | null>): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -2780,6 +2793,72 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(aiContextSnapshots.createdAt))
       .limit(1);
     return row;
+  }
+
+  async createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
+    const [row] = await db.insert(auditLogs).values(log).returning();
+    return row;
+  }
+
+  async getAuditLogs(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]> {
+    const conditions = [];
+    if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+    if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
+    if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
+    if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));
+    if (options?.endDate) conditions.push(lte(auditLogs.createdAt, options.endDate));
+
+    const query = db.select().from(auditLogs);
+    const withWhere = conditions.length > 0 ? query.where(and(...conditions)) : query;
+    return withWhere
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(options?.limit || 100)
+      .offset(options?.offset || 0);
+  }
+
+  async getAuditLogCount(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number> {
+    const conditions = [];
+    if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+    if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
+    if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
+    if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));
+    if (options?.endDate) conditions.push(lte(auditLogs.createdAt, options.endDate));
+
+    const query = db.select({ count: count() }).from(auditLogs);
+    const withWhere = conditions.length > 0 ? query.where(and(...conditions)) : query;
+    const [result] = await withWhere;
+    return Number(result?.count || 0);
+  }
+
+  async getSiteSettings(): Promise<Record<string, string | null>> {
+    const rows = await db.select().from(siteSettings);
+    const result: Record<string, string | null> = {};
+    for (const row of rows) {
+      result[row.key] = row.value;
+    }
+    return result;
+  }
+
+  async getSiteSetting(key: string): Promise<string | null> {
+    const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, key));
+    return row?.value ?? null;
+  }
+
+  async upsertSiteSetting(key: string, value: string | null): Promise<SiteSetting> {
+    const [row] = await db.insert(siteSettings)
+      .values({ key, value, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: siteSettings.key,
+        set: { value, updatedAt: new Date() },
+      })
+      .returning();
+    return row;
+  }
+
+  async upsertSiteSettings(settings: Record<string, string | null>): Promise<void> {
+    for (const [key, value] of Object.entries(settings)) {
+      await this.upsertSiteSetting(key, value);
+    }
   }
 }
 

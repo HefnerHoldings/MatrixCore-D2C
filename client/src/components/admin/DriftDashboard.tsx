@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
+import { JobsPanel } from "@/components/admin/JobsPanel";
 
 interface WooSyncLog {
   id: string;
@@ -256,6 +257,10 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
             </div>
           )}
         </div>
+      </DashboardSection>
+
+      <DashboardSection title="Bakgrunnsjobber" icon={<Clock size={16} />}>
+        <JobsPanel />
       </DashboardSection>
     </div>
   );

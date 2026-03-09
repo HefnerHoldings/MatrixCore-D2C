@@ -2448,6 +2448,21 @@ export const imagePromptFeedback = pgTable("image_prompt_feedback", {
 
 export type ImagePromptFeedback = typeof imagePromptFeedback.$inferSelect;
 
+export const siteSettings = pgTable("site_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: text("value"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSiteSettingSchema = createInsertSchema(siteSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertSiteSetting = z.infer<typeof insertSiteSettingSchema>;
+export type SiteSetting = typeof siteSettings.$inferSelect;
+
 export const aiContextSnapshots = pgTable("ai_context_snapshots", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   snapshotType: text("snapshot_type").notNull(),
@@ -2455,3 +2470,26 @@ export const aiContextSnapshots = pgTable("ai_context_snapshots", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 export type SystemEvent = typeof systemEvents.$inferSelect;
+
+export const auditLogs = pgTable("audit_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  adminUser: text("admin_user").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id"),
+  details: jsonb("details"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("audit_logs_created_at_idx").on(table.createdAt),
+  index("audit_logs_action_idx").on(table.action),
+  index("audit_logs_entity_type_idx").on(table.entityType),
+  index("audit_logs_admin_user_idx").on(table.adminUser),
+]);
+
+export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+export type AuditLog = typeof auditLogs.$inferSelect;
