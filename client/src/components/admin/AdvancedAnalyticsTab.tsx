@@ -677,7 +677,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                               </div>
                             );
                           })}
-                        </>
+                        </React.Fragment>
                       );
                     })}
                   </div>
