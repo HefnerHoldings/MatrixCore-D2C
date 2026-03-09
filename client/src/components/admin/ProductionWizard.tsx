@@ -329,10 +329,12 @@ export function ProductionWizard({
     if (!recs) return;
     const keywords = recs.keywords.recommended.slice(0, 8);
     update("focusKeywords", keywords.join(", "));
-    const topics = recs.keywords.topConvertingCategories.slice(0, 4);
+    const topics = recs.keywords.topConvertingCategories.length > 0
+      ? recs.keywords.topConvertingCategories.slice(0, 4)
+      : recs.categories?.performance?.slice(0, 4).map(c => c.name) || [];
     if (topics.length > 0) update("focusTopics", topics.join(", "));
     markWand(0);
-    toast({ title: "AI fylte inn kjerneord", description: `${keywords.length} søkeord basert på data.` });
+    toast({ title: "AI fylte inn kjerneord", description: `${keywords.length} søkeord og ${topics.length} emner basert på data.` });
   }, [recs, update, markWand, toast]);
 
   const applyScheduleWand = useCallback(() => {
