@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import { motion } from "framer-motion";
@@ -633,34 +633,63 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
           )}
         </SectionCard>
 
-        <SectionCard title="Sesongmønstre" subtitle="Når kundene handler" icon={CalendarDays} tooltip="Hvilke ukedager som har flest ordrer.">
+        <SectionCard title="Sesongmønstre" subtitle="Når kundene handler (dag × time)" icon={CalendarDays} tooltip="Heatmap over ordre fordelt på ukedag og klokkeslett." className="xl:col-span-2">
           {retentionLoading ? (
-            <div className="h-32 bg-stone-50 animate-pulse" />
+            <div className="h-48 bg-stone-50 animate-pulse" />
           ) : retentionError ? (
             <ErrorSection />
           ) : retention?.seasonal?.length > 0 ? (
             <div>
-              <div className="grid grid-cols-7 gap-1 mb-3">
-                {dayNames.map((d, i) => {
-                  const dayData = retention.seasonal.filter((s: any) => s.dayOfWeek === i);
-                  const totalOrders = dayData.reduce((sum: number, s: any) => sum + s.orders, 0);
-                  const maxOrders = Math.max(...retention.seasonal.map((s: any) => s.orders), 1);
-                  const intensity = totalOrders / maxOrders;
-                  return (
-                    <div key={d} className="text-center">
-                      <p className="text-[10px] text-stone-500 mb-1">{d}</p>
-                      <div
-                        className="h-10"
-                        style={{
-                          backgroundColor: intensity > 0.5 ? `rgba(212, 175, 55, ${intensity})` : `rgba(120, 113, 108, ${0.1 + intensity * 0.3})`,
-                        }}
-                      />
-                      <p className="text-[10px] tabular-nums text-stone-600 mt-1">{totalOrders}</p>
-                    </div>
-                  );
-                })}
+              <div className="overflow-x-auto">
+                <div className="min-w-[600px]">
+                  <div className="grid gap-0.5" style={{ gridTemplateColumns: "44px repeat(24, 1fr)" }}>
+                    <div />
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <div key={h} className="text-[9px] text-stone-400 text-center tabular-nums">{h}</div>
+                    ))}
+                    {dayNames.map((d, dayIdx) => {
+                      const dayData = retention.seasonal.filter((s: any) => s.dayOfWeek === dayIdx);
+                      const maxOrders = Math.max(...retention.seasonal.map((s: any) => s.orders), 1);
+                      return (
+                        <React.Fragment key={dayIdx}>
+                          <div className="text-[10px] text-stone-500 font-medium flex items-center">{d}</div>
+                          {Array.from({ length: 24 }, (_, h) => {
+                            const cell = dayData.find((s: any) => s.hour === h);
+                            const orders = cell?.orders || 0;
+                            const intensity = orders / maxOrders;
+                            return (
+                              <div
+                                key={`${dayIdx}-${h}`}
+                                className="aspect-square min-h-[16px] relative group"
+                                style={{
+                                  backgroundColor: orders === 0
+                                    ? "#f5f5f4"
+                                    : intensity > 0.5
+                                      ? `rgba(212, 175, 55, ${0.3 + intensity * 0.7})`
+                                      : `rgba(168, 162, 158, ${0.15 + intensity * 0.5})`,
+                                }}
+                              >
+                                {orders > 0 && (
+                                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-stone-900/80 text-white text-[8px] font-bold z-10 transition-opacity">
+                                    {orders}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-              <p className="text-[10px] text-stone-500 text-center">Ordre per ukedag</p>
+              <div className="flex items-center justify-center gap-2 mt-3">
+                <span className="text-[9px] text-stone-400">Færre</span>
+                {[0.1, 0.25, 0.5, 0.75, 1].map((i) => (
+                  <div key={i} className="w-3 h-3" style={{ backgroundColor: i > 0.5 ? `rgba(212, 175, 55, ${0.3 + i * 0.7})` : `rgba(168, 162, 158, ${0.15 + i * 0.5})` }} />
+                ))}
+                <span className="text-[9px] text-stone-400">Flere</span>
+              </div>
             </div>
           ) : (
             <EmptySection text="Ingen sesongdata ennå" />

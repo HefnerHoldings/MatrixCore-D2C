@@ -318,8 +318,8 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
         <div className="bg-white border border-stone-200 p-6" data-testid="panel-by-category">
           <h3 className="text-sm font-semibold text-stone-900 mb-4">ROI per kategori</h3>
           <div className="space-y-4">
-            {byCategory.map((cat) => (
-              <div key={cat.category} className="space-y-2" data-testid={`category-${cat.category}`}>
+            {byCategory.map((cat, idx) => (
+              <div key={cat.category || `cat-${idx}`} className="space-y-2" data-testid={`category-${cat.category}`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-medium text-stone-900" data-testid={`text-category-name-${cat.category}`}>
