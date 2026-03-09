@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { Node } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewProps } from "@tiptap/react";
-import { ImageIcon, RefreshCw, Trash2, Sparkles, Check, X, Eye, Pencil, Wand2 } from "lucide-react";
+import { ImageIcon, RefreshCw, Trash2, Sparkles, Check, X, Eye, Pencil, Wand2, Info, FileText } from "lucide-react";
 import { apiRequest } from "@/lib/admin-utils";
 
 function extractSectionContext(editor: any, nodePos: number): string {
@@ -18,7 +18,7 @@ function extractSectionContext(editor: any, nodePos: number): string {
   }
 }
 
-type PreviewStep = "idle" | "generating-prompt" | "editing-prompt" | "generating-image" | "previewing";
+type PreviewStep = "idle" | "details" | "generating-prompt" | "editing-prompt" | "generating-image" | "previewing";
 
 function ContextualImageComponent({ node, updateAttributes, deleteNode, selected, extension, getPos, editor }: NodeViewProps) {
   const query = node.attrs.query as string || "";
@@ -32,11 +32,21 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewAlt, setPreviewAlt] = useState("");
   const [error, setError] = useState("");
+  const [sectionContext, setSectionContext] = useState("");
 
   const getSectionContext = useCallback(() => {
     const pos = typeof getPos === 'function' ? getPos() : 0;
     return extractSectionContext(editor, pos);
   }, [editor, getPos]);
+
+  const handleShowDetails = () => {
+    const ctx = getSectionContext();
+    setSectionContext(ctx);
+    setError("");
+    setPreviewUrl("");
+    setPrompt("");
+    setStep("details");
+  };
 
   const handleStartGeneration = async () => {
     if (!articleId || !query) return;
@@ -45,13 +55,13 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
     try {
       const res = await apiRequest<{ prompt: string }>(
         `/api/articles/${articleId}/generate-image-prompt`,
-        { method: "POST", body: JSON.stringify({ query, sectionContext: getSectionContext() }) }
+        { method: "POST", body: JSON.stringify({ query, sectionContext }) }
       );
       setPrompt(res.prompt);
       setStep("editing-prompt");
     } catch (err: any) {
       setError(err.message || "Kunne ikke generere prompt");
-      setStep("idle");
+      setStep("details");
     }
   };
 
@@ -89,9 +99,17 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
     setPrompt("");
     setPreviewUrl("");
     setError("");
+    setSectionContext("");
   };
 
-  const isProcessing = step === "generating-prompt" || step === "generating-image";
+  const stepLabel: Record<PreviewStep, string> = {
+    idle: "",
+    details: "Detaljer — kontroller før generering",
+    "generating-prompt": "Genererer prompt...",
+    "editing-prompt": "Rediger prompt — klikk Generer når klar",
+    "generating-image": "Genererer bilde...",
+    previewing: "Forhåndsvisning — godkjenn eller prøv på nytt",
+  };
 
   return (
     <NodeViewWrapper className="my-4">
@@ -102,7 +120,7 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
         <div className="absolute top-2 right-2 flex gap-1 z-10">
           {src && articleId && step === "idle" && (
             <button
-              onClick={handleStartGeneration}
+              onClick={handleShowDetails}
               className="p-1.5 bg-black/50 hover:bg-black/70 text-white"
               title="Regenerer bilde med forhåndsvisning"
               data-testid="button-regenerate-contextual-image"
@@ -126,10 +144,7 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
             <div className="flex items-center justify-between px-3 py-2 border-b border-stone-100">
               <div className="flex items-center gap-2 text-xs font-medium text-stone-600">
                 <Wand2 size={13} className="text-[#D4AF37]" />
-                {step === "generating-prompt" && "Genererer prompt..."}
-                {step === "editing-prompt" && "Rediger prompt — klikk Generer når klar"}
-                {step === "generating-image" && "Genererer bilde..."}
-                {step === "previewing" && "Forhåndsvisning — godkjenn eller prøv på nytt"}
+                {stepLabel[step]}
               </div>
               <button
                 onClick={handleCancel}
@@ -140,6 +155,50 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
                 <X size={14} />
               </button>
             </div>
+
+            {step === "details" && (
+              <div className="p-3 space-y-3">
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1">
+                    <Info size={10} /> Søkeord / beskrivelse
+                  </label>
+                  <p className="text-sm text-stone-700 bg-white border border-stone-200 px-2 py-1.5">{query || <span className="text-stone-300 italic">Ikke angitt</span>}</p>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium flex items-center gap-1 mb-1">
+                    <FileText size={10} /> Kontekst fra artikkel
+                  </label>
+                  <p className="text-xs text-stone-500 bg-white border border-stone-200 px-2 py-1.5 max-h-24 overflow-y-auto leading-relaxed">
+                    {sectionContext ? sectionContext.slice(0, 400) + (sectionContext.length > 400 ? "..." : "") : <span className="text-stone-300 italic">Ingen kontekst funnet rundt bildet</span>}
+                  </p>
+                </div>
+                {src && (
+                  <div>
+                    <label className="text-[10px] uppercase tracking-wider text-stone-400 font-medium mb-1 block">Nåværende bilde</label>
+                    <img src={src} alt={alt} className="w-full max-h-32 object-cover border border-stone-200" />
+                  </div>
+                )}
+                {error && <p className="text-xs text-red-600">{error}</p>}
+                <div className="flex gap-2 pt-1">
+                  <button
+                    onClick={handleStartGeneration}
+                    disabled={!query}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-white hover:bg-[#b8962e] disabled:opacity-40 transition-colors"
+                    data-testid="button-start-prompt-generation"
+                  >
+                    <Sparkles size={12} />
+                    Generer AI-prompt
+                  </button>
+                  <button
+                    onClick={handleCancel}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-300 text-stone-600 hover:bg-stone-100 transition-colors"
+                    data-testid="button-cancel-details"
+                  >
+                    Avbryt
+                  </button>
+                </div>
+              </div>
+            )}
 
             {(step === "generating-prompt" || step === "generating-image") && (
               <div className="flex items-center justify-center py-10">
@@ -249,9 +308,8 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
                 {query && <p className="text-xs mt-1 text-stone-300">Søk: {query}</p>}
                 {articleId && query && (
                   <button
-                    onClick={handleStartGeneration}
-                    disabled={isProcessing}
-                    className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors disabled:opacity-50"
+                    onClick={handleShowDetails}
+                    className="mt-3 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors"
                     data-testid="button-generate-contextual-image"
                   >
                     <Sparkles size={12} />
