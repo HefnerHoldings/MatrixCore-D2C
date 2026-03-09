@@ -692,7 +692,7 @@ function StepKeywords({
               value={state.focusKeywords}
               onChange={(e) => update("focusKeywords", e.target.value)}
               placeholder="f.eks. betakaroten, kollagen kosttilskudd, hudpleie innenfra"
-              className="border-stone-200 rounded-none text-sm min-h-[80px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+              className="border-stone-200 rounded-none text-sm min-h-[80px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-focus-keywords"
             />
             <p className="text-[10px] text-stone-400 mt-1">Separer søkeord med komma. Klikk søkeord i panelet for å legge til.</p>
@@ -704,7 +704,7 @@ function StepKeywords({
               value={state.focusTopics}
               onChange={(e) => update("focusTopics", e.target.value)}
               placeholder="f.eks. kosttilskudd, hud og helse, naturlig skjønnhet"
-              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-focus-topics"
             />
           </div>
@@ -848,14 +848,14 @@ function StepSchedule({
                 max={14}
                 value={state.articlesPerWeek}
                 onChange={(e) => update("articlesPerWeek", Number(e.target.value))}
-                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
                 data-testid="input-articles-per-week"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1.5">Genereringstime</label>
               <Select value={String(state.generationHour)} onValueChange={(v) => update("generationHour", Number(v))}>
-                <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-generation-hour">
+                <SelectTrigger className="border-stone-200 rounded-none text-stone-900 bg-white" data-testid="select-generation-hour">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -873,7 +873,7 @@ function StepSchedule({
                 max={14}
                 value={state.daysBeforePublish}
                 onChange={(e) => update("daysBeforePublish", Number(e.target.value))}
-                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
                 data-testid="input-days-before-publish"
               />
             </div>
@@ -968,7 +968,7 @@ function StepStrategy({
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1.5">Tone</label>
               <Select value={state.defaultTone} onValueChange={(v) => update("defaultTone", v)}>
-                <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-tone">
+                <SelectTrigger className="border-stone-200 rounded-none text-stone-900 bg-white" data-testid="select-tone">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -981,7 +981,7 @@ function StepStrategy({
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1.5">Artikkellengde</label>
               <Select value={state.defaultLength} onValueChange={(v) => update("defaultLength", v)}>
-                <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-length">
+                <SelectTrigger className="border-stone-200 rounded-none text-stone-900 bg-white" data-testid="select-length">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -999,7 +999,7 @@ function StepStrategy({
               value={state.defaultAudience}
               onChange={(e) => update("defaultAudience", e.target.value)}
               placeholder="Beskriv målgruppen din..."
-              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-audience"
             />
           </div>
@@ -1007,7 +1007,7 @@ function StepStrategy({
           <div>
             <label className="block text-xs font-semibold text-stone-600 mb-1.5">Merkevarenivå</label>
             <Select value={state.brandMentionLevel} onValueChange={(v) => update("brandMentionLevel", v)}>
-              <SelectTrigger className="border-stone-200 rounded-none" data-testid="select-brand-level">
+              <SelectTrigger className="border-stone-200 rounded-none text-stone-900 bg-white" data-testid="select-brand-level">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1024,7 +1024,7 @@ function StepStrategy({
               value={state.styleGuide}
               onChange={(e) => update("styleGuide", e.target.value)}
               placeholder="Spesielle retningslinjer for innholdet..."
-              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+              className="border-stone-200 rounded-none text-sm min-h-[60px] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
               data-testid="input-style-guide"
             />
           </div>
@@ -1165,7 +1165,7 @@ function StepCategories({
                         max={100}
                         value={pct}
                         onChange={(e) => updateCat(cat.slug, Number(e.target.value))}
-                        className="w-14 text-center border-stone-200 rounded-none text-sm h-7"
+                        className="w-14 text-center border-stone-200 rounded-none text-sm h-7 text-stone-900 bg-white"
                         data-testid={`input-cat-${cat.slug}`}
                       />
                       <span className="text-[10px] text-stone-400">%</span>
