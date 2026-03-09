@@ -909,6 +909,23 @@ export function registerAdminRoutes(app: Express) {
   // ADMIN: SITE SETTINGS
   // ============================================
 
+  app.post("/api/admin/site-settings/upload", requireAdmin, async (_req, res) => {
+    try {
+      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
+      const objectStorageService = new ObjectStorageService();
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+      res.json({
+        uploadURL,
+        objectPath,
+        imageUrl: `/objects/${objectPath}`,
+      });
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke generere opplastings-URL", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+    }
+  });
+
   app.get("/api/admin/site-settings", requireAdmin, async (_req, res) => {
     try {
       const settings = await storage.getSiteSettings();
