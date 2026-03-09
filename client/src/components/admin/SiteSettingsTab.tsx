@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { defaultSiteSettings, type SiteSettings } from "@shared/theme-config";
-import { Save, Globe, Mail, Phone, MapPin, Share2, Search, Loader2, CheckCircle2 } from "lucide-react";
+import { Save, Globe, Mail, Phone, MapPin, Share2, Search, Loader2, CheckCircle2, Upload, X, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -60,6 +60,41 @@ export function SiteSettingsTab() {
 
   const handleSave = () => {
     saveMutation.mutate(form);
+  };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const handleLogoUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Ugyldig fil", description: "Bare bildefiler er tillatt (PNG, JPG, WebP).", variant: "destructive" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "For stor fil", description: "Maks filstørrelse er 5 MB.", variant: "destructive" });
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>(
+        "/api/admin/site-settings/upload",
+        { method: "POST" }
+      );
+
+      await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+
+      updateField("logoUrl", imageUrl);
+      toast({ title: "Logo lastet opp" });
+    } catch (err: any) {
+      toast({ title: "Opplasting feilet", description: err?.message || "Kunne ikke laste opp logo.", variant: "destructive" });
+    } finally {
+      setUploading(false);
+    }
   };
 
   if (isLoading) {
@@ -132,14 +167,69 @@ export function SiteSettingsTab() {
           />
         </div>
         <div>
-          <Label htmlFor="logoUrl">Logo URL</Label>
-          <Input
-            id="logoUrl"
-            value={form.logoUrl || ""}
-            onChange={e => updateField("logoUrl", e.target.value || null)}
-            placeholder="https://example.com/logo.png"
-            data-testid="input-logo-url"
+          <Label>Logo</Label>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleLogoUpload(f);
+              e.target.value = "";
+            }}
           />
+          {form.logoUrl ? (
+            <div className="flex items-center gap-3 mt-1">
+              <div className="w-16 h-16 border border-stone-200 bg-stone-50 flex items-center justify-center overflow-hidden">
+                <img
+                  src={form.logoUrl}
+                  alt="Logo"
+                  className="max-w-full max-h-full object-contain"
+                  data-testid="img-logo-preview"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-stone-500 truncate max-w-[200px]">{form.logoUrl}</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading}
+                    className="text-xs text-[#D4AF37] hover:underline flex items-center gap-1"
+                    data-testid="button-change-logo"
+                  >
+                    {uploading ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
+                    Bytt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateField("logoUrl", null)}
+                    className="text-xs text-stone-400 hover:text-red-500 flex items-center gap-1"
+                    data-testid="button-remove-logo"
+                  >
+                    <X size={10} /> Fjern
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="mt-1 w-full border border-dashed border-stone-300 bg-stone-50 hover:bg-stone-100 transition-colors py-6 flex flex-col items-center gap-2 text-stone-500"
+              data-testid="button-upload-logo"
+            >
+              {uploading ? (
+                <Loader2 size={20} className="animate-spin text-[#D4AF37]" />
+              ) : (
+                <ImageIcon size={20} className="text-stone-400" />
+              )}
+              <span className="text-sm">{uploading ? "Laster opp..." : "Klikk for å laste opp logo"}</span>
+              <span className="text-xs text-stone-400">PNG, JPG, WebP eller SVG · Maks 5 MB</span>
+            </button>
+          )}
         </div>
       </section>
 
