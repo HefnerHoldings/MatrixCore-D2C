@@ -79,17 +79,18 @@ export function SiteSettingsTab() {
 
     setUploading(true);
     try {
-      const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>(
-        "/api/admin/site-settings/upload",
-        { method: "POST" }
-      );
-
-      await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": file.type },
-        body: file,
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/site-settings/upload", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
       });
-
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Feil ${res.status}`);
+      }
+      const { imageUrl } = await res.json();
       updateField("logoUrl", imageUrl);
       toast({ title: "Logo lastet opp" });
     } catch (err: any) {
@@ -111,17 +112,18 @@ export function SiteSettingsTab() {
 
     setUploadingOg(true);
     try {
-      const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>(
-        "/api/admin/site-settings/upload",
-        { method: "POST" }
-      );
-
-      await fetch(uploadURL, {
-        method: "PUT",
-        headers: { "Content-Type": file.type },
-        body: file,
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/site-settings/upload", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
       });
-
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Feil ${res.status}`);
+      }
+      const { imageUrl } = await res.json();
       updateField("seoOgImage", imageUrl);
       toast({ title: "OG-bilde lastet opp" });
     } catch (err: any) {

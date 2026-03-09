@@ -11,6 +11,7 @@ import { generateApiKey } from "../api-v1";
 import { z } from "zod";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import multer from "multer";
 
 const createUserSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
@@ -909,20 +910,44 @@ export function registerAdminRoutes(app: Express) {
   // ADMIN: SITE SETTINGS
   // ============================================
 
-  app.post("/api/admin/site-settings/upload", requireAdmin, async (_req, res) => {
+  const settingsUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      if (file.mimetype.startsWith("image/")) cb(null, true);
+      else cb(new Error("Bare bildefiler er tillatt"));
+    },
+  });
+
+  app.post("/api/admin/site-settings/upload", requireAdmin, settingsUpload.single("file"), async (req, res) => {
     try {
-      const { ObjectStorageService } = await import("../replit_integrations/object_storage/objectStorage");
-      const objectStorageService = new ObjectStorageService();
-      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
-      const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
-      res.json({
-        uploadURL,
-        objectPath,
-        imageUrl: `/objects/${objectPath}`,
+      const file = (req as any).file;
+      if (!file) return res.status(400).json({ error: "Ingen fil mottatt" });
+
+      const { objectStorageClient: osc } = await import("../replit_integrations/object_storage/objectStorage");
+      const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+      const firstPath = publicPaths.split(",")[0]?.trim();
+      if (!firstPath) return res.status(500).json({ error: "Object storage ikke konfigurert" });
+
+      const parts = firstPath.replace(/^\//, "").split("/");
+      const bucketName = parts[0];
+      const prefix = parts.slice(1).join("/");
+
+      const ext = file.originalname.split(".").pop() || "png";
+      const filename = `site-settings-${Date.now()}.${ext}`;
+      const objectName = `${prefix}/site-settings/${filename}`;
+      const bucket = osc.bucket(bucketName);
+      const obj = bucket.file(objectName);
+      await obj.save(file.buffer, {
+        contentType: file.mimetype,
+        metadata: { cacheControl: "public, max-age=31536000" },
       });
+
+      const imageUrl = `/public/site-settings/${filename}`;
+      res.json({ imageUrl });
     } catch (error) {
-      logger.error("Admin", "Kunne ikke generere opplastings-URL", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+      logger.error("Admin", "Kunne ikke laste opp fil", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke laste opp fil" });
     }
   });
 
