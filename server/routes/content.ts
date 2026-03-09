@@ -1184,9 +1184,15 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
         parsed = { prompt: text, reasoning: "Kunne ikke analysere AI-respons strukturert." };
       }
 
+      const { buildPhotorealisticPrompt } = await import("../image-pipeline");
+      const scenePrompt = parsed.prompt || "";
+      const techBase = buildPhotorealisticPrompt(scenePrompt);
+      const techOnly = techBase.replace(`Scene: ${scenePrompt}.\n`, "");
+
       res.json({
-        prompt: parsed.prompt || "",
+        prompt: scenePrompt,
         reasoning: parsed.reasoning || "",
+        techBase: techOnly,
       });
     } catch (error) {
       console.error("Suggest image prompt error:", error);
