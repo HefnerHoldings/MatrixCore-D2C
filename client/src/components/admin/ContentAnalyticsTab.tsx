@@ -359,22 +359,22 @@ interface HealthMetric {
 
 function ContentHealthSection() {
   const { data: overview } = useQuery<OverviewData>({
-    queryKey: ["content-overview"],
-    queryFn: () => apiRequest("/api/content-analytics/overview"),
+    queryKey: ["content-analytics-overview", 30],
+    queryFn: () => apiRequest("/api/content-analytics/overview?days=30"),
   });
 
   const { data: scores } = useQuery<ScoresOverview>({
-    queryKey: ["article-scores"],
-    queryFn: () => apiRequest("/api/content-analytics/scores"),
+    queryKey: ["content-analytics-scores"],
+    queryFn: () => apiRequest("/api/content-analytics/scores-overview"),
   });
 
   const { data: aiTraffic } = useQuery<AiTrafficData>({
-    queryKey: ["ai-traffic"],
-    queryFn: () => apiRequest("/api/content-analytics/ai-traffic"),
+    queryKey: ["content-analytics-ai", 30],
+    queryFn: () => apiRequest("/api/content-analytics/ai-traffic?days=30"),
   });
 
   const { data: keywords } = useQuery<KeywordRevenue[]>({
-    queryKey: ["keyword-revenue"],
+    queryKey: ["content-analytics-keyword-revenue"],
     queryFn: () => apiRequest("/api/content-analytics/keyword-revenue?days=90"),
   });
 
