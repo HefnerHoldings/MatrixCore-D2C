@@ -61,9 +61,13 @@ async function ensurePerformanceIndexes(): Promise<void> {
   const indexes = [
     'CREATE INDEX IF NOT EXISTS idx_page_views_visitor_created ON page_views(visitor_id, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_page_views_session_created ON page_views(session_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_page_views_visitor_id ON page_views(visitor_id)',
     'CREATE INDEX IF NOT EXISTS idx_funnel_events_step_created ON funnel_events(step, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_conversions_visitor_created ON conversions(visitor_id, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_orders_phone_created ON orders(phone, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(email)',
+    'CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone)',
+    'CREATE INDEX IF NOT EXISTS idx_pending_conversions_status ON pending_conversions(status)',
   ];
 
   for (const idx of indexes) {

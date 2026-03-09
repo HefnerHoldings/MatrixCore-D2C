@@ -5,6 +5,8 @@ import { closeHypothesisLoop } from './dropout-analyzer';
 
 const BLOCKED_STATUSES = ['cancelled', 'refunded', 'failed', 'fraud_held'];
 const FIRE_STATUSES = ['processing', 'completed'];
+const MAX_CONVERSION_RETRIES = 5;
+const CONVERSION_RETRY_MAX_AGE_HOURS = 48;
 
 export async function createPendingConversion(params: {
   orderId: string;
@@ -252,5 +254,88 @@ async function firePurchaseEvent(pending: {
     console.error(`[DelayedConversion] Error firing Purchase for woo order ${pending.wooOrderId}:`, error);
     return { fired: false, blocked: false, reason: 'exception' };
   }
+}
+
+const conversionRetryTracker = new Map<string, { attempts: number; lastAttempt: number }>();
+
+export async function retryFailedConversions(): Promise<{ retried: number; fired: number; expired: number }> {
+  let retried = 0;
+  let fired = 0;
+  let expired = 0;
+
+  try {
+    const pendingList = await storage.getPendingConversions('pending');
+    const cutoff = new Date(Date.now() - CONVERSION_RETRY_MAX_AGE_HOURS * 60 * 60 * 1000);
+    const now = Date.now();
+    const RETRY_BACKOFF_BASE = 5 * 60 * 1000;
+    const MAX_BATCH = 10;
+
+    let processed = 0;
+
+    for (const pending of pendingList) {
+      if (processed >= MAX_BATCH) break;
+
+      if (pending.createdAt && new Date(pending.createdAt) < cutoff) {
+        await storage.updatePendingConversionStatus(pending.id, 'expired', {
+          cancelReason: `Utløpt etter ${CONVERSION_RETRY_MAX_AGE_HOURS} timer uten statusoppdatering`,
+        });
+        conversionRetryTracker.delete(pending.id);
+        expired++;
+        processed++;
+        continue;
+      }
+
+      const tracker = conversionRetryTracker.get(pending.id);
+      if (tracker) {
+        if (tracker.attempts >= MAX_CONVERSION_RETRIES) {
+          await storage.updatePendingConversionStatus(pending.id, 'failed', {
+            cancelReason: `Maks ${MAX_CONVERSION_RETRIES} forsøk oppbrukt`,
+          });
+          conversionRetryTracker.delete(pending.id);
+          processed++;
+          continue;
+        }
+        const backoff = RETRY_BACKOFF_BASE * Math.pow(2, tracker.attempts - 1);
+        if (now - tracker.lastAttempt < backoff) continue;
+      }
+
+      if (pending.wooOrderId) {
+        try {
+          const order = await storage.getOrderByWooOrderId(pending.wooOrderId);
+          if (order && FIRE_STATUSES.includes(order.wooStatus || '')) {
+            const t = tracker || { attempts: 0, lastAttempt: 0 };
+            t.attempts++;
+            t.lastAttempt = now;
+            conversionRetryTracker.set(pending.id, t);
+
+            retried++;
+            processed++;
+            const result = await firePurchaseEvent(pending);
+            if (result.fired) {
+              fired++;
+              conversionRetryTracker.delete(pending.id);
+              console.log(`[DelayedConversion] Retry successful for woo order ${pending.wooOrderId}`);
+            }
+          } else if (order && BLOCKED_STATUSES.includes(order.wooStatus || '')) {
+            await storage.updatePendingConversionStatus(pending.id, 'cancelled', {
+              cancelReason: `Kansellert ved retry: WooCommerce-status ${order.wooStatus}`,
+            });
+            conversionRetryTracker.delete(pending.id);
+            processed++;
+          }
+        } catch (err) {
+          console.error(`[DelayedConversion] Retry error for woo order ${pending.wooOrderId}:`, err);
+        }
+      }
+    }
+
+    if (retried > 0 || expired > 0) {
+      console.log(`[DelayedConversion] Retry sweep: ${retried} retried, ${fired} fired, ${expired} expired`);
+    }
+  } catch (error) {
+    console.error('[DelayedConversion] Retry sweep error:', error);
+  }
+
+  return { retried, fired, expired };
 }
 
