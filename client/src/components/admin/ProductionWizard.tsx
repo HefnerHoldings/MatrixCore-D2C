@@ -445,9 +445,9 @@ export function ProductionWizard({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl max-h-[92vh] p-0 border-0 rounded-none overflow-hidden bg-[#ffffff]" data-testid="dialog-production-wizard" aria-describedby={undefined}>
+      <DialogContent className="max-w-5xl max-h-[92vh] p-0 border-0 rounded-none overflow-hidden bg-[#ffffff] flex flex-col" data-testid="dialog-production-wizard" aria-describedby={undefined}>
         <VisuallyHidden><DialogTitle>Produksjonsveiviser</DialogTitle></VisuallyHidden>
-        <div className="bg-white border-b border-stone-200 px-6 py-4">
+        <div className="bg-white border-b border-stone-200 px-6 py-4 shrink-0">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 bg-[#D4AF37]/10 border border-[#D4AF37]/20 flex items-center justify-center">
@@ -529,7 +529,7 @@ export function ProductionWizard({
           </div>
         </div>
 
-        <div className="overflow-y-auto flex-1" style={{ maxHeight: "calc(92vh - 200px)" }}>
+        <div className="overflow-y-auto flex-1 min-h-0">
           <div className="p-6">
             {recsLoading ? (
               <div className="flex items-center justify-center py-24" data-testid="wizard-loading">
@@ -552,7 +552,7 @@ export function ProductionWizard({
           </div>
         </div>
 
-        <div className="px-6 py-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between">
+        <div className="px-6 py-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setStep(s => Math.max(0, s - 1))}
