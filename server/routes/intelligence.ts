@@ -180,8 +180,15 @@ export function registerIntelligenceRoutes(app: Express) {
   });
 
   // Badge counts for admin sidebar
+  let badgeCache: { data: any; timestamp: number } | null = null;
+  const BADGE_CACHE_TTL = 30_000;
+
   app.get("/api/admin/badge-counts", requireAdmin, async (req, res) => {
     try {
+      if (badgeCache && Date.now() - badgeCache.timestamp < BADGE_CACHE_TTL) {
+        return res.json(badgeCache.data);
+      }
+
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
@@ -198,12 +205,14 @@ export function registerIntelligenceRoutes(app: Express) {
         eq(articles.reviewStatus, 'pending_review')
       );
 
-      res.json({
+      const result = {
         orders: orderCount?.count || 0,
         fraud: fraudCount?.count || 0,
         customers: customerCount?.count || 0,
         pendingReviews: reviewCount?.count || 0,
-      });
+      };
+      badgeCache = { data: result, timestamp: Date.now() };
+      res.json(result);
     } catch (error) {
       console.error("Badge counts error:", error);
       res.json({ orders: 0, fraud: 0, customers: 0, pendingReviews: 0 });

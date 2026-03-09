@@ -130,8 +130,14 @@ class JobQueue {
       job.progressMessage = msg;
     };
 
+    const JOB_TIMEOUT_MS = 5 * 60 * 1000;
+    let timeoutHandle: NodeJS.Timeout | undefined;
+
     try {
-      const result = await handler(job, updateProgress);
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(() => reject(new Error("Jobben tok for lang tid (tidsavbrudd etter 5 minutter)")), JOB_TIMEOUT_MS);
+      });
+      const result = await Promise.race([handler(job, updateProgress), timeoutPromise]);
       if (job.status === "cancelled") return;
       job.status = "completed";
       job.progress = 100;
@@ -148,12 +154,6 @@ class JobQueue {
         job.progress = 0;
         job.progressMessage = `Nytt forsøk om ${Math.round(delayMs / 1000)}s (forsøk ${job.retryCount}/${job.maxRetries})`;
         job.error = errorMsg;
-        setTimeout(() => {
-          if (job.status === "pending") {
-            this.pendingQueue.push(job.id);
-            this.processNext();
-          }
-        }, delayMs);
       } else {
         job.status = "failed";
         job.error = errorMsg;
@@ -161,8 +161,16 @@ class JobQueue {
         job.progressMessage = "Feilet etter alle forsøk";
       }
     } finally {
-      if (job.status !== "pending") {
-        this.activeCount = Math.max(0, this.activeCount - 1);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      if (job.status === "pending" && job.retryCount > 0) {
+        const delayMs = BACKOFF_BASE_MS * Math.pow(2, job.retryCount - 1);
+        setTimeout(() => {
+          if (job.status === "pending") {
+            this.pendingQueue.push(job.id);
+            this.processNext();
+          }
+        }, delayMs);
       }
       this.processNext();
     }

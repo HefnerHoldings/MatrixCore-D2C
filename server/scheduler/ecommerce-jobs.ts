@@ -281,3 +281,12 @@ export async function processModelRetraining(): Promise<void> {
     console.error("[Scheduler] Model retraining error:", error);
   }
 }
+
+export async function processConversionRetry(): Promise<void> {
+  try {
+    const { retryFailedConversions } = await import("../delayed-conversion");
+    await retryFailedConversions();
+  } catch (error) {
+    console.error("[Scheduler] Conversion retry error:", error);
+  }
+}

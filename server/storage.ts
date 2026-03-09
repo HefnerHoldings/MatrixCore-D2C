@@ -555,8 +555,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteArticle(id: string): Promise<boolean> {
-    await db.delete(articles).where(eq(articles.id, id));
-    return true;
+    const result = await db.delete(articles).where(eq(articles.id, id)).returning({ id: articles.id });
+    return result.length > 0;
   }
 
   async incrementArticleViews(id: string): Promise<number> {
@@ -579,19 +579,11 @@ export class DatabaseStorage implements IStorage {
 
   async publishScheduledArticles(): Promise<number> {
     const now = new Date();
-    const scheduled = await this.getScheduledArticles();
-    
-    for (const article of scheduled) {
-      await db.update(articles)
-        .set({ 
-          status: "published", 
-          publishedAt: now,
-          updatedAt: now 
-        })
-        .where(eq(articles.id, article.id));
-    }
-    
-    return scheduled.length;
+    const result = await db.update(articles)
+      .set({ status: "published", publishedAt: now, updatedAt: now })
+      .where(and(eq(articles.status, "scheduled"), lte(articles.scheduledAt, now)))
+      .returning({ id: articles.id });
+    return result.length;
   }
 
   async getArticlesToUnpublish(): Promise<Article[]> {
@@ -606,19 +598,11 @@ export class DatabaseStorage implements IStorage {
 
   async unpublishScheduledArticles(): Promise<number> {
     const now = new Date();
-    const toUnpublish = await this.getArticlesToUnpublish();
-    
-    for (const article of toUnpublish) {
-      await db.update(articles)
-        .set({ 
-          status: "archived", 
-          unpublishAt: null,
-          updatedAt: now 
-        })
-        .where(eq(articles.id, article.id));
-    }
-    
-    return toUnpublish.length;
+    const result = await db.update(articles)
+      .set({ status: "archived", unpublishAt: null, updatedAt: now })
+      .where(and(eq(articles.status, "published"), lte(articles.unpublishAt, now)))
+      .returning({ id: articles.id });
+    return result.length;
   }
 
   async updateArticleWithVersionCheck(
@@ -2701,9 +2685,11 @@ export class DatabaseStorage implements IStorage {
     topVariants: AdCreativeVariant[];
     frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
   }> {
-    const [campaignCount] = await db.select({ count: count() }).from(adCampaigns);
-    const [creativeCount] = await db.select({ count: count() }).from(adCreatives);
-    const [variantCount] = await db.select({ count: count() }).from(adCreativeVariants);
+    const [campaignCount, creativeCount, variantCount] = await Promise.all([
+      db.select({ count: count() }).from(adCampaigns).then(r => r[0]),
+      db.select({ count: count() }).from(adCreatives).then(r => r[0]),
+      db.select({ count: count() }).from(adCreativeVariants).then(r => r[0]),
+    ]);
 
     const [aggregates] = await db.select({
       totalSpend: sql<number>`COALESCE(SUM(${adCreativeVariants.spend}), 0)`,
