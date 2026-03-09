@@ -1138,6 +1138,100 @@ export function registerAnalyticsRoutes(app: Express) {
     }
   });
 
+  app.get("/api/analytics/demographics", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const deviceData = await db.select({
+        device: sql<string>`CASE
+          WHEN vp.device_brand IS NOT NULL AND vp.device_brand != '' THEN 'Mobil'
+          WHEN vp.screen_width < 768 THEN 'Mobil'
+          WHEN vp.screen_width < 1024 THEN 'Nettbrett'
+          ELSE 'Desktop'
+        END`,
+        visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
+      }).from(sql`visitor_profiles vp`)
+        .where(sql`vp.created_at >= ${startDate}`)
+        .groupBy(sql`CASE
+          WHEN vp.device_brand IS NOT NULL AND vp.device_brand != '' THEN 'Mobil'
+          WHEN vp.screen_width < 768 THEN 'Mobil'
+          WHEN vp.screen_width < 1024 THEN 'Nettbrett'
+          ELSE 'Desktop'
+        END`);
+
+      const osData = await db.select({
+        os: sql<string>`COALESCE(NULLIF(vp.os, ''), 'Ukjent')`,
+        visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
+      }).from(sql`visitor_profiles vp`)
+        .where(sql`vp.created_at >= ${startDate}`)
+        .groupBy(sql`vp.os`)
+        .orderBy(desc(sql`COUNT(DISTINCT vp.visitor_id)`));
+
+      const browserData = await db.select({
+        browser: sql<string>`COALESCE(NULLIF(vp.browser_name, ''), 'Ukjent')`,
+        visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
+      }).from(sql`visitor_profiles vp`)
+        .where(sql`vp.created_at >= ${startDate}`)
+        .groupBy(sql`vp.browser_name`)
+        .orderBy(desc(sql`COUNT(DISTINCT vp.visitor_id)`));
+
+      const geoWithCoords = await db.select({
+        city: sql<string>`COALESCE(NULLIF(vp.ip_city, ''), 'Ukjent')`,
+        region: sql<string>`COALESCE(NULLIF(vp.ip_region, ''), 'Ukjent')`,
+        country: sql<string>`COALESCE(NULLIF(vp.ip_country, ''), 'NO')`,
+        lat: sql<number>`AVG(vp.ip_lat)`,
+        lon: sql<number>`AVG(vp.ip_lon)`,
+        visitors: sql<number>`COUNT(DISTINCT vp.visitor_id)`,
+        sessions: count(),
+      }).from(sql`visitor_profiles vp`)
+        .where(sql`vp.created_at >= ${startDate} AND vp.ip_city IS NOT NULL AND vp.ip_city != '' AND vp.ip_lat IS NOT NULL`)
+        .groupBy(sql`vp.ip_city, vp.ip_region, vp.ip_country`)
+        .orderBy(desc(sql`COUNT(DISTINCT vp.visitor_id)`));
+
+      const trafficSources = await db.select({
+        source: sql<string>`COALESCE(NULLIF(s.utm_source, ''), 'direct')`,
+        visitors: sql<number>`COUNT(DISTINCT s.visitor_id)`,
+        sessions: sql<number>`COUNT(DISTINCT s.id)`,
+        orders: sql<number>`COUNT(DISTINCT CASE WHEN o.id IS NOT NULL THEN o.id END)`,
+        revenue: sql<number>`COALESCE(SUM(DISTINCT o.order_value), 0)`,
+      }).from(sql`sessions s LEFT JOIN orders o ON s.id = o.session_id`)
+        .where(sql`s.first_seen >= ${startDate}`)
+        .groupBy(sql`s.utm_source`)
+        .orderBy(desc(sql`COUNT(DISTINCT s.visitor_id)`));
+
+      const hourlyActivity = await db.select({
+        hour: sql<number>`EXTRACT(HOUR FROM pv.created_at)`,
+        views: count(),
+      }).from(sql`page_views pv`)
+        .where(sql`pv.created_at >= ${startDate}`)
+        .groupBy(sql`EXTRACT(HOUR FROM pv.created_at)`)
+        .orderBy(sql`EXTRACT(HOUR FROM pv.created_at)`);
+
+      res.json({
+        devices: deviceData.map(d => ({ name: d.device, value: Number(d.visitors) })),
+        os: osData.slice(0, 6).map(o => ({ name: o.os, value: Number(o.visitors) })),
+        browsers: browserData.slice(0, 6).map(b => ({ name: b.browser, value: Number(b.visitors) })),
+        geoPoints: geoWithCoords.map(g => ({
+          city: g.city, region: g.region, country: g.country,
+          lat: Number(g.lat), lon: Number(g.lon),
+          visitors: Number(g.visitors), sessions: Number(g.sessions),
+        })),
+        trafficSources: trafficSources.map(t => ({
+          source: t.source, visitors: Number(t.visitors), sessions: Number(t.sessions),
+          orders: Number(t.orders), revenue: Number(t.revenue),
+        })),
+        hourlyActivity: hourlyActivity.map(h => ({
+          hour: Number(h.hour), views: Number(h.views),
+        })),
+      });
+    } catch (error) {
+      console.error("Demographics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente demografidata" });
+    }
+  });
+
   // Customer Journey for an Order (admin only)
   app.get("/api/orders/:id/journey", requireAdmin, async (req, res) => {
     try {
