@@ -10,6 +10,7 @@ import bcrypt from "bcryptjs";
 import { generateApiKey } from "../api-v1";
 import { z } from "zod";
 import { logger } from "../logger";
+import { logAudit } from "../audit";
 
 const createUserSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
@@ -143,6 +144,7 @@ export function registerAdminRoutes(app: Express) {
         active: users.active,
         createdAt: users.createdAt,
       });
+      logAudit(req, "create", "user", newUser.id, { email, role: role || "admin" });
       res.json(newUser);
     } catch (error) {
       console.error("Create user error:", error);
@@ -178,6 +180,7 @@ export function registerAdminRoutes(app: Express) {
         displayName: users.displayName,
         active: users.active,
       });
+      logAudit(req, "update", "user", id, { changes: Object.keys(updates) });
       res.json(updated);
     } catch (error) {
       console.error("Update user error:", error);
@@ -196,6 +199,7 @@ export function registerAdminRoutes(app: Express) {
         return res.status(403).json({ error: "Kan ikke slette superadmin" });
       }
       await db.delete(users).where(eq(users.id, id));
+      logAudit(req, "delete", "user", id, { email: targetUser.email });
       res.json({ success: true });
     } catch (error) {
       console.error("Kunne ikke slette bruker:", error);
@@ -812,6 +816,145 @@ export function registerAdminRoutes(app: Express) {
     } catch (error) {
       console.error("Kunne ikke slette side:", error);
       res.status(500).json({ error: "Kunne ikke slette side" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: JOB QUEUE
+  // ============================================
+
+  app.get("/api/admin/jobs", requireAdmin, async (_req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const jobs = jobQueue.getAllJobs();
+      res.json(jobs);
+    } catch (error) {
+      console.error("Kunne ikke hente jobber:", error);
+      res.status(500).json({ error: "Kunne ikke hente jobber" });
+    }
+  });
+
+  app.get("/api/admin/jobs/:id", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const job = jobQueue.getJob(req.params.id);
+      if (!job) {
+        return res.status(404).json({ error: "Jobb ikke funnet" });
+      }
+      res.json(job);
+    } catch (error) {
+      console.error("Kunne ikke hente jobb:", error);
+      res.status(500).json({ error: "Kunne ikke hente jobb" });
+    }
+  });
+
+  app.post("/api/admin/jobs/:id/cancel", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const cancelled = jobQueue.cancelJob(req.params.id);
+      if (!cancelled) {
+        return res.status(400).json({ error: "Jobben kan ikke avbrytes (allerede fullført eller feilet)" });
+      }
+      logAudit(req, "cancel", "job", req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Kunne ikke avbryte jobb:", error);
+      res.status(500).json({ error: "Kunne ikke avbryte jobb" });
+    }
+  });
+
+  app.post("/api/admin/jobs/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const newJob = jobQueue.retryJob(req.params.id);
+      if (!newJob) {
+        return res.status(400).json({ error: "Bare feilede jobber kan kjøres på nytt" });
+      }
+      logAudit(req, "retry", "job", req.params.id);
+      res.json(newJob);
+    } catch (error) {
+      console.error("Kunne ikke kjøre jobb på nytt:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre jobb på nytt" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: AUDIT LOGS
+  // ============================================
+
+  app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
+    try {
+      const { action, entityType, adminUser, startDate, endDate, limit, offset } = req.query;
+      const options: Record<string, unknown> = {};
+      if (action && typeof action === "string") options.action = action;
+      if (entityType && typeof entityType === "string") options.entityType = entityType;
+      if (adminUser && typeof adminUser === "string") options.adminUser = adminUser;
+      if (startDate && typeof startDate === "string") options.startDate = new Date(startDate);
+      if (endDate && typeof endDate === "string") options.endDate = new Date(endDate);
+      if (limit) options.limit = Math.min(parseInt(limit as string, 10) || 50, 200);
+      if (offset) options.offset = parseInt(offset as string, 10) || 0;
+
+      const [logs, total] = await Promise.all([
+        storage.getAuditLogs(options as any),
+        storage.getAuditLogCount(options as any),
+      ]);
+      res.json({ logs, total });
+    } catch (error) {
+      console.error("Kunne ikke hente audit-logg:", error);
+      res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  // ============================================
+  // ADMIN: SITE SETTINGS
+  // ============================================
+
+  app.get("/api/admin/site-settings", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await storage.getSiteSettings();
+      res.json(settings);
+    } catch (error) {
+      console.error("Kunne ikke hente nettstedsinnstillinger:", error);
+      res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.put("/api/admin/site-settings", requireAdmin, async (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || typeof body !== "object") {
+        return res.status(400).json({ error: "Ugyldig data" });
+      }
+      const allowedKeys = [
+        "siteName", "tagline", "companyName", "logoUrl",
+        "contactEmail", "contactPhone", "contactAddress", "contactZipCode", "contactCity",
+        "socialFacebook", "socialInstagram", "socialTiktok", "socialYoutube",
+        "seoDefaultTitle", "seoDefaultDescription", "seoDefaultKeywords", "seoOgImage",
+      ];
+      const settings: Record<string, string | null> = {};
+      for (const key of allowedKeys) {
+        if (key in body) {
+          settings[key] = body[key] === "" ? null : body[key];
+        }
+      }
+      await storage.upsertSiteSettings(settings);
+      logAudit(req, "update", "site_settings", null, { keys: Object.keys(settings) });
+      const updated = await storage.getSiteSettings();
+      res.json(updated);
+    } catch (error) {
+      logger.error("Admin", "Kunne ikke lagre nettstedsinnstillinger", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/site-settings", async (_req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const settings = await storage.getSiteSettings();
+      res.json(settings);
+    } catch (error) {
+      console.error("Kunne ikke hente nettstedsinnstillinger:", error);
+      res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
     }
   });
 }
