@@ -8,6 +8,57 @@ import { generateArticleFeaturedImage, processArticleImages } from "../image-pip
 import { clampInt } from "./shared";
 import Anthropic from "@anthropic-ai/sdk";
 
+interface CategoryMatch {
+  id: string;
+  name: string;
+  score: number;
+}
+
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  "solbrun-uten-sol": ["solbrun", "brunfarge", "gylden hud", "gyllen hud", "solarium", "selvbruning", "sol ", "uv-", "melanin", "brunere", "sommerbrun", "vinterbrun", "solbeskyttelse", "ferie", "soleksem"],
+  "hudpleie": ["hudpleie", "antioksidant", "aldring", "rynker", "kollagen", "fuktighet", "serum", "krem", "ansikt", "eksem", "akne", "utslett", "hudbarriere", "sensitiv hud"],
+  "kosttilskudd": ["kosttilskudd", "tabletter", "kapsler", "tilskudd", "dose", "dosering", "bivirkninger", "vitamin a", "betakaroten", "daglig dose", "inntak"],
+  "skjonnhet-fra-innsiden": ["skjønnhet fra innsiden", "skjønnhet", "nærer huden", "indre skjønnhet", "spis deg", "matvarer for hud", "hår og negler", "naturlig glød", "glødende hud", "strålende"],
+  "forskning": ["forskning", "studie", "studier", "vitenskapelig", "vitenskap", "klinisk", "evidens", "bevis", "mangel", "symptom"],
+  "livsstil": ["livsstil", "vaner", "rutine", "daglig", "tips", "guide", "influencer", "historie", "erfaring", "reise"],
+};
+
+async function autoCategorize(title: string, content: string, keywords: string | null): Promise<string | null> {
+  const allCategories = await storage.getCategories();
+  if (allCategories.length === 0) return null;
+
+  const searchText = `${title} ${keywords || ""} ${(content || "").substring(0, 4000)}`.toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const titleLower = title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const matches: CategoryMatch[] = [];
+
+  for (const cat of allCategories) {
+    const catKeywords = CATEGORY_KEYWORDS[cat.slug] || [];
+    let score = 0;
+    for (const kw of catKeywords) {
+      const escaped = kw.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`\\b${escaped}`, "gi");
+      const found = searchText.match(regex);
+      if (found) {
+        score += found.length;
+        if (titleLower.includes(kw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) score += 3;
+      }
+    }
+    const catNorm = cat.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (catNorm.split(" ").some(w => w.length > 3 && titleLower.includes(w))) {
+      score += 2;
+    }
+    if (score > 0) {
+      matches.push({ id: cat.id, name: cat.name, score });
+    }
+  }
+
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => b.score - a.score);
+  return matches[0].id;
+}
+
 export function registerContentRoutes(app: Express) {
   app.get("/api/categories", async (req, res) => {
     try {
@@ -264,11 +315,41 @@ export function registerContentRoutes(app: Express) {
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.message });
       }
+      if (!parsed.data.categoryId && parsed.data.title) {
+        const catId = await autoCategorize(parsed.data.title, parsed.data.content || "", parsed.data.keywords || null);
+        if (catId) parsed.data.categoryId = catId;
+      }
       const article = await storage.createArticle(parsed.data);
       res.status(201).json(article);
     } catch (error) {
       console.error("Kunne ikke opprette artikkel:", error);
       res.status(500).json({ error: "Kunne ikke opprette artikkel" });
+    }
+  });
+
+  app.post("/api/articles/auto-categorize", requireAdmin, async (_req, res) => {
+    try {
+      const allArticles = await storage.getArticles({});
+      const uncategorized = allArticles.filter(a => !a.categoryId);
+      let updated = 0;
+      const results: { id: string; title: string; category: string | null }[] = [];
+
+      for (const article of uncategorized) {
+        const catId = await autoCategorize(article.title, article.content || "", article.keywords || null);
+        if (catId) {
+          await storage.updateArticle(article.id, { categoryId: catId });
+          const cat = await storage.getCategoryById(catId);
+          results.push({ id: article.id, title: article.title, category: cat?.name || null });
+          updated++;
+        } else {
+          results.push({ id: article.id, title: article.title, category: null });
+        }
+      }
+
+      res.json({ total: uncategorized.length, updated, results });
+    } catch (error) {
+      console.error("Auto-categorize error:", error);
+      res.status(500).json({ error: "Kunne ikke kategorisere artikler automatisk" });
     }
   });
 
@@ -730,6 +811,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       const generated = await generateArticle({ keyword, targetAudience, tone, length, additionalContext });
 
       if (saveAsDraft !== false) {
+        const categoryId = await autoCategorize(generated.title, generated.content, generated.keywords);
         const article = await storage.createArticle({
           title: generated.title,
           slug: generated.slug,
@@ -740,6 +822,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
           keywords: generated.keywords,
           status: "draft",
           imageStatus: "pending",
+          ...(categoryId ? { categoryId } : {}),
         });
 
         let imageStatus: string = "pending";
