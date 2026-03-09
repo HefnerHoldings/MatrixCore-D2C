@@ -443,7 +443,7 @@ export function ProductionWizard({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl max-h-[92vh] p-0 border-0 rounded-none overflow-hidden" data-testid="dialog-production-wizard" aria-describedby={undefined}>
+      <DialogContent className="max-w-5xl max-h-[92vh] p-0 border-0 rounded-none overflow-hidden bg-[#ffffff]" data-testid="dialog-production-wizard" aria-describedby={undefined}>
         <VisuallyHidden><DialogTitle>Produksjonsveiviser</DialogTitle></VisuallyHidden>
         <div className="bg-white border-b border-stone-200 px-6 py-4">
           <div className="flex items-center justify-between mb-4">
