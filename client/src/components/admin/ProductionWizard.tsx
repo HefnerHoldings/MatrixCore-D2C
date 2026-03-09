@@ -1390,7 +1390,7 @@ function StepAutomation({
                 max={7}
                 value={state.pillarFrequency}
                 onChange={(e) => update("pillarFrequency", Number(e.target.value))}
-                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
                 data-testid="input-pillar-frequency"
               />
             </div>
@@ -1402,7 +1402,7 @@ function StepAutomation({
                 max={7}
                 value={state.researchFrequency}
                 onChange={(e) => update("researchFrequency", Number(e.target.value))}
-                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                className="border-stone-200 rounded-none focus:border-[#D4AF37] focus:ring-[#D4AF37]/20 text-stone-900 bg-white"
                 data-testid="input-research-frequency"
               />
             </div>
