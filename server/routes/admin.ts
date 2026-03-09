@@ -420,18 +420,79 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/newsletter/export", requireAdmin, async (_req, res) => {
+  app.get("/api/newsletter/export", requireAdmin, async (req, res) => {
     try {
-      const subscribers = await storage.getNewsletterSubscribers({ status: 'active' });
+      const format = (req.query.format as string) || "csv";
+      const statusFilter = (req.query.status as string) || "active";
+      const subscribers = await storage.getNewsletterSubscribers(
+        statusFilter === "all" ? {} : { status: statusFilter }
+      );
+
+      const rows = subscribers.map(s => ({
+        email: s.email,
+        firstName: s.firstName || "",
+        lastName: s.lastName || "",
+        phone: s.phone || "",
+        gender: s.gender || "",
+        ageGroup: s.ageGroup || "",
+        interests: s.interests || "",
+        source: s.source || "",
+        status: s.status || "active",
+        createdAt: s.createdAt.toISOString(),
+      }));
+
+      if (format === "json") {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Content-Disposition", "attachment; filename=newsletter-subscribers.json");
+        return res.json(rows);
+      }
+
+      if (format === "text") {
+        const lines = rows.map(r =>
+          `${r.email}\t${r.firstName} ${r.lastName}\t${r.source}\t${r.status}\t${r.createdAt.split("T")[0]}`
+        );
+        const header = "E-post\tNavn\tKilde\tStatus\tRegistrert";
+        const text = [header, ...lines].join("\n");
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.setHeader("Content-Disposition", "attachment; filename=newsletter-subscribers.txt");
+        return res.send(text);
+      }
+
+      if (format === "xlsx") {
+        const XLSX = await import("xlsx");
+        const xlsSanitize = (val: string) => /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+        const wsData = [
+          ["E-post", "Fornavn", "Etternavn", "Telefon", "Kjønn", "Aldersgruppe", "Interesser", "Kilde", "Status", "Registrert"],
+          ...rows.map(r => [r.email, r.firstName, r.lastName, r.phone, r.gender, r.ageGroup, r.interests, r.source, r.status, r.createdAt.split("T")[0]].map(xlsSanitize))
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(wsData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Abonnenter");
+        const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", "attachment; filename=newsletter-subscribers.xlsx");
+        return res.send(buf);
+      }
+
+      const sanitize = (val: string) => {
+        if (/^[=+\-@\t\r]/.test(val)) return `'${val}`;
+        return val;
+      };
+      const csvEscape = (val: string) => {
+        const safe = sanitize(val);
+        if (safe.includes(",") || safe.includes('"') || safe.includes("\n")) {
+          return `"${safe.replace(/"/g, '""')}"`;
+        }
+        return safe;
+      };
       const csv = [
-        'email,first_name,last_name,phone,gender,age_group,interests,source,created_at',
-        ...subscribers.map(s => 
-          `${s.email},${s.firstName || ''},${s.lastName || ''},${s.phone || ''},${s.gender || ''},${s.ageGroup || ''},${s.interests || ''},${s.source || ''},${s.createdAt.toISOString()}`
+        "email,first_name,last_name,phone,gender,age_group,interests,source,status,created_at",
+        ...rows.map(r =>
+          [r.email, r.firstName, r.lastName, r.phone, r.gender, r.ageGroup, r.interests, r.source, r.status, r.createdAt].map(csvEscape).join(",")
         )
-      ].join('\n');
-      
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename=newsletter-subscribers.csv');
+      ].join("\n");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", "attachment; filename=newsletter-subscribers.csv");
       res.send(csv);
     } catch (error) {
       console.error("Kunne ikke eksportere abonnenter:", error);

@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
-import { Mail, Users, Download, Trash2, Search, UserMinus } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Mail, Users, Download, Trash2, Search, UserMinus,
+  FileSpreadsheet, FileText, Code, Copy, Check, X, ChevronDown
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +26,8 @@ interface NewsletterSubscriber {
   id: string;
   email: string;
   name: string | null;
+  firstName: string | null;
+  lastName: string | null;
   source: string | null;
   status: string;
   confirmedAt: string | null;
@@ -36,8 +41,13 @@ interface NewsletterStats {
   unsubscribed: number;
 }
 
+type ExportFormat = "csv" | "xlsx" | "text" | "json" | "copy";
+
 export function NewsletterTab() {
   const [searchTerm, setSearchTerm] = useState("");
+  const [showExportPanel, setShowExportPanel] = useState(false);
+  const [exportStatus, setExportStatus] = useState<"active" | "all">("active");
+  const [copied, setCopied] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -62,11 +72,33 @@ export function NewsletterTab() {
 
   const filteredSubscribers = subscribers.filter(s =>
     s.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.name && s.name.toLowerCase().includes(searchTerm.toLowerCase()))
+    (s.name && s.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (s.firstName && s.firstName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+    (s.lastName && s.lastName.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
-  const handleExport = () => {
-    window.open("/api/newsletter/export", "_blank");
+  const handleExport = (format: ExportFormat) => {
+    if (format === "copy") {
+      handleCopyToClipboard();
+      return;
+    }
+    window.open(`/api/newsletter/export?format=${format}&status=${exportStatus}`, "_blank");
+    toast({ title: `Eksporterer som ${format.toUpperCase()}...` });
+  };
+
+  const handleCopyToClipboard = async () => {
+    try {
+      const res = await fetch(`/api/newsletter/export?format=text&status=${exportStatus}`);
+      if (!res.ok) throw new Error("Eksport feilet");
+      const text = await res.text();
+      await navigator.clipboard.writeText(text);
+      const lineCount = text.split("\n").length - 1;
+      setCopied(true);
+      toast({ title: `${lineCount} abonnenter kopiert til utklippstavlen` });
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      toast({ title: "Kunne ikke kopiere", description: "Prøv en annen eksportmetode", variant: "destructive" });
+    }
   };
 
   const getStatusBadge = (status: string) => {
@@ -92,6 +124,14 @@ export function NewsletterTab() {
     }
   };
 
+  const exportOptions: { format: ExportFormat; label: string; desc: string; icon: React.ReactNode }[] = [
+    { format: "csv", label: "CSV", desc: "Kommaseparert fil — fungerer overalt", icon: <FileText className="h-4 w-4" /> },
+    { format: "xlsx", label: "Excel", desc: "Microsoft Excel-format (.xlsx)", icon: <FileSpreadsheet className="h-4 w-4" /> },
+    { format: "text", label: "Tekst", desc: "Tabulatordelt tekstfil (.txt)", icon: <FileText className="h-4 w-4" /> },
+    { format: "json", label: "API / JSON", desc: "Strukturert JSON for systemer", icon: <Code className="h-4 w-4" /> },
+    { format: "copy", label: "Kopier til utklippstavle", desc: "Lim rett inn i regneark eller e-post", icon: copied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" /> },
+  ];
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -100,14 +140,85 @@ export function NewsletterTab() {
     >
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-serif text-[#1C1C1C]">Nyhetsbrev</h2>
-        <Button
-          onClick={handleExport}
-          className="bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white"
-          data-testid="button-export-subscribers"
-        >
-          <Download className="h-4 w-4 mr-2" />
-          Eksporter CSV
-        </Button>
+        <div className="relative">
+          <Button
+            onClick={() => setShowExportPanel(!showExportPanel)}
+            className="bg-[#1C1C1C] hover:bg-[#2C2C2C] text-white"
+            data-testid="button-export-subscribers"
+          >
+            <Download className="h-4 w-4 mr-2" />
+            Eksporter
+            <ChevronDown className={`h-4 w-4 ml-1 transition-transform ${showExportPanel ? "rotate-180" : ""}`} />
+          </Button>
+
+          <AnimatePresence>
+            {showExportPanel && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.15 }}
+                className="absolute right-0 top-full mt-2 w-80 bg-white border border-stone-200 z-50"
+                data-testid="panel-export-options"
+              >
+                <div className="p-3 border-b border-stone-200">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-[#1C1C1C]">Eksporter abonnenter</span>
+                    <button
+                      onClick={() => setShowExportPanel(false)}
+                      className="text-stone-400 hover:text-stone-600"
+                      data-testid="button-close-export"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setExportStatus("active")}
+                      className={`px-3 py-1 text-xs transition-colors ${
+                        exportStatus === "active"
+                          ? "bg-[#D4AF37] text-black font-medium"
+                          : "bg-stone-100 text-stone-600 hover:bg-stone-200"
+                      }`}
+                      data-testid="button-export-active-only"
+                    >
+                      Kun aktive ({stats?.active || 0})
+                    </button>
+                    <button
+                      onClick={() => setExportStatus("all")}
+                      className={`px-3 py-1 text-xs transition-colors ${
+                        exportStatus === "all"
+                          ? "bg-[#D4AF37] text-black font-medium"
+                          : "bg-stone-100 text-stone-600 hover:bg-stone-200"
+                      }`}
+                      data-testid="button-export-all"
+                    >
+                      Alle ({stats?.total || 0})
+                    </button>
+                  </div>
+                </div>
+                <div className="p-1">
+                  {exportOptions.map((opt) => (
+                    <button
+                      key={opt.format}
+                      onClick={() => handleExport(opt.format)}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-stone-50 transition-colors group"
+                      data-testid={`button-export-${opt.format}`}
+                    >
+                      <div className="p-1.5 bg-stone-100 text-stone-600 group-hover:bg-[#D4AF37]/10 group-hover:text-[#D4AF37] transition-colors">
+                        {opt.icon}
+                      </div>
+                      <div>
+                        <div className="text-sm font-medium text-[#1C1C1C]">{opt.label}</div>
+                        <div className="text-xs text-stone-500">{opt.desc}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-stone-200 border border-stone-200">
@@ -118,7 +229,7 @@ export function NewsletterTab() {
             </div>
             <div>
               <p className="text-sm text-stone-500">Totalt</p>
-              <p className="text-2xl font-bold text-[#1C1C1C]">{stats?.total || 0}</p>
+              <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-total-subscribers">{stats?.total || 0}</p>
             </div>
           </div>
         </div>
@@ -129,7 +240,7 @@ export function NewsletterTab() {
             </div>
             <div>
               <p className="text-sm text-stone-500">Aktive</p>
-              <p className="text-2xl font-bold text-[#1C1C1C]">{stats?.active || 0}</p>
+              <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-active-subscribers">{stats?.active || 0}</p>
             </div>
           </div>
         </div>
@@ -140,7 +251,7 @@ export function NewsletterTab() {
             </div>
             <div>
               <p className="text-sm text-stone-500">Avmeldt</p>
-              <p className="text-2xl font-bold text-[#1C1C1C]">{stats?.unsubscribed || 0}</p>
+              <p className="text-2xl font-bold text-[#1C1C1C]" data-testid="text-unsubscribed">{stats?.unsubscribed || 0}</p>
             </div>
           </div>
         </div>
@@ -183,7 +294,9 @@ export function NewsletterTab() {
                 filteredSubscribers.map((subscriber) => (
                   <tr key={subscriber.id} className="border-b border-stone-100 hover:bg-stone-50">
                     <td className="py-3 px-4 text-sm text-[#1C1C1C]">{subscriber.email}</td>
-                    <td className="py-3 px-4 text-sm text-stone-600">{subscriber.name || "-"}</td>
+                    <td className="py-3 px-4 text-sm text-stone-600">
+                      {[subscriber.firstName, subscriber.lastName].filter(Boolean).join(" ") || subscriber.name || "-"}
+                    </td>
                     <td className="py-3 px-4 text-sm text-stone-600">{getSourceLabel(subscriber.source)}</td>
                     <td className="py-3 px-4">{getStatusBadge(subscriber.status)}</td>
                     <td className="py-3 px-4 text-sm text-stone-600">
