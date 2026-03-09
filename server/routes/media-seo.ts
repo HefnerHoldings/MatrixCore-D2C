@@ -757,4 +757,185 @@ export function registerMediaSeoRoutes(app: Express) {
       res.status(500).send('Error generating robots.txt');
     }
   });
+
+  const PEXELS_BASE = "https://api.pexels.com";
+
+  app.get("/api/admin/pexels/photos", requireAdmin, async (req, res) => {
+    const apiKey = process.env.PEXELS_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: "PEXELS_API_KEY er ikke konfigurert" });
+
+    const query = String(req.query.query || "").trim();
+    if (!query) return res.status(400).json({ error: "Søkeord er påkrevd" });
+
+    const page = Math.max(1, parseInt(String(req.query.page || "1")));
+    const perPage = Math.min(30, Math.max(1, parseInt(String(req.query.per_page || "15"))));
+    const orientation = ["landscape", "portrait", "square"].includes(String(req.query.orientation || ""))
+      ? String(req.query.orientation) : undefined;
+
+    try {
+      const params = new URLSearchParams({ query, page: String(page), per_page: String(perPage) });
+      if (orientation) params.set("orientation", orientation);
+
+      const response = await fetch(`${PEXELS_BASE}/v1/search?${params}`, {
+        headers: { Authorization: apiKey },
+      });
+      if (!response.ok) return res.status(response.status).json({ error: `Pexels API feil: ${response.status}` });
+
+      const data = await response.json();
+      res.json({
+        photos: (data.photos || []).map((p: any) => ({
+          id: p.id,
+          width: p.width,
+          height: p.height,
+          url: p.url,
+          photographer: p.photographer,
+          alt: p.alt || "",
+          src: {
+            original: p.src?.original,
+            large2x: p.src?.large2x,
+            large: p.src?.large,
+            medium: p.src?.medium,
+            small: p.src?.small,
+            tiny: p.src?.tiny,
+          },
+        })),
+        totalResults: data.total_results || 0,
+        page,
+        perPage,
+        hasMore: !!data.next_page,
+      });
+    } catch (error) {
+      console.error("[Pexels] Photo search error:", error);
+      res.status(500).json({ error: "Kunne ikke søke etter bilder" });
+    }
+  });
+
+  app.get("/api/admin/pexels/videos", requireAdmin, async (req, res) => {
+    const apiKey = process.env.PEXELS_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: "PEXELS_API_KEY er ikke konfigurert" });
+
+    const query = String(req.query.query || "").trim();
+    if (!query) return res.status(400).json({ error: "Søkeord er påkrevd" });
+
+    const page = Math.max(1, parseInt(String(req.query.page || "1")));
+    const perPage = Math.min(30, Math.max(1, parseInt(String(req.query.per_page || "15"))));
+
+    try {
+      const params = new URLSearchParams({ query, page: String(page), per_page: String(perPage) });
+
+      const response = await fetch(`${PEXELS_BASE}/videos/search?${params}`, {
+        headers: { Authorization: apiKey },
+      });
+      if (!response.ok) return res.status(response.status).json({ error: `Pexels API feil: ${response.status}` });
+
+      const data = await response.json();
+      res.json({
+        videos: (data.videos || []).map((v: any) => ({
+          id: v.id,
+          width: v.width,
+          height: v.height,
+          url: v.url,
+          duration: v.duration,
+          user: v.user?.name || "Ukjent",
+          image: v.image,
+          videoFiles: (v.video_files || [])
+            .filter((f: any) => f.quality === "hd" || f.quality === "sd")
+            .slice(0, 3)
+            .map((f: any) => ({
+              id: f.id,
+              quality: f.quality,
+              width: f.width,
+              height: f.height,
+              link: f.link,
+              fileType: f.file_type,
+            })),
+        })),
+        totalResults: data.total_results || 0,
+        page,
+        perPage,
+        hasMore: !!data.next_page,
+      });
+    } catch (error) {
+      console.error("[Pexels] Video search error:", error);
+      res.status(500).json({ error: "Kunne ikke søke etter videoer" });
+    }
+  });
+
+  const PEXELS_ALLOWED_HOSTS = [
+    "images.pexels.com",
+    "videos.pexels.com",
+    "www.pexels.com",
+  ];
+
+  function isPexelsUrl(urlStr: string): boolean {
+    try {
+      const parsed = new URL(urlStr);
+      if (parsed.protocol !== "https:") return false;
+      return PEXELS_ALLOWED_HOSTS.some(h => parsed.hostname === h || parsed.hostname.endsWith(`.${h}`));
+    } catch {
+      return false;
+    }
+  }
+
+  app.post("/api/admin/pexels/download", requireAdmin, async (req, res) => {
+    const { url, filename, type, alt, photographer } = req.body;
+    if (!url || !filename) return res.status(400).json({ error: "url og filename er påkrevd" });
+
+    if (!isPexelsUrl(url)) {
+      return res.status(400).json({ error: "Bare Pexels-URLer er tillatt" });
+    }
+
+    const MAX_SIZE = 50 * 1024 * 1024;
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!response.ok) return res.status(502).json({ error: `Kunne ikke laste ned fra Pexels: ${response.status}` });
+
+      const contentLength = parseInt(response.headers.get("content-length") || "0");
+      if (contentLength > MAX_SIZE) return res.status(413).json({ error: "Filen er for stor (maks 50MB)" });
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length > MAX_SIZE) return res.status(413).json({ error: "Filen er for stor (maks 50MB)" });
+
+      const contentType = response.headers.get("content-type") || (type === "video" ? "video/mp4" : "image/jpeg");
+
+      const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+      const firstPath = publicPaths.split(",")[0]?.trim();
+      if (!firstPath) return res.status(500).json({ error: "Object storage ikke konfigurert" });
+
+      const parts = firstPath.replace(/^\//, "").split("/");
+      const bucketName = parts[0];
+      const prefix = parts.slice(1).join("/");
+
+      const { objectStorageClient: osc } = await import("../replit_integrations/object_storage/objectStorage");
+      const objectName = `${prefix}/pexels-media/${filename}`;
+      const bucket = osc.bucket(bucketName);
+      const file = bucket.file(objectName);
+      await file.save(buffer, { contentType, metadata: { cacheControl: "public, max-age=31536000" } });
+
+      const publicUrl = `/public/pexels-media/${filename}`;
+
+      const asset = await storage.createMediaAsset({
+        type: type === "video" ? "video" : "image",
+        filename,
+        originalName: filename,
+        mimeType: contentType,
+        size: buffer.length,
+        objectPath: objectName,
+        url: publicUrl,
+        altText: alt || (photographer ? `Foto av ${photographer}` : null),
+        title: photographer ? `Pexels — ${photographer}` : null,
+        aiGenerated: false,
+      });
+
+      res.json({ publicUrl, filename, size: buffer.length, contentType, asset });
+    } catch (error) {
+      console.error("[Pexels] Download error:", error);
+      res.status(500).json({ error: "Kunne ikke lagre filen" });
+    }
+  });
 }
