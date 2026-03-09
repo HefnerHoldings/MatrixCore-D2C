@@ -63,7 +63,9 @@ export function SiteSettingsTab() {
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const ogImageInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadingOg, setUploadingOg] = useState(false);
 
   const handleLogoUpload = async (file: File) => {
     if (!file.type.startsWith("image/")) {
@@ -94,6 +96,38 @@ export function SiteSettingsTab() {
       toast({ title: "Opplasting feilet", description: err?.message || "Kunne ikke laste opp logo.", variant: "destructive" });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleOgImageUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Ugyldig fil", description: "Bare bildefiler er tillatt (PNG, JPG, WebP).", variant: "destructive" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "For stor fil", description: "Maks filstørrelse er 5 MB.", variant: "destructive" });
+      return;
+    }
+
+    setUploadingOg(true);
+    try {
+      const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>(
+        "/api/admin/site-settings/upload",
+        { method: "POST" }
+      );
+
+      await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+
+      updateField("seoOgImage", imageUrl);
+      toast({ title: "OG-bilde lastet opp" });
+    } catch (err: any) {
+      toast({ title: "Opplasting feilet", description: err?.message || "Kunne ikke laste opp OG-bilde.", variant: "destructive" });
+    } finally {
+      setUploadingOg(false);
     }
   };
 
@@ -387,14 +421,69 @@ export function SiteSettingsTab() {
           />
         </div>
         <div>
-          <Label htmlFor="seoOgImage">Standard OG-bilde URL</Label>
-          <Input
-            id="seoOgImage"
-            value={form.seoOgImage || ""}
-            onChange={e => updateField("seoOgImage", e.target.value || null)}
-            placeholder="/og-image.png"
-            data-testid="input-seo-og-image"
+          <Label>Standard OG-bilde</Label>
+          <input
+            ref={ogImageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleOgImageUpload(f);
+              e.target.value = "";
+            }}
           />
+          {form.seoOgImage ? (
+            <div className="flex items-center gap-3 mt-1">
+              <div className="w-24 h-14 border border-stone-200 bg-stone-50 flex items-center justify-center overflow-hidden">
+                <img
+                  src={form.seoOgImage}
+                  alt="OG-bilde"
+                  className="max-w-full max-h-full object-contain"
+                  data-testid="img-og-image-preview"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-xs text-stone-500 truncate max-w-[200px]">{form.seoOgImage}</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => ogImageInputRef.current?.click()}
+                    disabled={uploadingOg}
+                    className="text-xs text-[#D4AF37] hover:underline flex items-center gap-1"
+                    data-testid="button-change-og-image"
+                  >
+                    {uploadingOg ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
+                    Bytt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateField("seoOgImage", null)}
+                    className="text-xs text-stone-400 hover:text-red-500 flex items-center gap-1"
+                    data-testid="button-remove-og-image"
+                  >
+                    <X size={10} /> Fjern
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => ogImageInputRef.current?.click()}
+              disabled={uploadingOg}
+              className="mt-1 w-full border border-dashed border-stone-300 bg-stone-50 hover:bg-stone-100 transition-colors py-6 flex flex-col items-center gap-2 text-stone-500"
+              data-testid="button-upload-og-image"
+            >
+              {uploadingOg ? (
+                <Loader2 size={20} className="animate-spin text-[#D4AF37]" />
+              ) : (
+                <ImageIcon size={20} className="text-stone-400" />
+              )}
+              <span className="text-sm">{uploadingOg ? "Laster opp..." : "Klikk for å laste opp OG-bilde"}</span>
+              <span className="text-xs text-stone-400">PNG, JPG eller WebP · Anbefalt 1200×630 px</span>
+            </button>
+          )}
         </div>
       </section>
 
