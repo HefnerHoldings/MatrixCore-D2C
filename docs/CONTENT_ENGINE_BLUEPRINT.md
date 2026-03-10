@@ -26,7 +26,7 @@
 17. [AI-minne & Selvlæring](#17-ai-minne--selvlæring)
 18. [Rangering & Ytelsesmåling](#18-rangering--ytelsesmåling)
 19. [Innholdsoppfriskning (Content Refresh)](#19-innholdsoppfriskning-content-refresh)
-20. [Google Search Console — Integrasjon (ikke implementert ennå)](#20-google-search-console--integrasjon)
+20. [Google Search Console — Integrasjon](#20-google-search-console--integrasjon)
 21. [Hvordan tilpasse for et nytt prosjekt](#21-hvordan-tilpasse-for-et-nytt-prosjekt)
 
 ---
@@ -73,6 +73,7 @@
 | `server/seo-audit.ts` | 25+ SEO-sjekker med auto-fix |
 | `server/image-pipeline.ts` | Pexels + AI-bildegenerering |
 | `server/internal-linker.ts` | Automatisk internlenking |
+| `server/google-search-console.ts` | Google Search Console API-integrasjon |
 | `shared/schema.ts` | Databaseskjema (Drizzle ORM) |
 
 ---
@@ -995,44 +996,124 @@ Finn kandidater for oppfriskning:
 
 ## 20. Google Search Console — Integrasjon
 
-> **Status: Ikke implementert ennå**
+> **Status: Implementert og live**
 
-Google Search Console (GSC) ville gi sanntidsdata om:
-- Hvilke søkeord som viser nettstedet i Google
-- Click-through rates (CTR) per søkeord
-- Gjennomsnittlig posisjon over tid
-- Indekseringsstatus for alle URLer
-
-### Planlagt integrasjon:
+### 20.1 Arkitektur
 
 ```
-Google Search Console API
-       │
-       ├── Performance API
-       │     Hent clicks, impressions, CTR, position
-       │     per keyword og per URL (daglig)
-       │
-       ├── URL Inspection API
-       │     Sjekk indekseringsstatus for nye artikler
-       │     Verifiser at sitemap-endringer er oppdaget
-       │
-       └── Sitemap API
-             Verifiser at sitemap er innlevert
-             Sjekk feil og advarsler
-
-Integrasjonsplan:
-1. OAuth2-flyt med Google (via Replit integrasjoner)
-2. Daglig datahenting → lagre i keyword_rankings
-3. Koble GSC-data mot egne konverteringsdata
-4. Automatisk identifisere "lett-å-vinne" søkeord
-   (høy impression, lav CTR → forbedre meta-tittel/beskrivelse)
+┌─────────────────────────────────────────┐
+│           Google Search Console          │
+│         (betakaroten.plus verifisert)    │
+└──────────┬──────────────────────────────┘
+           │ OAuth2 (refresh_token)
+           ▼
+┌─────────────────────────────────────────┐
+│    server/google-search-console.ts       │
+│                                          │
+│  ├── fetchSearchPerformance()            │
+│  │     Søkeord, klikk, visninger, CTR    │
+│  │     posisjon per søkeord/side         │
+│  │                                       │
+│  ├── inspectUrl()                        │
+│  │     Indekseringsstatus for URL        │
+│  │     Siste crawl, robotstxt-status     │
+│  │                                       │
+│  ├── getQuickWinKeywords()               │
+│  │     Søkeord med størst potensial      │
+│  │     (høy impression, lav CTR/posisjon)│
+│  │                                       │
+│  ├── syncGSCData()                       │
+│  │     Daglig synk → keyword_rankings    │
+│  │                                       │
+│  ├── listSitemaps() / submitSitemap()    │
+│  │     Sitemap-administrasjon            │
+│  │                                       │
+│  └── testGSCConnection()                 │
+│        Verifiser tilkobling              │
+└─────────────────────────────────────────┘
 ```
 
-**For å koble Google Search Console trenger vi:**
+### 20.2 OAuth2-flyt
+
+Bruker SAMME Google OAuth-credentials som Google Ads (`GOOGLE_ADS_CLIENT_ID` / `GOOGLE_ADS_CLIENT_SECRET`), men med Search Console-scope:
+
+```
+Admin klikker "Koble til GSC"
+       │
+       ▼
+GET /api/auth/gsc/authorize
+  → Genererer state-token, lagrer i DB
+  → Returnerer Google OAuth URL med:
+     scope: "https://www.googleapis.com/auth/webmasters.readonly"
+     access_type: offline
+     prompt: consent
+       │
+       ▼
+Bruker godkjenner i Google
+       │
+       ▼
+GET /api/auth/gsc/callback
+  → Mottar authorization code
+  → Bytter code → access_token + refresh_token
+  → Lagrer i ad_platform_connections (platform: "google_search_console")
+  → Redirect til /admin?gsc_connected=1
+```
+
+### 20.3 Daglig automatisk synkronisering
+
+Scheduleren kjører `processGSCSync()` daglig:
+
+```typescript
+async function processGSCSync() {
+  // 1. Sjekk at GSC er konfigurert og tilkoblet
+  // 2. Hent søkeordsdata for siste 28 dager fra GSC Performance API
+  // 3. Match søkeord mot eksisterende artikler
+  // 4. Lagre i keyword_rankings med previousPosition
+  // 5. Logg toppsøkeord som system_event
+}
+```
+
+### 20.4 Quick Win-søkeord
+
+Automatisk identifiserer "lett-å-vinne" søkeord:
+
+| Kategori | Kriterier | Anbefalt handling |
+|----------|-----------|-------------------|
+| `low_ctr` | Posisjon 1-10, CTR < 5% | Forbedre meta-tittel/beskrivelse |
+| `push_to_page_1` | Posisjon 11-20 | Utvide innhold, flere internlenker |
+| `high_volume_improvable` | Posisjon 1-10, 100+ visninger | Optimaliser for featured snippet |
+
+### 20.5 URL-inspeksjon
+
+```typescript
+// Sjekk om en spesifikk URL er indeksert
+const status = await inspectUrl("https://betakaroten.plus/blogg/betakaroten-guide");
+// Returnerer: { indexed: true, verdict: "PASS", lastCrawled: "2025-03-08T..." }
+```
+
+### 20.6 API-endepunkter
+
+| Endepunkt | Metode | Beskrivelse |
+|-----------|--------|-------------|
+| `/api/auth/gsc/authorize` | GET | Start OAuth2-flyt |
+| `/api/auth/gsc/callback` | GET | OAuth2-callback |
+| `/api/gsc/status` | GET | Tilkoblingsstatus |
+| `/api/gsc/test` | POST | Test tilkobling |
+| `/api/gsc/sync` | POST | Manuell synkronisering |
+| `/api/gsc/performance` | GET | Søkeordsytelse (?days=28&dimension=query) |
+| `/api/gsc/quick-wins` | GET | Søkeord med størst potensial |
+| `/api/gsc/inspect-urls` | POST | Indekseringsstatus for URLer |
+| `/api/gsc/sitemaps` | GET | Liste over innleverte sitemaps |
+| `/api/gsc/submit-sitemap` | POST | Lever inn sitemap til Google |
+| `/api/marketing/disconnect-gsc` | POST | Koble fra GSC |
+
+### 20.7 Forutsetninger
+
 - Google Cloud-prosjekt med Search Console API aktivert
-- OAuth2-credentials (client_id, client_secret)
-- Verifisert eierskap av domenet i GSC
-- API-tilgang: `https://www.googleapis.com/webmasters/v3/`
+- Samme OAuth2-credentials som Google Ads (GOOGLE_ADS_CLIENT_ID/SECRET)
+- Redirect URI registrert: `https://betakaroten.plus/api/auth/gsc/callback`
+- Domenet verifisert i Google Search Console
+- Valgfritt: `GSC_SITE_URL` env var (default: PUBLIC_BASE_URL)
 
 ---
 
@@ -1094,7 +1175,7 @@ Tidslinje:
 
 4. **DataForSEO er valgfritt** — Systemet fungerer med AI-estimerte søkevolumet. DataForSEO gir ekte data men koster.
 
-5. **IndexNow dekker ikke Google direkte** — Google støtter ikke IndexNow. Vi pinger Google via sitemap-URL i stedet. For raskere Google-indeksering: integrer Google Search Console API (se seksjon 20).
+5. **IndexNow dekker ikke Google direkte** — Google støtter ikke IndexNow. Vi pinger Google via sitemap-URL og bruker Google Search Console API for indekseringssjekk og ytelsesdata (se seksjon 20).
 
 ---
 
