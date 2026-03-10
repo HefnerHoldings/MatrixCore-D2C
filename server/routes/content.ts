@@ -2,7 +2,8 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
-import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema } from "@shared/schema";
+import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
+import { eq } from "drizzle-orm";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import { clampInt } from "./shared";
@@ -1107,11 +1108,22 @@ Svar KUN med valid JSON, ingen annen tekst.`
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
+
+      let articleTemplate: string | undefined;
+      if (article.planItemId) {
+        try {
+          const [planItem] = await db.select({ articleTemplate: contentPlanItems.articleTemplate })
+            .from(contentPlanItems)
+            .where(eq(contentPlanItems.id, article.planItemId));
+          if (planItem?.articleTemplate) articleTemplate = planItem.articleTemplate;
+        } catch {}
+      }
       
       const cta = await generateArticleCTA(
         article.title,
         article.excerpt || "",
-        article.content
+        article.content,
+        articleTemplate
       );
       
       const updated = await storage.updateArticle(req.params.articleId, {
