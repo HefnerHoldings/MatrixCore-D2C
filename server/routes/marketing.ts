@@ -1047,4 +1047,251 @@ export function registerMarketingRoutes(app: Express) {
       res.status(500).json({ error: error.message });
     }
   });
+
+  app.get("/api/auth/gsc/authorize", requireAdmin, async (_req: Request, res: Response) => {
+    const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
+    if (!clientId) {
+      return res.status(500).json({ error: "GOOGLE_ADS_CLIENT_ID ikke konfigurert" });
+    }
+
+    const state = crypto.randomBytes(32).toString("hex");
+    const stateData = `oauth_state:${state}:${Date.now()}`;
+    const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google_search_console"));
+    if (existing.length > 0) {
+      await db.update(adPlatformConnections)
+        .set({ syncFrequency: stateData, updatedAt: new Date() })
+        .where(eq(adPlatformConnections.platform, "google_search_console"));
+    } else {
+      await db.insert(adPlatformConnections).values({
+        platform: "google_search_console",
+        status: "disconnected",
+        syncFrequency: stateData,
+      });
+    }
+
+    const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/gsc/callback`;
+    const scope = "https://www.googleapis.com/auth/webmasters.readonly";
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=consent&state=${state}`;
+
+    res.json({ authUrl });
+  });
+
+  app.get("/api/auth/gsc/callback", async (req: Request, res: Response) => {
+    try {
+      const { code, state, error: oauthError } = req.query;
+
+      if (oauthError) {
+        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_error=${encodeURIComponent(String(oauthError))}`);
+      }
+      if (!code || typeof code !== "string") {
+        return res.status(400).send("Mangler autorisasjonskode");
+      }
+
+      const gscConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google_search_console"));
+      const storedState = gscConn[0]?.syncFrequency;
+      if (!state || typeof state !== "string" || !storedState?.startsWith(`oauth_state:${state}:`)) {
+        return res.status(403).send("Ugyldig eller utløpt OAuth state-parameter. Prøv å koble til på nytt.");
+      }
+
+      const stateTimestamp = parseInt(storedState.split(":")[2]);
+      if (Date.now() - stateTimestamp > 10 * 60 * 1000) {
+        return res.status(403).send("OAuth state utløpt. Prøv igjen.");
+      }
+
+      const clientId = process.env.GOOGLE_ADS_CLIENT_ID!;
+      const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET!;
+      const redirectUri = `${process.env.BASE_URL || "https://betakaroten.plus"}/api/auth/gsc/callback`;
+
+      const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code,
+          client_id: clientId,
+          client_secret: clientSecret,
+          redirect_uri: redirectUri,
+          grant_type: "authorization_code",
+        }),
+      });
+
+      if (!tokenRes.ok) {
+        const errorBody = await tokenRes.text();
+        console.error("[GSC OAuth] Token exchange failed:", tokenRes.status, errorBody);
+        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_error=${encodeURIComponent("Token exchange failed: " + tokenRes.status)}`);
+      }
+
+      const tokenData = await tokenRes.json() as any;
+      if (!tokenData.refresh_token) {
+        return res.status(400).send("Ingen refresh token mottatt. Prøv igjen med prompt=consent.");
+      }
+
+      const now = new Date();
+      const tokenExpiry = tokenData.expires_in ? new Date(Date.now() + tokenData.expires_in * 1000) : null;
+      const siteUrl = process.env.GSC_SITE_URL || process.env.PUBLIC_BASE_URL || "https://betakaroten.plus";
+
+      if (gscConn.length > 0) {
+        await db.update(adPlatformConnections)
+          .set({
+            accessToken: tokenData.access_token,
+            refreshToken: tokenData.refresh_token,
+            tokenExpiresAt: tokenExpiry,
+            accountId: siteUrl,
+            accountName: "Google Search Console",
+            status: "connected",
+            syncError: null,
+            syncFrequency: "daily",
+            consecutiveErrors: 0,
+            updatedAt: now,
+          })
+          .where(eq(adPlatformConnections.platform, "google_search_console"));
+      } else {
+        await db.insert(adPlatformConnections).values({
+          platform: "google_search_console",
+          accessToken: tokenData.access_token,
+          refreshToken: tokenData.refresh_token,
+          tokenExpiresAt: tokenExpiry,
+          accountId: siteUrl,
+          accountName: "Google Search Console",
+          status: "connected",
+        });
+      }
+
+      console.log("[OAuth] Google Search Console refresh token saved successfully");
+      res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?gsc_connected=1`);
+    } catch (error: any) {
+      console.error("GSC OAuth callback error:", error);
+      res.status(500).send(`OAuth-feil: ${error.message}`);
+    }
+  });
+
+  app.get("/api/gsc/status", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const conn = await db.select().from(adPlatformConnections)
+        .where(eq(adPlatformConnections.platform, "google_search_console"))
+        .limit(1);
+
+      if (conn.length === 0) {
+        return res.json({ connected: false });
+      }
+
+      res.json({
+        connected: conn[0].status === "connected",
+        siteUrl: conn[0].accountId,
+        lastSync: conn[0].lastSyncAt,
+        lastSuccessfulSync: conn[0].lastSuccessfulSync,
+        syncError: conn[0].syncError,
+        consecutiveErrors: conn[0].consecutiveErrors,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/gsc/test", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { testGSCConnection } = await import("../google-search-console");
+      const result = await testGSCConnection();
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  app.post("/api/gsc/sync", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { syncGSCData } = await import("../google-search-console");
+      const result = await syncGSCData();
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/gsc/performance", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const days = parseInt(req.query.days as string) || 28;
+      const dimension = (req.query.dimension as string) || "query";
+      const now = new Date();
+      const endDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+      const startDate = new Date(endDate.getTime() - days * 24 * 60 * 60 * 1000);
+      const formatDate = (d: Date) => d.toISOString().split("T")[0];
+
+      const { fetchSearchPerformance } = await import("../google-search-console");
+      const data = await fetchSearchPerformance(
+        formatDate(startDate),
+        formatDate(endDate),
+        [dimension],
+        500,
+      );
+      res.json(data);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/gsc/quick-wins", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { getQuickWinKeywords } = await import("../google-search-console");
+      const keywords = await getQuickWinKeywords();
+      res.json(keywords);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/gsc/inspect-urls", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { urls } = req.body;
+      if (!Array.isArray(urls) || urls.length === 0) {
+        return res.status(400).json({ error: "urls array required" });
+      }
+      const { getIndexingStatus } = await import("../google-search-console");
+      const results = await getIndexingStatus(urls);
+      res.json(results);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/gsc/sitemaps", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { listSitemaps } = await import("../google-search-console");
+      const sitemaps = await listSitemaps();
+      res.json(sitemaps);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/gsc/submit-sitemap", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { sitemapUrl } = req.body;
+      if (!sitemapUrl) {
+        return res.status(400).json({ error: "sitemapUrl required" });
+      }
+      const { submitSitemap } = await import("../google-search-console");
+      await submitSitemap(sitemapUrl);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/marketing/disconnect-gsc", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      await db.update(adPlatformConnections)
+        .set({
+          status: "disconnected",
+          accessToken: null,
+          refreshToken: null,
+          syncError: null,
+          consecutiveErrors: 0,
+          updatedAt: new Date(),
+        })
+        .where(eq(adPlatformConnections.platform, "google_search_console"));
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
 }
