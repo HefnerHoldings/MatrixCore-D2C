@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   ChevronDown, ChevronRight, Search, BarChart3, BookOpen,
-  Bot, Eye, Link2, Copy, Check, Loader2, RefreshCw
+  Bot, Eye, Link2, Copy, Check, Loader2, RefreshCw, ShoppingCart
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,9 @@ interface ScoreResult {
   readabilitySuggestion?: string;
   llmScore: number;
   llmDetails: ScoreDetail[];
+  articleType?: 'value' | 'conversion' | 'mixed';
+  conversionScore?: number;
+  conversionDetails?: ScoreDetail[];
 }
 
 interface LinkSuggestion {
@@ -47,6 +50,7 @@ interface SEOScorePanelProps {
   howToSteps?: any;
   citations?: any;
   articleId?: string;
+  articleTemplate?: string;
 }
 
 function getScoreColor(score: number): string {
@@ -113,12 +117,13 @@ function DetailRow({ detail }: { detail: ScoreDetail }) {
 export function SEOScorePanel({
   content, title, metaTitle, metaDescription, keywords,
   featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer,
-  definitions, howToSteps, citations, articleId,
+  definitions, howToSteps, citations, articleId, articleTemplate,
 }: SEOScorePanelProps) {
   const [result, setResult] = useState<ScoreResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [seoOpen, setSeoOpen] = useState(false);
   const [llmOpen, setLlmOpen] = useState(false);
+  const [conversionOpen, setConversionOpen] = useState(false);
   const [linkSuggestions, setLinkSuggestions] = useState<LinkSuggestion[]>([]);
   const [linksLoading, setLinksLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
@@ -133,7 +138,7 @@ export function SEOScorePanel({
         body: JSON.stringify({
           content, title, metaTitle, metaDescription, keywords,
           featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer,
-          definitions, howToSteps, citations,
+          definitions, howToSteps, citations, articleTemplate,
         }),
       });
       setResult(data);
@@ -142,7 +147,7 @@ export function SEOScorePanel({
     } finally {
       setLoading(false);
     }
-  }, [content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations]);
+  }, [content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations, articleTemplate]);
 
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -211,6 +216,9 @@ export function SEOScorePanel({
             <ScoreCircle score={result.seoScore} label="SEO" />
             <ScoreCircle score={result.readabilityScore} label="LIX" />
             <ScoreCircle score={result.llmScore} label="LLM" />
+            {result.conversionScore !== undefined && (
+              <ScoreCircle score={result.conversionScore} label="KONV" />
+            )}
           </div>
 
           {/* SEO Details */}
@@ -296,6 +304,30 @@ export function SEOScorePanel({
               </div>
             )}
           </div>
+
+          {result.conversionScore !== undefined && result.conversionDetails && (
+            <div className="border-t border-stone-100 pt-2 mb-2">
+              <button
+                onClick={() => setConversionOpen(!conversionOpen)}
+                className="flex items-center gap-1.5 w-full py-1.5 text-xs font-semibold text-stone-700 hover:text-stone-900"
+                data-testid="toggle-conversion-details"
+              >
+                {conversionOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                <ShoppingCart className="w-3.5 h-3.5" />
+                Konverteringsklarhet
+                <Badge variant="outline" className="ml-auto text-[10px] h-4 px-1.5" style={{ borderColor: getScoreColor(result.conversionScore), color: getScoreColor(result.conversionScore) }}>
+                  {result.conversionScore}/100
+                </Badge>
+              </button>
+              {conversionOpen && (
+                <div className="pl-1 pb-2" data-testid="conversion-details-list">
+                  {result.conversionDetails.map((d) => (
+                    <DetailRow key={d.name} detail={d} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* SERP Preview */}
           <div className="border-t border-stone-100 pt-2 mb-2">

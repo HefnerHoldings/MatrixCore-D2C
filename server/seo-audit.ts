@@ -1,6 +1,6 @@
 import { storage } from "./storage";
 import { db } from "./db";
-import { articles, categories, mediaAssets, pagesSeo } from "@shared/schema";
+import { articles, categories, mediaAssets, pageSeo, contentPlanItems } from "@shared/schema";
 import { eq, sql, isNull, and } from "drizzle-orm";
 
 export interface AuditCheck {
@@ -171,9 +171,7 @@ async function runContentChecks(checks: AuditCheck[]) {
     let missingMeta = 0;
     let shortMeta = 0;
     let longMeta = 0;
-    let missingAlt = 0;
     let noFeaturedImage = 0;
-    let missingH1Issues: string[] = [];
     let thinContent = 0;
 
     for (const a of allArticles) {
@@ -285,6 +283,141 @@ async function runContentChecks(checks: AuditCheck[]) {
         score: 0,
         maxScore: 10,
         description: "Kunne ikke sjekke kategorier",
+      });
+    }
+
+    const h1Issues: string[] = [];
+    for (const a of allArticles) {
+      if (a.content) {
+        const h1Matches = a.content.match(/<h1[\s>]/gi) || [];
+        if (h1Matches.length > 1) {
+          h1Issues.push(`"${a.title}" har ${h1Matches.length} H1-tagger (bør ha maks 1)`);
+        }
+      }
+    }
+    checks.push({
+      id: "content-h1-check",
+      category: "content",
+      name: "H1-overskrift",
+      status: h1Issues.length === 0 ? "pass" : "warning",
+      score: h1Issues.length === 0 ? 10 : Math.max(0, 10 - h1Issues.length * 2),
+      maxScore: 10,
+      description: h1Issues.length === 0
+        ? "Alle artikler har korrekt H1-struktur (0 eller 1 H1-tagg)"
+        : `${h1Issues.length} artikler har flere H1-tagger — bør ha maks 1 per side`,
+      details: h1Issues.length > 0 ? h1Issues.slice(0, 10) : undefined,
+    });
+
+    const metaTitleMap = new Map<string, string[]>();
+    const metaDescMap = new Map<string, string[]>();
+    for (const a of allArticles) {
+      const mt = (a.metaTitle || a.title || "").trim().toLowerCase();
+      if (mt) {
+        if (!metaTitleMap.has(mt)) metaTitleMap.set(mt, []);
+        metaTitleMap.get(mt)!.push(a.title);
+      }
+      const md = (a.metaDescription || "").trim().toLowerCase();
+      if (md) {
+        if (!metaDescMap.has(md)) metaDescMap.set(md, []);
+        metaDescMap.get(md)!.push(a.title);
+      }
+    }
+    const dupTitles = Array.from(metaTitleMap.entries()).filter(([, v]) => v.length > 1);
+    const dupDescs = Array.from(metaDescMap.entries()).filter(([, v]) => v.length > 1);
+    const dupTotal = dupTitles.length + dupDescs.length;
+    const dupDetails: string[] = [];
+    for (const [title, arts] of dupTitles) {
+      dupDetails.push(`Duplisert meta-tittel "${title.slice(0, 60)}…": ${arts.join(', ')}`);
+    }
+    for (const [desc, arts] of dupDescs) {
+      dupDetails.push(`Duplisert metabeskrivelse "${desc.slice(0, 50)}…": ${arts.join(', ')}`);
+    }
+    checks.push({
+      id: "content-duplicate-meta",
+      category: "content",
+      name: "Dupliserte meta-titler/beskrivelser",
+      status: dupTotal === 0 ? "pass" : dupTotal <= 2 ? "warning" : "fail",
+      score: dupTotal === 0 ? 10 : dupTotal <= 2 ? 6 : 2,
+      maxScore: 10,
+      description: dupTotal === 0
+        ? "Ingen dupliserte meta-titler eller metabeskrivelser"
+        : `${dupTotal} dupliserte meta-felt funnet — unikt innhold er viktig for SEO`,
+      details: dupDetails.length > 0 ? dupDetails.slice(0, 10) : undefined,
+    });
+
+    const publishedSlugs = new Set(allArticles.map(a => a.slug));
+    const brokenLinks: string[] = [];
+    for (const a of allArticles) {
+      if (a.content) {
+        const linkRegex = /<a\s[^>]*href=["']\/(?:blog|blogg|artikkel)\/([\w-]+)["'][^>]*>/gi;
+        let match;
+        while ((match = linkRegex.exec(a.content)) !== null) {
+          const linkedSlug = match[1];
+          if (!publishedSlugs.has(linkedSlug)) {
+            brokenLinks.push(`"${a.title}" → /blog/${linkedSlug} (finnes ikke)`);
+          }
+        }
+      }
+    }
+    checks.push({
+      id: "content-broken-internal-links",
+      category: "content",
+      name: "Interne lenker",
+      status: brokenLinks.length === 0 ? "pass" : brokenLinks.length <= 3 ? "warning" : "fail",
+      score: brokenLinks.length === 0 ? 10 : brokenLinks.length <= 3 ? 5 : 0,
+      maxScore: 10,
+      description: brokenLinks.length === 0
+        ? "Alle interne artikkellenker peker til publiserte artikler"
+        : `${brokenLinks.length} ødelagte interne lenker funnet`,
+      details: brokenLinks.length > 0 ? brokenLinks.slice(0, 10) : undefined,
+    });
+
+    try {
+      const planItems = await db.select({
+        template: sql<string>`${contentPlanItems.articleTemplate}`,
+      }).from(contentPlanItems)
+        .innerJoin(articles, eq(articles.planItemId, contentPlanItems.id))
+        .where(eq(articles.status, 'published'));
+
+      const templateCounts = new Map<string, number>();
+      for (const item of planItems) {
+        const t = item.template || 'unknown';
+        templateCounts.set(t, (templateCounts.get(t) || 0) + 1);
+      }
+      const totalWithTemplate = planItems.length;
+      const informational = (templateCounts.get('informational_deep_guide') || 0) +
+        (templateCounts.get('eeat_trust') || 0);
+      const commercial = (templateCounts.get('commercial_comparison') || 0) +
+        (templateCounts.get('problem_solution') || 0) +
+        (templateCounts.get('conversion_landing') || 0) +
+        (templateCounts.get('seasonal_topical') || 0);
+      const maxType = Math.max(informational, commercial);
+      const typePercent = totalWithTemplate > 0 ? Math.round((maxType / totalWithTemplate) * 100) : 0;
+      const balanced = typePercent <= 80;
+
+      checks.push({
+        id: "content-type-distribution",
+        category: "content",
+        name: "Artikkeltype-fordeling",
+        status: totalWithTemplate === 0 ? "warning" : balanced ? "pass" : "warning",
+        score: totalWithTemplate === 0 ? 5 : balanced ? 10 : 4,
+        maxScore: 10,
+        description: totalWithTemplate === 0
+          ? "Ingen artikler med mal-type funnet — kan ikke evaluere innholdsmiks"
+          : balanced
+            ? `God blanding: ${informational} informasjonsartikler, ${commercial} salgsartikler`
+            : `Ubalansert innholdsmiks: ${typePercent}% er samme type. Anbefalt maks 80% av én type.`,
+        details: totalWithTemplate > 0 ? Array.from(templateCounts.entries()).map(([k, v]) => `${k}: ${v} artikler`) : undefined,
+      });
+    } catch {
+      checks.push({
+        id: "content-type-distribution",
+        category: "content",
+        name: "Artikkeltype-fordeling",
+        status: "warning",
+        score: 5,
+        maxScore: 10,
+        description: "Kunne ikke sjekke artikkeltype-fordeling",
       });
     }
   } catch (error) {
@@ -505,7 +638,7 @@ export async function fixCheck(checkId: string): Promise<{ success: boolean; mes
       let fixed = 0;
       for (const a of allArticles) {
         if (!a.metaDescription && a.excerpt) {
-          const desc = a.excerpt.substring(0, 155).trim();
+          const desc = a.excerpt.replace(/<[^>]*>/g, '').trim().slice(0, 155);
           if (desc.length >= 50) {
             await storage.updateArticle(a.id, { metaDescription: desc });
             fixed++;
@@ -523,20 +656,34 @@ export async function fixCheck(checkId: string): Promise<{ success: boolean; mes
         ))
         .limit(50);
 
+      const allArticles = await storage.getArticles({ status: 'published' });
+      const imageToArticle = new Map<string, string>();
+      for (const a of allArticles) {
+        if (a.featuredImageUrl) {
+          imageToArticle.set(a.featuredImageUrl, a.title);
+        }
+      }
+
       let fixed = 0;
       for (const img of images) {
-        const name = img.originalName || img.filename || '';
-        const altText = name
-          .replace(/\.[^.]+$/, '')
-          .replace(/[-_]/g, ' ')
-          .replace(/\b\w/g, c => c.toUpperCase())
-          .substring(0, 100);
+        const articleTitle = imageToArticle.get(img.url || '');
+        let altText: string;
+        if (articleTitle) {
+          altText = `${articleTitle} - illustrasjon`.substring(0, 100);
+        } else {
+          const name = img.originalName || img.filename || '';
+          altText = name
+            .replace(/\.[^.]+$/, '')
+            .replace(/[-_]/g, ' ')
+            .replace(/\b\w/g, c => c.toUpperCase())
+            .substring(0, 100);
+        }
         if (altText.length > 3) {
           await storage.updateMediaAsset(img.id, { altText });
           fixed++;
         }
       }
-      return { success: true, message: `Genererte alt-tekst fra filnavn for ${fixed} bilder`, fixed };
+      return { success: true, message: `Genererte alt-tekst for ${fixed} bilder`, fixed };
     }
 
     case "llm-short-answer": {

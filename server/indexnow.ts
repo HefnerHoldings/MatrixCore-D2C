@@ -111,11 +111,26 @@ export async function pingSitemapToSearchEngines(): Promise<{ google: boolean; b
   return results;
 }
 
-export async function pushArticleUrl(slug: string): Promise<void> {
+export async function notifyContentChange(
+  slugs: string[],
+  action: 'publish' | 'update' | 'unpublish' | 'delete'
+): Promise<void> {
+  if (slugs.length === 0) return;
+
   const baseUrl = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
-  const url = `${baseUrl}/${slug}`;
-  await pushUrlsToIndexNow([url]);
+  const urls = slugs.map(s => s.startsWith('http') ? s : `${baseUrl}${s.startsWith('/') ? '' : '/'}${s}`);
+
+  console.log(`[IndexNow] notifyContentChange: action=${action}, urls=${urls.length}`);
+
+  const { invalidateSitemapCache } = await import('./sitemap');
+  invalidateSitemapCache();
+
+  await pushUrlsToIndexNow(urls);
   await pingSitemapToSearchEngines();
+}
+
+export async function pushArticleUrl(slug: string): Promise<void> {
+  await notifyContentChange([slug], 'publish');
 }
 
 export async function pushAllSitemapUrls(): Promise<IndexNowResult> {

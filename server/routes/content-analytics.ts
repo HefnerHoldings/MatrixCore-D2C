@@ -55,10 +55,10 @@ export function registerContentAnalyticsRoutes(app: Express) {
 
   app.post("/api/content/score-preview", requireAdmin, async (req, res) => {
     try {
-      const { content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations } = req.body;
+      const { content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations, articleTemplate } = req.body;
       if (!content || !title) return res.status(400).json({ error: "content and title required" });
 
-      const result = scoreArticle({ content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations });
+      const result = scoreArticle({ content, title, metaTitle, metaDescription, keywords, featuredImageUrl, featuredImageAlt, faqSchema, shortAnswer, definitions, howToSteps, citations, articleTemplate });
       res.json(result);
     } catch (error) {
       console.error("Score preview error:", error);
