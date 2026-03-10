@@ -163,10 +163,12 @@ export function NewsletterSignupEnhanced({
             Meld deg på for å motta tilpasset innhold, eksklusive tilbud og de siste nyhetene.
           </p>
           
-          <form onSubmit={handleSubmit} className="max-w-lg mx-auto space-y-4">
+          <form onSubmit={handleSubmit} autoComplete="on" className="max-w-lg mx-auto space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <Input
                 type="text"
+                name="name"
+                autoComplete="name"
                 placeholder="Fullt navn"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -175,6 +177,8 @@ export function NewsletterSignupEnhanced({
               />
               <Input
                 type="email"
+                name="email"
+                autoComplete="email"
                 placeholder="E-postadresse *"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

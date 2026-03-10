@@ -379,11 +379,13 @@ export default function Bestill() {
                         <h2 className="text-lg font-semibold text-stone-900 mb-1">Skriv inn mobilnummer</h2>
                         <p className="text-stone-500 text-sm mb-5">Vi bruker dette for å sende ordrebekreftelse</p>
                         
-                        <form onSubmit={handlePhoneSubmit} className="space-y-4">
+                        <form onSubmit={handlePhoneSubmit} autoComplete="on" className="space-y-4">
                           <div>
                             <Input
                               id="phone"
+                              name="phone"
                               type="tel"
+                              autoComplete="tel"
                               placeholder="Mobilnummer"
                               value={phoneNumber}
                               onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
@@ -418,10 +420,12 @@ export default function Bestill() {
                         <h2 className="text-lg font-semibold text-stone-900 mb-1">Leveringsadresse</h2>
                         <p className="text-stone-500 text-sm mb-5">Hvor skal vi sende pakken?</p>
                         
-                        <form onSubmit={handleOrderSubmit} className="space-y-4">
+                        <form onSubmit={handleOrderSubmit} autoComplete="on" className="space-y-4">
                           <div className="grid grid-cols-2 gap-3">
                             <Input
                               id="firstName"
+                              name="given-name"
+                              autoComplete="given-name"
                               placeholder="Fornavn"
                               value={formData.firstName}
                               onChange={(e) => setFormData({...formData, firstName: e.target.value})}
@@ -430,6 +434,8 @@ export default function Bestill() {
                             />
                             <Input
                               id="lastName"
+                              name="family-name"
+                              autoComplete="family-name"
                               placeholder="Etternavn"
                               value={formData.lastName}
                               onChange={(e) => setFormData({...formData, lastName: e.target.value})}
@@ -440,6 +446,8 @@ export default function Bestill() {
 
                           <Input
                             id="address"
+                            name="street-address"
+                            autoComplete="street-address"
                             placeholder="Adresse"
                             value={formData.address}
                             onChange={(e) => setFormData({...formData, address: e.target.value})}
@@ -450,6 +458,8 @@ export default function Bestill() {
                           <div className="grid grid-cols-2 gap-3">
                             <Input
                               id="zipCode"
+                              name="postal-code"
+                              autoComplete="postal-code"
                               placeholder="Postnr"
                               value={formData.zipCode}
                               onChange={(e) => setFormData({...formData, zipCode: e.target.value})}
@@ -458,6 +468,8 @@ export default function Bestill() {
                             />
                             <Input
                               id="city"
+                              name="address-level2"
+                              autoComplete="address-level2"
                               placeholder="Poststed"
                               value={formData.city}
                               onChange={(e) => setFormData({...formData, city: e.target.value})}
@@ -468,7 +480,9 @@ export default function Bestill() {
 
                           <Input
                             id="email"
+                            name="email"
                             type="email"
+                            autoComplete="email"
                             placeholder="E-post"
                             value={formData.email}
                             onChange={(e) => setFormData({...formData, email: e.target.value})}

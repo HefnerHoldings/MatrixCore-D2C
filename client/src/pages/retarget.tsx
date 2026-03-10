@@ -470,9 +470,11 @@ export default function RetargetPage() {
                       <motion.div key="phone" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                         <h2 className="text-lg font-semibold text-stone-900 mb-1">{config.title}</h2>
                         <p className="text-stone-500 text-sm mb-5">{config.subtitle}</p>
-                        <form onSubmit={handlePhoneSubmit} className="space-y-4">
+                        <form onSubmit={handlePhoneSubmit} autoComplete="on" className="space-y-4">
                           <Input
                             type="tel"
+                            name="phone"
+                            autoComplete="tel"
                             placeholder="Mobilnummer"
                             value={phoneNumber}
                             onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
@@ -490,17 +492,17 @@ export default function RetargetPage() {
                       <motion.div key="details" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                         <h2 className="text-lg font-semibold text-stone-900 mb-1">Leveringsadresse</h2>
                         <p className="text-stone-500 text-sm mb-5">Hvor skal vi sende pakken?</p>
-                        <form onSubmit={handleOrderSubmit} className="space-y-4">
+                        <form onSubmit={handleOrderSubmit} autoComplete="on" className="space-y-4">
                           <div className="grid grid-cols-2 gap-3">
-                            <Input placeholder="Fornavn" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-firstname-retarget" />
-                            <Input placeholder="Etternavn" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-lastname-retarget" />
+                            <Input name="given-name" autoComplete="given-name" placeholder="Fornavn" value={formData.firstName} onChange={(e) => setFormData({ ...formData, firstName: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-firstname-retarget" />
+                            <Input name="family-name" autoComplete="family-name" placeholder="Etternavn" value={formData.lastName} onChange={(e) => setFormData({ ...formData, lastName: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-lastname-retarget" />
                           </div>
-                          <Input placeholder="Adresse" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-address-retarget" />
+                          <Input name="street-address" autoComplete="street-address" placeholder="Adresse" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-address-retarget" />
                           <div className="grid grid-cols-2 gap-3">
-                            <Input placeholder="Postnr" value={formData.zipCode} onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-zipcode-retarget" />
-                            <Input placeholder="Poststed" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-city-retarget" />
+                            <Input name="postal-code" autoComplete="postal-code" placeholder="Postnr" value={formData.zipCode} onChange={(e) => setFormData({ ...formData, zipCode: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-zipcode-retarget" />
+                            <Input name="address-level2" autoComplete="address-level2" placeholder="Poststed" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-city-retarget" />
                           </div>
-                          <Input type="email" placeholder="E-post" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-email-retarget" />
+                          <Input name="email" type="email" autoComplete="email" placeholder="E-post" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="border-stone-300 focus:border-[#D4AF37]" data-testid="input-email-retarget" />
 
                           <div className="flex items-start gap-2.5 py-1">
                             <Checkbox
