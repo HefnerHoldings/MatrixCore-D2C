@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin } from "./auth";
+import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -13,9 +13,11 @@ import { logger } from "./logger";
 import {
   generateSitemapIndex, generatePagesSitemap, generateBlogSitemap,
   generateCategoriesSitemap, generateImagesSitemap, generateLandingSitemap,
-  generateVideoSitemap, generateRobotsTxt,
+  generateVideoSitemap, generateRobotsTxt, generateLlmsTxt,
   getCachedSitemap, setCachedSitemap
 } from "./sitemap";
+import { getIndexNowKey, pushAllSitemapUrls, getPushHistory } from "./indexnow";
+import { runFullAudit, fixCheck } from "./seo-audit";
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerTrackingRoutes } from "./routes/tracking";
@@ -168,6 +170,72 @@ export async function registerRoutes(
     } catch (error) {
       console.error('[Robots] Generation error:', error);
       res.status(500).send('Robots.txt generation failed');
+    }
+  });
+
+  const indexNowKey = getIndexNowKey();
+  if (indexNowKey) {
+    app.get(`/${indexNowKey}.txt`, (_req, res) => {
+      res.set('Content-Type', 'text/plain; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.send(indexNowKey);
+    });
+  }
+
+  app.get("/llms.txt", async (_req, res) => {
+    try {
+      const cached = getCachedSitemap('llms.txt');
+      if (cached) {
+        res.set('Content-Type', 'text/markdown; charset=utf-8');
+        res.set('Cache-Control', 'public, max-age=3600');
+        return res.send(cached);
+      }
+      const txt = await generateLlmsTxt(CANONICAL_BASE_URL);
+      setCachedSitemap('llms.txt', txt);
+      res.set('Content-Type', 'text/markdown; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(txt);
+    } catch (error) {
+      console.error('[llms.txt] Generation error:', error);
+      res.status(500).send('llms.txt generation failed');
+    }
+  });
+
+  app.get("/api/admin/seo-audit", requireAdmin, async (_req, res) => {
+    try {
+      const result = await runFullAudit();
+      res.json(result);
+    } catch (error) {
+      console.error('[SEO Audit] Error:', error);
+      res.status(500).json({ error: "SEO-revisjon feilet" });
+    }
+  });
+
+  app.post("/api/admin/seo-audit/fix/:checkId", requireAdmin, async (req, res) => {
+    try {
+      const result = await fixCheck(req.params.checkId);
+      res.json(result);
+    } catch (error) {
+      console.error('[SEO Audit Fix] Error:', error);
+      res.status(500).json({ error: "Fiks feilet" });
+    }
+  });
+
+  app.post("/api/admin/indexnow/push-all", requireAdmin, async (_req, res) => {
+    try {
+      const result = await pushAllSitemapUrls();
+      res.json(result);
+    } catch (error) {
+      console.error('[IndexNow] Push all error:', error);
+      res.status(500).json({ error: "IndexNow push feilet" });
+    }
+  });
+
+  app.get("/api/admin/indexnow/history", requireAdmin, async (_req, res) => {
+    try {
+      res.json(getPushHistory());
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente historikk" });
     }
   });
 

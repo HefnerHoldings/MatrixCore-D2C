@@ -17,6 +17,7 @@ import {
   LogOut,
   ChevronDown,
   Menu,
+  Search,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
@@ -32,6 +33,7 @@ import { InnholdsytelseTab } from "@/components/admin/InnholdsytelseTab";
 import { AnalyseTab } from "@/components/admin/AnalyseTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
 import { DriftTab } from "@/components/admin/DriftTab";
+import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { KapteinChat } from "@/components/admin/KapteinChat";
@@ -73,6 +75,7 @@ type ActiveTab =
   | "analyse"
   | "anmeldelser"
   | "drift"
+  | "seo"
   | "innstillinger"
   | "content-review";
 
@@ -175,6 +178,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       utm: "ordre",
       attribution: "ordre",
       drift: "drift",
+      seo: "seo",
       media: "innstillinger",
       redirects: "innstillinger",
       integrations: "innstillinger",
@@ -236,6 +240,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
       label: "SYSTEM",
       items: [
         { id: "drift", label: "Drift", icon: Webhook, badge: "fraud" },
+        { id: "seo", label: "SEO", icon: Search },
         { id: "innstillinger", label: "Innstillinger", icon: Settings },
       ]
     },
@@ -401,6 +406,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
           {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}
           {activeTab === "anmeldelser" && <ReviewsTab />}
           {activeTab === "drift" && <DriftTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} initialSection={subSection || undefined} />}
+          {activeTab === "seo" && <SEOAuditTab />}
           {activeTab === "innstillinger" && <InnstillingerTab isSuperAdmin={isSuperAdmin} />}
 
           {activeTab === "content-review" && reviewArticleId && (

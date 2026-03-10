@@ -170,7 +170,7 @@ export async function generateCategoriesSitemap(baseUrl: string): Promise<string
     const categories = await storage.getCategories();
     for (const category of categories) {
       urls.push({
-        loc: `${baseUrl}/${category.slug}`,
+        loc: `${baseUrl}/kategori/${category.slug}`,
         lastmod: formatDate(category.createdAt),
         changefreq: 'weekly',
         priority: 0.6,
@@ -344,4 +344,68 @@ Sitemap: ${baseUrl}/sitemap.xml
 
 Crawl-delay: 1
 `;
+}
+
+export async function generateLlmsTxt(baseUrl: string): Promise<string> {
+  let topArticles: { title: string; slug: string; excerpt: string | null }[] = [];
+  let categoryList: { name: string; slug: string }[] = [];
+
+  try {
+    const allArticles = await storage.getArticles({ status: 'published' });
+    topArticles = allArticles
+      .sort((a, b) => (b.views || 0) - (a.views || 0))
+      .slice(0, 15)
+      .map(a => ({ title: a.title, slug: a.slug, excerpt: a.excerpt }));
+  } catch {}
+
+  try {
+    categoryList = (await storage.getCategories()).map(c => ({ name: c.name, slug: c.slug }));
+  } catch {}
+
+  const lines = [
+    `# Royal Tan — Betakaroten+`,
+    `> Premium betakarotentilskudd for naturlig solbrun glød, sunn hud og hår. Norsk nettbutikk med abonnement og engangskjøp.`,
+    ``,
+    `## Om oss`,
+    `Royal Tan tilbyr forskningsbaserte betakarotentilskudd med patentert absorpsjonsformel. Produktet gir naturlig gyllen hudtone uten sol, og støtter hudkvalitet, hår og negler fra innsiden.`,
+    ``,
+    `## Nøkkelsider`,
+    `- [Forsiden](${baseUrl}/): Produktoversikt, fordeler og bestilling`,
+    `- [Bestill](${baseUrl}/bestill): Bestillingsskjema med abonnement og engangskjøp`,
+    `- [Slik fungerer det](${baseUrl}/slik-fungerer-det): Trinn-for-trinn bruksguide`,
+    `- [Virkestoffer](${baseUrl}/virkestoffer): Detaljert ingrediensoversikt med helsefordeler`,
+    `- [Teknologi](${baseUrl}/teknologi): Patentert absorpsjonsformel`,
+    `- [Maksimal opptak](${baseUrl}/maksimal-opptak): Hvordan kroppen tar opp betakaroten`,
+    `- [Kundehistorier](${baseUrl}/historier): Ekte erfaringer fra kunder`,
+    `- [Kundeservice](${baseUrl}/support): FAQ og kontaktinformasjon`,
+    ``,
+    `## Blogg`,
+    `- [Alle artikler](${baseUrl}/blogg): Fagartikler om betakaroten, hudpleie, ernæring og velvære`,
+  ];
+
+  if (categoryList.length > 0) {
+    lines.push(``);
+    lines.push(`## Kategorier`);
+    for (const cat of categoryList) {
+      lines.push(`- [${cat.name}](${baseUrl}/kategori/${cat.slug})`);
+    }
+  }
+
+  if (topArticles.length > 0) {
+    lines.push(``);
+    lines.push(`## Populære artikler`);
+    for (const a of topArticles) {
+      const desc = a.excerpt ? `: ${a.excerpt.substring(0, 100).trim()}` : '';
+      lines.push(`- [${a.title}](${baseUrl}/${a.slug})${desc}`);
+    }
+  }
+
+  lines.push(``);
+  lines.push(`## Juridisk`);
+  lines.push(`- [Vilkår](${baseUrl}/vilkar): Kjøpsvilkår og avtalevilkår`);
+  lines.push(`- [Personvern](${baseUrl}/integritetspolicy): Personvernregler og databehandling`);
+  lines.push(`- [Angrerett & retur](${baseUrl}/angrerett-retur): Returrett og angrefrist`);
+  lines.push(``);
+
+  return lines.join('\n');
 }
