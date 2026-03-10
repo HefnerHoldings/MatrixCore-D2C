@@ -125,6 +125,7 @@ export function UsersTab() {
               <label className="text-sm text-stone-500 mb-1 block">Passord</label>
               <Input
                 type="password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Minst 6 tegn"
@@ -266,6 +267,7 @@ export function UsersTab() {
                             <div className="flex items-center gap-1">
                               <Input
                                 type="password"
+                                autoComplete="new-password"
                                 value={passwordValue}
                                 onChange={(e) => setPasswordValue(e.target.value)}
                                 placeholder="Nytt passord"
