@@ -24,6 +24,7 @@ import {
   Table2,
   LayoutGrid,
   Sparkles,
+  GalleryVertical,
 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useState, useRef } from "react";
 import { createColumnsContent } from "./ColumnsWidget";
@@ -121,6 +122,18 @@ export const slashCommands: SlashCommand[] = [
       editor.chain().focus().insertContent({
         type: "embedWidget",
         attrs: { src: null, provider: null, originalUrl: null },
+      }).run();
+    },
+  },
+  {
+    title: "Bildeseksjon",
+    description: "Bildegalleri med drag & drop",
+    icon: <GalleryVertical size={18} />,
+    category: "media",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "imageGalleryWidget",
+        attrs: { images: [], layout: "grid-3", galleryTitle: "" },
       }).run();
     },
   },
