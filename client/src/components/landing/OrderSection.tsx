@@ -398,6 +398,8 @@ export function OrderSection() {
                             <div className="space-y-1.5">
                               <Label className="text-xs uppercase text-stone-400">Fornavn</Label>
                               <Input 
+                                name="given-name"
+                                autoComplete="given-name"
                                 value={formData.firstName} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
                                 className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 
@@ -408,6 +410,8 @@ export function OrderSection() {
                             <div className="space-y-1.5">
                               <Label className="text-xs uppercase text-stone-400">Etternavn</Label>
                               <Input 
+                                name="family-name"
+                                autoComplete="family-name"
                                 value={formData.lastName} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
                                 className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 
@@ -420,6 +424,8 @@ export function OrderSection() {
                           <div className="space-y-1.5">
                             <Label className="text-xs uppercase text-stone-400">Adresse</Label>
                             <Input 
+                              name="street-address"
+                              autoComplete="street-address"
                               value={formData.address} 
                               onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
                               className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 
@@ -432,6 +438,8 @@ export function OrderSection() {
                             <div className="col-span-1 space-y-1.5">
                               <Label className="text-xs uppercase text-stone-400">Postnr</Label>
                               <Input 
+                                name="postal-code"
+                                autoComplete="postal-code"
                                 value={formData.zipCode} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, zipCode: e.target.value }))}
                                 className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 
@@ -443,6 +451,8 @@ export function OrderSection() {
                             <div className="col-span-2 space-y-1.5">
                               <Label className="text-xs uppercase text-stone-400">Poststed</Label>
                               <Input 
+                                name="address-level2"
+                                autoComplete="address-level2"
                                 value={formData.city} 
                                 onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
                                 className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 
@@ -455,7 +465,9 @@ export function OrderSection() {
                           <div className="space-y-1.5">
                             <Label className="text-xs uppercase text-stone-400">E-post</Label>
                             <Input 
+                              name="email"
                               type="email" 
+                              autoComplete="email"
                               value={formData.email} 
                               onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                               className="h-11 bg-stone-800 text-white border-stone-600 placeholder:text-stone-500" 

@@ -418,6 +418,8 @@ function ReviewForm({ onSuccess }: { onSuccess: () => void }) {
           <label className="block text-sm text-stone-400 mb-1">Navn *</label>
           <input
             type="text"
+            name="name"
+            autoComplete="name"
             value={name}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
             required
@@ -430,6 +432,8 @@ function ReviewForm({ onSuccess }: { onSuccess: () => void }) {
           <label className="block text-sm text-stone-400 mb-1">E-post (valgfritt)</label>
           <input
             type="email"
+            name="email"
+            autoComplete="email"
             value={email}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
             className="w-full bg-stone-800 border border-stone-700 rounded-lg px-4 py-2.5 text-white placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors"

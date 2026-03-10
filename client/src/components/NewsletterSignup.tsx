@@ -66,9 +66,11 @@ export function NewsletterSignup({
 
   if (compact) {
     return (
-      <form onSubmit={handleSubmit} className={`flex gap-2 ${className}`} data-testid="newsletter-form-compact">
+      <form onSubmit={handleSubmit} autoComplete="on" className={`flex gap-2 ${className}`} data-testid="newsletter-form-compact">
         <Input
           type="email"
+          name="email"
+          autoComplete="email"
           placeholder="Din e-postadresse"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -102,10 +104,12 @@ export function NewsletterSignup({
         Meld deg på vårt nyhetsbrev for å motta tips om hudpleie, eksklusive tilbud og nyheter om Royal Tan.
       </p>
       
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} autoComplete="on" className="space-y-3">
         {showName && (
           <Input
             type="text"
+            name="name"
+            autoComplete="name"
             placeholder="Ditt navn (valgfritt)"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -115,6 +119,8 @@ export function NewsletterSignup({
         )}
         <Input
           type="email"
+          name="email"
+          autoComplete="email"
           placeholder="Din e-postadresse"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
