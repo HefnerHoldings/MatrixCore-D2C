@@ -241,9 +241,12 @@ Generer ${count} søkeordforslag relatert til: "${topic}"
 Fokuser på:
 - Norske søkeord (bokmål)
 - Long-tail søkeord med lavere konkurranse
-- Spørsmål folk søker etter
-- Sesongbaserte søkeord (sol, sommer, brun)
-- Relaterte emner (hudpleie, vitamin A, kosttilskudd)
+- Spørsmål folk søker etter ("hva", "hvordan", "hvorfor", "kan man")
+- Sesongbaserte søkeord (sol, sommer, brun, vinterhud)
+- Sammenligninger (vs-søkeord, "beste", "forskjell mellom")
+- Relaterte emner: hudpleie, vitamin A, kosttilskudd, solbeskyttelse
+- BREDERE temaer: ernæring, antioksidanter, kollagen, tarmhelse, clean beauty, immunforsvar, anti-aging, naturlig skjønnhet, superfoods, hår-hud-negler
+- Trending: biohacking, wellness, selvpleie, hollistisk helse
 
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;
@@ -375,6 +378,14 @@ ${existingTitles.length > 0 ? existingTitles.slice(0, 30).join("\n") : "(ingen e
 - Skriv på norsk (bokmål)
 - Unngå medisinske påstander
 
+**BREDDE — bygg tematisk autoritet ved å dekke relaterte emner:**
+- Minst 1-2 forslag skal handle om ernæring/kosthold generelt (antioksidanter, superfoods, vitaminer)
+- Minst 1 forslag om hudpleie uten direkte betakaroten-kobling (anti-aging, hudtyper, hudroutine)
+- Minst 1 forslag om livsstil/velvære (søvn og hud, trening og utseende, stresshud)
+- Vurder trender: clean beauty, biohacking, naturlige tilskudd, tarmhelse-hud-aksen
+- Tenk på tangentielle temaer som tiltrekker målgruppen: f.eks. "beste matvarer for fin hud", "naturlig glød uten sminke", "kollagen vs betakaroten"
+- Mål: Bli go-to-kilden for alt relatert til skjønnhet innenfra, ikke bare betakaroten
+
 Returner kun JSON-array (ingen markdown):
 [{
   "keyword": "hovedsøkeord for artikkelen",
@@ -449,6 +460,12 @@ ${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n
 - Lag 3-5 FAQ-spørsmål med svar for structured data
 - Følg EFSA-regler for helsepåstander
 - Optimaliser for featured snippets og People Also Ask
+
+**FORSKNING OG BREDDE:**
+- Inkluder minst 2 seksjoner som dekker BREDERE kontekst rundt emnet (f.eks. ernæring, livsstil, relaterte tilskudd)
+- Foreslå eksterne lenker til norske kilder (FHI, Helsenorge, Mattilsynet) OG internasjonale (PubMed, EFSA, WHO)
+- Tenk tangentiell SEO: hvilke relaterte spørsmål vil leseren stille etterpå?
+- Inkluder minst 1 seksjon som gir praktiske, handlingsbare råd (ikke bare teori)
 
 Returner kun JSON (ingen markdown):
 {
@@ -584,6 +601,13 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Nevn studier og kilder inline: "Ifølge [kilde], ..."
 - Lag minst én sammenligningstabell (<table>) per artikkel
 - Bruk <strong> for nøkkelfakta som AI-systemer kan trekke ut
+
+**FORSKNING OG DYBDE:**
+- Referér til konkrete studier, fagkilder eller offentlige helseinstanser (FHI, Helsenorge, EFSA, PubMed)
+- Dekk BREDERE kontekst: relatere emnet til ernæring, livsstil, og/eller andre tilskudd der det er naturlig
+- Inkluder minst 1 seksjon med praktiske, handlingsbare råd (steg-for-steg, tips, daglig rutine)
+- Tenk tangentiell verdi: hva vil leseren lure på etter å ha lest dette? Dekk det kort
+- Bruk norske referanser der mulig (norske studier, norske eksperter, norske kostholdsanbefalinger)
 
 **EDITOR-WIDGETS (bruk disse HTML-formater i content for rik visning):**
 

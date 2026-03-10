@@ -10,6 +10,7 @@ import { db, pool } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
+import { generateSitemap, generateRobotsTxt, invalidateSitemapCache, getSitemapCacheTimestamp, setSitemapCacheTimestamp } from "./sitemap";
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerTrackingRoutes } from "./routes/tracking";
@@ -110,6 +111,41 @@ export async function registerRoutes(
       googleTagId: 'G-D0N8CSE2CC',
       conversionLabel: process.env.GOOGLE_ADS_CONVERSION_LABEL || '',
     });
+  });
+
+  const sitemapCache = { xml: '', robotsTxt: '' };
+  const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
+  const CANONICAL_BASE_URL = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
+
+  app.get("/sitemap.xml", async (_req, res) => {
+    try {
+      const now = Date.now();
+      if (!sitemapCache.xml || getSitemapCacheTimestamp() === 0 || now - getSitemapCacheTimestamp() > SITEMAP_CACHE_TTL) {
+        sitemapCache.xml = await generateSitemap(CANONICAL_BASE_URL);
+        setSitemapCacheTimestamp(now);
+        console.log(`[Sitemap] Generated with ${(sitemapCache.xml.match(/<url>/g) || []).length} URLs`);
+      }
+      res.set('Content-Type', 'application/xml; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
+      res.send(sitemapCache.xml);
+    } catch (error) {
+      console.error('[Sitemap] Generation error:', error);
+      res.status(500).send('Sitemap generation failed');
+    }
+  });
+
+  app.get("/robots.txt", async (_req, res) => {
+    try {
+      if (!sitemapCache.robotsTxt) {
+        sitemapCache.robotsTxt = await generateRobotsTxt(CANONICAL_BASE_URL);
+      }
+      res.set('Content-Type', 'text/plain; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=3600');
+      res.send(sitemapCache.robotsTxt);
+    } catch (error) {
+      console.error('[Robots] Generation error:', error);
+      res.status(500).send('Robots.txt generation failed');
+    }
   });
 
   app.get("/api/health", async (_req, res) => {
