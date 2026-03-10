@@ -9,25 +9,14 @@ import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pip
 import { sendReviewEmail } from "../email";
 import crypto from "crypto";
 
-let lastStyleIndex = -1;
-let lastImageStyleIndex = -1;
-
-function selectNextWritingStyle() {
-  let idx: number;
-  do {
-    idx = Math.floor(Math.random() * WRITING_STYLES.length);
-  } while (idx === lastStyleIndex && WRITING_STYLES.length > 1);
-  lastStyleIndex = idx;
-  return WRITING_STYLES[idx];
+function selectNextWritingStyle(currentIndex: number): { style: typeof WRITING_STYLES[number]; nextIndex: number } {
+  const nextIndex = (currentIndex + 1) % WRITING_STYLES.length;
+  return { style: WRITING_STYLES[nextIndex], nextIndex };
 }
 
-function selectNextImageStyle(): string {
-  let idx: number;
-  do {
-    idx = Math.floor(Math.random() * IMAGE_STYLES.length);
-  } while (idx === lastImageStyleIndex && IMAGE_STYLES.length > 1);
-  lastImageStyleIndex = idx;
-  return IMAGE_STYLES[idx];
+function selectNextImageStyle(currentIndex: number): { style: string; nextIndex: number } {
+  const nextIndex = (currentIndex + 1) % IMAGE_STYLES.length;
+  return { style: IMAGE_STYLES[nextIndex], nextIndex };
 }
 
 const SONNET_INPUT_PRICE_PER_MTK = 3.0;
@@ -495,15 +484,36 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
     const tone = settings?.defaultTone || undefined;
     const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
 
+    let styleIndex = settings?.lastUsedStyleIndex ?? 0;
+    let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
+
     for (const item of dueItems) {
       try {
-        await db.update(contentPlanItems).set({ status: "generating" }).where(eq(contentPlanItems.id, item.id));
+        const updateResult = await db.update(contentPlanItems)
+          .set({ status: "generating" })
+          .where(and(eq(contentPlanItems.id, item.id), eq(contentPlanItems.status, "approved")))
+          .returning({ id: contentPlanItems.id });
+
+        if (updateResult.length === 0) {
+          console.log(`[Scheduler] Skipping item ${item.id} — already claimed by another process`);
+          continue;
+        }
 
         const keyword = item.searchPhrase;
         const title = item.searchPhrase;
 
-        const writingStyle = selectNextWritingStyle();
-        const imageStyle = selectNextImageStyle();
+        const { style: writingStyle, nextIndex: nextStyleIdx } = selectNextWritingStyle(styleIndex);
+        const { style: imageStyle, nextIndex: nextImageIdx } = selectNextImageStyle(imageStyleIndex);
+        styleIndex = nextStyleIdx;
+        imageStyleIndex = nextImageIdx;
+
+        if (settings?.id) {
+          await db.update(pipelineSettings).set({
+            lastUsedStyleIndex: styleIndex,
+            lastUsedImageStyleIndex: imageStyleIndex,
+          }).where(eq(pipelineSettings.id, settings.id));
+        }
+
         const effectiveTone = `${writingStyle.tone} ${writingStyle.openingStyle}`;
 
         console.log(`[Scheduler] Article style: "${writingStyle.name}", images: "${imageStyle}"`);
@@ -559,7 +569,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         }
 
         try {
-          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, currentContent);
+          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, currentContent, item.articleTemplate || undefined);
           await storage.updateArticle(article.id, {
             ctaHeadline: cta.headline,
             ctaSubheadline: cta.subheadline,
@@ -755,6 +765,11 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         await db.update(contentPlanItems).set({
           status: "generated",
           articleId: article.id,
+          notes: imageStatus === "failed"
+            ? `${item.notes ? item.notes + " | " : ""}⚠️ Bildegenerering feilet — artikkel mangler bilder`
+            : imageStatus === "partial"
+            ? `${item.notes ? item.notes + " | " : ""}⚠️ Delvis bildegenerering — noen bilder mangler`
+            : item.notes,
         }).where(eq(contentPlanItems.id, item.id));
 
         const reviewEmail = settings?.reviewerEmail || null;
@@ -854,6 +869,13 @@ export async function processScheduledPublishing(): Promise<void> {
         });
 
         await db.update(contentPlanItems).set({ status: "published" }).where(eq(contentPlanItems.id, item.id));
+
+        try {
+          const { notifyContentChange } = await import("../indexnow");
+          await notifyContentChange([article.slug], 'publish');
+        } catch (indexErr) {
+          console.error(`[Scheduler] IndexNow notify failed for "${article.title}":`, indexErr);
+        }
 
         console.log(`[Scheduler] Auto-published: "${article.title}" (article ${item.articleId})`);
       } catch (pubErr) {

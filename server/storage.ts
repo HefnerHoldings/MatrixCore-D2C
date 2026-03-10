@@ -582,7 +582,17 @@ export class DatabaseStorage implements IStorage {
     const result = await db.update(articles)
       .set({ status: "published", publishedAt: now, updatedAt: now })
       .where(and(eq(articles.status, "scheduled"), lte(articles.scheduledAt, now)))
-      .returning({ id: articles.id });
+      .returning({ id: articles.id, slug: articles.slug });
+
+    if (result.length > 0) {
+      const slugs = result.map(r => r.slug).filter(Boolean);
+      if (slugs.length > 0) {
+        import("./indexnow").then(m =>
+          m.notifyContentChange(slugs, 'publish')
+        ).catch(e => console.error('[IndexNow] publishScheduledArticles notify error:', e));
+      }
+    }
+
     return result.length;
   }
 
@@ -601,7 +611,17 @@ export class DatabaseStorage implements IStorage {
     const result = await db.update(articles)
       .set({ status: "archived", unpublishAt: null, updatedAt: now })
       .where(and(eq(articles.status, "published"), lte(articles.unpublishAt, now)))
-      .returning({ id: articles.id });
+      .returning({ id: articles.id, slug: articles.slug });
+
+    if (result.length > 0) {
+      const slugs = result.map(r => r.slug).filter(Boolean);
+      if (slugs.length > 0) {
+        import("./indexnow").then(m =>
+          m.notifyContentChange(slugs, 'unpublish')
+        ).catch(e => console.error('[IndexNow] unpublishScheduledArticles notify error:', e));
+      }
+    }
+
     return result.length;
   }
 

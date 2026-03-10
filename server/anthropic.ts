@@ -292,32 +292,87 @@ export interface ArticleCTA {
   callToAction: string;
 }
 
-export async function generateArticleCTA(articleTitle: string, articleExcerpt: string, articleContent: string): Promise<ArticleCTA> {
+export async function generateArticleCTA(articleTitle: string, articleExcerpt: string, articleContent: string, articleTemplate?: string): Promise<ArticleCTA> {
+  let styleInstructions = '';
+  let toneGuidance = '';
+
+  switch (articleTemplate) {
+    case 'informational_deep_guide':
+      styleInstructions = `**CTA-STIL: SUBTIL (kun 1 CTA, plassert etter 75% av innholdet)**
+- IKKE nevn pris eller rabatt
+- Koble til kunnskap og videre lesing
+- Eksempel: "Vil du lære mer om naturlige tilskudd?" / "Utforsk forskningen bak betakaroten"
+- Tonen skal føles som en naturlig forlengelse av artikkelen, ikke et salg`;
+      toneGuidance = 'Varm, informativ, ikke-selgende';
+      break;
+    case 'eeat_trust':
+      styleInstructions = `**CTA-STIL: TILLITSBASERT (kun 1 CTA, etter 80% av innholdet)**
+- Referer til forskningen/kildene i artikkelen
+- Eksempel: "Se forskningen bak Royal Tan" / "Les mer om ingrediensene"
+- Ingen urgency, ingen pris — kun tillit og troverdighet`;
+      toneGuidance = 'Akademisk, troverdig, ydmyk';
+      break;
+    case 'commercial_comparison':
+      styleInstructions = `**CTA-STIL: DIREKTE (2 CTAs)**
+- FØRSTE CTA (etter sammenligning): Knytt til resultatet. "Se hvorfor Royal Tan scorer høyest"
+- ANDRE CTA (avslutning): Pris og tilbud. "Prøv vinneren — 179,- første måned med 40% rabatt"
+- Kan nevne spesifikke fordeler fra sammenligningen`;
+      toneGuidance = 'Selvsikker, faktabasert, handlingsrettet';
+      break;
+    case 'problem_solution':
+      styleInstructions = `**CTA-STIL: EMPATISK (2-3 CTAs)**
+- FØRSTE CTA (etter problemet): Empatisk. "Vi forstår frustrasjonen — her er en løsning"
+- ANDRE CTA (etter løsningen): Konkret. "Prøv selv — 179,- første måned"
+- TREDJE CTA (avslutning): Med sosialt bevis. "Bli med 50 000+ som har funnet løsningen"`;
+      toneGuidance = 'Forstående, varm, oppmuntrende';
+      break;
+    case 'conversion_landing':
+      styleInstructions = `**CTA-STIL: URGENT (3-4 CTAs, aggressiv plassering)**
+- CTA 1 (20%): "Prøv Royal Tan — kjenn forskjellen på 4 uker"
+- CTA 2 (45%): "Start i dag — 179,- første måned (40% rabatt)"
+- CTA 3 (70%): "Bli med 50 000+ fornøyde nordmenn — bestill nå"
+- CTA 4 (95%): "Bestill nå med 40% rabatt — fri frakt på abonnement"
+- ALLTID nevn pris, rabatt og konkrete fordeler
+- Bruk urgency: "Tilbudet gjelder nye kunder"`;
+      toneGuidance = 'Direkte, energisk, handlingsorientert';
+      break;
+    case 'seasonal_topical':
+      styleInstructions = `**CTA-STIL: TIDSRIKTIG (2 CTAs med sesongframing)**
+- CTA 1 (50%): Koble til sesongen. "Forbered huden nå" / "Gi kroppen det den trenger denne sesongen"
+- CTA 2 (85%): Med tilbud. "Start i dag — 179,- første måned"
+- Bruk sesong-urgency: "Perfekt timing" / "Før sommeren" / "Gjennom vinteren"`;
+      toneGuidance = 'Aktuell, hjelpsom, tidssensitiv';
+      break;
+    default:
+      styleInstructions = `**CTA-STIL: STANDARD**
+- Lag en naturlig kobling mellom artikkelens tema og Royal Tan
+- Inkluder 40% velkomstrabatt som motivasjon
+- Pris: 179,- (intro) / 299,- (vanlig)`;
+      toneGuidance = 'Overbevisende men ikke pushy';
+      break;
+  }
+
   const prompt = `Du er en ekspert copywriter for Royal Tan, et norsk betakaroten-kosttilskuddselskap.
 
-Analyser følgende bloggartikkel og lag en naturlig, overbevisende oppfordring til handling (CTA) som passer til artikkelens innhold.
+Analyser følgende bloggartikkel og lag oppfordring til handling (CTA) som passer artikkeltypen.
 
 **Artikkel tittel:** ${articleTitle}
 **Sammendrag:** ${articleExcerpt}
 **Innhold (forkortet):** ${articleContent.substring(0, 1500)}...
 
-**Retningslinjer:**
-- Lag en naturlig kobling mellom artikkelens tema og Royal Tan-produktet
-- Bruk norsk språk (bokmål)
-- Vær overbevisende men ikke pushy
-- Referer til artikkelens tema i oppfordringen
-- Inkluder 40% velkomstrabatt som motivasjon
-- Pris: 179,- (intro) / 299,- (vanlig)
+**Tone:** ${toneGuidance}
 
-**Eksempler på stil:**
-- For artikkel om solbrunhet: "Klar for en naturlig glød? Gjør som tusenvis av andre nordmenn..."
-- For artikkel om hudpleie: "Vil du også oppleve forskjellen? Prøv Royal Tan..."
-- For artikkel om vitenskap: "Opplev vitenskapen selv. Start din reise mot..."
+${styleInstructions}
+
+**Generelle retningslinjer:**
+- Bruk norsk språk (bokmål)
+- CTA-tekst MÅ referere til spesifikke fordeler fra artikkelen — ikke generiske salgsmeldinger
+- Pris: 179,- (intro) / 299,- (vanlig)
 
 Returner kun JSON (ingen markdown):
 {
   "headline": "Kort, fengende overskrift relatert til artikkelen (maks 50 tegn)",
-  "subheadline": "Oppfordring som kobler artikkelen til produktet og nevner rabatten (maks 150 tegn)",
+  "subheadline": "Oppfordring som kobler artikkelen til produktet (maks 150 tegn)",
   "callToAction": "Kort tekst for knapp eller instruksjon (maks 60 tegn)"
 }`;
 

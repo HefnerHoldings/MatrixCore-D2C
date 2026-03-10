@@ -416,6 +416,77 @@ export function calculateLLMScore(
   return { score: Math.min(totalScore, 100), details };
 }
 
+export function calculateConversionScore(content: string): { score: number; details: ScoreDetail[] } {
+  const details: ScoreDetail[] = [];
+  const plainText = stripHtml(content);
+  const plainLower = plainText.toLowerCase();
+
+  let comparisonScore = 0;
+  const hasTable = content.includes('<table');
+  const hasComparisonWords = plainLower.match(/(sammenlign|versus|vs\.?|alternativ|konkurrent|forskjell)/gi) || [];
+  if (hasTable && hasComparisonWords.length >= 1) comparisonScore = 15;
+  else if (hasTable) comparisonScore = 10;
+  else if (hasComparisonWords.length >= 2) comparisonScore = 5;
+  details.push({ name: 'Sammenligningstabell', score: comparisonScore, maxScore: 15, status: comparisonScore >= 12 ? 'good' : comparisonScore >= 5 ? 'warning' : 'bad', suggestion: comparisonScore < 10 ? 'Legg til en sammenligningstabell for bedre konvertering.' : undefined });
+
+  let pricingScore = 0;
+  const pricingMatches = plainLower.match(/(179|299|rabatt|tilbud|pris|kr\s*\d|,-|velkomst|første måned)/gi) || [];
+  if (pricingMatches.length >= 3) pricingScore = 10;
+  else if (pricingMatches.length >= 1) pricingScore = 5;
+  details.push({ name: 'Pris/rabatt-nevnelser', score: pricingScore, maxScore: 10, status: pricingScore >= 8 ? 'good' : pricingScore >= 5 ? 'warning' : 'bad', suggestion: pricingScore < 5 ? 'Nevn pris og rabatt for å drive handling.' : undefined });
+
+  let socialProofScore = 0;
+  const socialProofMatches = plainLower.match(/(50\s*000|tusenvis|fornøyde|kunder|anmeldelse|stjerne|anbefal|erfaring|resultat)/gi) || [];
+  if (socialProofMatches.length >= 3) socialProofScore = 15;
+  else if (socialProofMatches.length >= 1) socialProofScore = 8;
+  details.push({ name: 'Sosialt bevis', score: socialProofScore, maxScore: 15, status: socialProofScore >= 12 ? 'good' : socialProofScore >= 5 ? 'warning' : 'bad', suggestion: socialProofScore < 8 ? 'Legg til kundeanmeldelser, tall eller suksesshistorier.' : undefined });
+
+  let ctaScore = 0;
+  const ctaMatches = content.match(/(data-widget="cta"|class="cta"|bestill|prøv nå|start i dag|kjøp|abonner)/gi) || [];
+  if (ctaMatches.length >= 4) ctaScore = 10;
+  else if (ctaMatches.length >= 2) ctaScore = 7;
+  else if (ctaMatches.length >= 1) ctaScore = 3;
+  details.push({ name: 'CTA-er (2+)', score: ctaScore, maxScore: 10, status: ctaScore >= 8 ? 'good' : ctaScore >= 3 ? 'warning' : 'bad', suggestion: ctaScore < 7 ? 'Legg til flere oppfordringer til handling (CTAs).' : undefined });
+
+  let faqScore = 0;
+  const hasFaqSection = content.includes('data-widget="accordion"') || content.includes('data-widget="faq"') || (plainLower.match(/\?\s*<\/h/gi) || []).length >= 2;
+  if (hasFaqSection) faqScore = 10;
+  details.push({ name: 'FAQ-seksjon', score: faqScore, maxScore: 10, status: faqScore >= 8 ? 'good' : 'bad', suggestion: faqScore < 5 ? 'Legg til FAQ for FAQPage-schema og synlighet.' : undefined });
+
+  let urgencyScore = 0;
+  const urgencyMatches = plainLower.match(/(begrenset|nå|i dag|siste sjanse|gjelder nye|tidsbegrenset|sesong|sommer|vinter|forbered)/gi) || [];
+  if (urgencyMatches.length >= 2) urgencyScore = 10;
+  else if (urgencyMatches.length >= 1) urgencyScore = 5;
+  details.push({ name: 'Urgency-elementer', score: urgencyScore, maxScore: 10, status: urgencyScore >= 8 ? 'good' : urgencyScore >= 5 ? 'warning' : 'bad', suggestion: urgencyScore < 5 ? 'Legg til tidspress eller sesong-relevans.' : undefined });
+
+  let benefitScore = 0;
+  const benefitPatterns = plainLower.match(/(fordel|virkning|effekt|resultat|bedre|naturlig|inneholder|virkestoff|ingredient|betakaroten|vitamin|sink|kolagen)/gi) || [];
+  if (benefitPatterns.length >= 5) benefitScore = 15;
+  else if (benefitPatterns.length >= 3) benefitScore = 10;
+  else if (benefitPatterns.length >= 1) benefitScore = 5;
+  details.push({ name: 'Fordelsliste', score: benefitScore, maxScore: 15, status: benefitScore >= 12 ? 'good' : benefitScore >= 5 ? 'warning' : 'bad', suggestion: benefitScore < 10 ? 'List konkrete fordeler og virkestoffer.' : undefined });
+
+  let trustScore = 0;
+  const trustMatches = plainLower.match(/(garanti|returrett|trygg|sikker|fri frakt|angrefrist|fornøyd|kvalitet|godkjent|testet)/gi) || [];
+  if (trustMatches.length >= 3) trustScore = 15;
+  else if (trustMatches.length >= 1) trustScore = 8;
+  details.push({ name: 'Tillitssignaler', score: trustScore, maxScore: 15, status: trustScore >= 12 ? 'good' : trustScore >= 5 ? 'warning' : 'bad', suggestion: trustScore < 8 ? 'Nevn garanti, returrett eller kvalitetssikring.' : undefined });
+
+  const totalScore = details.reduce((sum, d) => sum + d.score, 0);
+  return { score: Math.min(totalScore, 100), details };
+}
+
+function detectArticleType(content: string): 'value' | 'conversion' | 'mixed' {
+  const plainLower = stripHtml(content).toLowerCase();
+  const productMentions = (plainLower.match(/(royal tan|betakaroten\.plus|bestill|kjøp|abonner|179|299|rabatt|tilbud)/gi) || []).length;
+  const wordCount = countWords(stripHtml(content));
+  const density = wordCount > 0 ? (productMentions / wordCount) * 100 : 0;
+
+  if (density >= 0.8) return 'conversion';
+  if (density <= 0.2) return 'value';
+  return 'mixed';
+}
+
 export function scoreArticle(article: {
   content: string;
   title: string;
@@ -429,6 +500,7 @@ export function scoreArticle(article: {
   definitions?: unknown;
   howToSteps?: unknown;
   citations?: unknown;
+  articleTemplate?: string | null;
 }) {
   const seo = calculateSEOScore(
     article.content, article.title, article.metaTitle, article.metaDescription,
@@ -442,7 +514,12 @@ export function scoreArticle(article: {
     article.content, article.shortAnswer, article.definitions, article.citations, article.faqSchema,
   );
 
-  return {
+  const articleType = detectArticleType(article.content);
+  const template = article.articleTemplate || null;
+
+  const isCommercial = template === 'conversion_landing' || template === 'commercial_comparison' || template === 'problem_solution' || articleType === 'conversion';
+
+  const result: Record<string, any> = {
     seoScore: seo.score,
     seoDetails: seo.details,
     readabilityScore: lix.score,
@@ -450,5 +527,14 @@ export function scoreArticle(article: {
     readabilitySuggestion: lix.suggestion,
     llmScore: llm.score,
     llmDetails: llm.details,
+    articleType,
   };
+
+  if (isCommercial) {
+    const conversion = calculateConversionScore(article.content);
+    result.conversionScore = conversion.score;
+    result.conversionDetails = conversion.details;
+  }
+
+  return result;
 }

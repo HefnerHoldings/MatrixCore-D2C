@@ -4,7 +4,7 @@ import { eq, sql, and } from "drizzle-orm";
 
 export type ContentPhase = "mofu" | "tofu" | "data_driven";
 
-export type ArticleTemplate = "informational_deep_guide" | "commercial_comparison" | "problem_solution" | "eeat_trust";
+export type ArticleTemplate = "informational_deep_guide" | "commercial_comparison" | "problem_solution" | "eeat_trust" | "conversion_landing" | "seasonal_topical";
 
 export type SearchIntent = "informational" | "commercial" | "transactional" | "navigational";
 
@@ -91,6 +91,44 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
     ],
     lengthSetting: "long",
   },
+  conversion_landing: {
+    id: "conversion_landing",
+    name: "Konverteringsartikkel",
+    wordRange: [800, 1200],
+    h2Count: [4, 5],
+    requiredElements: [
+      "Smertepunkt-åpning (2-3 avsnitt som identifiserer leserens problem/behov)",
+      "Ingrediens-/virkestoff-seksjon med spesifikke fordeler",
+      "Dosering og bruksveiledning",
+      "Sosialt bevis — kundehistorier, antall brukere, testimonials",
+      "Mini-sammenligningstabell (Royal Tan vs standard tilskudd)",
+      "Prisinfo med rabatt og abonnementsmulighet",
+    ],
+    ctaPlacements: [
+      "CTA etter smertepunkt (20%) — 'Prøv løsningen'",
+      "CTA etter ingredienser (45%) — med pris og rabatt",
+      "CTA etter sosialt bevis (70%) — 'Bli med 50 000+ nordmenn'",
+      "Avsluttende CTA (95%) — full tilbudsoppsummering med urgency",
+    ],
+    lengthSetting: "medium",
+  },
+  seasonal_topical: {
+    id: "seasonal_topical",
+    name: "Sesong- og aktualitetsartikkel",
+    wordRange: [600, 1000],
+    h2Count: [4, 5],
+    requiredElements: [
+      "Sesongkrok — hvorfor dette er viktig akkurat nå",
+      "Vitenskapelig grunnlag for sesongbehov",
+      "3-5 praktiske tips (produkt som ett av tipsene)",
+      "Kort FAQ-seksjon (3 spørsmål)",
+    ],
+    ctaPlacements: [
+      "CTA etter tips-seksjon (50%) — sesongbasert framing",
+      "Avsluttende CTA (85%) — 'Forbered deg nå'",
+    ],
+    lengthSetting: "short",
+  },
 };
 
 export interface PhaseConfig {
@@ -106,14 +144,16 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
   mofu: {
     phase: "mofu",
     name: "Fase 1: MOFU — Konverteringsfokus",
-    description: "Bygg kommersielle artikler som fanger kjøpsklare søk. Fokus på sammenligning og problem→løsning for rask konvertering.",
+    description: "Bygg kommersielle artikler som fanger kjøpsklare søk. Fokus på sammenligning, problem→løsning og konvertering.",
     templateDistribution: {
-      informational_deep_guide: 10,
-      commercial_comparison: 40,
-      problem_solution: 40,
-      eeat_trust: 10,
+      informational_deep_guide: 5,
+      commercial_comparison: 25,
+      problem_solution: 25,
+      eeat_trust: 5,
+      conversion_landing: 30,
+      seasonal_topical: 10,
     },
-    intentPriority: ["commercial", "transactional", "informational", "navigational"],
+    intentPriority: ["transactional", "commercial", "informational", "navigational"],
     minArticlesForNext: 15,
   },
   tofu: {
@@ -121,10 +161,12 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
     name: "Fase 2: TOFU — Autoritet og trafikk",
     description: "Bygg tematisk autoritet med dybdeguider og E-E-A-T-innhold. Trekk organisk trafikk og etabler merkevaretillit.",
     templateDistribution: {
-      informational_deep_guide: 40,
-      commercial_comparison: 15,
-      problem_solution: 20,
-      eeat_trust: 25,
+      informational_deep_guide: 35,
+      commercial_comparison: 10,
+      problem_solution: 15,
+      eeat_trust: 20,
+      conversion_landing: 10,
+      seasonal_topical: 10,
     },
     intentPriority: ["informational", "commercial", "navigational", "transactional"],
     minArticlesForNext: 40,
@@ -134,10 +176,12 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
     name: "Fase 3: Datadrevet — Auto-tuning",
     description: "Bruk ytelsesdata til å optimalisere malfordeling, emner og tone. Systemet lærer av hva som konverterer best.",
     templateDistribution: {
-      informational_deep_guide: 25,
-      commercial_comparison: 25,
-      problem_solution: 25,
-      eeat_trust: 25,
+      informational_deep_guide: 20,
+      commercial_comparison: 20,
+      problem_solution: 20,
+      eeat_trust: 15,
+      conversion_landing: 15,
+      seasonal_topical: 10,
     },
     intentPriority: ["commercial", "informational", "transactional", "navigational"],
     minArticlesForNext: 999,
@@ -305,7 +349,10 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 - Inkluder minst 2 tabeller (fakta-tabell og sammenligningstabell)
 - Hver H2-seksjon skal kunne stå alene som svar på et delspørsmål
 - Bruk accordion-widget for FAQ-seksjonen
-- Definer alle fagtermer ved første bruk\n`;
+- Definer alle fagtermer ved første bruk
+- **VIKTIG — PRODUKTREGEL:** Royal Tan kan nevnes MAKSIMALT 1 gang, og kun etter 60% av innholdet. Nevnelsen MÅ være som ett av flere alternativer — aldri eneste anbefaling. Artikkelens verdi skal bestå uavhengig av produktet.
+- Fokus: Gi leseren komplett, verdifull informasjon. Ingen salgsspråk. Leseren skal føle at de lærte noe uavhengig av om de kjøper.
+- Internlenking: Lenk til 2-3 andre verdiartikler OG 1 konverteringsartikkel naturlig\n`;
       break;
 
     case "commercial_comparison":
@@ -320,13 +367,17 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 
     case "problem_solution":
       instructions += `\n**SPESIFIKKE INSTRUKSJONER FOR PROBLEM→LØSNING:**
+- **Empati-rammeverk (3 steg):**
+  1. VALIDERING — Anerkjenn problemet. "Du er ikke alene. Mange nordmenn opplever..."
+  2. FORSTÅELSE — Vis at du forstår konsekvensene. "Det påvirker ikke bare utseendet, men også..."
+  3. AVSLØRING — Gradvis introduser løsningen. "Forskning fra [kilde] viser at..."
 - Åpne med en gjenkjennbar situasjon eller historie (storytelling)
-- Bygg empati: "Kjenner du deg igjen?" / "Mange opplever..."
-- Beskriv konsekvenser av å ikke handle
+- Beskriv konsekvenser av å ikke handle — men uten frykt-appell, hold det informativt
 - Presenter løsningen med vitenskapelig belegg
 - Inkluder steg-for-steg veiledning (howToSteps)
-- CTA etter problemseksjon: empatisk og myk
-- CTA etter løsning: konkret og handlingsrettet med pris/tilbud\n`;
+- CTA etter problemseksjon: empatisk og myk — "Vi forstår frustrasjonen"
+- CTA etter løsning: konkret og handlingsrettet med pris/tilbud
+- Tonen skal være varm, forstående, aldri nedlatende\n`;
       break;
 
     case "eeat_trust":
@@ -338,6 +389,51 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 - Forfatterinfo-seksjon med kompetansebeskrivelse
 - Bruk callout-widget for kildehenvisninger og viktige tall
 - CTA kun i avslutning, tillitsbasert og ikke-påtrengende\n`;
+      break;
+
+    case "conversion_landing":
+      instructions += `\n**SPESIFIKKE INSTRUKSJONER FOR KONVERTERINGSARTIKKEL:**
+- **Struktur: Smerte → Forståelse → Løsning → Bevis → Handling**
+- Åpne DIREKTE med leserens problem/behov — ingen generell introduksjon
+  Eksempel: "Blek, grå hud om vinteren? Du er ikke alene."
+- Problemseksjon: Identifiser 2-3 spesifikke plager/behov leseren kjenner seg igjen i
+- Ingrediensseksjon: List konkrete virkestoffer med dosering og vitenskapelig effekt
+  - Betakaroten: 15mg — naturlig hudpigmentering
+  - Vitamin C: 80mg — kollagenproduksjon
+  - Sink: 10mg — cellefornyelse
+- Sosialt bevis er OBLIGATORISK:
+  - "Over 50 000 nordmenn har valgt Royal Tan"
+  - Minimum 1 kundehistorie/sitat
+  - Stjernerating om relevant
+- Prisframing: "179,- første måned (ordinær 299,-) — 40% velkomstrabatt"
+- Sammenligningstabell: Royal Tan (21 virkestoffer) vs Standard (3-6 virkestoffer)
+- CTAs skal være DIREKTE og benefit-spesifikke:
+  - Etter smertepunkt: "Prøv Royal Tan — kjenn forskjellen på 4 uker"
+  - Etter ingredienser: "Start i dag — 179,- første måned"
+  - Etter bevis: "Bli med 50 000+ fornøyde nordmenn"
+  - Avslutning: "Bestill nå med 40% rabatt — fri frakt"
+- Hele artikkelen dreier seg om produktet som naturlig løsning
+- Bruk urgency uten å overdrive: "Tilbudet gjelder nye kunder"\n`;
+      break;
+
+    case "seasonal_topical":
+      instructions += `\n**SPESIFIKKE INSTRUKSJONER FOR SESONGARTIKKEL:**
+- **Timing er alt** — åpne med HVORFOR dette er relevant AKKURAT NÅ
+  - Sommer: soleksponering, hudskade, UV-beskyttelse innenfra
+  - Vinter: mangel på D-vitamin, blek hud, sesongdepresjon
+  - Vår: forberedelse til sommeren, vårtrøtthet, hudrens
+  - Høst: overgang til innesesong, immunforsvar
+- Vitenskapelig grunnlag: Koble sesongbehovet til betakarotens rolle
+- Tips-seksjon (3-5 praktiske råd):
+  - Hvert tips er actionable og spesifikt
+  - Royal Tan plasseres som ETT av tipsene (ikke det første!)
+  - Eksempel: "3. Støtt huden innenfra — et betakarotentilskudd som Royal Tan gir..."
+- Kort FAQ (3 spørsmål typisk for sesongen)
+- CTA med sesongframing:
+  - Sommer: "Forbered huden før ferieturen"
+  - Vinter: "Hold glødende hud hele vinteren"
+- Hold artikkelen kort og punchy — folk søker sesonginnhold fordi de vil ha raske svar
+- Bruk aktuelle data: "Ifølge Meteorologisk institutt..." / "NHI anbefaler..."\n`;
       break;
   }
 
@@ -354,7 +450,49 @@ export function getCtaStyleForTemplate(template: ArticleTemplate): string {
       return "empathetic";
     case "eeat_trust":
       return "trust";
+    case "conversion_landing":
+      return "urgent";
+    case "seasonal_topical":
+      return "timely";
     default:
       return "subtle";
+  }
+}
+
+export function getCtaCountForTemplate(template: ArticleTemplate): number {
+  switch (template) {
+    case "informational_deep_guide":
+      return 1;
+    case "eeat_trust":
+      return 1;
+    case "commercial_comparison":
+      return 2;
+    case "problem_solution":
+      return 3;
+    case "conversion_landing":
+      return 4;
+    case "seasonal_topical":
+      return 2;
+    default:
+      return 2;
+  }
+}
+
+export function getProductMentionRules(template: ArticleTemplate): string {
+  switch (template) {
+    case "informational_deep_guide":
+      return "Maks 1 produktnevnelse, etter 60% av innholdet, som ett av flere alternativer";
+    case "eeat_trust":
+      return "Maks 1 produktnevnelse i avslutning, alltid med kildehenvisning";
+    case "commercial_comparison":
+      return "Produktet er hovedfokus i sammenligning, men fremstillingen er objektiv";
+    case "problem_solution":
+      return "Produktet introduseres gradvis som løsning etter problemet er etablert";
+    case "conversion_landing":
+      return "Produktet er hele artikkelens fokus — direkte, konkret og handlingsorientert";
+    case "seasonal_topical":
+      return "Produktet er ett av 3-5 tips, plassert i midten (ikke først)";
+    default:
+      return "Naturlig produktplassering der det passer konteksten";
   }
 }
