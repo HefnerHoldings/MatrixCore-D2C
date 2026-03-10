@@ -8,6 +8,7 @@ import { generateArticleFeaturedImage, processArticleImages } from "../image-pip
 import { clampInt } from "./shared";
 import { logAudit } from "../audit";
 import { invalidateSitemapCache } from "../sitemap";
+import { pushArticleUrl } from "../indexnow";
 import Anthropic from "@anthropic-ai/sdk";
 
 interface CategoryMatch {
@@ -499,6 +500,9 @@ export function registerContentRoutes(app: Express) {
       if (statusChanged) {
         logAudit(req, parsed.data.status === "published" ? "publish" : "update_status", "article", req.params.id, { title: article?.title, oldStatus: existingArticle?.status, newStatus: parsed.data.status });
         invalidateSitemapCache();
+        if (parsed.data.status === "published" && article?.slug) {
+          pushArticleUrl(article.slug).catch(e => console.error('[IndexNow] Push error:', e));
+        }
       } else {
         logAudit(req, "update", "article", req.params.id, { title: article?.title });
       }
@@ -566,7 +570,22 @@ export function registerContentRoutes(app: Express) {
       }
       
       logAudit(req, "bulk_publish", "article", null, { count: updated, ids });
-      if (updated > 0) invalidateSitemapCache();
+      if (updated > 0) {
+        invalidateSitemapCache();
+        const publishedSlugs = [];
+        for (const id of ids) {
+          try {
+            const a = await storage.getArticle(id);
+            if (a?.slug) publishedSlugs.push(a.slug);
+          } catch {}
+        }
+        if (publishedSlugs.length > 0) {
+          const { pushUrlsToIndexNow, pingSitemapToSearchEngines } = await import('../indexnow');
+          const baseUrl = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
+          pushUrlsToIndexNow(publishedSlugs.map(s => `${baseUrl}/${s}`)).catch(e => console.error('[IndexNow]', e));
+          pingSitemapToSearchEngines().catch(e => console.error('[SitemapPing]', e));
+        }
+      }
       res.json({ success: true, updated, warnings: Object.keys(allWarnings).length > 0 ? allWarnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikler:", error);
@@ -864,6 +883,9 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
       const article = await storage.updateArticle(req.params.id, updateData);
       invalidateSitemapCache();
+      if (article?.slug) {
+        pushArticleUrl(article.slug).catch(e => console.error('[IndexNow] Push error:', e));
+      }
       res.json({ ...article, warnings: warnings.length > 0 ? warnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikkel:", error);
@@ -1122,8 +1144,20 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.post("/api/publish-scheduled", requireAdmin, async (req, res) => {
     try {
+      const recentlyPublished = await storage.getArticles({ status: 'draft' });
+      const scheduledSlugs = recentlyPublished
+        .filter(a => a.scheduledAt && new Date(a.scheduledAt) <= new Date())
+        .map(a => a.slug);
       const count = await storage.publishScheduledArticles();
-      if (count > 0) invalidateSitemapCache();
+      if (count > 0) {
+        invalidateSitemapCache();
+        if (scheduledSlugs.length > 0) {
+          const { pushUrlsToIndexNow, pingSitemapToSearchEngines } = await import('../indexnow');
+          const baseUrl = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
+          pushUrlsToIndexNow(scheduledSlugs.map(s => `${baseUrl}/${s}`)).catch(e => console.error('[IndexNow]', e));
+          pingSitemapToSearchEngines().catch(e => console.error('[SitemapPing]', e));
+        }
+      }
       res.json({ published: count });
     } catch (error) {
       console.error("Kunne ikke publisere planlagte artikler:", error);
