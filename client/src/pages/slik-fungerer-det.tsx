@@ -141,7 +141,7 @@ export default function SlikFungererDetPage() {
         </section>
 
         {/* RITUAL SECTION */}
-        <section className="py-20 bg-white relative z-20 -mt-10 rounded-t-[2.5rem] border-t border-white/10">
+        <section className="py-20 bg-white relative z-20 -mt-10 border-t border-white/10">
           <div className="container mx-auto px-4">
             <div className="text-center mb-16">
               <h2 className="text-3xl font-serif text-[#1C1C1C]">Din daglige rutine</h2>
@@ -150,7 +150,7 @@ export default function SlikFungererDetPage() {
 
             <div className="grid md:grid-cols-3 gap-8 max-w-6xl mx-auto">
               {steps.map((step, idx) => (
-                <div key={idx} data-testid={`step-card-${idx}`} className="relative p-8 rounded-2xl bg-stone-50 border border-stone-100 hover:shadow-lg transition-all group">
+                <div key={idx} data-testid={`step-card-${idx}`} className="relative p-8 bg-stone-50 border border-stone-100 hover:shadow-lg transition-all group">
                   <div className="absolute top-6 right-6 text-6xl font-serif text-stone-200/50 group-hover:text-[#D4AF37]/10 transition-colors font-bold select-none">
                     {step.step}
                   </div>
@@ -192,7 +192,7 @@ export default function SlikFungererDetPage() {
                       <div className="absolute top-4 left-1/2 -translate-x-1/2 w-0.5 h-16 bg-[#D4AF37]/20" />
                     )}
                   </div>
-                  <div className="bg-white rounded-xl p-6 border border-stone-200 flex-1">
+                  <div className="bg-white p-6 border border-stone-200 flex-1">
                     <h3 className="font-bold text-stone-900 mb-2">{item.title}</h3>
                     <p className="text-stone-600 text-sm leading-relaxed">{item.description}</p>
                   </div>
@@ -210,7 +210,7 @@ export default function SlikFungererDetPage() {
               <h2 className="text-3xl font-serif text-[#1C1C1C] mb-4">Slik tar du Royal Tan</h2>
             </div>
 
-            <div className="bg-stone-50 rounded-2xl p-8 md:p-10 border border-stone-200">
+            <div className="bg-stone-50 p-8 md:p-10 border border-stone-200">
               <div className="grid md:grid-cols-2 gap-8">
                 <div>
                   <h3 className="font-semibold text-stone-900 mb-4 flex items-center gap-2">
@@ -264,7 +264,7 @@ export default function SlikFungererDetPage() {
           <div className="container mx-auto px-4 max-w-4xl">
             <div className="grid md:grid-cols-2 gap-12 items-center">
               <div>
-                <div className="w-14 h-14 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center mb-6">
+                <div className="w-14 h-14 bg-[#D4AF37]/20 flex items-center justify-center mb-6">
                   <Sun className="w-7 h-7 text-[#D4AF37]" />
                 </div>
                 <h2 className="font-serif text-3xl mb-4">Raskere og dypere brun i solen</h2>
@@ -280,7 +280,7 @@ export default function SlikFungererDetPage() {
                   </span>
                 </Link>
               </div>
-              <div className="bg-gradient-to-br from-[#2A2A2A] to-[#1C1C1C] rounded-2xl p-8 border border-stone-700">
+              <div className="bg-gradient-to-br from-[#2A2A2A] to-[#1C1C1C] p-8 border border-stone-700">
                 <h3 className="font-semibold text-white mb-4 flex items-center gap-2">
                   <Zap className="w-5 h-5 text-[#D4AF37]" />
                   Slik bygges melaninlagrene
@@ -324,28 +324,28 @@ export default function SlikFungererDetPage() {
             </div>
 
             <div className="grid md:grid-cols-4 gap-6">
-              <div className="bg-white rounded-xl p-6 border border-stone-200">
+              <div className="bg-white p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Droplets className="w-5 h-5 text-[#D4AF37]" />
                 </div>
                 <h3 className="font-bold text-stone-900 mb-2">Ta med mat</h3>
                 <p className="text-stone-600 text-sm">Betakaroten er fettløselig. Et måltid med litt fett øker opptaket betydelig.</p>
               </div>
-              <div className="bg-white rounded-xl p-6 border border-stone-200">
+              <div className="bg-white p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Calendar className="w-5 h-5 text-[#D4AF37]" />
                 </div>
                 <h3 className="font-bold text-stone-900 mb-2">Vær konsekvent</h3>
                 <p className="text-stone-600 text-sm">Daglig inntak er nøkkelen. Sett en påminnelse hvis du glemmer.</p>
               </div>
-              <div className="bg-white rounded-xl p-6 border border-stone-200">
+              <div className="bg-white p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Sun className="w-5 h-5 text-[#D4AF37]" />
                 </div>
                 <h3 className="font-bold text-stone-900 mb-2">Sol forsterker</h3>
                 <p className="text-stone-600 text-sm">Soleksponering aktiverer melaninproduksjonen og gir dypere farge.</p>
               </div>
-              <div className="bg-white rounded-xl p-6 border border-stone-200">
+              <div className="bg-white p-6 border border-stone-200">
                 <div className="w-10 h-10 rounded-full bg-[#D4AF37]/10 flex items-center justify-center mb-4">
                   <Sparkles className="w-5 h-5 text-[#D4AF37]" />
                 </div>
@@ -364,7 +364,7 @@ export default function SlikFungererDetPage() {
               Royal Tan inneholder hele <Link href="/virkestoffer"><span className="text-[#D4AF37] font-semibold hover:underline cursor-pointer">21 aktive virkestoffer</span></Link> for helhetlig finere hud, sterkere hår og negler. Biotin, sink og kollagen jobber sammen for synlige resultater innenfra.
             </p>
             <Link href="/virkestoffer">
-              <span data-testid="link-virkestoffer-cta" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black font-semibold px-6 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
+              <span data-testid="link-virkestoffer-cta" className="inline-flex items-center gap-2 bg-[#D4AF37] text-black font-semibold px-6 py-3 hover:bg-[#C4A035] transition-colors cursor-pointer">
                 Se alle virkestoffer
                 <Sparkles className="w-4 h-4" />
               </span>
@@ -382,7 +382,7 @@ export default function SlikFungererDetPage() {
 
             <div className="grid gap-4">
               {faqs.map((faq, idx) => (
-                <div key={idx} data-testid={`faq-item-${idx}`} className="border border-stone-200 rounded-xl p-6 hover:border-[#D4AF37]/50 transition-colors bg-stone-50/30">
+                <div key={idx} data-testid={`faq-item-${idx}`} className="border border-stone-200 p-6 hover:border-[#D4AF37]/50 transition-colors bg-stone-50/30">
                   <h3 className="font-bold text-[#1C1C1C] mb-2 flex items-center gap-2">
                     <Info size={16} className="text-[#D4AF37]" />
                     {faq.question}
