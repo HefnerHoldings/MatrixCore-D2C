@@ -231,6 +231,8 @@ export default function VirkestofferPage() {
     }
   }, [currentVideoIndex]);
 
+  const [designVariant, setDesignVariant] = useState<"A" | "B" | "C" | "D">("A");
+
   const scienceBreakdown = [
     {
       category: "Brunfarge & Pigmentering",
@@ -238,12 +240,14 @@ export default function VirkestofferPage() {
         {
           name: "Betakaroten",
           dose: "20 mg",
-          details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet."
+          details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet.",
+          video: carrotsVideo
         },
         {
           name: "Kobber",
           dose: "1 mg (100%)",
-          details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment."
+          details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment.",
+          video: copperVideo
         }
       ]
     },
@@ -253,17 +257,20 @@ export default function VirkestofferPage() {
         {
           name: "Piperin (Sort pepper)",
           dose: "1,5 mg",
-          details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%."
+          details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%.",
+          video: pepperVideo
         },
         {
           name: "Lecithin",
           dose: "40 mg",
-          details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid."
+          details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid.",
+          video: sunflowerVideo
         },
         {
           name: "Kolinbitartrat",
           dose: "83 mg",
-          details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen."
+          details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen.",
+          video: eggsVideo
         }
       ]
     },
@@ -273,22 +280,26 @@ export default function VirkestofferPage() {
         {
           name: "Kollagen",
           dose: "300 mg",
-          details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra."
+          details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra.",
+          video: cattleVideo
         },
         {
           name: "Vitamin C",
           dose: "200 mg (250%)",
-          details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader."
+          details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader.",
+          video: citrusVideo
         },
         {
           name: "Vitamin E",
           dose: "12 mg (100%)",
-          details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet."
+          details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet.",
+          video: almondsVideo
         },
         {
           name: "Sink",
           dose: "10 mg (100%)",
-          details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv."
+          details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv.",
+          video: oystersVideo
         }
       ]
     },
@@ -298,42 +309,50 @@ export default function VirkestofferPage() {
         {
           name: "Vitamin B3 (Niacin)",
           dose: "16 mg (100%)",
-          details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen."
+          details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen.",
+          video: peanutsVideo
         },
         {
           name: "Vitamin B5 (Pantotensyre)",
           dose: "6 mg (100%)",
-          details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere."
+          details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere.",
+          video: avocadoVideo
         },
         {
           name: "Vitamin B6",
           dose: "1,4 mg (100%)",
-          details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret."
+          details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret.",
+          video: bananasVideo
         },
         {
           name: "Vitamin B2 (Riboflavin)",
           dose: "1,4 mg (100%)",
-          details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon."
+          details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon.",
+          video: milkVideo
         },
         {
           name: "Vitamin B1 (Tiamin)",
           dose: "1,1 mg (100%)",
-          details: "Viktig for normal energiomsetning og nervesystemets funksjon."
+          details: "Viktig for normal energiomsetning og nervesystemets funksjon.",
+          video: wheatVideo
         },
         {
           name: "Folsyre",
           dose: "200 µg (100%)",
-          details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler."
+          details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler.",
+          video: spinachVideo
         },
         {
           name: "Biotin",
           dose: "200 µg (100%)",
-          details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse."
+          details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse.",
+          video: eggwhiteVideo
         },
         {
           name: "Vitamin B12",
           dose: "10 µg (100%)",
-          details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse."
+          details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse.",
+          video: salmonVideo
         }
       ]
     },
@@ -343,26 +362,34 @@ export default function VirkestofferPage() {
         {
           name: "Mangan",
           dose: "2 mg (100%)",
-          details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress."
+          details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress.",
+          video: hazelnutsVideo
         },
         {
           name: "Selen",
           dose: "100 µg (100%)",
-          details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret."
+          details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret.",
+          video: brazilnutsVideo
         },
         {
           name: "Jod",
           dose: "100 µg (100%)",
-          details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand."
+          details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand.",
+          video: seaweedVideo
         },
         {
           name: "Krom",
           dose: "40 µg (100%)",
-          details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker."
+          details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker.",
+          video: broccoliVideo
         }
       ]
     }
   ];
+
+  let globalIngNum = 0;
+  const allIngredientsFlat = scienceBreakdown.flatMap(cat => cat.ingredients.map(ing => ({ ...ing, category: cat.category, num: ++globalIngNum })));
+  void allIngredientsFlat;
 
   return (
     <div className="min-h-screen bg-stone-50 font-sans selection:bg-[#D4AF37]/30 selection:text-black">
@@ -432,72 +459,216 @@ export default function VirkestofferPage() {
           </div>
         </section>
 
-        {/* SCIENCE DEEP DIVE */}
-        <section className="py-24 bg-white relative z-20 -mt-10">
-          <div className="container mx-auto px-4">
-            <div className="flex flex-col lg:flex-row gap-16 max-w-7xl mx-auto">
-              <div className="lg:w-1/3">
-                <div className="sticky top-32">
-                  <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-4 block">Kategorisert</span>
-                  <h2 className="text-4xl font-serif text-[#1C1C1C] mb-6">Hver ingrediens har en rolle</h2>
-                  <p className="text-stone-600 mb-8 leading-relaxed">
-                    Vi har gruppert ingrediensene etter funksjon – fra pigmentering og opptak til hudstruktur og energi. Hver ingrediens er valgt basert på dokumentert effekt.
-                  </p>
-                  
-                  <div className="bg-stone-50 p-6 border border-stone-200">
-                    <h4 className="font-bold text-sm mb-3 text-stone-900">Rask oversikt</h4>
-                    <ul className="text-sm text-stone-600 space-y-2">
-                      <li className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
-                        4 ingredienser for pigmentering
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
-                        3 for maksimalt opptak
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
-                        4 for hud og anti-age
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
-                        8 B-vitaminer
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-[#D4AF37]" />
-                        4 mineraler og sporstoffer
-                      </li>
-                    </ul>
+        {/* VARIANT SELECTOR */}
+        <div className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-stone-200 py-3">
+          <div className="container mx-auto px-4 flex items-center justify-center gap-3">
+            <span className="text-xs text-stone-400 uppercase tracking-wider mr-2">Design:</span>
+            {(["A", "B", "C", "D"] as const).map(v => (
+              <button
+                key={v}
+                onClick={() => setDesignVariant(v)}
+                className={`px-4 py-1.5 text-xs font-semibold tracking-wide transition-all ${
+                  designVariant === v
+                    ? "bg-[#1C1C1C] text-white"
+                    : "bg-stone-100 text-stone-500 hover:bg-stone-200"
+                }`}
+                data-testid={`btn-variant-${v}`}
+              >
+                {v === "A" ? "Editorial Grid" : v === "B" ? "Black Luxury" : v === "C" ? "Staggered Magazine" : "Gallery Tiles"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* VARIANT A: EDITORIAL GRID — video backgrounds per ingredient, asymmetric grid */}
+        {designVariant === "A" && (
+          <section className="py-24 bg-[#1C1C1C] relative z-20 -mt-10">
+            <div className="container mx-auto px-4 max-w-7xl">
+              {scienceBreakdown.map((category, catIdx) => (
+                <div key={catIdx} className="mb-20 last:mb-0" data-testid={`category-${catIdx}`}>
+                  <div className="flex items-center gap-4 mb-10">
+                    <div className="h-px flex-1 bg-[#D4AF37]/30" />
+                    <h3 className="text-[#D4AF37] font-bold tracking-[0.3em] uppercase text-xs shrink-0">{category.category}</h3>
+                    <div className="h-px flex-1 bg-[#D4AF37]/30" />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {category.ingredients.map((ing, i) => {
+                      const isLarge = i === 0 && category.ingredients.length > 2;
+                      return (
+                        <motion.div
+                          key={i}
+                          initial={{ opacity: 0, y: 30 }}
+                          whileInView={{ opacity: 1, y: 0 }}
+                          viewport={{ once: true }}
+                          transition={{ delay: i * 0.1 }}
+                          className={`relative overflow-hidden group ${isLarge ? "md:col-span-2 aspect-[21/9]" : "aspect-[4/3]"}`}
+                        >
+                          <video
+                            src={ing.video}
+                            autoPlay loop muted playsInline
+                            className="absolute inset-0 w-full h-full object-cover scale-105 group-hover:scale-110 transition-transform duration-700"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 group-hover:from-black/95 transition-all duration-500" />
+                          <div className="absolute inset-0 flex flex-col justify-end p-8 md:p-10">
+                            <span className="text-[#D4AF37] font-mono text-xs tracking-wider mb-2">{ing.dose}</span>
+                            <h4 className="font-serif text-2xl md:text-3xl text-white mb-3">{ing.name}</h4>
+                            <p className="text-stone-300 text-sm leading-relaxed max-w-lg opacity-0 group-hover:opacity-100 transition-opacity duration-500">{ing.details}</p>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
                   </div>
                 </div>
-              </div>
+              ))}
+            </div>
+          </section>
+        )}
 
-              <div className="lg:w-2/3 space-y-8">
-                {scienceBreakdown.map((category, idx) => (
-                  <div key={idx} data-testid={`category-${idx}`} className="bg-stone-50 border border-stone-200 overflow-hidden">
-                    <div className="bg-white px-8 py-4 border-b border-stone-200 flex items-center gap-3">
-                      <FlaskConical size={18} className="text-[#D4AF37]" />
-                      <h3 className="font-bold text-[#1C1C1C] uppercase tracking-wide text-sm">{category.category}</h3>
-                    </div>
-                    <div className="divide-y divide-stone-200">
-                      {category.ingredients.map((ing, i) => (
-                        <div key={i} className="p-8 bg-white hover:bg-stone-50/50 transition-colors">
-                          <div className="flex justify-between items-baseline mb-2">
-                            <h4 className="font-serif text-xl text-[#1C1C1C] font-bold">{ing.name}</h4>
-                            <span className="text-xs font-mono font-medium text-stone-400 bg-stone-100 px-2 py-1 rounded">{ing.dose}</span>
+        {/* VARIANT B: BLACK LUXURY — gold accents, horizontal cards, large dose numbers */}
+        {designVariant === "B" && (
+          <section className="py-24 bg-[#1C1C1C] relative z-20 -mt-10">
+            <div className="container mx-auto px-4 max-w-5xl">
+              {scienceBreakdown.map((category, catIdx) => (
+                <div key={catIdx} className="mb-16 last:mb-0" data-testid={`category-${catIdx}`}>
+                  <div className="mb-8">
+                    <span className="text-[#D4AF37]/40 font-serif text-6xl md:text-8xl font-bold leading-none select-none">
+                      {String(catIdx + 1).padStart(2, "0")}
+                    </span>
+                    <h3 className="text-white font-serif text-2xl -mt-4 ml-1">{category.category}</h3>
+                  </div>
+                  <div className="space-y-3">
+                    {category.ingredients.map((ing, i) => (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0, x: -20 }}
+                        whileInView={{ opacity: 1, x: 0 }}
+                        viewport={{ once: true }}
+                        transition={{ delay: i * 0.08 }}
+                        className="group border-l-2 border-[#D4AF37]/30 hover:border-[#D4AF37] pl-8 py-6 pr-6 bg-white/[0.02] hover:bg-white/[0.05] transition-all duration-300"
+                      >
+                        <div className="flex items-start gap-6">
+                          <div className="shrink-0 w-20 text-right">
+                            <span className="text-[#D4AF37] font-serif text-3xl font-bold leading-none">
+                              {ing.dose.split(" ")[0]}
+                            </span>
+                            <span className="block text-stone-500 text-[10px] uppercase tracking-wider mt-1">
+                              {ing.dose.split(" ").slice(1).join(" ")}
+                            </span>
                           </div>
-                          <p className="text-stone-600 text-sm leading-relaxed">
-                            {ing.details}
-                          </p>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-white font-serif text-xl mb-1 group-hover:text-[#D4AF37] transition-colors duration-300">{ing.name}</h4>
+                            <p className="text-stone-400 text-sm leading-relaxed">{ing.details}</p>
+                          </div>
                         </div>
-                      ))}
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* VARIANT C: STAGGERED MAGAZINE — full-width bands, large background numbers, alternating */}
+        {designVariant === "C" && (
+          <section className="relative z-20 -mt-10" data-testid="variant-c">
+            {(() => {
+              let num = 0;
+              return scienceBreakdown.map((category, catIdx) => (
+                <div key={catIdx}>
+                  <div className="py-12 bg-[#1C1C1C]">
+                    <div className="container mx-auto px-4 max-w-6xl">
+                      <div className="flex items-center gap-6">
+                        <span className="text-[#D4AF37] font-serif text-5xl font-bold">{String(catIdx + 1).padStart(2, "0")}</span>
+                        <div>
+                          <h3 className="text-white font-serif text-2xl">{category.category}</h3>
+                          <span className="text-stone-500 text-xs">{category.ingredients.length} ingredienser</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                  {category.ingredients.map((ing, i) => {
+                    num++;
+                    const isEven = num % 2 === 0;
+                    return (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0 }}
+                        whileInView={{ opacity: 1 }}
+                        viewport={{ once: true }}
+                        className={`py-16 md:py-20 ${isEven ? "bg-[#FAFAF5]" : "bg-white"}`}
+                      >
+                        <div className="container mx-auto px-4 max-w-6xl">
+                          <div className={`flex flex-col ${isEven ? "md:flex-row-reverse" : "md:flex-row"} gap-8 md:gap-16 items-center`}>
+                            <div className="md:w-2/5 relative aspect-[4/3] w-full overflow-hidden">
+                              <video
+                                src={ing.video}
+                                autoPlay loop muted playsInline
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div className="md:w-3/5 relative">
+                              <span className="absolute -top-8 left-0 text-stone-100 font-serif text-[120px] md:text-[180px] font-bold leading-none select-none -z-[1]">
+                                {String(num).padStart(2, "0")}
+                              </span>
+                              <div className="relative z-10">
+                                <span className="text-[#D4AF37] font-mono text-xs tracking-widest uppercase mb-3 block">{ing.dose}</span>
+                                <h4 className="font-serif text-3xl md:text-4xl text-[#1C1C1C] mb-4">{ing.name}</h4>
+                                <p className="text-stone-600 leading-relaxed max-w-md">{ing.details}</p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              ));
+            })()}
+          </section>
+        )}
+
+        {/* VARIANT D: GALLERY TILES — dark grid, video tiles, hover reveal */}
+        {designVariant === "D" && (
+          <section className="py-24 bg-[#111] relative z-20 -mt-10">
+            <div className="container mx-auto px-4 max-w-7xl">
+              {scienceBreakdown.map((category, catIdx) => (
+                <div key={catIdx} className="mb-16 last:mb-0" data-testid={`category-${catIdx}`}>
+                  <h3 className="text-center text-[#D4AF37] tracking-[0.4em] uppercase text-[10px] font-bold mb-8 flex items-center gap-4 justify-center">
+                    <span className="w-12 h-px bg-[#D4AF37]/40" />
+                    {category.category}
+                    <span className="w-12 h-px bg-[#D4AF37]/40" />
+                  </h3>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1">
+                    {category.ingredients.map((ing, i) => (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        whileInView={{ opacity: 1, scale: 1 }}
+                        viewport={{ once: true }}
+                        transition={{ delay: i * 0.05 }}
+                        className="relative aspect-square overflow-hidden group cursor-pointer"
+                      >
+                        <video
+                          src={ing.video}
+                          autoPlay loop muted playsInline
+                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                        />
+                        <div className="absolute inset-0 bg-black/50 group-hover:bg-black/80 transition-all duration-500" />
+                        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
+                          <span className="text-[#D4AF37] font-serif text-lg md:text-xl font-bold mb-1 group-hover:mb-2 transition-all duration-300">{ing.name}</span>
+                          <span className="text-white/60 font-mono text-[10px] tracking-wider">{ing.dose}</span>
+                          <p className="text-stone-300 text-xs leading-relaxed mt-3 max-w-[200px] opacity-0 group-hover:opacity-100 transition-opacity duration-500 line-clamp-4">{ing.details}</p>
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 h-px bg-[#D4AF37]/0 group-hover:bg-[#D4AF37]/60 transition-all duration-500" />
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* Full nutrition info */}
         <section className="py-16 bg-stone-50">
