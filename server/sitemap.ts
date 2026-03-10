@@ -1,31 +1,34 @@
 import { storage } from "./storage";
+import { db } from "./db";
+import { mediaAssets, videoReviews } from "@shared/schema";
+import { eq, desc, sql } from "drizzle-orm";
 
-let sitemapCacheTimestamp = 0;
+const sitemapCacheStore = new Map<string, { xml: string; ts: number }>();
+const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
 
 export function invalidateSitemapCache(): void {
-  sitemapCacheTimestamp = 0;
+  sitemapCacheStore.clear();
   console.log('[Sitemap] Cache invalidated — will regenerate on next request');
 }
 
-export function getSitemapCacheTimestamp(): number {
-  return sitemapCacheTimestamp;
+export function getCachedSitemap(key: string): string | null {
+  const entry = sitemapCacheStore.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > SITEMAP_CACHE_TTL) {
+    sitemapCacheStore.delete(key);
+    return null;
+  }
+  return entry.xml;
 }
 
-export function setSitemapCacheTimestamp(ts: number): void {
-  sitemapCacheTimestamp = ts;
+export function setCachedSitemap(key: string, xml: string): void {
+  sitemapCacheStore.set(key, { xml, ts: Date.now() });
 }
 
-interface SitemapUrl {
-  loc: string;
-  lastmod?: string;
-  changefreq?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
-  priority?: number;
-  images?: { loc: string; title?: string; caption?: string }[];
-}
-
-function formatDate(date: Date | null): string {
+function formatDate(date: Date | string | null): string {
   if (!date) return new Date().toISOString().split('T')[0];
-  return date.toISOString().split('T')[0];
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toISOString().split('T')[0];
 }
 
 function escapeXml(str: string): string {
@@ -37,69 +40,138 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
-const STATIC_PAGES = [
-  { path: '/', priority: 1.0, changefreq: 'daily' as const },
-  { path: '/bestill', priority: 0.95, changefreq: 'daily' as const },
-  { path: '/blogg', priority: 0.9, changefreq: 'daily' as const },
-  { path: '/slik-fungerer-det', priority: 0.85, changefreq: 'weekly' as const },
-  { path: '/virkestoffer', priority: 0.85, changefreq: 'weekly' as const },
-  { path: '/teknologi', priority: 0.8, changefreq: 'monthly' as const },
-  { path: '/maksimal-opptak', priority: 0.8, changefreq: 'monthly' as const },
-  { path: '/historier', priority: 0.75, changefreq: 'weekly' as const },
-  { path: '/historier/marianne', priority: 0.65, changefreq: 'monthly' as const },
-  { path: '/historier/lene', priority: 0.65, changefreq: 'monthly' as const },
-  { path: '/support', priority: 0.5, changefreq: 'monthly' as const },
-  { path: '/vilkar', priority: 0.3, changefreq: 'yearly' as const },
-  { path: '/integritetspolicy', priority: 0.3, changefreq: 'yearly' as const },
-  { path: '/angrerett-retur', priority: 0.3, changefreq: 'yearly' as const },
-  { path: '/lp/solklar', priority: 0.7, changefreq: 'weekly' as const },
-  { path: '/lp/naturlig-glod', priority: 0.7, changefreq: 'weekly' as const },
-  { path: '/lp/tilbud', priority: 0.7, changefreq: 'weekly' as const },
-  { path: '/lp/vitenskap', priority: 0.7, changefreq: 'weekly' as const },
-];
+function xmlHeader(extra?: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${extra ? '\n        ' + extra : ''}>`;
+}
 
-export async function generateSitemap(baseUrl: string): Promise<string> {
-  const urls: SitemapUrl[] = [];
+interface UrlEntry {
+  loc: string;
+  lastmod?: string;
+  changefreq?: string;
+  priority?: number;
+}
 
-  for (const page of STATIC_PAGES) {
-    urls.push({
-      loc: `${baseUrl}${page.path}`,
-      lastmod: formatDate(new Date()),
-      changefreq: page.changefreq,
-      priority: page.priority,
-    });
-  }
+function renderUrl(u: UrlEntry): string {
+  let xml = `  <url>\n    <loc>${escapeXml(u.loc)}</loc>`;
+  if (u.lastmod) xml += `\n    <lastmod>${u.lastmod}</lastmod>`;
+  if (u.changefreq) xml += `\n    <changefreq>${u.changefreq}</changefreq>`;
+  if (u.priority !== undefined) xml += `\n    <priority>${u.priority.toFixed(1)}</priority>`;
+  xml += `\n  </url>`;
+  return xml;
+}
+
+export async function generateSitemapIndex(baseUrl: string): Promise<string> {
+  const now = formatDate(new Date());
+
+  const sitemaps = [
+    { loc: `${baseUrl}/sitemap-pages.xml`, lastmod: now },
+    { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: now },
+    { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: now },
+    { loc: `${baseUrl}/sitemap-images.xml`, lastmod: now },
+    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: now },
+  ];
+
+  try {
+    const vids = await db.select({ id: videoReviews.id }).from(videoReviews).limit(1);
+    if (vids.length > 0) {
+      sitemaps.push({ loc: `${baseUrl}/sitemap-video.xml`, lastmod: now });
+    }
+  } catch {}
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${sitemaps.map(s => `  <sitemap>
+    <loc>${escapeXml(s.loc)}</loc>
+    <lastmod>${s.lastmod}</lastmod>
+  </sitemap>`).join('\n')}
+</sitemapindex>`;
+}
+
+export async function generatePagesSitemap(baseUrl: string): Promise<string> {
+  const pages: UrlEntry[] = [
+    { loc: `${baseUrl}/`, lastmod: formatDate(new Date()), changefreq: 'daily', priority: 1.0 },
+    { loc: `${baseUrl}/bestill`, lastmod: formatDate(new Date()), changefreq: 'daily', priority: 0.95 },
+    { loc: `${baseUrl}/slik-fungerer-det`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.85 },
+    { loc: `${baseUrl}/virkestoffer`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.85 },
+    { loc: `${baseUrl}/teknologi`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.8 },
+    { loc: `${baseUrl}/maksimal-opptak`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.8 },
+    { loc: `${baseUrl}/historier`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.75 },
+    { loc: `${baseUrl}/historier/marianne`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.65 },
+    { loc: `${baseUrl}/historier/lene`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.65 },
+    { loc: `${baseUrl}/support`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.5 },
+    { loc: `${baseUrl}/vilkar`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/integritetspolicy`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/angrerett-retur`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
+  ];
+
+  return `${xmlHeader()}
+${pages.map(renderUrl).join('\n')}
+</urlset>`;
+}
+
+export async function generateBlogSitemap(baseUrl: string): Promise<string> {
+  const urls: string[] = [];
+
+  urls.push(renderUrl({
+    loc: `${baseUrl}/blogg`,
+    lastmod: formatDate(new Date()),
+    changefreq: 'daily',
+    priority: 0.9,
+  }));
 
   try {
     const allArticles = await storage.getArticles({ status: 'published' });
-    for (const article of allArticles) {
-      const images: SitemapUrl['images'] = [];
+
+    const sorted = [...allArticles].sort((a, b) => {
+      const dateA = a.publishedAt ? new Date(a.publishedAt).getTime() : new Date(a.updatedAt).getTime();
+      const dateB = b.publishedAt ? new Date(b.publishedAt).getTime() : new Date(b.updatedAt).getTime();
+      return dateB - dateA;
+    });
+
+    for (const article of sorted) {
+      const lastmod = formatDate(article.publishedAt ? new Date(article.publishedAt) : new Date(article.updatedAt));
+
+      let entry = `  <url>\n    <loc>${escapeXml(`${baseUrl}/${article.slug}`)}</loc>`;
+      entry += `\n    <lastmod>${lastmod}</lastmod>`;
+      entry += `\n    <changefreq>weekly</changefreq>`;
+      entry += `\n    <priority>0.7</priority>`;
+
       if (article.featuredImageUrl) {
-        images.push({
-          loc: article.featuredImageUrl.startsWith('http') ? article.featuredImageUrl : `${baseUrl}${article.featuredImageUrl}`,
-          title: escapeXml(article.title),
-          caption: article.excerpt ? escapeXml(article.excerpt.substring(0, 200)) : undefined,
-        });
+        const imgUrl = article.featuredImageUrl.startsWith('http')
+          ? article.featuredImageUrl
+          : `${baseUrl}${article.featuredImageUrl}`;
+        entry += `\n    <image:image>`;
+        entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
+        entry += `\n      <image:title>${escapeXml(article.title)}</image:title>`;
+        if (article.excerpt) {
+          entry += `\n      <image:caption>${escapeXml(article.excerpt.substring(0, 200))}</image:caption>`;
+        }
+        entry += `\n    </image:image>`;
       }
 
-      urls.push({
-        loc: `${baseUrl}/${escapeXml(article.slug)}`,
-        lastmod: formatDate(article.publishedAt ? new Date(article.publishedAt) : new Date(article.updatedAt)),
-        changefreq: 'weekly',
-        priority: 0.7,
-        images,
-      });
+      entry += `\n  </url>`;
+      urls.push(entry);
     }
   } catch (error) {
-    console.error('[Sitemap] Error fetching articles:', error);
+    console.error('[Sitemap] Error fetching articles for blog sitemap:', error);
   }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${urls.join('\n')}
+</urlset>`;
+}
+
+export async function generateCategoriesSitemap(baseUrl: string): Promise<string> {
+  const urls: UrlEntry[] = [];
 
   try {
     const categories = await storage.getCategories();
     for (const category of categories) {
       urls.push({
-        loc: `${baseUrl}/${escapeXml(category.slug)}`,
-        lastmod: formatDate(new Date(category.createdAt)),
+        loc: `${baseUrl}/${category.slug}`,
+        lastmod: formatDate(category.createdAt),
         changefreq: 'weekly',
         priority: 0.6,
       });
@@ -108,31 +180,107 @@ export async function generateSitemap(baseUrl: string): Promise<string> {
     console.error('[Sitemap] Error fetching categories:', error);
   }
 
-  const hasImages = urls.some(u => u.images && u.images.length > 0);
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${hasImages ? '\n        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : ''}>
-${urls.map(url => {
-    let entry = `  <url>
-    <loc>${escapeXml(url.loc)}</loc>`;
-    if (url.lastmod) entry += `\n    <lastmod>${url.lastmod}</lastmod>`;
-    if (url.changefreq) entry += `\n    <changefreq>${url.changefreq}</changefreq>`;
-    if (url.priority !== undefined) entry += `\n    <priority>${url.priority.toFixed(1)}</priority>`;
-    if (url.images) {
-      for (const img of url.images) {
-        entry += `\n    <image:image>`;
-        entry += `\n      <image:loc>${escapeXml(img.loc)}</image:loc>`;
-        if (img.title) entry += `\n      <image:title>${img.title}</image:title>`;
-        if (img.caption) entry += `\n      <image:caption>${img.caption}</image:caption>`;
-        entry += `\n    </image:image>`;
-      }
-    }
-    entry += `\n  </url>`;
-    return entry;
-  }).join('\n')}
+  return `${xmlHeader()}
+${urls.map(renderUrl).join('\n')}
 </urlset>`;
+}
 
-  return xml;
+export async function generateImagesSitemap(baseUrl: string): Promise<string> {
+  const entries: string[] = [];
+
+  try {
+    const images = await db
+      .select()
+      .from(mediaAssets)
+      .where(eq(mediaAssets.type, 'image'))
+      .orderBy(desc(mediaAssets.createdAt))
+      .limit(1000);
+
+    for (const img of images) {
+      if (!img.url) continue;
+
+      const imgUrl = img.url.startsWith('http') ? img.url : `${baseUrl}${img.url}`;
+      const pageUrl = `${baseUrl}/blogg`;
+
+      let entry = `  <url>\n    <loc>${escapeXml(pageUrl)}</loc>`;
+      entry += `\n    <image:image>`;
+      entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
+      if (img.title) entry += `\n      <image:title>${escapeXml(img.title)}</image:title>`;
+      if (img.altText) entry += `\n      <image:caption>${escapeXml(img.altText)}</image:caption>`;
+      entry += `\n    </image:image>`;
+      entry += `\n  </url>`;
+      entries.push(entry);
+    }
+  } catch (error) {
+    console.error('[Sitemap] Error fetching media for image sitemap:', error);
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+${entries.join('\n')}
+</urlset>`;
+}
+
+export async function generateLandingSitemap(baseUrl: string): Promise<string> {
+  const pages: UrlEntry[] = [
+    { loc: `${baseUrl}/lp/solklar`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/naturlig-glod`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/tilbud`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/vitenskap`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
+  ];
+
+  return `${xmlHeader()}
+${pages.map(renderUrl).join('\n')}
+</urlset>`;
+}
+
+export async function generateVideoSitemap(baseUrl: string): Promise<string> {
+  const entries: string[] = [];
+
+  try {
+    const videos = await db
+      .select()
+      .from(videoReviews)
+      .orderBy(desc(videoReviews.createdAt))
+      .limit(500);
+
+    for (const video of videos) {
+      if (!video.videoUrl) continue;
+
+      let entry = `  <url>\n    <loc>${escapeXml(`${baseUrl}/historier`)}</loc>`;
+      entry += `\n    <video:video>`;
+      entry += `\n      <video:content_loc>${escapeXml(video.videoUrl)}</video:content_loc>`;
+      if (video.thumbnailUrl) {
+        entry += `\n      <video:thumbnail_loc>${escapeXml(video.thumbnailUrl)}</video:thumbnail_loc>`;
+      }
+      entry += `\n      <video:title>${escapeXml(video.customerName || 'Kundehistorie')}</video:title>`;
+      if (video.reviewText) {
+        entry += `\n      <video:description>${escapeXml(video.reviewText.substring(0, 2048))}</video:description>`;
+      }
+      if (video.duration) {
+        entry += `\n      <video:duration>${video.duration}</video:duration>`;
+      }
+      entry += `\n    </video:video>`;
+      entry += `\n  </url>`;
+      entries.push(entry);
+    }
+  } catch (error) {
+    console.error('[Sitemap] Error fetching videos:', error);
+  }
+
+  if (entries.length === 0) {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+</urlset>`;
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+${entries.join('\n')}
+</urlset>`;
 }
 
 export async function generateRobotsTxt(baseUrl: string): Promise<string> {
@@ -141,8 +289,16 @@ Allow: /
 Disallow: /admin
 Disallow: /api/
 Disallow: /retarget
+Disallow: /takk
 
 User-agent: Googlebot
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /retarget
+Disallow: /takk
+
+User-agent: Bingbot
 Allow: /
 Disallow: /admin
 Disallow: /api/
@@ -181,11 +337,6 @@ Disallow: /api/
 User-agent: ClaudeBot
 Allow: /
 Allow: /blogg/
-Disallow: /admin
-Disallow: /api/
-
-User-agent: Bingbot
-Allow: /
 Disallow: /admin
 Disallow: /api/
 
