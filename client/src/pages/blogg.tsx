@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Header } from "@/components/landing/Header";
@@ -6,7 +6,13 @@ import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 import { ArrowRight, Loader2, Pencil } from "lucide-react";
 import { Link } from "wouter";
-import blogHeroVideo from "@assets/generated_videos/beauty_magazine_blog_hero.mp4";
+import blogHeroV1 from "@assets/generated_videos/blog_hero_golden_skin.mp4";
+import blogHeroV2 from "@assets/generated_videos/blog_hero_skincare_ritual.mp4";
+import blogHeroV3 from "@assets/generated_videos/blog_hero_golden_hour_beach.mp4";
+import blogHeroV4 from "@assets/generated_videos/blog_hero_natural_ingredients.mp4";
+import blogHeroV5 from "@assets/generated_videos/blog_hero_confident_glow.mp4";
+
+const blogHeroVideos = [blogHeroV1, blogHeroV2, blogHeroV3, blogHeroV4, blogHeroV5];
 
 interface Article {
   id: string;
@@ -56,6 +62,37 @@ const fadeUp = {
 export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
+  const [heroVideoIdx, setHeroVideoIdx] = useState(0);
+  const [nextHeroIdx, setNextHeroIdx] = useState(1);
+  const [heroTransitioning, setHeroTransitioning] = useState(false);
+  const heroVideoRef = useRef<HTMLVideoElement>(null);
+  const heroNextRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    const onTimeUpdate = () => {
+      if (video.duration - video.currentTime < 0.5 && !heroTransitioning) {
+        setHeroTransitioning(true);
+        heroNextRef.current?.play().catch(() => {});
+      }
+    };
+    const onEnded = () => {
+      setHeroVideoIdx(nextHeroIdx);
+      setNextHeroIdx((nextHeroIdx + 1) % blogHeroVideos.length);
+      setHeroTransitioning(false);
+    };
+    video.addEventListener("timeupdate", onTimeUpdate);
+    video.addEventListener("ended", onEnded);
+    return () => {
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      video.removeEventListener("ended", onEnded);
+    };
+  }, [nextHeroIdx, heroTransitioning]);
+
+  useEffect(() => {
+    heroVideoRef.current?.play().catch(() => {});
+  }, [heroVideoIdx]);
 
   const { data: adminSession } = useQuery<{ authenticated: boolean }>({
     queryKey: ["/api/admin/session"],
@@ -118,12 +155,23 @@ export default function BlogPage() {
             <section className="relative -mt-28 mb-12 overflow-hidden" data-testid="section-header">
               <div className="absolute inset-0">
                 <video
-                  src={blogHeroVideo}
+                  ref={heroVideoRef}
+                  key={`blog-hero-${heroVideoIdx}`}
+                  src={blogHeroVideos[heroVideoIdx]}
                   autoPlay
-                  loop
                   muted
                   playsInline
-                  className="w-full h-full object-cover"
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${heroTransitioning ? "opacity-0" : "opacity-100"}`}
+                />
+                <video
+                  ref={heroNextRef}
+                  key={`blog-hero-next-${nextHeroIdx}`}
+                  src={blogHeroVideos[nextHeroIdx]}
+                  muted
+                  playsInline
+                  preload="auto"
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${heroTransitioning ? "opacity-100" : "opacity-0"}`}
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/70 via-[#1C1C1C]/50 to-[#1C1C1C]/80" />
               </div>
