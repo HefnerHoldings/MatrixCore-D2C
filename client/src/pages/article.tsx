@@ -312,7 +312,7 @@ export default function ArticlePage() {
       )}
 
       {article.featuredImageUrl && (
-        <div className="w-full mt-[104px]">
+        <div className="w-full mt-[120px]">
           <div className="relative w-full max-w-[1400px] mx-auto aspect-[21/9] md:aspect-[2.5/1] overflow-hidden bg-stone-100">
             <img
               src={article.featuredImageUrl}
