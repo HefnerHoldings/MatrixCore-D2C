@@ -197,8 +197,10 @@ function getStatusLabel(status: string | null) {
 
 function DiffCell({ value, allValues, type = "text" }: { value: string | null; allValues: (string | null)[]; type?: "text" | "ip" }) {
   const v = value || "—";
-  const uniqueValues = new Set(allValues.filter(Boolean));
-  if (uniqueValues.size <= 1) return <span className="text-stone-700">{v}</span>;
+  const normalized = type === "ip"
+    ? new Set(allValues.filter(Boolean))
+    : new Set(allValues.filter(Boolean).map(s => s!.toLowerCase()));
+  if (normalized.size <= 1) return <span className="text-stone-700">{v}</span>;
   const color = type === "ip" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-red-50 text-red-800 border-red-200";
   return <span className={`px-1.5 py-0.5 border text-xs font-medium ${color}`}>{v}</span>;
 }
@@ -1119,7 +1121,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                           const allEmails = customerOrders.map((o: any) => o.email).filter(Boolean);
                           const allAddrs = customerOrders.map((o: any) => `${o.address || ""} ${o.zipCode || ""} ${o.city || ""}`);
                           const allIps = customerOrders.map((o: any) => o.ipAddress).filter(Boolean);
-                          const nameMismatch = new Set(allNames).size > 1;
+                          const nameMismatch = new Set(allNames.map((n: string) => n.toLowerCase())).size > 1;
                           const emailMismatch = new Set(allEmails).size > 1;
                           const addrMismatch = new Set(allAddrs).size > 1;
                           const ipMismatch = new Set(allIps).size > 1;
