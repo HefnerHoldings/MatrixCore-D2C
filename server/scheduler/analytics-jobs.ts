@@ -112,6 +112,40 @@ export async function processRankTracking(): Promise<void> {
   }
 }
 
+let gscSyncLastRun: Date | null = null;
+
+export async function processGSCSync(): Promise<void> {
+  try {
+    const now = new Date();
+    const oneDayMs = 24 * 60 * 60 * 1000;
+
+    if (gscSyncLastRun && (now.getTime() - gscSyncLastRun.getTime()) < oneDayMs) {
+      return;
+    }
+
+    const { isGSCConfigured, syncGSCData } = await import("../google-search-console");
+    if (!isGSCConfigured()) return;
+
+    const { adPlatformConnections } = await import("@shared/schema");
+    const conn = await db.select().from(adPlatformConnections)
+      .where(eq(adPlatformConnections.platform, "google_search_console"))
+      .limit(1);
+
+    if (conn.length === 0 || conn[0].status !== "connected" || !conn[0].refreshToken) {
+      return;
+    }
+
+    console.log("[Scheduler] Starting daily GSC sync...");
+    const result = await syncGSCData();
+    if (result.errors.length === 0 || result.keywordsSaved > 0) {
+      gscSyncLastRun = now;
+    }
+    console.log(`[Scheduler] GSC sync: ${result.keywordsSaved} keywords saved, ${result.errors.length} errors`);
+  } catch (error) {
+    console.error("[Scheduler] GSC sync error:", error);
+  }
+}
+
 export async function processAutoTuning(): Promise<void> {
   try {
     const now = new Date();

@@ -1,11 +1,11 @@
 import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
-import { processRankTracking, processAutoTuning } from "./analytics-jobs";
+import { processRankTracking, processAutoTuning, processGSCSync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
-export { processRankTracking, processAutoTuning } from "./analytics-jobs";
+export { processRankTracking, processAutoTuning, processGSCSync } from "./analytics-jobs";
 export { processAdSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
 
@@ -63,6 +63,7 @@ export async function runScheduler(): Promise<void> {
     await processAutoPipeline();
     await processContentPlanAutoGeneration();
     await processRankTracking();
+    await processGSCSync();
     await processAutoTuning();
     await processPerformanceMemory();
     await processContentRefresh();
