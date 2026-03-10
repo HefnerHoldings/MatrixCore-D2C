@@ -11,7 +11,7 @@ import {
   Minus, ImageIcon, MessageSquare, ListCollapse, Megaphone,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   Globe, Share2, Target, Maximize, Minimize, Keyboard, Table2, Play,
-  Columns2, Columns3, LayoutTemplate
+  Columns2, Columns3, LayoutTemplate, GalleryVertical
 } from "lucide-react";
 import { SEOScorePanel } from "@/components/admin/SEOScorePanel";
 import { Button } from "@/components/ui/button";
@@ -711,6 +711,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
     { icon: ListCollapse, label: "Accordion", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run(); } },
     { icon: Megaphone, label: "CTA-blokk", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run(); } },
+    { icon: GalleryVertical, label: "Bildeseksjon", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "imageGalleryWidget", attrs: { images: [], layout: "grid-3", galleryTitle: "" } }).run(); } },
   ];
 
   const SectionHeader = ({ id, label, icon: Icon, defaultOpen = true }: { id: string; label: string; icon: any; defaultOpen?: boolean }) => {

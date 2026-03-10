@@ -70,6 +70,7 @@ import {
   ColumnLayoutExtension,
   ColumnItemExtension,
   ContextualImageExtension,
+  ImageGalleryExtension,
 } from "./editor-widgets";
 
 export interface RichTextEditorHandle {
@@ -186,6 +187,7 @@ function BlockHandleControls({ editor }: { editor: Editor }) {
     { icon: MessageSquare, label: "Callout", action: () => editor.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run() },
     { icon: Megaphone, label: "CTA", action: () => editor.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run() },
     { icon: ListCollapse, label: "Accordion", action: () => editor.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run() },
+    { icon: ImageIcon, label: "Bildeseksjon", action: () => editor.chain().focus().insertContent({ type: "imageGalleryWidget", attrs: { images: [], layout: "grid-3", galleryTitle: "" } }).run() },
   ];
 
   return (
@@ -323,6 +325,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       ContextualImageExtension.configure({
         articleId: articleId || "",
       }),
+      ImageGalleryExtension,
     ],
     content,
     onUpdate: ({ editor }) => {
