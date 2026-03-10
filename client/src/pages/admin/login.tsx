@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,24 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [, setLocation] = useLocation();
+
+  useEffect(() => {
+    let meta = document.querySelector('meta[name="robots"]');
+    const original = meta?.getAttribute("content") || null;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.setAttribute("name", "robots");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", "noindex, nofollow");
+    return () => {
+      if (original) {
+        meta!.setAttribute("content", original);
+      } else {
+        meta!.remove();
+      }
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +78,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
             <p className="text-stone-500 text-sm">Logg inn for å administrere innhold</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} action="/api/admin/login" method="POST" className="space-y-4">
             {error && (
               <div className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
                 <AlertCircle size={16} />
@@ -69,13 +87,16 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
             )}
 
             <div>
-              <label className="block text-sm font-medium text-stone-700 mb-2">
+              <label htmlFor="admin-username" className="block text-sm font-medium text-stone-700 mb-2">
                 Brukernavn
               </label>
               <div className="relative">
                 <User size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
                 <Input
+                  id="admin-username"
+                  name="username"
                   type="text"
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="pl-10 bg-white text-stone-900 border-stone-300"
@@ -87,13 +108,16 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-stone-700 mb-2">
+              <label htmlFor="admin-password" className="block text-sm font-medium text-stone-700 mb-2">
                 Passord
               </label>
               <div className="relative">
                 <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
                 <Input
+                  id="admin-password"
+                  name="password"
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pl-10 bg-white text-stone-900 border-stone-300"
