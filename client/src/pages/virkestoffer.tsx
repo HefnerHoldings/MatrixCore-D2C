@@ -77,7 +77,7 @@ function NutritionAccordion() {
       initial={{ opacity: 0, y: 20 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      className="mt-12 bg-white rounded-2xl border border-stone-200 overflow-hidden divide-y divide-stone-200"
+      className="mt-12 bg-white border border-stone-200 overflow-hidden divide-y divide-stone-200"
     >
       {/* Næringsinnhold */}
       <div>
@@ -433,7 +433,7 @@ export default function VirkestofferPage() {
         </section>
 
         {/* SCIENCE DEEP DIVE */}
-        <section className="py-24 bg-white relative z-20 -mt-10 rounded-t-[2.5rem]">
+        <section className="py-24 bg-white relative z-20 -mt-10">
           <div className="container mx-auto px-4">
             <div className="flex flex-col lg:flex-row gap-16 max-w-7xl mx-auto">
               <div className="lg:w-1/3">
@@ -444,7 +444,7 @@ export default function VirkestofferPage() {
                     Vi har gruppert ingrediensene etter funksjon – fra pigmentering og opptak til hudstruktur og energi. Hver ingrediens er valgt basert på dokumentert effekt.
                   </p>
                   
-                  <div className="bg-stone-50 p-6 rounded-2xl border border-stone-200">
+                  <div className="bg-stone-50 p-6 border border-stone-200">
                     <h4 className="font-bold text-sm mb-3 text-stone-900">Rask oversikt</h4>
                     <ul className="text-sm text-stone-600 space-y-2">
                       <li className="flex items-center gap-2">
@@ -474,7 +474,7 @@ export default function VirkestofferPage() {
 
               <div className="lg:w-2/3 space-y-8">
                 {scienceBreakdown.map((category, idx) => (
-                  <div key={idx} data-testid={`category-${idx}`} className="bg-stone-50 rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+                  <div key={idx} data-testid={`category-${idx}`} className="bg-stone-50 border border-stone-200 overflow-hidden">
                     <div className="bg-white px-8 py-4 border-b border-stone-200 flex items-center gap-3">
                       <FlaskConical size={18} className="text-[#D4AF37]" />
                       <h3 className="font-bold text-[#1C1C1C] uppercase tracking-wide text-sm">{category.category}</h3>
@@ -517,10 +517,10 @@ export default function VirkestofferPage() {
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              className="bg-gradient-to-br from-[#F9F6F0] to-[#F5F0E6] rounded-2xl p-8 md:p-12 border border-stone-200"
+              className="bg-gradient-to-br from-[#F9F6F0] to-[#F5F0E6] p-8 md:p-12 border border-stone-200"
             >
               <div className="flex items-start gap-6">
-                <div className="w-14 h-14 rounded-xl bg-[#D4AF37] flex items-center justify-center shrink-0">
+                <div className="w-14 h-14 bg-[#D4AF37] flex items-center justify-center shrink-0">
                   <Shield className="w-7 h-7 text-black" />
                 </div>
                 <div>
@@ -563,7 +563,7 @@ export default function VirkestofferPage() {
                   <div className="mt-6 pt-6 border-t border-stone-200">
                     <a 
                       href="https://royaltan.no" 
-                      className="inline-flex items-center gap-2 bg-[#1C1C1C] text-white font-semibold px-6 py-3 rounded-full hover:bg-[#2A2A2A] transition-colors"
+                      className="inline-flex items-center gap-2 bg-[#1C1C1C] text-white font-semibold px-6 py-3 hover:bg-[#2A2A2A] transition-colors"
                     >
                       Prøv Norges beste betakaroten
                       <ArrowRight className="w-4 h-4" />
