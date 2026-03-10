@@ -107,9 +107,11 @@ export function NewsletterFooterCompact({ source = "footer" }: NewsletterFooterC
             </ul>
           </div>
           
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} autoComplete="on" className="space-y-4">
             <Input
               type="email"
+              name="email"
+              autoComplete="email"
               placeholder="Din e-postadresse"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
