@@ -6,9 +6,17 @@ import { eq, desc, sql } from "drizzle-orm";
 const sitemapCacheStore = new Map<string, { xml: string; ts: number }>();
 const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
 
+const sitemapLastModified = new Map<string, string>();
+
+const STATIC_PAGE_LASTMOD = '2025-01-15';
+
 export function invalidateSitemapCache(): void {
   sitemapCacheStore.clear();
   console.log('[Sitemap] Cache invalidated — will regenerate on next request');
+}
+
+export function updateSitemapLastModified(key: string): void {
+  sitemapLastModified.set(key, new Date().toISOString().split('T')[0]);
 }
 
 export function getCachedSitemap(key: string): string | null {
@@ -26,9 +34,16 @@ export function setCachedSitemap(key: string, xml: string): void {
 }
 
 function formatDate(date: Date | string | null): string {
-  if (!date) return new Date().toISOString().split('T')[0];
+  if (!date) return STATIC_PAGE_LASTMOD;
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toISOString().split('T')[0];
+}
+
+function isValidImageUrl(url: string | null | undefined): boolean {
+  if (!url || url.trim() === '') return false;
+  if (url.startsWith('http://') || url.startsWith('https://')) return true;
+  if (url.startsWith('/') && url.length > 1) return true;
+  return false;
 }
 
 function escapeXml(str: string): string {
@@ -61,20 +76,18 @@ function renderUrl(u: UrlEntry): string {
 }
 
 export async function generateSitemapIndex(baseUrl: string): Promise<string> {
-  const now = formatDate(new Date());
-
   const sitemaps = [
-    { loc: `${baseUrl}/sitemap-pages.xml`, lastmod: now },
-    { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: now },
-    { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: now },
-    { loc: `${baseUrl}/sitemap-images.xml`, lastmod: now },
-    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: now },
+    { loc: `${baseUrl}/sitemap-pages.xml`, lastmod: sitemapLastModified.get('pages') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: sitemapLastModified.get('blog') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: sitemapLastModified.get('categories') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-images.xml`, lastmod: sitemapLastModified.get('images') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: sitemapLastModified.get('landing') || STATIC_PAGE_LASTMOD },
   ];
 
   try {
     const vids = await db.select({ id: videoReviews.id }).from(videoReviews).limit(1);
     if (vids.length > 0) {
-      sitemaps.push({ loc: `${baseUrl}/sitemap-video.xml`, lastmod: now });
+      sitemaps.push({ loc: `${baseUrl}/sitemap-video.xml`, lastmod: sitemapLastModified.get('video') || STATIC_PAGE_LASTMOD });
     }
   } catch {}
 
@@ -89,19 +102,19 @@ ${sitemaps.map(s => `  <sitemap>
 
 export async function generatePagesSitemap(baseUrl: string): Promise<string> {
   const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/`, lastmod: formatDate(new Date()), changefreq: 'daily', priority: 1.0 },
-    { loc: `${baseUrl}/bestill`, lastmod: formatDate(new Date()), changefreq: 'daily', priority: 0.95 },
-    { loc: `${baseUrl}/slik-fungerer-det`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.85 },
-    { loc: `${baseUrl}/virkestoffer`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.85 },
-    { loc: `${baseUrl}/teknologi`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.8 },
-    { loc: `${baseUrl}/maksimal-opptak`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.8 },
-    { loc: `${baseUrl}/historier`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.75 },
-    { loc: `${baseUrl}/historier/marianne`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.65 },
-    { loc: `${baseUrl}/historier/lene`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.65 },
-    { loc: `${baseUrl}/support`, lastmod: formatDate(new Date()), changefreq: 'monthly', priority: 0.5 },
-    { loc: `${baseUrl}/vilkar`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
-    { loc: `${baseUrl}/integritetspolicy`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
-    { loc: `${baseUrl}/angrerett-retur`, lastmod: formatDate(new Date()), changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'daily', priority: 1.0 },
+    { loc: `${baseUrl}/bestill`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'daily', priority: 0.95 },
+    { loc: `${baseUrl}/slik-fungerer-det`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.85 },
+    { loc: `${baseUrl}/virkestoffer`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.85 },
+    { loc: `${baseUrl}/teknologi`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.8 },
+    { loc: `${baseUrl}/maksimal-opptak`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.8 },
+    { loc: `${baseUrl}/historier`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.75 },
+    { loc: `${baseUrl}/historier/marianne`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
+    { loc: `${baseUrl}/historier/lene`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
+    { loc: `${baseUrl}/support`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.5 },
+    { loc: `${baseUrl}/vilkar`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/integritetspolicy`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/angrerett-retur`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
   ];
 
   return `${xmlHeader()}
@@ -112,13 +125,6 @@ ${pages.map(renderUrl).join('\n')}
 export async function generateBlogSitemap(baseUrl: string): Promise<string> {
   const urls: string[] = [];
 
-  urls.push(renderUrl({
-    loc: `${baseUrl}/blogg`,
-    lastmod: formatDate(new Date()),
-    changefreq: 'daily',
-    priority: 0.9,
-  }));
-
   try {
     const allArticles = await storage.getArticles({ status: 'published' });
 
@@ -128,6 +134,19 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
       return dateB - dateA;
     });
 
+    const latestArticleDate = sorted.length > 0
+      ? formatDate(sorted[0].publishedAt ? new Date(sorted[0].publishedAt) : new Date(sorted[0].updatedAt))
+      : STATIC_PAGE_LASTMOD;
+
+    updateSitemapLastModified('blog');
+
+    urls.push(renderUrl({
+      loc: `${baseUrl}/blogg`,
+      lastmod: latestArticleDate,
+      changefreq: 'daily',
+      priority: 0.9,
+    }));
+
     for (const article of sorted) {
       const lastmod = formatDate(article.publishedAt ? new Date(article.publishedAt) : new Date(article.updatedAt));
 
@@ -136,9 +155,9 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
       entry += `\n    <changefreq>weekly</changefreq>`;
       entry += `\n    <priority>0.7</priority>`;
 
-      if (article.featuredImageUrl) {
-        const imgUrl = article.featuredImageUrl.startsWith('http')
-          ? article.featuredImageUrl
+      if (isValidImageUrl(article.featuredImageUrl)) {
+        const imgUrl = article.featuredImageUrl!.startsWith('http')
+          ? article.featuredImageUrl!
           : `${baseUrl}${article.featuredImageUrl}`;
         entry += `\n    <image:image>`;
         entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
@@ -154,6 +173,12 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
     }
   } catch (error) {
     console.error('[Sitemap] Error fetching articles for blog sitemap:', error);
+    urls.push(renderUrl({
+      loc: `${baseUrl}/blogg`,
+      lastmod: STATIC_PAGE_LASTMOD,
+      changefreq: 'daily',
+      priority: 0.9,
+    }));
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -168,14 +193,28 @@ export async function generateCategoriesSitemap(baseUrl: string): Promise<string
 
   try {
     const categories = await storage.getCategories();
+    const allArticles = await storage.getArticles({ status: 'published' });
+
     for (const category of categories) {
+      const categoryArticles = allArticles.filter(a => a.categoryId === category.id);
+      let latestDate: Date | null = null;
+
+      for (const article of categoryArticles) {
+        const articleDate = article.publishedAt ? new Date(article.publishedAt) : new Date(article.updatedAt);
+        if (!latestDate || articleDate > latestDate) {
+          latestDate = articleDate;
+        }
+      }
+
       urls.push({
         loc: `${baseUrl}/kategori/${category.slug}`,
-        lastmod: formatDate(category.createdAt),
+        lastmod: latestDate ? formatDate(latestDate) : formatDate(category.createdAt),
         changefreq: 'weekly',
         priority: 0.6,
       });
     }
+
+    updateSitemapLastModified('categories');
   } catch (error) {
     console.error('[Sitemap] Error fetching categories:', error);
   }
@@ -197,9 +236,9 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
       .limit(1000);
 
     for (const img of images) {
-      if (!img.url) continue;
+      if (!isValidImageUrl(img.url)) continue;
 
-      const imgUrl = img.url.startsWith('http') ? img.url : `${baseUrl}${img.url}`;
+      const imgUrl = img.url!.startsWith('http') ? img.url! : `${baseUrl}${img.url}`;
       const pageUrl = `${baseUrl}/blogg`;
 
       let entry = `  <url>\n    <loc>${escapeXml(pageUrl)}</loc>`;
@@ -211,6 +250,8 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
       entry += `\n  </url>`;
       entries.push(entry);
     }
+
+    updateSitemapLastModified('images');
   } catch (error) {
     console.error('[Sitemap] Error fetching media for image sitemap:', error);
   }
@@ -224,10 +265,10 @@ ${entries.join('\n')}
 
 export async function generateLandingSitemap(baseUrl: string): Promise<string> {
   const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/lp/solklar`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/naturlig-glod`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/tilbud`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/vitenskap`, lastmod: formatDate(new Date()), changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/solklar`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/naturlig-glod`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/tilbud`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/vitenskap`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
   ];
 
   return `${xmlHeader()}

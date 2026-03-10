@@ -8,7 +8,7 @@ import { generateArticleFeaturedImage, processArticleImages } from "../image-pip
 import { clampInt } from "./shared";
 import { logAudit } from "../audit";
 import { invalidateSitemapCache } from "../sitemap";
-import { pushArticleUrl } from "../indexnow";
+import { pushArticleUrl, notifyContentChange } from "../indexnow";
 import Anthropic from "@anthropic-ai/sdk";
 
 interface CategoryMatch {
@@ -215,6 +215,7 @@ export function registerContentRoutes(app: Express) {
       const category = await storage.createCategory(parsed.data);
       logAudit(req, "create", "category", category.id, { name: category.name, slug: category.slug });
       invalidateSitemapCache();
+      notifyContentChange([`kategori/${category.slug}`], 'publish').catch(e => console.error('[IndexNow] category create notify error:', e));
       res.status(201).json(category);
     } catch (error) {
       console.error("Kunne ikke opprette kategori:", error);
@@ -275,11 +276,18 @@ export function registerContentRoutes(app: Express) {
         }
       }
       
+      const existingCategory = await storage.getCategoryById(id);
       const category = await storage.updateCategory(id, updateData);
       if (!category) {
         return res.status(404).json({ error: "Kategori ikke funnet" });
       }
       logAudit(req, "update", "category", id, { name: category.name });
+      invalidateSitemapCache();
+      const categorySlugs = [`kategori/${category.slug}`];
+      if (existingCategory && existingCategory.slug !== category.slug) {
+        categorySlugs.push(`kategori/${existingCategory.slug}`);
+      }
+      notifyContentChange(categorySlugs, 'update').catch(e => console.error('[IndexNow] category update notify error:', e));
       res.json(category);
     } catch (error) {
       console.error("Kunne ikke oppdatere kategori:", error);
@@ -501,10 +509,24 @@ export function registerContentRoutes(app: Express) {
         logAudit(req, parsed.data.status === "published" ? "publish" : "update_status", "article", req.params.id, { title: article?.title, oldStatus: existingArticle?.status, newStatus: parsed.data.status });
         invalidateSitemapCache();
         if (parsed.data.status === "published" && article?.slug) {
-          pushArticleUrl(article.slug).catch(e => console.error('[IndexNow] Push error:', e));
+          notifyContentChange([article.slug], 'publish').catch(e => console.error('[IndexNow] publish notify error:', e));
+        }
+        if ((parsed.data.status === 'archived' || parsed.data.status === 'draft') && existingArticle?.status === 'published' && existingArticle?.slug) {
+          notifyContentChange([existingArticle.slug], 'unpublish').catch(e => console.error('[IndexNow] unpublish notify error:', e));
         }
       } else {
         logAudit(req, "update", "article", req.params.id, { title: article?.title });
+        if (existingArticle?.status === 'published' && article?.slug) {
+          const contentFieldsChanged = parsed.data.content !== undefined || parsed.data.title !== undefined || parsed.data.slug !== undefined || parsed.data.excerpt !== undefined || parsed.data.featuredImageUrl !== undefined;
+          if (contentFieldsChanged) {
+            invalidateSitemapCache();
+          }
+          const slugsToNotify: string[] = [article.slug];
+          if (parsed.data.slug && existingArticle.slug !== parsed.data.slug) {
+            slugsToNotify.push(existingArticle.slug);
+          }
+          notifyContentChange(slugsToNotify, 'update').catch(e => console.error('[IndexNow] update notify error:', e));
+        }
       }
       res.json(article);
     } catch (error) {
@@ -518,6 +540,9 @@ export function registerContentRoutes(app: Express) {
       const existing = await storage.getArticleById(req.params.id);
       await storage.deleteArticle(req.params.id);
       logAudit(req, "delete", "article", req.params.id, { title: existing?.title });
+      if (existing?.slug && (existing.status === 'published' || existing.publishedAt)) {
+        notifyContentChange([existing.slug], 'delete').catch(e => console.error('[IndexNow] delete notify error:', e));
+      }
       res.status(204).send();
     } catch (error) {
       console.error("Kunne ikke slette artikkel:", error);
@@ -571,19 +596,16 @@ export function registerContentRoutes(app: Express) {
       
       logAudit(req, "bulk_publish", "article", null, { count: updated, ids });
       if (updated > 0) {
-        invalidateSitemapCache();
         const publishedSlugs = [];
         for (const id of ids) {
           try {
-            const a = await storage.getArticle(id);
+            const a = await storage.getArticleById(id);
             if (a?.slug) publishedSlugs.push(a.slug);
           } catch {}
         }
         if (publishedSlugs.length > 0) {
-          const { pushUrlsToIndexNow, pingSitemapToSearchEngines } = await import('../indexnow');
-          const baseUrl = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
-          pushUrlsToIndexNow(publishedSlugs.map(s => `${baseUrl}/${s}`)).catch(e => console.error('[IndexNow]', e));
-          pingSitemapToSearchEngines().catch(e => console.error('[SitemapPing]', e));
+          const { notifyContentChange } = await import('../indexnow');
+          notifyContentChange(publishedSlugs, 'publish').catch(e => console.error('[IndexNow]', e));
         }
       }
       res.json({ success: true, updated, warnings: Object.keys(allWarnings).length > 0 ? allWarnings : undefined });
@@ -601,11 +623,22 @@ export function registerContentRoutes(app: Express) {
       }
       
       let updated = 0;
+      const archivedSlugs: string[] = [];
       for (const id of ids) {
+        const existing = await storage.getArticleById(id);
         const article = await storage.updateArticle(id, { status: 'archived' });
-        if (article) updated++;
+        if (article) {
+          updated++;
+          if (existing?.status === 'published' && existing.slug) {
+            archivedSlugs.push(existing.slug);
+          }
+        }
       }
       
+      if (archivedSlugs.length > 0) {
+        invalidateSitemapCache();
+        notifyContentChange(archivedSlugs, 'unpublish').catch(e => console.error('[IndexNow] bulk archive notify error:', e));
+      }
       res.json({ success: true, updated });
     } catch (error) {
       console.error("Kunne ikke arkivere artikler:", error);
@@ -621,11 +654,20 @@ export function registerContentRoutes(app: Express) {
       }
       
       let deleted = 0;
+      const deletedSlugs: string[] = [];
       for (const id of ids) {
+        const existing = await storage.getArticleById(id);
         await storage.deleteArticle(id);
         deleted++;
+        if (existing?.slug && (existing.status === 'published' || existing.publishedAt)) {
+          deletedSlugs.push(existing.slug);
+        }
       }
       
+      if (deletedSlugs.length > 0) {
+        invalidateSitemapCache();
+        notifyContentChange(deletedSlugs, 'delete').catch(e => console.error('[IndexNow] bulk delete notify error:', e));
+      }
       res.json({ success: true, deleted });
     } catch (error) {
       console.error("Kunne ikke slette artikler:", error);
@@ -1144,20 +1186,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
 
   app.post("/api/publish-scheduled", requireAdmin, async (req, res) => {
     try {
-      const recentlyPublished = await storage.getArticles({ status: 'draft' });
-      const scheduledSlugs = recentlyPublished
-        .filter(a => a.scheduledAt && new Date(a.scheduledAt) <= new Date())
-        .map(a => a.slug);
       const count = await storage.publishScheduledArticles();
-      if (count > 0) {
-        invalidateSitemapCache();
-        if (scheduledSlugs.length > 0) {
-          const { pushUrlsToIndexNow, pingSitemapToSearchEngines } = await import('../indexnow');
-          const baseUrl = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
-          pushUrlsToIndexNow(scheduledSlugs.map(s => `${baseUrl}/${s}`)).catch(e => console.error('[IndexNow]', e));
-          pingSitemapToSearchEngines().catch(e => console.error('[SitemapPing]', e));
-        }
-      }
       res.json({ published: count });
     } catch (error) {
       console.error("Kunne ikke publisere planlagte artikler:", error);
