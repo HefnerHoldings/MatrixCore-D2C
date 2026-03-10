@@ -562,6 +562,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         toast({ title: "Info", description: result.error });
       } else if (result.url) {
         setFeaturedImageUrl(result.url);
+        queryClient.invalidateQueries({ queryKey: ["/api/media"] });
         toast({ title: "Bilde generert", description: "Nytt bilde er lagt til." });
       }
     } catch (error) {
@@ -605,6 +606,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         toast({ title: "Bildegenerering feilet", description: result.warnings?.join(". ") || "Kunne ikke generere bilder.", variant: "destructive" });
       }
       queryClient.invalidateQueries({ queryKey: ["/api/articles"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/media"] });
     } catch (error) {
       toast({ title: "Feil", description: "Kunne ikke generere bilder.", variant: "destructive" });
     } finally {

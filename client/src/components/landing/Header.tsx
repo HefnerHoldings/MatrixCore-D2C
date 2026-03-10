@@ -11,7 +11,8 @@ export function Header() {
   const [location, setLocation] = useLocation();
   const isHome = location === '/';
   const darkHeroPages = ['/slik-fungerer-det', '/teknologi', '/ingredienser', '/virkestoffer', '/bestill', '/takk', '/historier', '/', '/lp/solklar', '/lp/naturlig-glod', '/lp/tilbud', '/lp/vitenskap'];
-  const hasDarkHero = darkHeroPages.includes(location);
+  const isBlogArticle = location.startsWith('/') && !darkHeroPages.includes(location) && location !== '/blogg' && location !== '/support' && location !== '/personvern' && location !== '/vilkar' && location !== '/admin' && location.length > 1;
+  const hasDarkHero = darkHeroPages.includes(location) || isBlogArticle;
   const useDarkText = isScrolled || mobileMenuOpen || (!isHome && !hasDarkHero);
 
   useEffect(() => {
