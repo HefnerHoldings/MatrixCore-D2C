@@ -3,8 +3,8 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { insertMediaAssetSchema } from "@shared/schema";
-import { generateSitemap, generateRobotsTxt } from "../sitemap";
 import { runScheduleNow } from "../scheduler/index";
+import { invalidateSitemapCache } from "../sitemap";
 import Anthropic from "@anthropic-ai/sdk";
 
 export function registerMediaSeoRoutes(app: Express) {
@@ -371,6 +371,7 @@ export function registerMediaSeoRoutes(app: Express) {
         return res.status(400).json({ error: parsed.error.message });
       }
       const asset = await storage.createMediaAsset(parsed.data);
+      invalidateSitemapCache();
       res.status(201).json(asset);
     } catch (error) {
       console.error("Create media asset error:", error);
@@ -410,6 +411,7 @@ export function registerMediaSeoRoutes(app: Express) {
   app.delete("/api/media/:id", requireAdmin, async (req, res) => {
     try {
       await storage.deleteMediaAsset(req.params.id);
+      invalidateSitemapCache();
       res.json({ success: true });
     } catch (error) {
       console.error("Could not delete media asset:", error);
@@ -731,32 +733,6 @@ export function registerMediaSeoRoutes(app: Express) {
     }
   });
 
-  // Sitemap and robots.txt
-  app.get("/sitemap.xml", async (req, res) => {
-    try {
-      const baseUrl = req.protocol + '://' + req.get('host');
-      const sitemap = await generateSitemap(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
-      res.set('Content-Type', 'application/xml');
-      res.set('Cache-Control', 'public, max-age=3600');
-      res.send(sitemap);
-    } catch (error) {
-      console.error('Sitemap generation error:', error);
-      res.status(500).send('Error generating sitemap');
-    }
-  });
-
-  app.get("/robots.txt", async (req, res) => {
-    try {
-      const baseUrl = req.protocol + '://' + req.get('host');
-      const robots = await generateRobotsTxt(baseUrl.includes('localhost') ? 'https://betakaroten.plus' : baseUrl);
-      res.set('Content-Type', 'text/plain');
-      res.set('Cache-Control', 'public, max-age=86400');
-      res.send(robots);
-    } catch (error) {
-      console.error("Server error:", error);
-      res.status(500).send('Error generating robots.txt');
-    }
-  });
 
   const PEXELS_BASE = "https://api.pexels.com";
 

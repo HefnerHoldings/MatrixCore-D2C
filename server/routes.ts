@@ -10,7 +10,12 @@ import { db, pool } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
-import { generateSitemap, generateRobotsTxt, invalidateSitemapCache, getSitemapCacheTimestamp, setSitemapCacheTimestamp } from "./sitemap";
+import {
+  generateSitemapIndex, generatePagesSitemap, generateBlogSitemap,
+  generateCategoriesSitemap, generateImagesSitemap, generateLandingSitemap,
+  generateVideoSitemap, generateRobotsTxt,
+  getCachedSitemap, setCachedSitemap
+} from "./sitemap";
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerTrackingRoutes } from "./routes/tracking";
@@ -113,35 +118,53 @@ export async function registerRoutes(
     });
   });
 
-  const sitemapCache = { xml: '', robotsTxt: '' };
-  const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
   const CANONICAL_BASE_URL = process.env.PUBLIC_BASE_URL || 'https://betakaroten.plus';
 
-  app.get("/sitemap.xml", async (_req, res) => {
-    try {
-      const now = Date.now();
-      if (!sitemapCache.xml || getSitemapCacheTimestamp() === 0 || now - getSitemapCacheTimestamp() > SITEMAP_CACHE_TTL) {
-        sitemapCache.xml = await generateSitemap(CANONICAL_BASE_URL);
-        setSitemapCacheTimestamp(now);
-        console.log(`[Sitemap] Generated with ${(sitemapCache.xml.match(/<url>/g) || []).length} URLs`);
+  type SitemapGenerator = (baseUrl: string) => Promise<string>;
+  const sitemapGenerators: Record<string, SitemapGenerator> = {
+    'sitemap.xml': generateSitemapIndex,
+    'sitemap-pages.xml': generatePagesSitemap,
+    'sitemap-blog.xml': generateBlogSitemap,
+    'sitemap-categories.xml': generateCategoriesSitemap,
+    'sitemap-images.xml': generateImagesSitemap,
+    'sitemap-landing.xml': generateLandingSitemap,
+    'sitemap-video.xml': generateVideoSitemap,
+  };
+
+  for (const [filename, generator] of Object.entries(sitemapGenerators)) {
+    app.get(`/${filename}`, async (_req, res) => {
+      try {
+        const cached = getCachedSitemap(filename);
+        if (cached) {
+          res.set('Content-Type', 'application/xml; charset=utf-8');
+          res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
+          return res.send(cached);
+        }
+        const xml = await generator(CANONICAL_BASE_URL);
+        setCachedSitemap(filename, xml);
+        res.set('Content-Type', 'application/xml; charset=utf-8');
+        res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
+        res.send(xml);
+      } catch (error) {
+        console.error(`[Sitemap] Error generating ${filename}:`, error);
+        res.status(500).send('Sitemap generation failed');
       }
-      res.set('Content-Type', 'application/xml; charset=utf-8');
-      res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
-      res.send(sitemapCache.xml);
-    } catch (error) {
-      console.error('[Sitemap] Generation error:', error);
-      res.status(500).send('Sitemap generation failed');
-    }
-  });
+    });
+  }
 
   app.get("/robots.txt", async (_req, res) => {
     try {
-      if (!sitemapCache.robotsTxt) {
-        sitemapCache.robotsTxt = await generateRobotsTxt(CANONICAL_BASE_URL);
+      const cached = getCachedSitemap('robots.txt');
+      if (cached) {
+        res.set('Content-Type', 'text/plain; charset=utf-8');
+        res.set('Cache-Control', 'public, max-age=3600');
+        return res.send(cached);
       }
+      const txt = await generateRobotsTxt(CANONICAL_BASE_URL);
+      setCachedSitemap('robots.txt', txt);
       res.set('Content-Type', 'text/plain; charset=utf-8');
       res.set('Cache-Control', 'public, max-age=3600');
-      res.send(sitemapCache.robotsTxt);
+      res.send(txt);
     } catch (error) {
       console.error('[Robots] Generation error:', error);
       res.status(500).send('Robots.txt generation failed');
