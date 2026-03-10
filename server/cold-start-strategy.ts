@@ -32,8 +32,7 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
       "Interne lenker til relaterte artikler",
     ],
     ctaPlacements: [
-      "Subtil CTA etter introduksjon (30%)",
-      "Avsluttende CTA etter konklusjon",
+      "Subtil CTA etter 75% av artikkelen — kun videre lesing, ingen pris/rabatt",
     ],
     lengthSetting: "long",
   },

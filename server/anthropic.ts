@@ -186,7 +186,7 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Inkluder faktabasert informasjon om betakaroten der relevant
 - Unngå medisinske påstander - følg EFSA-godkjente helsepåstander
 - Gjør innholdet engasjerende og verdifullt for leseren
-- Nevn Royal Tan naturlig der det passer, men ikke for salgspreget
+- Tilpass produktnevnelser basert på artikkeltype
 - Mål for LIX 30-40: korte setninger (12-18 ord), begrens lange ord (>6 bokstaver)
 - Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
 - Inkluder minst ett tall/statistikk per 150-200 ord
@@ -603,9 +603,13 @@ export async function generateFullArticleFromOutline(
   let templateInstructions = "";
   if (articleTemplate) {
     try {
-      const { getTemplatePromptInstructions } = await import("./cold-start-strategy");
+      const { getTemplatePromptInstructions, getProductMentionRules } = await import("./cold-start-strategy");
       templateInstructions = getTemplatePromptInstructions(articleTemplate as any);
+      const mentionRule = getProductMentionRules(articleTemplate as any);
+      templateInstructions += `\n**PRODUKTNEVNELSE-REGEL:** ${mentionRule}\n`;
     } catch {}
+  } else {
+    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget.\n`;
   }
 
   const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
@@ -638,7 +642,6 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Inkluder interne lenker naturlig i teksten som <a href="/slug">ankertekst</a>
 - Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
 - Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
-- Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget
 - Følg EFSA-regler for helsepåstander
 - Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
 
