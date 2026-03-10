@@ -539,8 +539,8 @@ Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak.
         flags: o.fraudFlags || "ingen",
       }));
 
-      const nameMismatch = new Set(orderHistory.map((o: any) => o.name)).size > 1;
-      const addrMismatch = new Set(orderHistory.map((o: any) => o.address)).size > 1;
+      const nameMismatch = new Set(orderHistory.map((o: any) => o.name.toLowerCase())).size > 1;
+      const addrMismatch = new Set(orderHistory.map((o: any) => o.address.toLowerCase())).size > 1;
       const ipMismatch = new Set(orderHistory.map((o: any) => o.ip)).size > 1;
 
       const anthropic = new Anthropic();
