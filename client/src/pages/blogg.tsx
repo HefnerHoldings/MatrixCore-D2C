@@ -62,37 +62,51 @@ const fadeUp = {
 export default function BlogPage() {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
-  const [heroVideoIdx, setHeroVideoIdx] = useState(0);
-  const [nextHeroIdx, setNextHeroIdx] = useState(1);
-  const [heroTransitioning, setHeroTransitioning] = useState(false);
-  const heroVideoRef = useRef<HTMLVideoElement>(null);
-  const heroNextRef = useRef<HTMLVideoElement>(null);
+  const [activeLayer, setActiveLayer] = useState<0 | 1>(0);
+  const heroIdxRef = useRef(0);
+  const videoLayerA = useRef<HTMLVideoElement>(null);
+  const videoLayerB = useRef<HTMLVideoElement>(null);
+  const transitioningRef = useRef(false);
 
   useEffect(() => {
-    const video = heroVideoRef.current;
-    if (!video) return;
-    const onTimeUpdate = () => {
-      if (video.duration - video.currentTime < 0.5 && !heroTransitioning) {
-        setHeroTransitioning(true);
-        heroNextRef.current?.play().catch(() => {});
-      }
+    const layerA = videoLayerA.current;
+    const layerB = videoLayerB.current;
+    if (!layerA || !layerB) return;
+
+    layerA.src = blogHeroVideos[0];
+    layerB.src = blogHeroVideos[1];
+    layerA.load();
+    layerB.load();
+    layerA.play().catch(() => {});
+
+    const crossfade = (currentVideo: HTMLVideoElement, nextVideo: HTMLVideoElement, nextLayer: 0 | 1) => {
+      if (transitioningRef.current) return;
+      if (!currentVideo.duration || currentVideo.duration - currentVideo.currentTime > 1.2) return;
+      transitioningRef.current = true;
+
+      nextVideo.currentTime = 0;
+      nextVideo.play().catch(() => {});
+      setActiveLayer(nextLayer);
+
+      setTimeout(() => {
+        const nextIdx = (heroIdxRef.current + 2) % blogHeroVideos.length;
+        currentVideo.src = blogHeroVideos[nextIdx];
+        currentVideo.load();
+        heroIdxRef.current = (heroIdxRef.current + 1) % blogHeroVideos.length;
+        transitioningRef.current = false;
+      }, 1500);
     };
-    const onEnded = () => {
-      setHeroVideoIdx(nextHeroIdx);
-      setNextHeroIdx((nextHeroIdx + 1) % blogHeroVideos.length);
-      setHeroTransitioning(false);
-    };
-    video.addEventListener("timeupdate", onTimeUpdate);
-    video.addEventListener("ended", onEnded);
+
+    const onTimeA = () => crossfade(layerA, layerB, 1);
+    const onTimeB = () => crossfade(layerB, layerA, 0);
+
+    layerA.addEventListener("timeupdate", onTimeA);
+    layerB.addEventListener("timeupdate", onTimeB);
     return () => {
-      video.removeEventListener("timeupdate", onTimeUpdate);
-      video.removeEventListener("ended", onEnded);
+      layerA.removeEventListener("timeupdate", onTimeA);
+      layerB.removeEventListener("timeupdate", onTimeB);
     };
-  }, [nextHeroIdx, heroTransitioning]);
-
-  useEffect(() => {
-    heroVideoRef.current?.play().catch(() => {});
-  }, [heroVideoIdx]);
+  }, []);
 
   const { data: adminSession } = useQuery<{ authenticated: boolean }>({
     queryKey: ["/api/admin/session"],
@@ -155,23 +169,18 @@ export default function BlogPage() {
             <section className="relative -mt-28 mb-12 overflow-hidden" data-testid="section-header">
               <div className="absolute inset-0">
                 <video
-                  ref={heroVideoRef}
-                  key={`blog-hero-${heroVideoIdx}`}
-                  src={blogHeroVideos[heroVideoIdx]}
-                  autoPlay
+                  ref={videoLayerA}
                   muted
                   playsInline
                   preload="auto"
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${heroTransitioning ? "opacity-0" : "opacity-100"}`}
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${activeLayer === 0 ? "opacity-100" : "opacity-0"}`}
                 />
                 <video
-                  ref={heroNextRef}
-                  key={`blog-hero-next-${nextHeroIdx}`}
-                  src={blogHeroVideos[nextHeroIdx]}
+                  ref={videoLayerB}
                   muted
                   playsInline
                   preload="auto"
-                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${heroTransitioning ? "opacity-100" : "opacity-0"}`}
+                  className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${activeLayer === 1 ? "opacity-100" : "opacity-0"}`}
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/70 via-[#1C1C1C]/50 to-[#1C1C1C]/80" />
               </div>
