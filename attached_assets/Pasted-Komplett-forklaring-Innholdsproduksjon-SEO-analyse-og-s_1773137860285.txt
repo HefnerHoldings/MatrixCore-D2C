@@ -1,0 +1,195 @@
+Komplett forklaring: Innholdsproduksjon, SEO, analyse og søkemotorstrategi
+Oversikt — Helheten
+Systemet er bygget som en Data → Analyse → Forslag → Handling → Distribusjon-pipeline:
+
+Bruker besøker side → Sporingsdata samles inn → Dashboard analyserer → AI foreslår forbedringer → Innhold publiseres → Søkemotorer varsles → Ny data samles inn
+Del 1: Datainnsamling (tracking)
+Hva: Tre offentlige API-endepunkter samler inn brukerdata automatisk fra pay-ui.
+
+Endepunkt	Hva det sporer	Lagres i tabell
+POST /pageview	Sidevisning (URL, referrer, UTM-params, enhet, session)	seo_page_views
+POST /cta-click	Klikk på handlingsknapper (type, tekst, side)	seo_cta_clicks
+POST /conversion	Konvertering (hele reisen: sider besøkt, tid brukt, konverterende side)	seo_conversions
+Hvordan det fungerer i praksis:
+
+Når en bruker lander på f.eks. /no/bedrift/fakturering, sender frontend automatisk et pageview-kall med UTM-parametere fra URL-en
+Klikker brukeren på "Kom i gang"-knappen, sendes et cta-click-kall
+Fullfører brukeren registrering, sendes et conversion-kall med hele stien de tok
+Databasetabeller:
+
+seo_pages — metadata per side (URL, tittel, meta-beskrivelse, SEO-score, innholdshash)
+seo_page_views — logg over hver sidevisning med session og UTM-data
+seo_cta_clicks — logg over CTA-klikk
+seo_conversions — detaljert konverteringshistorikk inkl. reisen brukeren tok
+seo_keywords — søkeord (impressions, klikk, snittposisjon)
+seo_metrics — daglige aggregerte snapshots (fluktrate, tid på side)
+seo_suggestions — AI-genererte forbedringsforslag
+Del 2: Dashboard og analyse (admin-ui)
+Plassering: apps/admin-ui/app/dashboard/seo/page.tsx
+
+Dashboardet har 7 faner, hver med sin rolle:
+
+Fane 1: Oversikt
+Viser: KPI-er — totale sidevisninger, unike besøkende, CTA-klikk, konverteringer med prosent-endring fra forrige periode
+Topp 5 sider etter visninger og konverteringer
+Nylige konverteringer — hvilken side og CTA som utløste dem
+Filter: 7 dager, 30 dager, 90 dager
+API: GET /api/seo/dashboard?period=30d
+Fane 2: Sider
+Viser: Tabell over alle indekserte sider med URL, tittel, visninger, CTA-klikk, konverteringer, konverteringsrate og fargekodet SEO-score
+Handling: Klikk på en side for detaljer — 30-dagers trendgraf, søkeord knyttet til siden, CTA-fordeling
+API: GET /api/seo/pages + GET /api/seo/pages/:url (base64-kodet)
+Fane 3: Søkeord
+Viser: Søkeordstabell med søkeord, målside, impressions, klikk, CTR og snittposisjon (med statusmerker)
+API: GET /api/seo/keywords
+Fane 4: Konvertering (Funnel)
+Viser: Visuell trakt — Landing → Sidevisning → CTA-klikk → Konvertering med frafallsprosent mellom hvert steg
+Attribusjonstabell: Hvilke landingssider konverterer best
+API: GET /api/seo/funnel
+Fane 5: AI-forslag
+Viser: AI-genererte forbedringsforslag med type ("Ny artikkel", "Optimaliser eksisterende", "Intern lenking"), estimert effekt (Høy/Medium/Lav), og forventet månedlig konverteringsøkning
+Handling: Generer nye forslag, godkjenn/avvis, se begrunnelse
+API-er:
+GET /api/seo/suggestions — hent forslag
+POST /api/seo/ai/generate-suggestions — la AI analysere og lage nye
+PATCH /api/seo/suggestions/:id — oppdater status (godkjent/avvist)
+Fane 6: SEO Audit
+Viser: Samlet SEO-score i prosent, sjekker gruppert i kategorier:
+Teknisk SEO: Finnes sitemap.xml? Finnes robots.txt? SSL? HTTP-status?
+LLM-optimalisering: Finnes llms.txt? Inneholder konkrete fakta?
+On-page: Tittellengde (50–60 tegn), meta-beskrivelse (120–160 tegn), kun én H1, canonical-tag, hreflang, alt-tekst
+Strukturert data: Organization-schema, BreadcrumbList
+Trafikklys: Grønt (bestått), gult (advarsel), rødt (feil)
+Handling: "Kopier prompt"-knapp for feilende sjekker — kopierer en AI-prompt som utviklere kan bruke til å fikse problemet
+API: GET /api/seo/audit
+Fane 7: Søkemotorer (Notify)
+Viser: Status for IndexNow, Google Sitemap Ping, Google Search Console API
+Handling: Ett-klikks "Ping søkemotorer"-knapp som sender alle offentlige URLer til Bing, Yandex, DuckDuckGo og Google
+API: POST /api/seo/notify-search-engines
+Del 3: AI-motoren for innholdsforslag
+Plassering: apps/pay-api/src/services/ai/seo-content-engine.js
+
+AI-motoren har 5 funksjoner:
+
+Endepunkt	Hva den gjør
+POST /ai/generate-suggestions	Analyserer eksisterende data og finner innholdsgap eller forbedringsmuligheter
+POST /ai/optimize-meta	Genererer optimaliserte titler og meta-beskrivelser for en spesifikk side
+POST /ai/suggest-articles	Foreslår nye artikkeltemaer basert på trender og sidedata
+POST /ai/score-content	Evaluerer en sides innhold mot SEO-beste-praksis og gir score
+POST /ai/article-outline	Lager en detaljert disposisjon/outline for en ny artikkel
+Flyten:
+
+AI-en ser på sporingsdata (hvilke sider får trafikk, hvilke konverterer dårlig)
+Sammenligner med søkeorddata (hvilke søkeord har høy posisjon men lav CTR?)
+Identifiserer gap (temaer det ikke finnes innhold om ennå)
+Foreslår tiltak med estimert effekt
+Del 4: Innholdssystemet (artikler)
+Plassering: To parallelle innholdskataloger:
+
+apps/pay-ui/app/[locale]/kunnskap/ — Kunnskapsbase (norsk terminologi, regelverk)
+apps/pay-ui/app/[locale]/ressurser/ — Ressurssenter (praktiske guider)
+Hvordan en artikkel er bygget:
+
+Hver artikkel er en Next.js-side som bruker KnowledgeArticle-komponenten (apps/pay-ui/components/landing/knowledge/knowledge-article.tsx):
+
+KnowledgeArticle
+├── Props (metadata):
+│   ├── title — SEO-optimalisert H1-overskrift
+│   ├── description — Meta-beskrivelse
+│   ├── lastUpdated — "februar 2026"
+│   ├── readingTime — "9 min"
+│   ├── category — "Betalinger og drift"
+│   ├── toc[] — Innholdsfortegnelse (id + tittel for ankerlenker)
+│   ├── faqs[] — Spørsmål og svar
+│   ├── relatedLinks[] — Interne lenker til andre artikler/produktsider
+│   └── ctaTitle/ctaDescription/ctaButton — Handlingsoppfordring
+├── Automatisk JSON-LD:
+│   ├── Article-schema (overskrift, beskrivelse, dato, utgiver)
+│   └── FAQPage-schema (hvis faqs er gitt → rike søkeresultater i Google)
+├── CTA-sporing:
+│   └── trackCtaClick() → POST /cta-click
+└── children — Selve innholdet (HTML/prose)
+Nøkkelen: Utviklere definerer metadata som props, og komponenten håndterer automatisk:
+
+Rendering av brukergrensesnittet (innholdsfortegnelse, FAQ-seksjon, CTA)
+Generering av maskinlesbar SEO-metadata (JSON-LD)
+Sporing av brukerinteraksjon
+Del 5: SEO-infrastruktur (teknisk)
+Sitemap (apps/pay-ui/app/sitemap.ts)
+Hardkodet liste med alle 73 offentlige sider
+Hver side har noPath (norsk slug) og enPath (engelsk slug)
+Genererer XML med <url>, <loc>, <xhtml:link hreflang> for no/en/x-default
+Satt changeFrequency og priority per side
+Robots.txt (apps/pay-ui/app/robots.ts)
+Tillater crawling av alt offentlig (/)
+Blokkerer app-ruter (/app/, /checkout/, /pay/, /api/, /login, etc.)
+Lenker til sitemap
+llms.txt (apps/pay-ui/public/llms.txt)
+Markdown-formatert oversikt over alle produkter og tjenester
+Lenker til norske produktsider
+Designet for at AI-søkemotorer (ChatGPT, Perplexity, etc.) forstår hva Invoyo tilbyr
+Canonical URLs + hreflang (apps/pay-ui/app/[locale]/layout.tsx)
+generateMetadata() genererer automatisk:
+canonical — riktig URL for denne siden på dette språket
+alternates.languages — hreflang for no, en og x-default
+Bruker en localePathMap som mapper norske slugger til engelske (f.eks. /bedrift/fakturering → /business/invoicing)
+Strukturert data (apps/pay-ui/components/seo/structured-data.tsx)
+OrganizationSchema — hvem er Invoyo, kontaktinfo, logo
+WebSiteSchema — nettstedsnavn, søkefunksjon
+SoftwareApplicationSchema — for produktsider (app-type, pris, leverandør)
+BreadcrumbSchema — brødsmulesti for hierarkisk navigasjon
+HowToSchema — steg-for-steg for prosess-sider
+Middleware (apps/pay-ui/middleware.ts)
+Ekskluderer SEO-filer fra locale-routing (sitemap, robots, llms.txt)
+Serverer IndexNow-nøkkelfil dynamisk (/{32-tegn-key}.txt)
+Legger til sikkerhetshoder på alle forespørsler
+Del 6: Søkemotor-notifisering
+IndexNow (Bing, Yandex, DuckDuckGo)
+Flyt:
+
+Admin klikker "Ping søkemotorer" i admin-ui
+Frontend sender POST /api/seo/notify-search-engines
+Backend sender alle offentlige URLer (no + en) til api.indexnow.org
+IndexNow krever at en nøkkelfil finnes på https://invoyo.fi/{key}.txt — dette serveres dynamisk av middleware
+Bing, Yandex og DuckDuckGo kjenner til oppdateringen innen minutter
+Google
+Legacy Sitemap Ping til google.com/ping?sitemap=...
+Google Search Console API — klargjort for å bruke service account-nøkkel (krever GOOGLE_SEARCH_CONSOLE_KEY env var)
+Del 7: Slik bygger du det samme for en annen tjeneste
+Hvis du skal bygge dette for et annet produkt (f.eks. en ny tjeneste, side eller SaaS):
+
+Steg 1: Databasetabeller
+Opprett tilsvarende tabeller: seo_pages, seo_page_views, seo_cta_clicks, seo_conversions, seo_keywords, seo_suggestions
+
+Steg 2: Sporingsendepunkter
+Lag tre offentlige API-endepunkter (/pageview, /cta-click, /conversion) og legg inn sporing i frontend
+
+Steg 3: Innholdskomponent
+Bygg en gjenbrukbar artikkelkomponent som tar SEO-metadata som props og automatisk genererer JSON-LD (Article + FAQ-schema)
+
+Steg 4: Sitemap + robots.txt + llms.txt
+Sitemap: Liste alle offentlige sider med i18n-alternates
+Robots: Tillat offentlig, blokker app-ruter
+llms.txt: Beskriv tjenesten i markdown for AI-søk
+Steg 5: Canonical og hreflang
+Implementer generateMetadata() i layout med en pathmap for alle lokaliserte slugger
+
+Steg 6: Dashboard
+Bygg faner for Oversikt, Sider, Søkeord, Funnel, AI-forslag, Audit og Søkemotor-notify
+
+Steg 7: AI-motor
+Koble til OpenAI for å analysere sporingsdata og generere innholdsforslag med estimert effekt
+
+Steg 8: Distribusjon
+IndexNow-integrasjon + Google Sitemap Ping for umiddelbar indeksering
+
+Tilpasning per tjeneste
+Det som endres mellom tjenester:
+
+Sidene i sitemap.ts — hvilke URLer som finnes
+Pathmap i layout.tsx — hvilke slugger som er lokalisert
+llms.txt-innhold — beskrivelse av akkurat denne tjenesten
+Søkeordene — hva folk søker etter for dette produktet
+AI-kontekst — bransje, konkurrenter, målgruppe
+CTA-typer — hva som teller som konvertering
+Resten av infrastrukturen (database, sporing, dashboard, audit, søkemotor-ping) er identisk og kan gjenbrukes direkte.
