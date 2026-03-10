@@ -7,6 +7,7 @@ import { generateArticle, generateKeywordSuggestions, improveArticle, generateAr
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import { clampInt } from "./shared";
 import { logAudit } from "../audit";
+import { invalidateSitemapCache } from "../sitemap";
 import Anthropic from "@anthropic-ai/sdk";
 
 interface CategoryMatch {
@@ -212,6 +213,7 @@ export function registerContentRoutes(app: Express) {
       }
       const category = await storage.createCategory(parsed.data);
       logAudit(req, "create", "category", category.id, { name: category.name, slug: category.slug });
+      invalidateSitemapCache();
       res.status(201).json(category);
     } catch (error) {
       console.error("Kunne ikke opprette kategori:", error);
@@ -496,6 +498,7 @@ export function registerContentRoutes(app: Express) {
       const statusChanged = parsed.data.status && existingArticle && parsed.data.status !== existingArticle.status;
       if (statusChanged) {
         logAudit(req, parsed.data.status === "published" ? "publish" : "update_status", "article", req.params.id, { title: article?.title, oldStatus: existingArticle?.status, newStatus: parsed.data.status });
+        invalidateSitemapCache();
       } else {
         logAudit(req, "update", "article", req.params.id, { title: article?.title });
       }
@@ -563,6 +566,7 @@ export function registerContentRoutes(app: Express) {
       }
       
       logAudit(req, "bulk_publish", "article", null, { count: updated, ids });
+      if (updated > 0) invalidateSitemapCache();
       res.json({ success: true, updated, warnings: Object.keys(allWarnings).length > 0 ? allWarnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikler:", error);
@@ -859,6 +863,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
 
       const article = await storage.updateArticle(req.params.id, updateData);
+      invalidateSitemapCache();
       res.json({ ...article, warnings: warnings.length > 0 ? warnings : undefined });
     } catch (error) {
       console.error("Kunne ikke publisere artikkel:", error);
@@ -1118,6 +1123,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   app.post("/api/publish-scheduled", requireAdmin, async (req, res) => {
     try {
       const count = await storage.publishScheduledArticles();
+      if (count > 0) invalidateSitemapCache();
       res.json({ published: count });
     } catch (error) {
       console.error("Kunne ikke publisere planlagte artikler:", error);

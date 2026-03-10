@@ -23,16 +23,30 @@ async function generateRelatedQueries(pillarKeywords: string[]): Promise<string[
 
 Basert på disse kjernesøkeordene: ${pillarKeywords.join(", ")}
 
-Generer 15-20 relaterte søkeord på norsk (bokmål) som dekker:
+Generer 25-30 relaterte søkeord på norsk (bokmål) som dekker BREDT:
+
+**Kjerne — direkte relatert:**
 - Spørsmål folk stiller ("Hva er betakaroten?", "betakaroten bivirkninger")
 - Long-tail fraser ("betakaroten for brunere hud naturlig")
 - "Folk spør også"-stil spørsmål
-- Sammenligninger ("betakaroten vs astaxanthin")
-- Fordels-søk ("betakaroten for hud", "betakaroten fordeler")
-- Sesongbaserte søk relatert til sol, sommer, brun hud
-- Relaterte emner (hudpleie, vitamin A, kosttilskudd, solbeskyttelse)
+- Sammenligninger ("betakaroten vs astaxanthin", "betakaroten vs selvbruning")
 
-Kontekst: Royal Tan selger betakaroten-kosttilskudd for naturlig solbrun glød. Målgruppe er norske kvinner 25-55 år.
+**Relaterte temaer — utvidet tematisk autoritet:**
+- Hudpleie og hudtyper (tørr hud, sensitiv hud, anti-aging, hudbeskyttelse)
+- Ernæring og kosthold (antioksidanter, superfoods, vitamin A-rike matvarer, karotenoider)
+- Livsstil og velvære (stressmestring, søvn og hud, trening og utseende)
+- Sol og UV (solbeskyttelse, D-vitamin, solkrem vs kosttilskudd, solskader)
+- Trender (clean beauty, naturlige kosttilskudd, biohacking, wellness-trender Norge)
+- Sesong (sommerhud, vinterhud, vårtegn hud, høstpleie)
+- Helse generelt (immunforsvar, tarmhelse og hud, inflammasjon, hormoner og hud)
+- Skjønnhet innenfra (kollagen, hyaluronsyre, biotin, hår-hud-negler tilskudd)
+
+**Strategi:**
+- Inkluder minst 5 søkeord som IKKE nevner betakaroten direkte, men som dekker relaterte emner der Royal Tan kan posisjonere seg
+- Varier mellom informational, commercial og transactional intent
+- Inkluder minst 3 søkeord med høyt søkevolum-potensial (brede termer)
+
+Kontekst: Royal Tan selger betakaroten-kosttilskudd for naturlig solbrun glød. Målgruppe er norske kvinner 25-55 år. Vi bygger tematisk autoritet innen hud, ernæring og skjønnhet innenfra.
 
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;
@@ -202,10 +216,16 @@ function calculateRelevance(query: string, pillarKeywords: string[]): number {
     }
   }
 
-  const relevantTerms = ["hud", "sol", "brun", "tan", "beta", "karoten", "vitamin", "kosttilskudd", "glød", "pigment", "melanin", "kollagen"];
-  for (const term of relevantTerms) {
+  const coreTerms = ["hud", "sol", "brun", "tan", "beta", "karoten", "vitamin", "kosttilskudd", "glød", "pigment", "melanin"];
+  const broadTerms = ["kollagen", "antioksidant", "ernæring", "kosthold", "skjønnhet", "pleie", "anti-aging", "selvbruning", "solkrem", "uv", "tarmhelse", "immunforsvar", "biotin", "hyaluronsyre", "superfoods", "clean beauty", "velvære", "wellness", "tilskudd", "helse"];
+  for (const term of coreTerms) {
     if (lowerQuery.includes(term)) {
-      score += 5;
+      score += 8;
+    }
+  }
+  for (const term of broadTerms) {
+    if (lowerQuery.includes(term)) {
+      score += 4;
     }
   }
 
