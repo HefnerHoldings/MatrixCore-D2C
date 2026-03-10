@@ -6,6 +6,7 @@ import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 import { ArrowRight, Loader2, Pencil } from "lucide-react";
 import { Link } from "wouter";
+import blogHeroVideo from "@assets/generated_videos/beauty_magazine_blog_hero.mp4";
 
 interface Article {
   id: string;
@@ -114,14 +115,42 @@ export default function BlogPage() {
           </div>
         ) : (
           <>
-            <section className="container mx-auto px-4 max-w-7xl mb-6" data-testid="section-header">
-              <div className="pt-8 pb-10 border-b border-stone-200">
-                <h1 className="font-serif text-4xl md:text-5xl lg:text-6xl text-stone-900 tracking-tight">
+            <section className="relative -mt-28 mb-12 overflow-hidden" data-testid="section-header">
+              <div className="absolute inset-0">
+                <video
+                  src={blogHeroVideo}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/70 via-[#1C1C1C]/50 to-[#1C1C1C]/80" />
+              </div>
+              <div className="relative z-10 container mx-auto px-4 max-w-7xl pt-44 pb-20 md:pt-52 md:pb-28">
+                <motion.span
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="text-[#D4AF37] font-bold tracking-[0.3em] uppercase text-xs mb-5 block"
+                >
+                  Royal Tan
+                </motion.span>
+                <motion.h1
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1 }}
+                  className="font-serif text-4xl md:text-5xl lg:text-6xl text-white tracking-tight"
+                >
                   Magasin
-                </h1>
-                <p className="mt-3 text-stone-500 text-lg max-w-xl">
+                </motion.h1>
+                <motion.p
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.2 }}
+                  className="mt-4 text-stone-300 text-lg max-w-xl leading-relaxed"
+                >
                   Skjønnhet, hudpleie og vitenskap — alt du trenger å vite om naturlig glød.
-                </p>
+                </motion.p>
               </div>
             </section>
 
