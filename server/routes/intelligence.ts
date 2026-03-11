@@ -8,7 +8,7 @@ import { eq, sql, count, gte, and, desc, ne, isNull, or } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
-import { unblockFraudIp } from "./orders";
+import { unblockFraudOrder } from "./orders";
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "crypto";
 
@@ -117,7 +117,7 @@ export function registerIntelligenceRoutes(app: Express) {
           await storage.updateOrderStatus(order.id, 'woo_created');
           await storage.updateOrderWooStatus(order.id, 'processing');
           await storage.markOrderFraudReviewed(order.id);
-          unblockFraudIp(order.id);
+          unblockFraudOrder(order.id);
           const baseUrl = `https://${req.headers.host}`;
           await createPendingConversionFn({
             orderId: order.id,
@@ -143,7 +143,7 @@ export function registerIntelligenceRoutes(app: Express) {
       } else if (action === 'reject') {
         await storage.updateOrderStatus(order.id, 'cancelled');
         await storage.markOrderFraudReviewed(order.id);
-        unblockFraudIp(order.id);
+        unblockFraudOrder(order.id);
         const pending = await storage.getPendingConversionByOrderId(order.id);
         if (pending) {
           await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Fraud review rejected' });
