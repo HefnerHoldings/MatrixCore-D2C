@@ -576,7 +576,7 @@ export default function VirkestofferPage() {
               let num = 0;
               return scienceBreakdown.map((category, catIdx) => (
                 <div key={catIdx}>
-                  <div className="py-12 bg-[#1C1C1C]">
+                  <div className={`py-12 bg-[#1C1C1C] ${catIdx === 0 ? "pt-20" : ""}`}>
                     <div className="container mx-auto px-4 max-w-6xl">
                       <div className="flex items-center gap-6">
                         <span className="text-[#D4AF37] font-serif text-5xl font-bold">{String(catIdx + 1).padStart(2, "0")}</span>
