@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { orderLimiter, publicLimiter, orderDataSchema, abandonedCartSchema, clampInt } from "./shared";
+import { orderLimiter, orderLookupLimiter, publicLimiter, orderDataSchema, abandonedCartSchema, clampInt } from "./shared";
 import { lookupCustomerByPhone, createSubscriptionOrder } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
@@ -12,7 +12,7 @@ import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
 
 export function registerOrderRoutes(app: Express) {
-  app.post("/api/order/lookup", orderLimiter, async (req, res) => {
+  app.post("/api/order/lookup", orderLookupLimiter, async (req, res) => {
     try {
       const { phone } = req.body;
       if (!phone || typeof phone !== "string") {
