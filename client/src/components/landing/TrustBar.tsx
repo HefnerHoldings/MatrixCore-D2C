@@ -32,25 +32,37 @@ export function TrustBar() {
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent" />
       <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#D4AF37]/50 to-transparent" />
 
-      <div className="absolute left-0 top-0 bottom-0 w-16 bg-gradient-to-r from-[#1C1C1C] to-transparent z-10 pointer-events-none" />
-      <div className="absolute right-0 top-0 bottom-0 w-16 bg-gradient-to-l from-[#1C1C1C] to-transparent z-10 pointer-events-none" />
-
-      <div className="flex animate-marquee">
-        <div className="flex items-center gap-8 shrink-0 pr-8">
-          {items.map((flag, idx) => (
-            <span key={idx} className="contents">
-              <TrustItem flag={flag} />
-              {separator}
-            </span>
-          ))}
+      <div className="hidden md:block">
+        <div className="container mx-auto px-4 max-w-7xl">
+          <div className="flex justify-center items-center gap-6 lg:gap-16">
+            {items.map((flag, idx) => (
+              <TrustItem key={idx} flag={flag} />
+            ))}
+          </div>
         </div>
-        <div className="flex items-center gap-8 shrink-0 pr-8">
-          {items.map((flag, idx) => (
-            <span key={`dup-${idx}`} className="contents">
-              <TrustItem flag={flag} />
-              {separator}
-            </span>
-          ))}
+      </div>
+
+      <div className="md:hidden">
+        <div className="absolute left-0 top-0 bottom-0 w-16 bg-gradient-to-r from-[#1C1C1C] to-transparent z-10 pointer-events-none" />
+        <div className="absolute right-0 top-0 bottom-0 w-16 bg-gradient-to-l from-[#1C1C1C] to-transparent z-10 pointer-events-none" />
+
+        <div className="flex animate-marquee">
+          <div className="flex items-center gap-8 shrink-0 pr-8">
+            {items.map((flag, idx) => (
+              <span key={idx} className="contents">
+                <TrustItem flag={flag} />
+                {separator}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-8 shrink-0 pr-8">
+            {items.map((flag, idx) => (
+              <span key={`dup-${idx}`} className="contents">
+                <TrustItem flag={flag} />
+                {separator}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>
