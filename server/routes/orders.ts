@@ -12,12 +12,21 @@ import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
 
 const recentOrders = new Map<string, number>();
+const fraudBlockedIps = new Map<string, string>();
 setInterval(() => {
   const cutoff = Date.now() - 120 * 1000;
   for (const [ip, time] of recentOrders) {
     if (time < cutoff) recentOrders.delete(ip);
   }
 }, 60 * 1000);
+
+export function unblockFraudIp(orderId: string) {
+  for (const [ip, oid] of fraudBlockedIps) {
+    if (oid === orderId) {
+      fraudBlockedIps.delete(ip);
+    }
+  }
+}
 
 export function registerOrderRoutes(app: Express) {
   app.post("/api/order/lookup", orderLookupLimiter, async (req, res) => {
@@ -44,6 +53,9 @@ export function registerOrderRoutes(app: Express) {
       }
 
       const clientIpForLimit = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+      if (fraudBlockedIps.has(clientIpForLimit)) {
+        return res.status(429).json({ error: "Bestilling er ikke tilgjengelig. Kontakt kundeservice." });
+      }
       const now = Date.now();
       const windowMs = 120 * 1000;
       const entry = recentOrders.get(clientIpForLimit);
@@ -248,7 +260,11 @@ export function registerOrderRoutes(app: Express) {
         });
       }
 
-      recentOrders.set(clientIpForLimit, Date.now());
+      if (fraudResult.shouldHold) {
+        fraudBlockedIps.set(clientIpForLimit, localOrder.id);
+      } else {
+        recentOrders.set(clientIpForLimit, Date.now());
+      }
 
       if (fraudResult.shouldHold) {
         console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
