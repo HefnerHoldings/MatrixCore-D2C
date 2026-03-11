@@ -20,20 +20,18 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
-function addFraudBlock(orderId: string, ip: string, phone: string, email: string, address: string, zipCode: string) {
+function addFraudBlock(orderId: string, ip: string, phone: string, email: string, address: string) {
   fraudBlocked.set(`ip:${ip}`, orderId);
   fraudBlocked.set(`phone:${phone}`, orderId);
   if (email) fraudBlocked.set(`email:${email.toLowerCase()}`, orderId);
-  const addrKey = `${address}|${zipCode}`.toLowerCase().trim();
-  if (address && zipCode) fraudBlocked.set(`addr:${addrKey}`, orderId);
+  if (address) fraudBlocked.set(`addr:${address.toLowerCase().trim()}`, orderId);
 }
 
-function checkFraudBlock(ip: string, phone: string, email: string, address: string, zipCode: string): boolean {
+function checkFraudBlock(ip: string, phone: string, email: string, address: string): boolean {
   if (fraudBlocked.has(`ip:${ip}`)) return true;
   if (fraudBlocked.has(`phone:${phone}`)) return true;
   if (email && fraudBlocked.has(`email:${email.toLowerCase()}`)) return true;
-  const addrKey = `${address}|${zipCode}`.toLowerCase().trim();
-  if (address && zipCode && fraudBlocked.has(`addr:${addrKey}`)) return true;
+  if (address && fraudBlocked.has(`addr:${address.toLowerCase().trim()}`)) return true;
   return false;
 }
 
@@ -74,8 +72,7 @@ export function registerOrderRoutes(app: Express) {
         clientIpForLimit,
         parsed.data.phone,
         parsed.data.email,
-        parsed.data.address,
-        parsed.data.zipCode
+        parsed.data.address
       )) {
         return res.status(429).json({ error: "Bestilling er ikke tilgjengelig. Kontakt kundeservice." });
       }
@@ -284,7 +281,7 @@ export function registerOrderRoutes(app: Express) {
       }
 
       if (fraudResult.shouldHold) {
-        addFraudBlock(localOrder.id, clientIpForLimit, parsed.data.phone, parsed.data.email, parsed.data.address, parsed.data.zipCode);
+        addFraudBlock(localOrder.id, clientIpForLimit, parsed.data.phone, parsed.data.email, parsed.data.address);
       } else {
         recentOrders.set(clientIpForLimit, Date.now());
       }
