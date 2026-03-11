@@ -231,8 +231,6 @@ export default function VirkestofferPage() {
     }
   }, [currentVideoIndex]);
 
-  const [designVariant, setDesignVariant] = useState<"A" | "B" | "C" | "D">("A");
-
   const scienceBreakdown = [
     {
       category: "Brunfarge & Pigmentering",
@@ -459,119 +457,7 @@ export default function VirkestofferPage() {
           </div>
         </section>
 
-        {/* VARIANT SELECTOR */}
-        <div className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-stone-200 py-3">
-          <div className="container mx-auto px-4 flex items-center justify-center gap-3">
-            <span className="text-xs text-stone-400 uppercase tracking-wider mr-2">Design:</span>
-            {(["A", "B", "C", "D"] as const).map(v => (
-              <button
-                key={v}
-                onClick={() => setDesignVariant(v)}
-                className={`px-4 py-1.5 text-xs font-semibold tracking-wide transition-all ${
-                  designVariant === v
-                    ? "bg-[#1C1C1C] text-white"
-                    : "bg-stone-100 text-stone-500 hover:bg-stone-200"
-                }`}
-                data-testid={`btn-variant-${v}`}
-              >
-                {v === "A" ? "Editorial Grid" : v === "B" ? "Black Luxury" : v === "C" ? "Staggered Magazine" : "Gallery Tiles"}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* VARIANT A: EDITORIAL GRID — video backgrounds per ingredient, asymmetric grid */}
-        {designVariant === "A" && (
-          <section className="py-24 bg-[#1C1C1C] relative z-20 -mt-10">
-            <div className="container mx-auto px-4 max-w-7xl">
-              {scienceBreakdown.map((category, catIdx) => (
-                <div key={catIdx} className="mb-20 last:mb-0" data-testid={`category-${catIdx}`}>
-                  <div className="flex items-center gap-4 mb-10">
-                    <div className="h-px flex-1 bg-[#D4AF37]/30" />
-                    <h3 className="text-[#D4AF37] font-bold tracking-[0.3em] uppercase text-xs shrink-0">{category.category}</h3>
-                    <div className="h-px flex-1 bg-[#D4AF37]/30" />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {category.ingredients.map((ing, i) => {
-                      const isLarge = i === 0 && category.ingredients.length > 2;
-                      return (
-                        <motion.div
-                          key={i}
-                          initial={{ opacity: 0, y: 30 }}
-                          whileInView={{ opacity: 1, y: 0 }}
-                          viewport={{ once: true }}
-                          transition={{ delay: i * 0.1 }}
-                          className={`relative overflow-hidden group ${isLarge ? "md:col-span-2 aspect-[21/9]" : "aspect-[4/3]"}`}
-                        >
-                          <video
-                            src={ing.video}
-                            autoPlay loop muted playsInline
-                            className="absolute inset-0 w-full h-full object-cover scale-105 group-hover:scale-110 transition-transform duration-700"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 group-hover:from-black/95 transition-all duration-500" />
-                          <div className="absolute inset-0 flex flex-col justify-end p-8 md:p-10">
-                            <span className="text-[#D4AF37] font-mono text-xs tracking-wider mb-2">{ing.dose}</span>
-                            <h4 className="font-serif text-2xl md:text-3xl text-white mb-3">{ing.name}</h4>
-                            <p className="text-stone-300 text-sm leading-relaxed max-w-lg opacity-0 group-hover:opacity-100 transition-opacity duration-500">{ing.details}</p>
-                          </div>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* VARIANT B: BLACK LUXURY — gold accents, horizontal cards, large dose numbers */}
-        {designVariant === "B" && (
-          <section className="py-24 bg-[#1C1C1C] relative z-20 -mt-10">
-            <div className="container mx-auto px-4 max-w-5xl">
-              {scienceBreakdown.map((category, catIdx) => (
-                <div key={catIdx} className="mb-16 last:mb-0" data-testid={`category-${catIdx}`}>
-                  <div className="mb-8">
-                    <span className="text-[#D4AF37]/40 font-serif text-6xl md:text-8xl font-bold leading-none select-none">
-                      {String(catIdx + 1).padStart(2, "0")}
-                    </span>
-                    <h3 className="text-white font-serif text-2xl -mt-4 ml-1">{category.category}</h3>
-                  </div>
-                  <div className="space-y-3">
-                    {category.ingredients.map((ing, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, x: -20 }}
-                        whileInView={{ opacity: 1, x: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ delay: i * 0.08 }}
-                        className="group border-l-2 border-[#D4AF37]/30 hover:border-[#D4AF37] pl-8 py-6 pr-6 bg-white/[0.02] hover:bg-white/[0.05] transition-all duration-300"
-                      >
-                        <div className="flex items-start gap-6">
-                          <div className="shrink-0 w-20 text-right">
-                            <span className="text-[#D4AF37] font-serif text-3xl font-bold leading-none">
-                              {ing.dose.split(" ")[0]}
-                            </span>
-                            <span className="block text-stone-500 text-[10px] uppercase tracking-wider mt-1">
-                              {ing.dose.split(" ").slice(1).join(" ")}
-                            </span>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <h4 className="text-white font-serif text-xl mb-1 group-hover:text-[#D4AF37] transition-colors duration-300">{ing.name}</h4>
-                            <p className="text-stone-400 text-sm leading-relaxed">{ing.details}</p>
-                          </div>
-                        </div>
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* VARIANT C: STAGGERED MAGAZINE — full-width bands, large background numbers, alternating */}
-        {designVariant === "C" && (
-          <section className="relative z-20 -mt-10" data-testid="variant-c">
+        <section className="relative z-20 -mt-10" data-testid="variant-c">
             {(() => {
               let num = 0;
               return scienceBreakdown.map((category, catIdx) => (
@@ -626,49 +512,6 @@ export default function VirkestofferPage() {
               ));
             })()}
           </section>
-        )}
-
-        {/* VARIANT D: GALLERY TILES — dark grid, video tiles, hover reveal */}
-        {designVariant === "D" && (
-          <section className="py-24 bg-[#111] relative z-20 -mt-10">
-            <div className="container mx-auto px-4 max-w-7xl">
-              {scienceBreakdown.map((category, catIdx) => (
-                <div key={catIdx} className="mb-16 last:mb-0" data-testid={`category-${catIdx}`}>
-                  <h3 className="text-center text-[#D4AF37] tracking-[0.4em] uppercase text-[10px] font-bold mb-8 flex items-center gap-4 justify-center">
-                    <span className="w-12 h-px bg-[#D4AF37]/40" />
-                    {category.category}
-                    <span className="w-12 h-px bg-[#D4AF37]/40" />
-                  </h3>
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1">
-                    {category.ingredients.map((ing, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        whileInView={{ opacity: 1, scale: 1 }}
-                        viewport={{ once: true }}
-                        transition={{ delay: i * 0.05 }}
-                        className="relative aspect-square overflow-hidden group cursor-pointer"
-                      >
-                        <video
-                          src={ing.video}
-                          autoPlay loop muted playsInline
-                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                        />
-                        <div className="absolute inset-0 bg-black/50 group-hover:bg-black/80 transition-all duration-500" />
-                        <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-                          <span className="text-[#D4AF37] font-serif text-lg md:text-xl font-bold mb-1 group-hover:mb-2 transition-all duration-300">{ing.name}</span>
-                          <span className="text-white/60 font-mono text-[10px] tracking-wider">{ing.dose}</span>
-                          <p className="text-stone-300 text-xs leading-relaxed mt-3 max-w-[200px] opacity-0 group-hover:opacity-100 transition-opacity duration-500 line-clamp-4">{ing.details}</p>
-                        </div>
-                        <div className="absolute bottom-0 left-0 right-0 h-px bg-[#D4AF37]/0 group-hover:bg-[#D4AF37]/60 transition-all duration-500" />
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* Full nutrition info */}
         <section className="py-16 bg-stone-50">
