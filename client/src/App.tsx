@@ -73,6 +73,20 @@ const STATIC_ROUTES = [
   "/historier/lene",
   "/logos",
   "/admin",
+  "/admin/dashboard",
+  "/admin/ordre",
+  "/admin/innhold",
+  "/admin/produksjon",
+  "/admin/markedsforing",
+  "/admin/kampanjer",
+  "/admin/nyhetsbrev",
+  "/admin/ytelse",
+  "/admin/analyse",
+  "/admin/anmeldelser",
+  "/admin/drift",
+  "/admin/seo",
+  "/admin/innstillinger",
+  "/admin/content-review",
   "/admin/review",
   "/maksimal-opptak",
   "/bestill",
@@ -103,15 +117,17 @@ function Router() {
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
-        <Route path="/admin" component={() => (
-          <Suspense fallback={<AdminLoader />}>
-            <AdminDashboard />
-          </Suspense>
-        )} />
         <Route path="/admin/review/:articleId">
           {(params) => (
             <Suspense fallback={<AdminLoader />}>
-              <AdminDashboard initialReviewArticleId={params.articleId} />
+              <AdminDashboard initialTab="content-review" initialReviewArticleId={params.articleId} />
+            </Suspense>
+          )}
+        </Route>
+        <Route path="/admin/:tab?">
+          {(params) => (
+            <Suspense fallback={<AdminLoader />}>
+              <AdminDashboard initialTab={params.tab} />
             </Suspense>
           )}
         </Route>
