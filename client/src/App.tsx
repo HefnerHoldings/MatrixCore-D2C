@@ -103,11 +103,11 @@ function Router() {
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
-        <Route path="/admin">
+        <Route path="/admin" component={() => (
           <Suspense fallback={<AdminLoader />}>
             <AdminDashboard />
           </Suspense>
-        </Route>
+        )} />
         <Route path="/admin/review/:articleId">
           {(params) => (
             <Suspense fallback={<AdminLoader />}>
