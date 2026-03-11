@@ -80,19 +80,44 @@ type ActiveTab =
   | "content-review";
 
 
-export default function AdminDashboard({ initialReviewArticleId }: { initialReviewArticleId?: string } = {}) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>(initialReviewArticleId ? "content-review" : "dashboard");
+const VALID_TABS: ActiveTab[] = [
+  "dashboard", "ordre", "innhold", "produksjon", "markedsforing",
+  "kampanjer", "nyhetsbrev", "ytelse", "analyse", "anmeldelser",
+  "drift", "seo", "innstillinger", "content-review"
+];
+
+function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
+  if (initialReviewArticleId) return "content-review";
+  if (initialTab && VALID_TABS.includes(initialTab as ActiveTab)) return initialTab as ActiveTab;
+  return "dashboard";
+}
+
+export default function AdminDashboard({ initialTab, initialReviewArticleId }: { initialTab?: string; initialReviewArticleId?: string } = {}) {
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(resolveInitialTab(initialTab, initialReviewArticleId));
   const [showArticleStudio, setShowArticleStudio] = useState(false);
   const [studioArticle, setStudioArticle] = useState<Article | null>(null);
   const [reviewArticleId, setReviewArticleId] = useState<string | null>(initialReviewArticleId || null);
   const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
   const [subSection, setSubSection] = useState<string | null>(null);
+
+  const setActiveTab = useCallback((tab: ActiveTab) => {
+    setActiveTabState(tab);
+    const urlPath = tab === "dashboard" ? "/admin" : `/admin/${tab}`;
+    setLocation(urlPath, { replace: false });
+  }, [setLocation]);
+
+  useEffect(() => {
+    const resolved = resolveInitialTab(initialTab, initialReviewArticleId);
+    if (resolved !== activeTab) {
+      setActiveTabState(resolved);
+    }
+  }, [initialTab, initialReviewArticleId]);
   
   const queryClient = useQueryClient();
   const isSuperAdmin = userRole === "superadmin";
@@ -330,7 +355,7 @@ export default function AdminDashboard({ initialReviewArticleId }: { initialRevi
                         return (
                           <button
                             key={tab.id}
-                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false); }}
+                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false);  }}
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
                               activeTab === tab.id 
                                 ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
