@@ -12,7 +12,7 @@ import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
 
 const recentOrders = new Map<string, number>();
-const fraudBlockedIps = new Map<string, string>();
+const fraudBlocked = new Map<string, string>();
 setInterval(() => {
   const cutoff = Date.now() - 120 * 1000;
   for (const [ip, time] of recentOrders) {
@@ -20,10 +20,27 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
-export function unblockFraudIp(orderId: string) {
-  for (const [ip, oid] of fraudBlockedIps) {
+function addFraudBlock(orderId: string, ip: string, phone: string, email: string, address: string, zipCode: string) {
+  fraudBlocked.set(`ip:${ip}`, orderId);
+  fraudBlocked.set(`phone:${phone}`, orderId);
+  if (email) fraudBlocked.set(`email:${email.toLowerCase()}`, orderId);
+  const addrKey = `${address}|${zipCode}`.toLowerCase().trim();
+  if (address && zipCode) fraudBlocked.set(`addr:${addrKey}`, orderId);
+}
+
+function checkFraudBlock(ip: string, phone: string, email: string, address: string, zipCode: string): boolean {
+  if (fraudBlocked.has(`ip:${ip}`)) return true;
+  if (fraudBlocked.has(`phone:${phone}`)) return true;
+  if (email && fraudBlocked.has(`email:${email.toLowerCase()}`)) return true;
+  const addrKey = `${address}|${zipCode}`.toLowerCase().trim();
+  if (address && zipCode && fraudBlocked.has(`addr:${addrKey}`)) return true;
+  return false;
+}
+
+export function unblockFraudOrder(orderId: string) {
+  for (const [key, oid] of fraudBlocked) {
     if (oid === orderId) {
-      fraudBlockedIps.delete(ip);
+      fraudBlocked.delete(key);
     }
   }
 }
@@ -53,7 +70,13 @@ export function registerOrderRoutes(app: Express) {
       }
 
       const clientIpForLimit = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-      if (fraudBlockedIps.has(clientIpForLimit)) {
+      if (checkFraudBlock(
+        clientIpForLimit,
+        parsed.data.phone,
+        parsed.data.email,
+        parsed.data.address,
+        parsed.data.zipCode
+      )) {
         return res.status(429).json({ error: "Bestilling er ikke tilgjengelig. Kontakt kundeservice." });
       }
       const now = Date.now();
@@ -261,7 +284,7 @@ export function registerOrderRoutes(app: Express) {
       }
 
       if (fraudResult.shouldHold) {
-        fraudBlockedIps.set(clientIpForLimit, localOrder.id);
+        addFraudBlock(localOrder.id, clientIpForLimit, parsed.data.phone, parsed.data.email, parsed.data.address, parsed.data.zipCode);
       } else {
         recentOrders.set(clientIpForLimit, Date.now());
       }
