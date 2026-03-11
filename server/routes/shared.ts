@@ -11,9 +11,17 @@ export const loginLimiter = rateLimit({
 });
 
 export const orderLimiter = rateLimit({
+  windowMs: 120 * 1000,
+  max: 1,
+  message: { error: "For mange forespørsler. Prøv igjen om 2 minutter." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const orderLookupLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 3,
-  message: { error: "For mange forespørsler. Prøv igjen om 1 minutt." },
+  max: 10,
+  message: { error: "For mange oppslag. Prøv igjen om litt." },
   standardHeaders: true,
   legacyHeaders: false,
 });
