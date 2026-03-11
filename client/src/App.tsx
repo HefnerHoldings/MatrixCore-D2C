@@ -124,13 +124,18 @@ function Router() {
             </Suspense>
           )}
         </Route>
-        <Route path="/admin/:tab?">
+        <Route path="/admin/:tab">
           {(params) => (
             <Suspense fallback={<AdminLoader />}>
               <AdminDashboard initialTab={params.tab} />
             </Suspense>
           )}
         </Route>
+        <Route path="/admin" component={() => (
+          <Suspense fallback={<AdminLoader />}>
+            <AdminDashboard />
+          </Suspense>
+        )} />
         <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
         <Route path="/bestill" component={BestillPage} />
         <Route path="/takk" component={TakkPage} />
