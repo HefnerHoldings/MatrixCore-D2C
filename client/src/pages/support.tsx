@@ -125,7 +125,7 @@ export default function SupportPage() {
       <main className="pt-32 pb-20">
         
         {/* HERO SEARCH SECTION */}
-        <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center rounded-b-[3rem] shadow-xl mb-12 relative overflow-hidden">
+        <section className="bg-[#1C1C1C] text-white py-16 md:py-24 px-4 text-center mb-12 relative overflow-hidden">
           {/* Video background with crossfade */}
           <div className="absolute inset-0 overflow-hidden">
             <video
@@ -186,7 +186,7 @@ export default function SupportPage() {
               <Input 
                 type="text" 
                 placeholder="Søk etter spørsmål (f.eks. 'oppsigelse', 'faktura')..." 
-                className="pl-12 h-14 bg-white/10 border-white/10 text-white placeholder:text-stone-500 rounded-full focus-visible:ring-[#D4AF37] focus-visible:bg-white/20 transition-all text-lg shadow-2xl backdrop-blur-sm"
+                className="pl-12 h-14 bg-white/10 border-white/10 text-white placeholder:text-stone-500 rounded-full focus-visible:ring-[#D4AF37] focus-visible:bg-white/20 transition-all text-lg backdrop-blur-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -205,7 +205,7 @@ export default function SupportPage() {
                 className={`
                   flex items-center gap-2 px-6 py-3 rounded-full text-sm font-bold transition-all duration-300 border
                   ${activeCategory === cat.id 
-                    ? "bg-[#1C1C1C] text-white border-[#1C1C1C] shadow-lg scale-105" 
+                    ? "bg-[#1C1C1C] text-white border-[#1C1C1C] scale-105" 
                     : "bg-white text-stone-600 border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37]"
                   }
                 `}
@@ -225,7 +225,7 @@ export default function SupportPage() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
-                  className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow group"
+                  className="bg-white border border-stone-200 overflow-hidden transition-shadow group"
                   data-testid={`faq-item-${index}`}
                 >
                   <button
@@ -293,7 +293,7 @@ export default function SupportPage() {
                 </motion.div>
               ))
             ) : (
-              <div className="text-center py-12 bg-white rounded-3xl border border-dashed border-stone-300">
+              <div className="text-center py-12 bg-white border border-dashed border-stone-300">
                 <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-4 text-stone-400">
                   <Search size={24} />
                 </div>
@@ -305,14 +305,14 @@ export default function SupportPage() {
 
           {/* IMPORTANT NOTICES */}
           <div className="grid md:grid-cols-2 gap-6 mb-20">
-            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-6 flex gap-4">
+            <div className="bg-amber-50 border border-amber-100 p-6 flex gap-4">
               <AlertTriangle className="text-amber-600 shrink-0 mt-1" />
               <div>
                 <h3 className="font-bold text-amber-900 mb-1">Angrerett & Retur</h3>
                 <p className="text-sm text-amber-800/80 leading-relaxed">Du har 14 dagers angrerett på første pakke. Videre forsendelser har ingen angrerett, og retur av disse uten avtale medfører gebyrer i henhold til vilkår.</p>
               </div>
             </div>
-            <div className="bg-blue-50 border border-blue-100 rounded-2xl p-6 flex gap-4">
+            <div className="bg-blue-50 border border-blue-100 p-6 flex gap-4">
               <RotateCcw className="text-blue-600 shrink-0 mt-1" />
               <div>
                 <h3 className="font-bold text-blue-900 mb-1">Oppsigelsesfrist</h3>
@@ -324,14 +324,14 @@ export default function SupportPage() {
           </div>
 
           {/* CONTACT SECTION — Progressive disclosure */}
-          <div ref={contactRef} className="rounded-3xl overflow-hidden" data-testid="section-contact">
+          <div ref={contactRef} className="overflow-hidden" data-testid="section-contact">
             
             {/* Step 0: "Fant du ikke svar?" gate */}
             {contactStep === "hidden" && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-stone-50 border border-stone-200 rounded-3xl p-8 md:p-12 text-center"
+                className="bg-stone-50 border border-stone-200 p-8 md:p-12 text-center"
               >
                 <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-5">
                   <MessageCircle size={28} className="text-stone-400" />
@@ -374,7 +374,7 @@ export default function SupportPage() {
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12"
+                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 p-8 md:p-12"
               >
                 <div className="text-center mb-8">
                   <h2 className="text-2xl font-serif text-[#1C1C1C] mb-3" data-testid="text-contact-topic-title">Hva gjelder henvendelsen?</h2>
@@ -402,10 +402,10 @@ export default function SupportPage() {
                           setFaqMatchResult(null);
                           setUserQuestion("");
                         }}
-                        className="bg-white p-5 rounded-2xl border border-stone-200 hover:border-[#D4AF37]/40 hover:shadow-md transition-all text-left group flex flex-col gap-2"
+                        className="bg-white p-5 border border-stone-200 hover:border-[#D4AF37]/40 transition-all text-left group flex flex-col gap-2"
                         data-testid={`button-topic-${topic.id}`}
                       >
-                        <div className="w-10 h-10 bg-stone-100 group-hover:bg-[#D4AF37]/10 rounded-xl flex items-center justify-center transition-colors">
+                        <div className="w-10 h-10 bg-stone-100 group-hover:bg-[#D4AF37]/10 flex items-center justify-center transition-colors">
                           <Icon size={20} className="text-stone-400 group-hover:text-[#D4AF37] transition-colors" />
                         </div>
                         <h3 className="font-bold text-sm text-[#1C1C1C] group-hover:text-[#D4AF37] transition-colors">{topic.label}</h3>
@@ -422,7 +422,7 @@ export default function SupportPage() {
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-white border border-stone-200 rounded-3xl p-8 md:p-12"
+                className="bg-white border border-stone-200 p-8 md:p-12"
               >
                 <div className="max-w-2xl mx-auto">
                   <div className="text-center mb-8">
@@ -442,7 +442,7 @@ export default function SupportPage() {
                       value={userQuestion}
                       onChange={(e) => setUserQuestion(e.target.value)}
                       placeholder="F.eks. «Hvordan sier jeg opp abonnementet?» eller «Pakken min har ikke kommet»..."
-                      className="w-full min-h-[120px] p-4 border border-stone-200 rounded-2xl text-[#1C1C1C] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/30 focus:border-[#D4AF37]/50 resize-none text-sm leading-relaxed"
+                      className="w-full min-h-[120px] p-4 border border-stone-200 text-[#1C1C1C] placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/30 focus:border-[#D4AF37]/50 resize-none text-sm leading-relaxed"
                       data-testid="textarea-user-question"
                     />
 
@@ -523,7 +523,7 @@ export default function SupportPage() {
                         exit={{ opacity: 0, y: -10 }}
                         className="mt-8"
                       >
-                        <div className="bg-green-50 border border-green-200 rounded-2xl p-6">
+                        <div className="bg-green-50 border border-green-200 p-6">
                           <div className="flex gap-3 mb-4">
                             <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={20} />
                             <div>
@@ -532,7 +532,7 @@ export default function SupportPage() {
                               </h3>
                             </div>
                           </div>
-                          <div className="bg-white rounded-xl p-5 border border-green-100">
+                          <div className="bg-white p-5 border border-green-100">
                             <h4 className="font-bold text-[#1C1C1C] mb-2 text-sm">{faqMatchResult.faqQuestion}</h4>
                             <p className="text-stone-600 text-sm leading-relaxed">{faqMatchResult.faqAnswer}</p>
                           </div>
@@ -574,7 +574,7 @@ export default function SupportPage() {
                         exit={{ opacity: 0, y: -10 }}
                         className="mt-8"
                       >
-                        <div className="bg-stone-50 border border-stone-200 rounded-2xl p-6 text-center">
+                        <div className="bg-stone-50 border border-stone-200 p-6 text-center">
                           <div className="w-12 h-12 bg-stone-100 rounded-full flex items-center justify-center mx-auto mb-3">
                             <MessageCircle size={20} className="text-stone-400" />
                           </div>
@@ -612,7 +612,7 @@ export default function SupportPage() {
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-3xl p-8 md:p-12 relative overflow-hidden"
+                className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 p-8 md:p-12 relative overflow-hidden"
               >
                 <div className="absolute -left-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
                 <div className="absolute -right-10 top-1/2 -translate-y-1/2 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl" />
@@ -625,7 +625,7 @@ export default function SupportPage() {
                       <motion.div
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="bg-amber-50 border border-amber-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                        className="bg-amber-50 border border-amber-200 p-6 mb-8 max-w-2xl mx-auto"
                       >
                         <div className="flex gap-3">
                           <AlertTriangle className="text-amber-600 shrink-0 mt-0.5" size={20} />
@@ -650,7 +650,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.1 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Mail size={28} />
@@ -682,7 +682,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.1 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Mail size={28} />
@@ -705,7 +705,7 @@ export default function SupportPage() {
                       <motion.div
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="bg-blue-50 border border-blue-200 rounded-2xl p-6 mb-8 max-w-2xl mx-auto"
+                        className="bg-blue-50 border border-blue-200 p-6 mb-8 max-w-2xl mx-auto"
                       >
                         <div className="flex gap-3">
                           <RotateCcw className="text-blue-600 shrink-0 mt-0.5" size={20} />
@@ -734,7 +734,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: 0.1 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Mail size={28} />
@@ -757,7 +757,7 @@ export default function SupportPage() {
                       <motion.div
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="bg-stone-50 border border-stone-200 rounded-2xl p-6 mb-6 max-w-2xl mx-auto"
+                        className="bg-stone-50 border border-stone-200 p-6 mb-6 max-w-2xl mx-auto"
                       >
                         <div className="flex gap-3">
                           <FileText className="text-stone-500 shrink-0 mt-0.5" size={20} />
@@ -782,7 +782,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, x: -20 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.1 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Mail size={28} />
@@ -800,7 +800,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, x: 20 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.2 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Phone size={28} />
@@ -850,7 +850,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, x: -20 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.1 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Mail size={28} />
@@ -870,7 +870,7 @@ export default function SupportPage() {
                           initial={{ opacity: 0, x: 20 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.2 }}
-                          className="bg-white p-8 rounded-2xl shadow-sm border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform hover:shadow-md"
+                          className="bg-white p-8 border border-[#D4AF37]/10 flex flex-col items-center gap-4 hover:scale-[1.02] transition-transform"
                         >
                           <div className="w-14 h-14 bg-[#D4AF37]/10 text-[#D4AF37] rounded-full flex items-center justify-center">
                             <Phone size={28} />
