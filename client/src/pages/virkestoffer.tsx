@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -14,55 +14,35 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 
-import carrotsVideo from "@assets/generated_videos/ingredients/carrots_betacarotene.mp4";
 import { PageContentSection } from "@/components/PageContentSection";
-import copperVideo from "@assets/generated_videos/ingredients/copper_kobber.mp4";
-import pepperVideo from "@assets/generated_videos/ingredients/pepper_piperin.mp4";
-import sunflowerVideo from "@assets/generated_videos/ingredients/sunflower_lecithin.mp4";
-import eggsVideo from "@assets/generated_videos/ingredients/eggs_choline.mp4";
-import cattleVideo from "@assets/generated_videos/ingredients/cattle_collagen.mp4";
-import citrusVideo from "@assets/generated_videos/ingredients/citrus_vitaminc.mp4";
-import almondsVideo from "@assets/generated_videos/ingredients/almonds_vitamine.mp4";
-import oystersVideo from "@assets/generated_videos/ingredients/oysters_zinc.mp4";
-import peanutsVideo from "@assets/generated_videos/ingredients/peanuts_b3.mp4";
-import avocadoVideo from "@assets/generated_videos/ingredients/avocado_b5.mp4";
-import bananasVideo from "@assets/generated_videos/ingredients/bananas_b6.mp4";
-import milkVideo from "@assets/generated_videos/ingredients/milk_b2.mp4";
-import wheatVideo from "@assets/generated_videos/ingredients/wheat_b1.mp4";
-import spinachVideo from "@assets/generated_videos/ingredients/spinach_folate.mp4";
-import eggwhiteVideo from "@assets/generated_videos/ingredients/eggwhite_biotin.mp4";
-import salmonVideo from "@assets/generated_videos/ingredients/salmon_b12.mp4";
-import hazelnutsVideo from "@assets/generated_videos/ingredients/hazelnuts_manganese.mp4";
-import brazilnutsVideo from "@assets/generated_videos/ingredients/brazilnuts_selenium.mp4";
-import seaweedVideo from "@assets/generated_videos/ingredients/seaweed_iodine.mp4";
-import broccoliVideo from "@assets/generated_videos/ingredients/broccoli_chromium.mp4";
-import turmericVideo from "@assets/generated_videos/ingredients/turmeric_gurkemeie.mp4";
-import blackCarrotVideo from "@assets/generated_videos/ingredients/blackcarrot_anthocyanin.mp4";
 
-const ingredientVideos = [
-  carrotsVideo,
-  copperVideo,
-  pepperVideo, 
-  sunflowerVideo,
-  eggsVideo,
-  cattleVideo,
-  citrusVideo,
-  almondsVideo,
-  oystersVideo,
-  peanutsVideo,
-  avocadoVideo,
-  bananasVideo,
-  milkVideo,
-  wheatVideo,
-  spinachVideo,
-  eggwhiteVideo,
-  salmonVideo,
-  hazelnutsVideo,
-  brazilnutsVideo,
-  seaweedVideo,
-  broccoliVideo,
-  turmericVideo,
-  blackCarrotVideo
+import betakarotenImg from "@assets/ingredients/betakaroten.png";
+import kobberImg from "@assets/ingredients/kobber.png";
+import piperinImg from "@assets/ingredients/piperin.png";
+import lecithinImg from "@assets/ingredients/lecithin.png";
+import kolinbitartratImg from "@assets/ingredients/kolinbitartrat.png";
+import kollagenImg from "@assets/ingredients/kollagen.png";
+import vitaminCImg from "@assets/ingredients/vitamin-c.png";
+import vitaminEImg from "@assets/ingredients/vitamin-e.png";
+import sinkImg from "@assets/ingredients/sink.png";
+import niacinImg from "@assets/ingredients/niacin.png";
+import pantotensyreImg from "@assets/ingredients/pantotensyre.png";
+import vitaminB6Img from "@assets/ingredients/vitamin-b6.png";
+import riboflavinImg from "@assets/ingredients/riboflavin.png";
+import tiaminImg from "@assets/ingredients/tiamin.png";
+import folsyreImg from "@assets/ingredients/folsyre.png";
+import biotinImg from "@assets/ingredients/biotin.png";
+import vitaminB12Img from "@assets/ingredients/vitamin-b12.png";
+import manganImg from "@assets/ingredients/mangan.png";
+import selenImg from "@assets/ingredients/selen.png";
+import jodImg from "@assets/ingredients/jod.png";
+import kromImg from "@assets/ingredients/krom.png";
+
+const ingredientImages = [
+  betakarotenImg, kobberImg, piperinImg, lecithinImg, kolinbitartratImg,
+  kollagenImg, vitaminCImg, vitaminEImg, sinkImg, niacinImg,
+  pantotensyreImg, vitaminB6Img, riboflavinImg, tiaminImg, folsyreImg,
+  biotinImg, vitaminB12Img, manganImg, selenImg, jodImg, kromImg
 ];
 
 function NutritionAccordion() {
@@ -190,46 +170,14 @@ function NutritionAccordion() {
 }
 
 export default function VirkestofferPage() {
-  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const [nextVideoIndex, setNextVideoIndex] = useState(1);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const nextVideoRef = useRef<HTMLVideoElement>(null);
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    
-    const handleTimeUpdate = () => {
-      if (video.duration - video.currentTime < 0.5 && !isTransitioning) {
-        setIsTransitioning(true);
-        if (nextVideoRef.current) {
-          nextVideoRef.current.currentTime = 0;
-          nextVideoRef.current.play().catch(() => {});
-        }
-      }
-    };
-    
-    const handleEnded = () => {
-      setCurrentVideoIndex(nextVideoIndex);
-      setNextVideoIndex((nextVideoIndex + 1) % ingredientVideos.length);
-      setIsTransitioning(false);
-    };
-    
-    video.addEventListener('timeupdate', handleTimeUpdate);
-    video.addEventListener('ended', handleEnded);
-    return () => {
-      video.removeEventListener('timeupdate', handleTimeUpdate);
-      video.removeEventListener('ended', handleEnded);
-    };
-  }, [nextVideoIndex, isTransitioning]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (video) {
-      video.play().catch(() => {});
-    }
-  }, [currentVideoIndex]);
+    const interval = setInterval(() => {
+      setCurrentImageIndex(prev => (prev + 1) % ingredientImages.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, []);
 
   const scienceBreakdown = [
     {
@@ -239,13 +187,13 @@ export default function VirkestofferPage() {
           name: "Betakaroten",
           dose: "20 mg",
           details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet.",
-          video: carrotsVideo
+          image: betakarotenImg
         },
         {
           name: "Kobber",
           dose: "1 mg (100%)",
           details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment.",
-          video: copperVideo
+          image: kobberImg
         }
       ]
     },
@@ -256,19 +204,19 @@ export default function VirkestofferPage() {
           name: "Piperin (Sort pepper)",
           dose: "1,5 mg",
           details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%.",
-          video: pepperVideo
+          image: piperinImg
         },
         {
           name: "Lecithin",
           dose: "40 mg",
           details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid.",
-          video: sunflowerVideo
+          image: lecithinImg
         },
         {
           name: "Kolinbitartrat",
           dose: "83 mg",
           details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen.",
-          video: eggsVideo
+          image: kolinbitartratImg
         }
       ]
     },
@@ -279,25 +227,25 @@ export default function VirkestofferPage() {
           name: "Kollagen",
           dose: "300 mg",
           details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra.",
-          video: cattleVideo
+          image: kollagenImg
         },
         {
           name: "Vitamin C",
           dose: "200 mg (250%)",
           details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader.",
-          video: citrusVideo
+          image: vitaminCImg
         },
         {
           name: "Vitamin E",
           dose: "12 mg (100%)",
           details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet.",
-          video: almondsVideo
+          image: vitaminEImg
         },
         {
           name: "Sink",
           dose: "10 mg (100%)",
           details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv.",
-          video: oystersVideo
+          image: sinkImg
         }
       ]
     },
@@ -308,49 +256,49 @@ export default function VirkestofferPage() {
           name: "Vitamin B3 (Niacin)",
           dose: "16 mg (100%)",
           details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen.",
-          video: peanutsVideo
+          image: niacinImg
         },
         {
           name: "Vitamin B5 (Pantotensyre)",
           dose: "6 mg (100%)",
           details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere.",
-          video: avocadoVideo
+          image: pantotensyreImg
         },
         {
           name: "Vitamin B6",
           dose: "1,4 mg (100%)",
           details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret.",
-          video: bananasVideo
+          image: vitaminB6Img
         },
         {
           name: "Vitamin B2 (Riboflavin)",
           dose: "1,4 mg (100%)",
           details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon.",
-          video: milkVideo
+          image: riboflavinImg
         },
         {
           name: "Vitamin B1 (Tiamin)",
           dose: "1,1 mg (100%)",
           details: "Viktig for normal energiomsetning og nervesystemets funksjon.",
-          video: wheatVideo
+          image: tiaminImg
         },
         {
           name: "Folsyre",
           dose: "200 µg (100%)",
           details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler.",
-          video: spinachVideo
+          image: folsyreImg
         },
         {
           name: "Biotin",
           dose: "200 µg (100%)",
           details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse.",
-          video: eggwhiteVideo
+          image: biotinImg
         },
         {
           name: "Vitamin B12",
           dose: "10 µg (100%)",
           details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse.",
-          video: salmonVideo
+          image: vitaminB12Img
         }
       ]
     },
@@ -361,25 +309,25 @@ export default function VirkestofferPage() {
           name: "Mangan",
           dose: "2 mg (100%)",
           details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress.",
-          video: hazelnutsVideo
+          image: manganImg
         },
         {
           name: "Selen",
           dose: "100 µg (100%)",
           details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret.",
-          video: brazilnutsVideo
+          image: selenImg
         },
         {
           name: "Jod",
           dose: "100 µg (100%)",
           details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand.",
-          video: seaweedVideo
+          image: jodImg
         },
         {
           name: "Krom",
           dose: "40 µg (100%)",
           details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker.",
-          video: broccoliVideo
+          image: kromImg
         }
       ]
     }
@@ -403,28 +351,18 @@ export default function VirkestofferPage() {
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0">
-            {/* Current video */}
-            <video 
-              ref={videoRef}
-              key={`current-${currentVideoIndex}`}
-              src={ingredientVideos[currentVideoIndex]} 
-              autoPlay
-              muted
-              playsInline
-              preload="auto"
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
-            />
-            {/* Next video (for crossfade) */}
-            <video 
-              ref={nextVideoRef}
-              key={`next-${nextVideoIndex}`}
-              src={ingredientVideos[nextVideoIndex]} 
-              muted
-              playsInline
-              preload="auto"
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${isTransitioning ? 'opacity-100' : 'opacity-0'}`}
-            />
-            {/* Gradient overlay for text contrast */}
+            <AnimatePresence mode="wait">
+              <motion.img
+                key={currentImageIndex}
+                src={ingredientImages[currentImageIndex]}
+                alt="Ingrediens"
+                initial={{ opacity: 0, scale: 1.05 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1.2 }}
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            </AnimatePresence>
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
           </div>
           
@@ -487,9 +425,10 @@ export default function VirkestofferPage() {
                         <div className="container mx-auto px-4 max-w-6xl">
                           <div className={`flex flex-col ${isEven ? "md:flex-row-reverse" : "md:flex-row"} gap-8 md:gap-16 items-center`}>
                             <div className="md:w-2/5 relative aspect-[4/3] w-full overflow-hidden">
-                              <video
-                                src={ing.video}
-                                autoPlay loop muted playsInline
+                              <img
+                                src={ing.image}
+                                alt={ing.name}
+                                loading="lazy"
                                 className="w-full h-full object-cover"
                               />
                             </div>
