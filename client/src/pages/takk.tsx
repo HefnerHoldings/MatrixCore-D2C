@@ -19,7 +19,7 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 
 import optisleepImg from "@assets/OS_bottle_takk_for_kjøpet2_1769027630102.png";
-import royalBurnerImg from "@assets/RB_bottle_takk_for_kjøpet_1769027666999.png";
+import novaDeaImg from "@assets/Nova_Dea_bottle_takk_for_kjøpet_1773271765407.png";
 import alphaManImg from "@assets/image_1768787548547.png";
 import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
 import contactBgImg from "@assets/generated_images/golden_sunset_beach_paradise.png";
@@ -63,12 +63,12 @@ const crossSellProducts = [
     link: "https://optisleep.no",
   },
   {
-    id: "royal-burner",
-    name: "Royal Burner",
-    tagline: "Mindre sult, søtsug & cravings",
-    description: "Naturlig kosttilskudd som demper sultfølelsen.",
-    image: royalBurnerImg,
-    link: "https://royalburner.no",
+    id: "nova-dea",
+    name: "Nova Dea",
+    tagline: "Multivitamin spesielt utviklet for kvinner",
+    description: "Komplett multivitamin tilpasset kvinners behov.",
+    image: novaDeaImg,
+    link: "https://multivitamin.plus/",
   },
   {
     id: "alphaman",
