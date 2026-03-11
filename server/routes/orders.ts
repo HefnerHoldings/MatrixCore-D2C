@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
-import { orderLimiter, orderLookupLimiter, publicLimiter, orderDataSchema, abandonedCartSchema, clampInt } from "./shared";
+import { orderLookupLimiter, publicLimiter, orderDataSchema, abandonedCartSchema, clampInt } from "./shared";
 import { lookupCustomerByPhone, createSubscriptionOrder } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
@@ -10,6 +10,14 @@ import { db } from "../db";
 import { orders, customers, conversions, pendingConversions } from "@shared/schema";
 import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
+
+const recentOrders = new Map<string, number>();
+setInterval(() => {
+  const cutoff = Date.now() - 120 * 1000;
+  for (const [ip, time] of recentOrders) {
+    if (time < cutoff) recentOrders.delete(ip);
+  }
+}, 60 * 1000);
 
 export function registerOrderRoutes(app: Express) {
   app.post("/api/order/lookup", orderLookupLimiter, async (req, res) => {
@@ -26,13 +34,21 @@ export function registerOrderRoutes(app: Express) {
     }
   });
 
-  app.post("/api/order/create", orderLimiter, async (req, res) => {
+  app.post("/api/order/create", async (req, res) => {
     try {
       const parsed = orderDataSchema.safeParse(req.body);
       
       if (!parsed.success) {
         const firstError = parsed.error.errors[0];
         return res.status(400).json({ error: firstError?.message || "Ugyldig data" });
+      }
+
+      const clientIpForLimit = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+      const now = Date.now();
+      const windowMs = 120 * 1000;
+      const entry = recentOrders.get(clientIpForLimit);
+      if (entry && (now - entry) < windowMs) {
+        return res.status(429).json({ error: "For mange forespørsler. Prøv igjen om 2 minutter." });
       }
 
       const { utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
@@ -231,6 +247,8 @@ export function registerOrderRoutes(app: Express) {
           fraudBlocked: fraudResult.shouldHold,
         });
       }
+
+      recentOrders.set(clientIpForLimit, Date.now());
 
       if (fraudResult.shouldHold) {
         console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
