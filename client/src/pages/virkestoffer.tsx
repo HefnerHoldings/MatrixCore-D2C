@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -172,43 +172,57 @@ function NutritionAccordion() {
 }
 
 export default function VirkestofferPage() {
-  const [currentClip, setCurrentClip] = useState(0);
-  const [nextClip, setNextClip] = useState(1);
-  const [isFading, setIsFading] = useState(false);
-  const currentRef = useRef<HTMLVideoElement>(null);
-  const nextRef = useRef<HTMLVideoElement>(null);
-
-  const advanceClip = useCallback(() => {
-    setIsFading(true);
-    if (nextRef.current) {
-      nextRef.current.currentTime = 0;
-      nextRef.current.play().catch(() => {});
-    }
-    setTimeout(() => {
-      setCurrentClip(nextClip);
-      setNextClip((nextClip + 1) % heroClips.length);
-      setIsFading(false);
-    }, 1500);
-  }, [nextClip]);
+  const videoA = useRef<HTMLVideoElement>(null);
+  const videoB = useRef<HTMLVideoElement>(null);
+  const clipIndex = useRef(0);
+  const activeSlot = useRef<"A" | "B">("A");
+  const fadingRef = useRef(false);
+  const [, forceRender] = useState(0);
 
   useEffect(() => {
-    const video = currentRef.current;
-    if (!video) return;
+    const vA = videoA.current;
+    const vB = videoB.current;
+    if (!vA || !vB) return;
+
+    vA.src = heroClips[0];
+    vB.src = heroClips[1];
+    vA.style.opacity = "1";
+    vB.style.opacity = "0";
+    vA.play().catch(() => {});
+
     const onTimeUpdate = () => {
-      if (video.duration - video.currentTime < 1.5 && !isFading) {
-        advanceClip();
+      const active = activeSlot.current === "A" ? vA : vB;
+      const inactive = activeSlot.current === "A" ? vB : vA;
+      if (fadingRef.current) return;
+      if (active.duration - active.currentTime < 1.8) {
+        fadingRef.current = true;
+        const nextIdx = (clipIndex.current + 1) % heroClips.length;
+        inactive.src = heroClips[nextIdx];
+        inactive.currentTime = 0;
+        inactive.play().catch(() => {});
+
+        active.style.opacity = "0";
+        inactive.style.opacity = "1";
+
+        setTimeout(() => {
+          clipIndex.current = nextIdx;
+          activeSlot.current = activeSlot.current === "A" ? "B" : "A";
+          active.pause();
+          const prepIdx = (nextIdx + 1) % heroClips.length;
+          active.src = heroClips[prepIdx];
+          active.load();
+          fadingRef.current = false;
+        }, 1800);
       }
     };
-    video.addEventListener("timeupdate", onTimeUpdate);
-    return () => video.removeEventListener("timeupdate", onTimeUpdate);
-  }, [currentClip, isFading, advanceClip]);
 
-  useEffect(() => {
-    if (currentRef.current) {
-      currentRef.current.currentTime = 0;
-      currentRef.current.play().catch(() => {});
-    }
-  }, [currentClip]);
+    vA.addEventListener("timeupdate", onTimeUpdate);
+    vB.addEventListener("timeupdate", onTimeUpdate);
+    return () => {
+      vA.removeEventListener("timeupdate", onTimeUpdate);
+      vB.removeEventListener("timeupdate", onTimeUpdate);
+    };
+  }, []);
 
   const scienceBreakdown = [
     {
@@ -382,22 +396,18 @@ export default function VirkestofferPage() {
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0">
             <video
-              ref={currentRef}
-              key={`current-${currentClip}`}
-              src={heroClips[currentClip]}
-              autoPlay
+              ref={videoA}
               muted
               playsInline
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isFading ? "opacity-0" : "opacity-100"}`}
+              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out"
+              style={{ opacity: 1 }}
             />
             <video
-              ref={nextRef}
-              key={`next-${nextClip}`}
-              src={heroClips[nextClip]}
+              ref={videoB}
               muted
               playsInline
-              preload="auto"
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isFading ? "opacity-100" : "opacity-0"}`}
+              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out"
+              style={{ opacity: 0 }}
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
           </div>
