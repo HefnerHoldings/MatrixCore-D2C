@@ -422,7 +422,22 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             />
           )}
 
-          {activeTab === "produksjon" && <ContentWorkspace />}
+          {activeTab === "produksjon" && (
+            <ContentWorkspace
+              onEditArticle={(article) => {
+                setStudioArticle(article as Article);
+                setShowArticleStudio(true);
+              }}
+              onNewArticle={() => {
+                setStudioArticle(null);
+                setShowArticleStudio(true);
+              }}
+              onReviewArticle={(articleId) => {
+                setReviewArticleId(articleId);
+                setActiveTab("content-review");
+              }}
+            />
+          )}
 
           {activeTab === "markedsforing" && <MarketingTab />}
           {activeTab === "kampanjer" && <KampanjerTab initialSection={subSection ?? undefined} prefillSegment={tabFilter?.prefillSegment} />}

@@ -24,6 +24,7 @@ import {
   ExternalLink,
   Wand2,
   X,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -330,9 +331,13 @@ export function InnholdTab({
     return m;
   }, [categories]);
 
-  const filteredAndSorted = useMemo(() => {
+  const publishedArticles = useMemo(() => {
     if (!articles) return [];
-    let list = [...articles];
+    return articles.filter(a => a.status === "published" || a.status === "scheduled");
+  }, [articles]);
+
+  const filteredAndSorted = useMemo(() => {
+    let list = [...publishedArticles];
 
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
@@ -367,10 +372,9 @@ export function InnholdTab({
   }, [articles, searchQuery, filterStatus, filterCategory, filterSeo, filterImage, sortKey, sortDir, articleStats]);
 
   const summaryStats = useMemo(() => {
-    if (!articles) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
-    const nonDrafts = articles.filter(a => a.status !== "draft");
-    const missingImageArticles = nonDrafts.filter(a => !a.featuredImageUrl);
-    const lowSeoArticles = nonDrafts.filter(a => a.seoScore === null || a.seoScore === undefined || a.seoScore < 40);
+    if (!publishedArticles.length) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
+    const missingImageArticles = publishedArticles.filter(a => !a.featuredImageUrl);
+    const lowSeoArticles = publishedArticles.filter(a => a.seoScore === null || a.seoScore === undefined || a.seoScore < 40);
     return {
       missingImages: missingImageArticles.length,
       lowSeo: lowSeoArticles.length,
@@ -378,7 +382,7 @@ export function InnholdTab({
       missingImageIds: missingImageArticles.map(a => a.id),
       lowSeoIds: lowSeoArticles.map(a => a.id),
     };
-  }, [articles, articleStats]);
+  }, [publishedArticles, articleStats]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === "asc" ? "desc" : "asc");
@@ -507,7 +511,18 @@ export function InnholdTab({
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="min-h-full" data-testid="panel-innhold-tab">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-innhold-title">Innhold</h2>
+        <div>
+          <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-innhold-title">Publisert innhold</h2>
+          <p className="text-sm text-stone-500 mt-1">Artikler, sider og kalender for publisert og planlagt innhold</p>
+        </div>
+        <button
+          onClick={onNavigateToPipeline}
+          className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 hover:bg-[#D4AF37]/5 transition-colors"
+          data-testid="button-goto-produksjon"
+        >
+          <Zap size={13} />
+          Gå til Produksjon
+        </button>
       </div>
 
       <SubNav
@@ -519,34 +534,6 @@ export function InnholdTab({
 
       {activeSubTab === "artikler" && (
         <div data-testid="panel-artikler-subtab">
-          <div className="grid grid-cols-2 gap-3 mb-6" data-testid="panel-create-actions">
-            <button
-              onClick={onNewArticle}
-              className="flex items-center gap-4 p-4 bg-white border border-stone-200 hover:border-[#D4AF37] transition-colors group cursor-pointer text-left"
-              data-testid="button-new-article"
-            >
-              <div className="w-10 h-10 flex items-center justify-center bg-stone-100 group-hover:bg-[#D4AF37]/10 transition-colors">
-                <PenLine size={20} className="text-stone-600 group-hover:text-[#D4AF37]" />
-              </div>
-              <div>
-                <p className="font-medium text-[#1C1C1C] text-sm">Skriv selv</p>
-                <p className="text-xs text-stone-500">Åpne editoren og skriv manuelt</p>
-              </div>
-            </button>
-            <button
-              onClick={onNavigateToPipeline}
-              className="flex items-center gap-4 p-4 bg-white border border-stone-200 hover:border-[#D4AF37] transition-colors group cursor-pointer text-left"
-              data-testid="button-ai-generate"
-            >
-              <div className="w-10 h-10 flex items-center justify-center bg-stone-100 group-hover:bg-[#D4AF37]/10 transition-colors">
-                <Sparkles size={20} className="text-stone-600 group-hover:text-[#D4AF37]" />
-              </div>
-              <div>
-                <p className="font-medium text-[#1C1C1C] text-sm">La AI skrive</p>
-                <p className="text-xs text-stone-500">Velg tema og la AI generere innholdet</p>
-              </div>
-            </button>
-          </div>
 
           {(summaryStats.missingImages > 0 || summaryStats.lowSeo > 0) && (
             <div className="bg-stone-100 border border-stone-200 mb-4" data-testid="panel-improvement-summary">
@@ -666,9 +653,8 @@ export function InnholdTab({
                 data-testid="select-filter-status"
               >
                 <option value="alle">Alle statuser</option>
-                <option value="draft">Utkast</option>
                 <option value="published">Publisert</option>
-                <option value="archived">Arkivert</option>
+                <option value="scheduled">Planlagt</option>
               </select>
               <select
                 value={filterCategory}
@@ -835,7 +821,6 @@ export function InnholdTab({
                   const stats = articleStats?.[article.id];
                   const warnings = getArticleWarnings(article);
                   const catName = article.categoryId ? categoryMap[article.categoryId] : null;
-                  const isDraft = article.status === "draft";
                   const origin = getArticleOrigin(article);
                   const OriginIcon = origin.icon;
 
@@ -911,59 +896,20 @@ export function InnholdTab({
                       <td className="px-3 py-3 align-top">
                         <SeoScoreBar
                           score={article.seoScore}
-                          onScore={!isDraft ? () => scoreArticleMutation.mutate(article.id) : undefined}
+                          onScore={() => scoreArticleMutation.mutate(article.id)}
                           isScoring={scoringArticleId === article.id}
                         />
                       </td>
                       <td className="px-3 py-3 align-top">
-                        {isDraft ? (
-                          <div className="flex flex-col gap-1.5">
-                            <span className={`inline-block px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
-                              {getStatusLabel(article.status)}
-                            </span>
-                            <div className="flex gap-1">
-                              <button
-                                onClick={() => onEditArticle(article)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-stone-600 bg-stone-100 border border-stone-200 hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
-                                data-testid={`button-draft-edit-${article.id}`}
-                              >
-                                <Edit size={10} />
-                                Rediger
-                              </button>
-                              {article.planItemId ? (
-                                <button
-                                  onClick={() => onReviewArticle(article.id)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#D4AF37] bg-[#D4AF37]/5 border border-[#D4AF37]/20 hover:border-[#D4AF37]/50 transition-colors"
-                                  data-testid={`button-draft-review-${article.id}`}
-                                >
-                                  <CheckCircle size={10} />
-                                  Gjennomgå
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={onNavigateToPipeline}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#D4AF37] bg-[#D4AF37]/5 border border-[#D4AF37]/20 hover:border-[#D4AF37]/50 transition-colors"
-                                  data-testid={`button-draft-pipeline-${article.id}`}
-                                >
-                                  <Sparkles size={10} />
-                                  AI-forbedre
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className={`px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
-                            {getStatusLabel(article.status)}
-                          </span>
-                        )}
+                        <span className={`px-2 py-0.5 text-xs font-medium whitespace-nowrap ${getStatusBadgeClass(article.status)}`} data-testid={`badge-status-${article.id}`}>
+                          {getStatusLabel(article.status)}
+                        </span>
                       </td>
                       <td className="px-3 py-3 text-sm text-stone-600 text-right align-top" data-testid={`text-views-${article.id}`}>
-                        {isDraft ? <span className="text-xs text-stone-400">—</span> : article.views.toLocaleString("nb-NO")}
+                        {article.views.toLocaleString("nb-NO")}
                       </td>
                       <td className="px-3 py-3 text-right align-top">
-                        {isDraft ? (
-                          <span className="text-xs text-stone-400" data-testid={`text-revenue-${article.id}`}>—</span>
-                        ) : stats && stats.revenue > 0 ? (
+                        {stats && stats.revenue > 0 ? (
                           <div data-testid={`text-revenue-${article.id}`}>
                             <span className="text-sm font-medium text-[#D4AF37]">{formatCurrency(stats.revenue)}</span>
                             <div className="flex items-center justify-end gap-1 mt-0.5">
@@ -997,10 +943,22 @@ export function InnholdTab({
                 })}
                 {filteredAndSorted.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-6 py-12 text-center text-stone-400 text-sm">
+                    <td colSpan={8} className="px-6 py-12 text-center text-sm">
                       {searchQuery || filterStatus !== "alle" || filterCategory !== "alle" || filterSeo !== "alle" || filterImage !== "alle"
-                        ? "Ingen artikler matcher filtrene"
-                        : "Ingen artikler ennå — opprett din første artikkel"}
+                        ? <span className="text-stone-400">Ingen artikler matcher filtrene</span>
+                        : (
+                          <div className="space-y-2">
+                            <p className="text-stone-400">Ingen publiserte artikler ennå</p>
+                            <button
+                              onClick={onNavigateToPipeline}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4AF37] hover:text-[#b8942e] transition-colors"
+                              data-testid="button-empty-goto-produksjon"
+                            >
+                              <Zap size={12} />
+                              Gå til Produksjon for å lage innhold
+                            </button>
+                          </div>
+                        )}
                     </td>
                   </tr>
                 )}
