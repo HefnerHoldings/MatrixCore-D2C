@@ -24,28 +24,77 @@ import heroClip6 from "@assets/generated_videos/hero_carrot_backlit.mp4";
 
 const heroClips = [heroClip1, heroClip2, heroClip3, heroClip4, heroClip5, heroClip6];
 
-import betakarotenImg from "@assets/ingredients/betakaroten.png";
-import kobberImg from "@assets/ingredients/kobber.png";
-import piperinImg from "@assets/ingredients/piperin.png";
-import lecithinImg from "@assets/ingredients/lecithin.png";
-import kolinbitartratImg from "@assets/ingredients/kolinbitartrat.png";
-import kollagenImg from "@assets/ingredients/kollagen.png";
-import vitaminCImg from "@assets/ingredients/vitamin-c.png";
-import vitaminEImg from "@assets/ingredients/vitamin-e.png";
-import sinkImg from "@assets/ingredients/sink.png";
-import niacinImg from "@assets/ingredients/niacin.png";
-import pantotensyreImg from "@assets/ingredients/pantotensyre.png";
-import vitaminB6Img from "@assets/ingredients/vitamin-b6.png";
-import riboflavinImg from "@assets/ingredients/riboflavin.png";
-import tiaminImg from "@assets/ingredients/tiamin.png";
-import folsyreImg from "@assets/ingredients/folsyre.png";
-import biotinImg from "@assets/ingredients/biotin.png";
-import vitaminB12Img from "@assets/ingredients/vitamin-b12.png";
-import manganImg from "@assets/ingredients/mangan.png";
-import selenImg from "@assets/ingredients/selen.png";
-import jodImg from "@assets/ingredients/jod.png";
-import kromImg from "@assets/ingredients/krom.png";
+import betakarotenImg from "@assets/ingredients/betakaroten.webp";
+import kobberImg from "@assets/ingredients/kobber.webp";
+import piperinImg from "@assets/ingredients/piperin.webp";
+import lecithinImg from "@assets/ingredients/lecithin.webp";
+import kolinbitartratImg from "@assets/ingredients/kolinbitartrat.webp";
+import kollagenImg from "@assets/ingredients/kollagen.webp";
+import vitaminCImg from "@assets/ingredients/vitamin-c.webp";
+import vitaminEImg from "@assets/ingredients/vitamin-e.webp";
+import sinkImg from "@assets/ingredients/sink.webp";
+import niacinImg from "@assets/ingredients/niacin.webp";
+import pantotensyreImg from "@assets/ingredients/pantotensyre.webp";
+import vitaminB6Img from "@assets/ingredients/vitamin-b6.webp";
+import riboflavinImg from "@assets/ingredients/riboflavin.webp";
+import tiaminImg from "@assets/ingredients/tiamin.webp";
+import folsyreImg from "@assets/ingredients/folsyre.webp";
+import biotinImg from "@assets/ingredients/biotin.webp";
+import vitaminB12Img from "@assets/ingredients/vitamin-b12.webp";
+import manganImg from "@assets/ingredients/mangan.webp";
+import selenImg from "@assets/ingredients/selen.webp";
+import jodImg from "@assets/ingredients/jod.webp";
+import kromImg from "@assets/ingredients/krom.webp";
 
+
+const SCIENCE_BREAKDOWN = [
+  {
+    category: "Brunfarge & Pigmentering",
+    ingredients: [
+      { name: "Betakaroten", dose: "20 mg", details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet.", image: betakarotenImg },
+      { name: "Kobber", dose: "1 mg (100%)", details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment.", image: kobberImg }
+    ]
+  },
+  {
+    category: "Opptak & Biotilgjengelighet",
+    ingredients: [
+      { name: "Piperin (Sort pepper)", dose: "1,5 mg", details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%.", image: piperinImg },
+      { name: "Lecithin", dose: "40 mg", details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid.", image: lecithinImg },
+      { name: "Kolinbitartrat", dose: "83 mg", details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen.", image: kolinbitartratImg }
+    ]
+  },
+  {
+    category: "Hudstruktur & Anti-Age",
+    ingredients: [
+      { name: "Kollagen", dose: "300 mg", details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra.", image: kollagenImg },
+      { name: "Vitamin C", dose: "200 mg (250%)", details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader.", image: vitaminCImg },
+      { name: "Vitamin E", dose: "12 mg (100%)", details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet.", image: vitaminEImg },
+      { name: "Sink", dose: "10 mg (100%)", details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv.", image: sinkImg }
+    ]
+  },
+  {
+    category: "B-vitaminkompleks",
+    ingredients: [
+      { name: "Vitamin B3 (Niacin)", dose: "16 mg (100%)", details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen.", image: niacinImg },
+      { name: "Vitamin B5 (Pantotensyre)", dose: "6 mg (100%)", details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere.", image: pantotensyreImg },
+      { name: "Vitamin B6", dose: "1,4 mg (100%)", details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret.", image: vitaminB6Img },
+      { name: "Vitamin B2 (Riboflavin)", dose: "1,4 mg (100%)", details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon.", image: riboflavinImg },
+      { name: "Vitamin B1 (Tiamin)", dose: "1,1 mg (100%)", details: "Viktig for normal energiomsetning og nervesystemets funksjon.", image: tiaminImg },
+      { name: "Folsyre", dose: "200 µg (100%)", details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler.", image: folsyreImg },
+      { name: "Biotin", dose: "200 µg (100%)", details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse.", image: biotinImg },
+      { name: "Vitamin B12", dose: "10 µg (100%)", details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse.", image: vitaminB12Img }
+    ]
+  },
+  {
+    category: "Mineraler & Sporstoffer",
+    ingredients: [
+      { name: "Mangan", dose: "2 mg (100%)", details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress.", image: manganImg },
+      { name: "Selen", dose: "100 µg (100%)", details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret.", image: selenImg },
+      { name: "Jod", dose: "100 µg (100%)", details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand.", image: jodImg },
+      { name: "Krom", dose: "40 µg (100%)", details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker.", image: kromImg }
+    ]
+  }
+];
 
 function NutritionAccordion() {
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -177,7 +226,6 @@ export default function VirkestofferPage() {
   const clipIndex = useRef(0);
   const activeSlot = useRef<"A" | "B">("A");
   const fadingRef = useRef(false);
-  const [, forceRender] = useState(0);
 
   useEffect(() => {
     const vA = videoA.current;
@@ -227,164 +275,6 @@ export default function VirkestofferPage() {
     };
   }, []);
 
-  const scienceBreakdown = [
-    {
-      category: "Brunfarge & Pigmentering",
-      ingredients: [
-        {
-          name: "Betakaroten",
-          dose: "20 mg",
-          details: "Et provitamin A som lagres i hudens fettlag. Forskning viser at jevnlig inntak over tid gir huden en gyllen undertone som oppfattes som sunnere enn solbrenthet.",
-          image: betakarotenImg
-        },
-        {
-          name: "Kobber",
-          dose: "1 mg (100%)",
-          details: "Kobber er helt avgjørende for enzymet tyrosinase, som kroppen bruker for å produsere melanin – ditt naturlige brune pigment.",
-          image: kobberImg
-        }
-      ]
-    },
-    {
-      category: "Opptak & Biotilgjengelighet",
-      ingredients: [
-        {
-          name: "Piperin (Sort pepper)",
-          dose: "1,5 mg",
-          details: "En 'bio-enhancer' som i studier har vist seg å øke opptaket av stoffer som betakaroten med opptil 150-200%.",
-          image: piperinImg
-        },
-        {
-          name: "Lecithin",
-          dose: "40 mg",
-          details: "Betakaroten er fettløselig. Lecithin sikrer at virkestoffene emulgeres og tas opp i tarmen, selv om du spiser et magert måltid.",
-          image: lecithinImg
-        },
-        {
-          name: "Kolinbitartrat",
-          dose: "83 mg",
-          details: "Støtter cellemembranene og bidrar til normal fettmetabolisme i kroppen.",
-          image: kolinbitartratImg
-        }
-      ]
-    },
-    {
-      category: "Hudstruktur & Anti-Age",
-      ingredients: [
-        {
-          name: "Kollagen",
-          dose: "300 mg",
-          details: "Hydrolysert kollagen som bidrar med aminosyrer til hudens bindevev. Hjelper med å opprettholde hudens fuktighet og elastisitet innenfra.",
-          image: kollagenImg
-        },
-        {
-          name: "Vitamin C",
-          dose: "200 mg (250%)",
-          details: "Nødvendig for at kroppen skal kunne danne nytt kollagen. Fungerer også som en kraftig antioksidant som beskytter huden mot UV-skader.",
-          image: vitaminCImg
-        },
-        {
-          name: "Vitamin E",
-          dose: "12 mg (100%)",
-          details: "En kraftig antioksidant som beskytter cellene mot oksidativt stress og bidrar til å bevare hudens ungdommelighet.",
-          image: vitaminEImg
-        },
-        {
-          name: "Sink",
-          dose: "10 mg (100%)",
-          details: "Bidrar til normal proteinsyntese og vedlikehold av normal hud. Viktig for hudens evne til å reparere seg selv.",
-          image: sinkImg
-        }
-      ]
-    },
-    {
-      category: "B-vitaminkompleks",
-      ingredients: [
-        {
-          name: "Vitamin B3 (Niacin)",
-          dose: "16 mg (100%)",
-          details: "Bidrar til normal funksjon av huden og nervesystemet. Støtter energiomsetningen i kroppen.",
-          image: niacinImg
-        },
-        {
-          name: "Vitamin B5 (Pantotensyre)",
-          dose: "6 mg (100%)",
-          details: "Viktig for syntese og metabolisme av steroidhormoner, vitamin D og nevrotransmittere.",
-          image: pantotensyreImg
-        },
-        {
-          name: "Vitamin B6",
-          dose: "1,4 mg (100%)",
-          details: "Bidrar til normal proteinsyntese og energiomsetning. Viktig for immunforsvaret.",
-          image: vitaminB6Img
-        },
-        {
-          name: "Vitamin B2 (Riboflavin)",
-          dose: "1,4 mg (100%)",
-          details: "Bidrar til å opprettholde normal hud og syn. Støtter cellenes energiproduksjon.",
-          image: riboflavinImg
-        },
-        {
-          name: "Vitamin B1 (Tiamin)",
-          dose: "1,1 mg (100%)",
-          details: "Viktig for normal energiomsetning og nervesystemets funksjon.",
-          image: tiaminImg
-        },
-        {
-          name: "Folsyre",
-          dose: "200 µg (100%)",
-          details: "Bidrar til normal celledeling og aminosyresyntese. Viktig for dannelse av nye celler.",
-          image: folsyreImg
-        },
-        {
-          name: "Biotin",
-          dose: "200 µg (100%)",
-          details: "Bidrar til vedlikehold av normalt hår og hud. Essensielt for hår- og negle-helse.",
-          image: biotinImg
-        },
-        {
-          name: "Vitamin B12",
-          dose: "10 µg (100%)",
-          details: "Bidrar til normal dannelse av røde blodceller og reduserer tretthet og utmattelse.",
-          image: vitaminB12Img
-        }
-      ]
-    },
-    {
-      category: "Mineraler & Sporstoffer",
-      ingredients: [
-        {
-          name: "Mangan",
-          dose: "2 mg (100%)",
-          details: "Bidrar til normal dannelse av bindevev og beskytter cellene mot oksidativt stress.",
-          image: manganImg
-        },
-        {
-          name: "Selen",
-          dose: "100 µg (100%)",
-          details: "En viktig antioksidant som beskytter cellene mot oksidativt stress og støtter immunforsvaret.",
-          image: selenImg
-        },
-        {
-          name: "Jod",
-          dose: "100 µg (100%)",
-          details: "Bidrar til normal funksjon av skjoldbruskkjertelen og normal hudtilstand.",
-          image: jodImg
-        },
-        {
-          name: "Krom",
-          dose: "40 µg (100%)",
-          details: "Bidrar til normalt stoffskifte av makronæringsstoffer og opprettholdelse av normalt blodsukker.",
-          image: kromImg
-        }
-      ]
-    }
-  ];
-
-  let globalIngNum = 0;
-  const allIngredientsFlat = scienceBreakdown.flatMap(cat => cat.ingredients.map(ing => ({ ...ing, category: cat.category, num: ++globalIngNum })));
-  void allIngredientsFlat;
-
   return (
     <div className="min-h-screen bg-stone-50 font-sans selection:bg-[#D4AF37]/30 selection:text-black">
       <SEOHead 
@@ -402,14 +292,16 @@ export default function VirkestofferPage() {
               ref={videoA}
               muted
               playsInline
-              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out"
+              preload="auto"
+              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out will-change-[opacity]"
               style={{ opacity: 1 }}
             />
             <video
               ref={videoB}
               muted
               playsInline
-              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out"
+              preload="none"
+              className="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1800ms] ease-in-out will-change-[opacity]"
               style={{ opacity: 0 }}
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
@@ -447,7 +339,7 @@ export default function VirkestofferPage() {
         <section className="relative z-20 -mt-10" data-testid="variant-c">
             {(() => {
               let num = 0;
-              return scienceBreakdown.map((category, catIdx) => (
+              return SCIENCE_BREAKDOWN.map((category, catIdx) => (
                 <div key={catIdx}>
                   <div className="py-12 bg-[#1C1C1C] pb-[40px] pt-[40px]">
                     <div className="container mx-auto px-4 max-w-6xl">
@@ -479,6 +371,7 @@ export default function VirkestofferPage() {
                                 src={ing.image}
                                 alt={ing.name}
                                 loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover"
                               />
                             </div>
