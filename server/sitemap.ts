@@ -81,7 +81,6 @@ export async function generateSitemapIndex(baseUrl: string): Promise<string> {
     { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: sitemapLastModified.get('blog') || STATIC_PAGE_LASTMOD },
     { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: sitemapLastModified.get('categories') || STATIC_PAGE_LASTMOD },
     { loc: `${baseUrl}/sitemap-images.xml`, lastmod: sitemapLastModified.get('images') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: sitemapLastModified.get('landing') || STATIC_PAGE_LASTMOD },
   ];
 
   try {
@@ -331,6 +330,7 @@ Disallow: /admin
 Disallow: /api/
 Disallow: /retarget
 Disallow: /takk
+Disallow: /lp/
 
 User-agent: Googlebot
 Allow: /
@@ -338,12 +338,14 @@ Disallow: /admin
 Disallow: /api/
 Disallow: /retarget
 Disallow: /takk
+Disallow: /lp/
 
 User-agent: Bingbot
 Allow: /
 Disallow: /admin
 Disallow: /api/
 Disallow: /retarget
+Disallow: /lp/
 
 User-agent: GPTBot
 Allow: /
