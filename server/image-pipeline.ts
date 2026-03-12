@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 
 const PEXELS_BASE = "https://api.pexels.com/v1";
 
-const DEFAULT_STYLE_DIRECTIVE = "Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys.";
+const DEFAULT_STYLE_DIRECTIVE = "Variert og autentisk: Bildene skal vise ekte mennesker med naturlig skandinavisk utseende i forskjellige aldre (20-50+). Varier mellom: vennegjenger på strand/basseng, solbading, sommerferie-stemning, aktive utendørsscener, morgenrutiner med naturlig lys, kvinner med synlig solbrun hud og gylden glød. Unngå sterile/kliniske bilder. Prioriter varme, levende scener med autentisk sommerlivsglede — ikke kun enkeltpersoner mot nøytral bakgrunn.";
 
 let cachedStyleDirective: string | null = null;
 let styleDirectiveCachedAt = 0;
@@ -125,19 +125,25 @@ function buildSearchQuery(title: string, keywords?: string | null): string {
     {
       triggers: ["sol", "brun", "tan", "solfarge", "solbeskyttelse", "uv", "melanin"],
       queries: [
-        "woman golden tan skin sunshine beach",
-        "person enjoying sunshine golden hour",
-        "woman sunbathing tropical pool resort",
-        "golden tanned skin closeup summer",
+        "friends sunbathing beach summer vacation golden hour",
+        "woman golden tan skin sunshine beach swimming",
+        "group friends pool party summer fun tanned skin",
+        "woman sunbathing tropical pool resort golden glow",
+        "couple walking beach sunset summer vacation tanned",
+        "women beach towels sunglasses summer relaxing ocean",
+        "woman diving ocean crystal clear water summer",
+        "friends laughing beach bonfire sunset summer evening",
       ],
     },
     {
       triggers: ["hud", "skin", "hudpleie", "ansikt", "skjønnhet", "glow"],
       queries: [
-        "woman radiant healthy skin closeup portrait",
-        "woman applying skincare morning routine",
-        "clear glowing skin natural beauty portrait",
-        "woman touching face beautiful skin natural light",
+        "woman radiant tanned skin summer portrait outdoors",
+        "woman applying skincare morning routine sunlight window",
+        "clear glowing golden skin natural beauty summer",
+        "friends getting ready summer makeup mirror laughing",
+        "woman beach wind hair glowing tanned skin portrait",
+        "woman after swimming pool wet hair golden skin",
       ],
     },
     {
@@ -350,9 +356,11 @@ ${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` 
 
 Krav:
 - Beskriv en SPESIFIKK, UNIK scene som er direkte relatert til seksjonens innhold
-- Ikke gjenta standardbilder (unngå generiske: "woman smiling", "healthy food on table")
-- Inkluder spesifikke detaljer: sted, lys, handling, objekter, farger
-- Scenen skal visuelt fortelle noe om det seksjonen handler om
+- Ikke gjenta standardbilder (unngå: enkeltperson mot nøytral bakgrunn, generisk "woman smiling")
+- VARIER mellom: vennegjenger, par, grupper, enkeltpersoner, ulike aldre, ulike situasjoner
+- Prioriter SOMMERSTEMNING: strand, basseng, solbading, utendørs, ferie, venner sammen, gylden solnedgang
+- Vis mennesker med synlig solbrun/gylden hud der det passer
+- Inkluder spesifikke detaljer: sted, tidspunkt, lys, handling, objekter, farger
 - Bruk engelsk, 2-4 setninger
 - Aldri nevn tekst/logo/watermark i beskrivelsen
 
@@ -395,6 +403,9 @@ ${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` 
 Krav:
 - Beskriv en helt unik scene som INGEN annen artikkel ville brukt
 - Scenen skal visuelt representere artikkelen tema på en kreativ måte
+- VARIER typen scene: vennegjeng på strand, par ved basseng, solbading, morgenrutine, ferie-øyeblikk, aktiv utendørs
+- Vis mennesker i ULIKE ALDRE (20-50+), gjerne grupper/venner, ikke bare enkeltpersoner
+- Vis synlig solbrun/gylden hud der det passer — folk som nyter solen og livet
 - Inkluder spesifikke detaljer: sted, tidspunkt, lys, farger, objekter, handling
 - Tonen skal matche luxury lifestyle — varm, autentisk, premium
 - Bildet skal fungere som et sterk hero-bilde i widescreen-format
