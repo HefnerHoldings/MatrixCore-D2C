@@ -186,6 +186,8 @@ export default function VirkestofferPage() {
 
     vA.src = heroClips[0];
     vB.src = heroClips[1];
+    vA.playbackRate = 0.6;
+    vB.playbackRate = 0.6;
     vA.style.opacity = "1";
     vB.style.opacity = "0";
     vA.play().catch(() => {});
@@ -199,6 +201,7 @@ export default function VirkestofferPage() {
         const nextIdx = (clipIndex.current + 1) % heroClips.length;
         inactive.src = heroClips[nextIdx];
         inactive.currentTime = 0;
+        inactive.playbackRate = 0.6;
         inactive.play().catch(() => {});
 
         active.style.opacity = "0";
