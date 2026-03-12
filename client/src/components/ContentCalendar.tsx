@@ -42,11 +42,13 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
 
   const { data: articles = [] } = useQuery<Article[]>({
-    queryKey: ["/api/articles"],
+    queryKey: ["articles"],
+    queryFn: () => fetch("/api/articles").then(r => r.json()),
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
-    queryKey: ["/api/categories"],
+    queryKey: ["categories"],
+    queryFn: () => fetch("/api/categories").then(r => r.json()),
   });
 
   const getCategoryName = (categoryId: string | null) => {
@@ -100,6 +102,7 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
       const dateStr = date.toISOString().split("T")[0];
       
       const dayArticles = articles.filter(article => {
+        if (article.status !== "published" && article.status !== "scheduled") return false;
         const publishedDate = article.publishedAt ? article.publishedAt.split("T")[0] : null;
         const scheduledDate = article.scheduledAt ? article.scheduledAt.split("T")[0] : null;
         
@@ -261,14 +264,6 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded bg-amber-100 border border-amber-200" />
           <span className="text-stone-600">Planlagt</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded bg-yellow-100 border border-yellow-200" />
-          <span className="text-stone-600">Til gjennomgang</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded bg-stone-100 border border-stone-200" />
-          <span className="text-stone-600">Utkast</span>
         </div>
       </div>
     </motion.div>
