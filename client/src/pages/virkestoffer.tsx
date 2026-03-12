@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -15,6 +15,7 @@ import {
 import { Link } from "wouter";
 
 import { PageContentSection } from "@/components/PageContentSection";
+import heroVideo from "@assets/generated_videos/ingredients_hero_background.mp4";
 
 import betakarotenImg from "@assets/ingredients/betakaroten.png";
 import kobberImg from "@assets/ingredients/kobber.png";
@@ -38,12 +39,6 @@ import selenImg from "@assets/ingredients/selen.png";
 import jodImg from "@assets/ingredients/jod.png";
 import kromImg from "@assets/ingredients/krom.png";
 
-const ingredientImages = [
-  betakarotenImg, kobberImg, piperinImg, lecithinImg, kolinbitartratImg,
-  kollagenImg, vitaminCImg, vitaminEImg, sinkImg, niacinImg,
-  pantotensyreImg, vitaminB6Img, riboflavinImg, tiaminImg, folsyreImg,
-  biotinImg, vitaminB12Img, manganImg, selenImg, jodImg, kromImg
-];
 
 function NutritionAccordion() {
   const [openSection, setOpenSection] = useState<string | null>(null);
@@ -170,14 +165,6 @@ function NutritionAccordion() {
 }
 
 export default function VirkestofferPage() {
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentImageIndex(prev => (prev + 1) % ingredientImages.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, []);
 
   const scienceBreakdown = [
     {
@@ -351,18 +338,14 @@ export default function VirkestofferPage() {
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0">
-            <AnimatePresence mode="wait">
-              <motion.img
-                key={currentImageIndex}
-                src={ingredientImages[currentImageIndex]}
-                alt="Ingrediens"
-                initial={{ opacity: 0, scale: 1.05 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 1.2 }}
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-            </AnimatePresence>
+            <video
+              src={heroVideo}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="absolute inset-0 w-full h-full object-cover"
+            />
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
           </div>
           
