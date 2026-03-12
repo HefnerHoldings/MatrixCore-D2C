@@ -47,7 +47,8 @@ function formatDate(dateStr: string | null) {
 }
 
 function readTime(content: string) {
-  return Math.ceil(content.split(/\s+/).length / 200);
+  const plainText = content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return Math.ceil(plainText.split(/\s+/).length / 200);
 }
 
 const fadeUp = {
