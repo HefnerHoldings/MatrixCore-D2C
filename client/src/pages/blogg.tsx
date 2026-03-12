@@ -151,6 +151,25 @@ export default function BlogPage() {
         title="Magasin – Artikler om hud, skjønnhet og betakaroten"
         description="Les våre artikler om betakaroten, hudpleie, skjønnhetstips og naturlig glød. Ekspertråd fra Royal Tan."
         canonicalPath="/blogg"
+        jsonLd={[
+          {
+            "@context": "https://schema.org",
+            "@type": "CollectionPage",
+            "name": "Royal Tan Magasin",
+            "description": "Artikler om betakaroten, hudpleie, skjønnhetstips og naturlig glød",
+            "url": "https://betakaroten.plus/blogg",
+            "inLanguage": "nb-NO",
+            "publisher": { "@type": "Organization", "name": "Royal Tan" }
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              { "@type": "ListItem", "position": 1, "name": "Hjem", "item": "https://betakaroten.plus/" },
+              { "@type": "ListItem", "position": 2, "name": "Magasin", "item": "https://betakaroten.plus/blogg" }
+            ]
+          }
+        ]}
       />
       <Header />
 
