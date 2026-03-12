@@ -188,4 +188,69 @@ export const blockPatterns: BlockPattern[] = [
       },
     },
   },
+  {
+    id: "testimonial-block",
+    label: "Kundevurdering",
+    description: "Stilisert kundesitat med navn og rolle",
+    category: "marketing",
+    content: {
+      type: "testimonialWidget",
+      attrs: {
+        quote: "Etter bare 3 uker med Royal Tan merket jeg en tydelig forskjell. Huden min har fått en naturlig, sunn glød!",
+        name: "Maria K.",
+        role: "34 år, Oslo",
+        imageUrl: "",
+        style: "light",
+      },
+    },
+  },
+  {
+    id: "pros-cons-block",
+    label: "Fordeler / Ulemper",
+    description: "To-kolonne liste med fordeler og ulemper",
+    category: "content",
+    content: {
+      type: "prosConsWidget",
+      attrs: {
+        prosTitle: "Fordeler",
+        consTitle: "Ulemper",
+        pros: ["Naturlige ingredienser", "Synlige resultater etter 2-3 uker", "GMP-sertifisert produksjon"],
+        cons: ["Tar tid å se full effekt", "Kun tilgjengelig online"],
+      },
+    },
+  },
+  {
+    id: "checklist-block",
+    label: "Sjekkliste",
+    description: "Interaktiv avkrysningsliste for lesere",
+    category: "content",
+    content: {
+      type: "checklistWidget",
+      attrs: {
+        title: "Før du bestiller",
+        items: [
+          { text: "Les ingredienslisten", checked: false },
+          { text: "Sjekk eventuelle allergier", checked: false },
+          { text: "Velg riktig pakke for ditt behov", checked: false },
+        ],
+      },
+    },
+  },
+  {
+    id: "stats-block",
+    label: "Statistikk / Nøkkeltall",
+    description: "Fremhevede tall side om side",
+    category: "marketing",
+    content: {
+      type: "statsWidget",
+      attrs: {
+        items: [
+          { value: "50 000+", label: "Fornøyde kunder" },
+          { value: "98%", label: "Anbefaler videre" },
+          { value: "21", label: "Naturlige virkestoffer" },
+        ],
+        style: "light",
+      },
+    },
+  },
 ];
