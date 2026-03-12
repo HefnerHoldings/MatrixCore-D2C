@@ -1,5 +1,6 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { motion } from "framer-motion";
@@ -58,6 +59,13 @@ function SolklarPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
+      <SEOHead
+        title="Solklar med Royal Tan - Bli klar for sommeren"
+        description="Forbered huden til sommeren med Royal Tan betakaroten. Naturlig gylden glød uten solarium. Se tidslinje for resultater og bestill med 40% rabatt."
+        canonicalPath="/lp/solklar"
+        keywords="betakaroten, solklar, sommerbrun, naturlig brunfarge, Royal Tan, forbered huden til sommeren"
+        noIndex
+      />
       <Header />
 
       <section className="relative pt-32 pb-20 md:pt-44 md:pb-28 overflow-hidden" data-testid="section-hero-solklar">

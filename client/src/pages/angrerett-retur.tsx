@@ -1,10 +1,17 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { FileDown } from "lucide-react";
 
 export default function AngrerettReturPage() {
   return (
     <div className="min-h-screen bg-white">
+      <SEOHead
+        title="Angrerett og Retur"
+        description="100 dagers åpent kjøp på Royal Tan. Les om angrerett, returprosess og refusjon. Enkel og trygg retur."
+        canonicalPath="/angrerett-retur"
+        keywords="angrerett, retur, åpent kjøp, Royal Tan, refusjon, returpolicy"
+      />
       <Header />
       
       <main className="pt-32 pb-24">
