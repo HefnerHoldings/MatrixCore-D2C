@@ -34,6 +34,46 @@ export default function Home() {
         description="Oppdag Norges mest effektive betakaroten-tilskudd. Naturlig gylden brunfarge, styrket hud og hår. 21 aktive ingredienser inkludert Black Carrot. Gratis frakt og 40% velkomstrabatt."
         keywords="betakaroten, beste betakaroten, betakaroten kosttilskudd, naturlig betakaroten, betakaroten for solbrun, Royal Tan, betakaroten Norge, solbrun uten sol"
         canonicalPath="/"
+        jsonLd={[
+          {
+            "@context": "https://schema.org",
+            "@type": "Product",
+            "name": "Royal Tan Betakaroten",
+            "description": "Norges mest effektive betakaroten-tilskudd med 21 aktive ingredienser for naturlig gylden brunfarge, sterk hud og vakkert hår.",
+            "brand": { "@type": "Brand", "name": "Royal Tan" },
+            "url": "https://betakaroten.plus",
+            "image": "https://betakaroten.plus/og-image.png",
+            "offers": {
+              "@type": "Offer",
+              "priceCurrency": "NOK",
+              "price": "399",
+              "availability": "https://schema.org/InStock",
+              "url": "https://betakaroten.plus/bestill",
+              "seller": { "@type": "Organization", "name": "Riverty Health AS" }
+            }
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": "Betakaroten.plus",
+            "url": "https://betakaroten.plus",
+            "description": "Norges ledende nettbutikk for betakaroten-kosttilskudd",
+            "inLanguage": "nb-NO"
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "Organization",
+            "name": "Royal Tan",
+            "url": "https://betakaroten.plus",
+            "logo": "https://betakaroten.plus/og-image.png",
+            "sameAs": [],
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "customer service",
+              "availableLanguage": "Norwegian"
+            }
+          }
+        ]}
       />
       
       {/* Scroll Progress Bar */}

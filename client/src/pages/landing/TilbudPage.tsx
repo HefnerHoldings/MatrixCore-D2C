@@ -1,5 +1,6 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { motion } from "framer-motion";
@@ -69,6 +70,13 @@ function TilbudPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
+      <SEOHead
+        title="Tilbud - 40% rabatt på Royal Tan betakaroten"
+        description="Spar 40% på Royal Tan betakaroten i dag. Norges mest populære kosttilskudd for naturlig brunfarge. Gratis frakt og 100 dagers åpent kjøp."
+        canonicalPath="/lp/tilbud"
+        keywords="betakaroten tilbud, Royal Tan rabatt, kosttilskudd tilbud, betakaroten pris, Royal Tan kampanje"
+        noIndex
+      />
       <Header />
 
       <section className="relative pt-32 pb-16 md:pt-44 md:pb-24 bg-gradient-to-b from-[#1C1C1C] via-[#1C1C1C] to-[#2A2A2A]" data-testid="section-hero-tilbud">

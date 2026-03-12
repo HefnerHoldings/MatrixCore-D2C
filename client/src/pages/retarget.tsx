@@ -346,6 +346,7 @@ export default function RetargetPage() {
         title={`${config.title} | Royal Tan`}
         description={config.heroSub}
         canonicalPath={`/retarget?v=${variant}`}
+        noIndex
       />
       <Header />
 

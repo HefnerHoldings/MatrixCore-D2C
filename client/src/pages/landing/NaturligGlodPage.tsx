@@ -1,5 +1,6 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { motion } from "framer-motion";
@@ -36,6 +37,13 @@ function NaturligGlodPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
+      <SEOHead
+        title="Naturlig glød med Royal Tan betakaroten"
+        description="Oppnå en naturlig, sunn glød uten sol eller solarium. Royal Tan med 21 aktive ingredienser gir huden en gylden undertone innenfra."
+        canonicalPath="/lp/naturlig-glod"
+        keywords="naturlig glød, betakaroten, gylden hud, uten solarium, Royal Tan, hudglød innenfra"
+        noIndex
+      />
       <Header />
 
       <section className="relative pt-32 pb-20 md:pt-44 md:pb-28 overflow-hidden bg-[#1C1C1C]" data-testid="section-hero-naturlig-glod">
