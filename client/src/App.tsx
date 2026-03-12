@@ -3,7 +3,8 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useEffect, Suspense, lazy } from "react";
+import { Component, useEffect, Suspense, lazy } from "react";
+import type { ErrorInfo, ReactNode } from "react";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { useEnhancedTracking } from "@/hooks/useEnhancedTracking";
 import { useAnalytics } from "@/hooks/useAnalytics";
@@ -52,6 +53,44 @@ function AdminLoader() {
       <div className="animate-pulse text-stone-400">Laster admin...</div>
     </div>
   );
+}
+
+interface AdminErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class AdminErrorBoundary extends Component<{ children: ReactNode }, AdminErrorBoundaryState> {
+  state: AdminErrorBoundaryState = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Admin loading error:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-stone-100 flex items-center justify-center" data-testid="admin-error">
+          <div className="text-center p-8">
+            <p className="text-red-600 font-medium mb-2">Noe gikk galt ved lasting av admin</p>
+            <p className="text-stone-500 text-sm mb-4">{this.state.error?.message}</p>
+            <button
+              onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}
+              className="px-4 py-2 bg-[#D4AF37] text-black rounded hover:bg-[#C4A030] transition-colors"
+              data-testid="button-admin-retry"
+            >
+              Prøv igjen
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function ScrollToTop() {
@@ -119,23 +158,31 @@ function Router() {
         <Route path="/logos" component={Logos} />
         <Route path="/admin/review/:articleId">
           {(params) => (
-            <Suspense fallback={<AdminLoader />}>
-              <AdminDashboard initialTab="content-review" initialReviewArticleId={params.articleId} />
-            </Suspense>
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab="content-review" initialReviewArticleId={params.articleId} />
+              </Suspense>
+            </AdminErrorBoundary>
           )}
         </Route>
         <Route path="/admin/:tab">
           {(params) => (
-            <Suspense fallback={<AdminLoader />}>
-              <AdminDashboard initialTab={params.tab} />
-            </Suspense>
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard initialTab={params.tab} />
+              </Suspense>
+            </AdminErrorBoundary>
           )}
         </Route>
-        <Route path="/admin" component={() => (
-          <Suspense fallback={<AdminLoader />}>
-            <AdminDashboard />
-          </Suspense>
-        )} />
+        <Route path="/admin">
+          {() => (
+            <AdminErrorBoundary>
+              <Suspense fallback={<AdminLoader />}>
+                <AdminDashboard />
+              </Suspense>
+            </AdminErrorBoundary>
+          )}
+        </Route>
         <Route path="/maksimal-opptak" component={MaksimalOpptakPage} />
         <Route path="/bestill" component={BestillPage} />
         <Route path="/takk" component={TakkPage} />
