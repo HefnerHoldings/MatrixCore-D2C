@@ -180,7 +180,7 @@ function getArticleWarnings(article: Article): ArticleWarning[] {
 
 function formatCurrency(value: number): string {
   if (value === 0) return "—";
-  return `${Math.round(value / 100).toLocaleString("nb-NO")} kr`;
+  return `${Math.round(value).toLocaleString("nb-NO")} kr`;
 }
 
 function ActionMenu({
