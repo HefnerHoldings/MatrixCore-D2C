@@ -337,12 +337,15 @@ export default function VirkestofferPage() {
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0">
-            <video
+            <motion.video
               src={heroVideo}
               autoPlay
               loop
               muted
               playsInline
+              initial={{ opacity: 0, scale: 1.05 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 2, ease: "easeOut" }}
               className="absolute inset-0 w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
@@ -399,9 +402,10 @@ export default function VirkestofferPage() {
                     return (
                       <motion.div
                         key={i}
-                        initial={{ opacity: 0 }}
-                        whileInView={{ opacity: 1 }}
-                        viewport={{ once: true }}
+                        initial={{ opacity: 0, y: 30 }}
+                        whileInView={{ opacity: 1, y: 0 }}
+                        viewport={{ once: true, margin: "-50px" }}
+                        transition={{ duration: 0.8, ease: "easeOut" }}
                         className={`py-16 md:py-20 ${isEven ? "bg-[#FAFAF5]" : "bg-white"}`}
                       >
                         <div className="container mx-auto px-4 max-w-6xl">
