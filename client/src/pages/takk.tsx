@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 
 import optisleepImg from "@assets/OS_bottle_takk_for_kjøpet2_1769027630102.png";
 import novaDeaImg from "@assets/Nova_Dea_bottle_takk_for_kjøpet_1773271765407.png";
@@ -172,6 +173,12 @@ export default function TakkPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F2ED]">
+      <SEOHead
+        title="Takk for din bestilling"
+        description="Din bestilling av Royal Tan er mottatt. Se ordrebekreftelse, leveringsinformasjon og hva du kan forvente av ditt betakaroten-tilskudd."
+        canonicalPath="/takk"
+        noIndex
+      />
       <Header />
       <main>
         {/* Hero Section */}

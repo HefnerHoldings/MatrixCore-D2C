@@ -1,9 +1,16 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 
 export default function VilkarPage() {
   return (
     <div className="min-h-screen bg-white">
+      <SEOHead
+        title="Kjøpsbetingelser"
+        description="Les kjøpsbetingelsene for Royal Tan betakaroten. Informasjon om bestilling, betaling, levering, abonnement og angrerett."
+        canonicalPath="/vilkar"
+        keywords="kjøpsbetingelser, vilkår, Royal Tan, betakaroten bestilling, angrerett"
+      />
       <Header />
       
       <main className="pt-32 pb-24">

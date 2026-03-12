@@ -1,5 +1,6 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { useUtmCapture } from "@/hooks/useUtmCapture";
 import { motion } from "framer-motion";
@@ -86,6 +87,13 @@ function VitenskapPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
+      <SEOHead
+        title="Vitenskapen bak Royal Tan betakaroten"
+        description="Les om forskningen bak Royal Tan. Klinisk dokumenterte ingredienser, EFSA-godkjente påstander og avansert bio-enhancer-teknologi for maksimalt opptak."
+        canonicalPath="/lp/vitenskap"
+        keywords="betakaroten forskning, Royal Tan vitenskap, EFSA betakaroten, bio-enhancer, piperin opptak, klinisk dokumentert"
+        noIndex
+      />
       <Header />
 
       <section className="relative pt-32 pb-20 md:pt-44 md:pb-28 bg-[#1C1C1C]" data-testid="section-hero-vitenskap">

@@ -1,9 +1,16 @@
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
+import { SEOHead } from "@/components/SEOHead";
 
 export default function IntegritetspolicyPage() {
   return (
     <div className="min-h-screen bg-white">
+      <SEOHead
+        title="Personvernerklæring"
+        description="Les vår personvernerklæring. Informasjon om hvordan Royal Tan behandler dine personopplysninger, cookies og dine rettigheter."
+        canonicalPath="/integritetspolicy"
+        keywords="personvern, personvernerklæring, Royal Tan, GDPR, cookies, personopplysninger"
+      />
       <Header />
       
       <main className="pt-32 pb-24">
