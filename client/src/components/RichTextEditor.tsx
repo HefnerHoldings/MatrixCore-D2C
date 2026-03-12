@@ -56,6 +56,10 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  UserCheck,
+  ThumbsUp,
+  CheckSquare,
+  BarChart3,
 } from "lucide-react";
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
 import type { Editor } from "@tiptap/react";
@@ -71,6 +75,10 @@ import {
   ColumnItemExtension,
   ContextualImageExtension,
   ImageGalleryExtension,
+  TestimonialExtension,
+  ProsConsExtension,
+  ChecklistExtension,
+  StatsExtension,
 } from "./editor-widgets";
 
 export interface RichTextEditorHandle {
@@ -188,6 +196,10 @@ function BlockHandleControls({ editor }: { editor: Editor }) {
     { icon: Megaphone, label: "CTA", action: () => editor.chain().focus().insertContent({ type: "ctaWidget", attrs: { title: "", description: "", buttonText: "Les mer", buttonUrl: "", style: "primary" } }).run() },
     { icon: ListCollapse, label: "Accordion", action: () => editor.chain().focus().insertContent({ type: "accordionWidget", attrs: { items: [{ title: "", content: "" }] } }).run() },
     { icon: ImageIcon, label: "Bildeseksjon", action: () => editor.chain().focus().insertContent({ type: "imageGalleryWidget", attrs: { images: [], layout: "grid-3", galleryTitle: "" } }).run() },
+    { icon: UserCheck, label: "Kundevurdering", action: () => editor.chain().focus().insertContent({ type: "testimonialWidget", attrs: { quote: "", name: "", role: "", imageUrl: "", style: "light" } }).run() },
+    { icon: ThumbsUp, label: "Fordeler/Ulemper", action: () => editor.chain().focus().insertContent({ type: "prosConsWidget", attrs: { prosTitle: "Fordeler", consTitle: "Ulemper", pros: [""], cons: [""] } }).run() },
+    { icon: CheckSquare, label: "Sjekkliste", action: () => editor.chain().focus().insertContent({ type: "checklistWidget", attrs: { title: "", items: [{ text: "", checked: false }] } }).run() },
+    { icon: BarChart3, label: "Statistikk", action: () => editor.chain().focus().insertContent({ type: "statsWidget", attrs: { items: [{ value: "", label: "" }, { value: "", label: "" }], style: "light" } }).run() },
   ];
 
   return (
@@ -326,6 +338,10 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         articleId: articleId || "",
       }),
       ImageGalleryExtension,
+      TestimonialExtension,
+      ProsConsExtension,
+      ChecklistExtension,
+      StatsExtension,
     ],
     content,
     onUpdate: ({ editor }) => {

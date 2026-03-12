@@ -25,6 +25,10 @@ import {
   LayoutGrid,
   Sparkles,
   GalleryVertical,
+  UserCheck,
+  ThumbsUp,
+  CheckSquare,
+  BarChart3,
 } from "lucide-react";
 import { forwardRef, useEffect, useImperativeHandle, useState, useRef } from "react";
 import { createColumnsContent } from "./ColumnsWidget";
@@ -228,6 +232,54 @@ export const slashCommands: SlashCommand[] = [
       editor.chain().focus().insertContent({
         type: "relatedContentWidget",
         attrs: { title: "Relatert innhold", items: [] },
+      }).run();
+    },
+  },
+  {
+    title: "Kundevurdering",
+    description: "Stilisert kundesitat med navn og rolle",
+    icon: <UserCheck size={18} />,
+    category: "widgets",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "testimonialWidget",
+        attrs: { quote: "", name: "", role: "", imageUrl: "", style: "light" },
+      }).run();
+    },
+  },
+  {
+    title: "Fordeler / Ulemper",
+    description: "To-kolonne liste med pros og cons",
+    icon: <ThumbsUp size={18} />,
+    category: "widgets",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "prosConsWidget",
+        attrs: { prosTitle: "Fordeler", consTitle: "Ulemper", pros: [""], cons: [""] },
+      }).run();
+    },
+  },
+  {
+    title: "Sjekkliste",
+    description: "Interaktiv avkrysningsliste",
+    icon: <CheckSquare size={18} />,
+    category: "widgets",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "checklistWidget",
+        attrs: { title: "", items: [{ text: "", checked: false }] },
+      }).run();
+    },
+  },
+  {
+    title: "Statistikk",
+    description: "Fremhevede nøkkeltall side om side",
+    icon: <BarChart3 size={18} />,
+    category: "widgets",
+    command: (editor) => {
+      editor.chain().focus().insertContent({
+        type: "statsWidget",
+        attrs: { items: [{ value: "", label: "" }, { value: "", label: "" }], style: "light" },
       }).run();
     },
   },
