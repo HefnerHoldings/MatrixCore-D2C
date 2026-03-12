@@ -44,6 +44,8 @@ interface Article {
   ctaSubheadline: string | null;
   ctaCallToAction: string | null;
   canonicalUrl: string | null;
+  updatedAt: string | null;
+  author: string | null;
 }
 
 interface Category {
@@ -221,7 +223,9 @@ export default function ArticlePage() {
       })
     : null;
 
-  const readTimeMin = Math.ceil(article.content.split(/\s+/).length / 200);
+  const plainText = article.content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const wordCount = plainText.split(/\s+/).length;
+  const readTimeMin = Math.ceil(wordCount / 200);
 
   const getCategoryName = (catId: string | null) => categories?.find((c) => c.id === catId)?.name || null;
 
@@ -233,12 +237,25 @@ export default function ArticlePage() {
       description: article.excerpt || article.metaDescription || "",
       image: article.featuredImageUrl || undefined,
       datePublished: article.publishedAt || undefined,
+      dateModified: article.updatedAt || article.publishedAt || undefined,
       url: `https://betakaroten.plus/${article.slug}`,
+      wordCount,
+      author: {
+        "@type": "Person",
+        name: article.author || "Redaksjonen",
+        url: "https://betakaroten.plus",
+      },
       publisher: {
         "@type": "Organization",
         name: "Royal Tan by Vita Pura",
         url: "https://betakaroten.plus",
+        logo: { "@type": "ImageObject", url: "https://betakaroten.plus/og-image.png" },
       },
+      mainEntityOfPage: {
+        "@type": "WebPage",
+        "@id": `https://betakaroten.plus/${article.slug}`,
+      },
+      inLanguage: "nb-NO",
     },
     {
       "@context": "https://schema.org",
@@ -269,6 +286,21 @@ export default function ArticlePage() {
     });
   }
 
+  if (article.howToSteps && article.howToSteps.length > 0) {
+    jsonLd.push({
+      "@context": "https://schema.org",
+      "@type": "HowTo",
+      name: article.title,
+      description: article.excerpt || article.metaDescription || "",
+      step: article.howToSteps.map((step, i) => ({
+        "@type": "HowToStep",
+        position: i + 1,
+        name: step.name,
+        text: step.text,
+      })),
+    });
+  }
+
   return (
     <div className="min-h-screen bg-white font-sans">
       <SEOHead
@@ -279,6 +311,8 @@ export default function ArticlePage() {
         ogType="article"
         ogImage={article.ogImage || undefined}
         articlePublishedTime={article.publishedAt || undefined}
+        articleModifiedTime={article.updatedAt || undefined}
+        articleAuthor="Redaksjonen"
       />
 
       {jsonLd.map((schema, i) => (
