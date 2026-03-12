@@ -12,7 +12,7 @@ import { logger } from "./logger";
 
 import {
   generateSitemapIndex, generatePagesSitemap, generateBlogSitemap,
-  generateCategoriesSitemap, generateImagesSitemap, generateLandingSitemap,
+  generateCategoriesSitemap, generateImagesSitemap,
   generateVideoSitemap, generateRobotsTxt, generateLlmsTxt,
   getCachedSitemap, setCachedSitemap
 } from "./sitemap";
@@ -129,7 +129,6 @@ export async function registerRoutes(
     'sitemap-blog.xml': generateBlogSitemap,
     'sitemap-categories.xml': generateCategoriesSitemap,
     'sitemap-images.xml': generateImagesSitemap,
-    'sitemap-landing.xml': generateLandingSitemap,
     'sitemap-video.xml': generateVideoSitemap,
   };
 
