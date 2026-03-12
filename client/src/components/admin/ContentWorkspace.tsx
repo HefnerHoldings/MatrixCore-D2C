@@ -118,7 +118,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
   });
 
   const draftArticles = useMemo(() => {
-    return allArticles.filter(a => a.status === "draft" || a.status === "in_review");
+    return allArticles.filter(a => a.status === "draft");
   }, [allArticles]);
 
   const categoryMap = useMemo(() => {
@@ -167,7 +167,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
             data-testid="button-new-draft"
           >
             <PenLine size={13} />
-            Skriv ny artikkel
+            Skriv selv
           </button>
         )}
       </div>
