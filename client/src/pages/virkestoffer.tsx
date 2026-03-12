@@ -333,7 +333,6 @@ export default function VirkestofferPage() {
         canonicalPath="/virkestoffer"
       />
       <Header />
-      
       <main>
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
@@ -383,7 +382,7 @@ export default function VirkestofferPage() {
               let num = 0;
               return scienceBreakdown.map((category, catIdx) => (
                 <div key={catIdx}>
-                  <div className={`py-12 bg-[#1C1C1C] ${catIdx === 0 ? "pt-20" : ""}`}>
+                  <div className="py-12 bg-[#1C1C1C] pb-[40px] pt-[40px]">
                     <div className="container mx-auto px-4 max-w-6xl">
                       <div className="flex items-center gap-6">
                         <span className="text-[#D4AF37] font-serif text-5xl font-bold">{String(catIdx + 1).padStart(2, "0")}</span>
@@ -514,7 +513,6 @@ export default function VirkestofferPage() {
         <OrderSection />
         <PageContentSection path="/virkestoffer" />
       </main>
-
       <Footer />
     </div>
   );
