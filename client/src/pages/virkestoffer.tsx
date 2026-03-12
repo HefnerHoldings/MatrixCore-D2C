@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
@@ -15,7 +15,14 @@ import {
 import { Link } from "wouter";
 
 import { PageContentSection } from "@/components/PageContentSection";
-import heroVideo from "@assets/generated_videos/ingredients_hero_background.mp4";
+import heroClip1 from "@assets/generated_videos/hero_honeycomb_drip.mp4";
+import heroClip2 from "@assets/generated_videos/hero_orange_macro.mp4";
+import heroClip3 from "@assets/generated_videos/hero_leaf_dewdrops.mp4";
+import heroClip4 from "@assets/generated_videos/hero_copper_crystals.mp4";
+import heroClip5 from "@assets/generated_videos/hero_pomegranate_seeds.mp4";
+import heroClip6 from "@assets/generated_videos/hero_carrot_backlit.mp4";
+
+const heroClips = [heroClip1, heroClip2, heroClip3, heroClip4, heroClip5, heroClip6];
 
 import betakarotenImg from "@assets/ingredients/betakaroten.png";
 import kobberImg from "@assets/ingredients/kobber.png";
@@ -165,6 +172,43 @@ function NutritionAccordion() {
 }
 
 export default function VirkestofferPage() {
+  const [currentClip, setCurrentClip] = useState(0);
+  const [nextClip, setNextClip] = useState(1);
+  const [isFading, setIsFading] = useState(false);
+  const currentRef = useRef<HTMLVideoElement>(null);
+  const nextRef = useRef<HTMLVideoElement>(null);
+
+  const advanceClip = useCallback(() => {
+    setIsFading(true);
+    if (nextRef.current) {
+      nextRef.current.currentTime = 0;
+      nextRef.current.play().catch(() => {});
+    }
+    setTimeout(() => {
+      setCurrentClip(nextClip);
+      setNextClip((nextClip + 1) % heroClips.length);
+      setIsFading(false);
+    }, 1500);
+  }, [nextClip]);
+
+  useEffect(() => {
+    const video = currentRef.current;
+    if (!video) return;
+    const onTimeUpdate = () => {
+      if (video.duration - video.currentTime < 1.5 && !isFading) {
+        advanceClip();
+      }
+    };
+    video.addEventListener("timeupdate", onTimeUpdate);
+    return () => video.removeEventListener("timeupdate", onTimeUpdate);
+  }, [currentClip, isFading, advanceClip]);
+
+  useEffect(() => {
+    if (currentRef.current) {
+      currentRef.current.currentTime = 0;
+      currentRef.current.play().catch(() => {});
+    }
+  }, [currentClip]);
 
   const scienceBreakdown = [
     {
@@ -337,16 +381,23 @@ export default function VirkestofferPage() {
         {/* HERO SECTION */}
         <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 bg-[#1C1C1C] text-white overflow-hidden">
           <div className="absolute inset-0">
-            <motion.video
-              src={heroVideo}
+            <video
+              ref={currentRef}
+              key={`current-${currentClip}`}
+              src={heroClips[currentClip]}
               autoPlay
-              loop
               muted
               playsInline
-              initial={{ opacity: 0, scale: 1.05 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 2, ease: "easeOut" }}
-              className="absolute inset-0 w-full h-full object-cover"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isFading ? "opacity-0" : "opacity-100"}`}
+            />
+            <video
+              ref={nextRef}
+              key={`next-${nextClip}`}
+              src={heroClips[nextClip]}
+              muted
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isFading ? "opacity-100" : "opacity-0"}`}
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#1C1C1C]/90 via-[#1C1C1C]/70 to-[#1C1C1C]/50" />
           </div>
