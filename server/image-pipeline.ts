@@ -548,7 +548,8 @@ export async function processArticleImages(
 
         if (!downloaded) {
           console.log(`[ImagePipeline] AI failed for "${query}" — trying Pexels fallback`);
-          const photo = await searchPexels(query);
+          const enrichedQuery = buildSearchQuery(query);
+          const photo = await searchPexels(enrichedQuery);
           if (photo) {
             downloaded = await downloadImage(photo.src.large);
             if (downloaded) {
@@ -661,7 +662,8 @@ export async function regenerateSingleImage(
     }
 
     console.log("[ImagePipeline] AI generation failed, trying Pexels as fallback");
-    const photo = await searchPexels(query);
+    const enrichedQuery = buildSearchQuery(query);
+    const photo = await searchPexels(enrichedQuery);
     if (photo) {
       const downloaded = await downloadImage(photo.src.large);
       if (downloaded) {
