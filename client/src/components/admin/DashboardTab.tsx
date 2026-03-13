@@ -29,6 +29,7 @@ import {
   AlertTriangle,
   Eye,
   Target,
+  Check,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -245,10 +246,20 @@ interface ActionItemsData {
 const MONTH_NAMES = ["", "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"];
 
 function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: string, filter?: any) => void; onReviewArticle?: (id: string) => void }) {
+  const queryClient = useQueryClient();
   const { data } = useQuery<ActionItemsData>({
     queryKey: ["/api/admin/action-items"],
     queryFn: () => apiRequest<ActionItemsData>("/api/admin/action-items"),
     refetchInterval: 30000,
+  });
+
+  const approveArticleMutation = useMutation({
+    mutationFn: (articleId: string) =>
+      apiRequest(`/api/admin/review/${articleId}/approve`, { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/action-items"] });
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+    },
   });
 
   const fraudCount = data?.fraudHeldOrders?.length || 0;
@@ -316,22 +327,41 @@ function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: s
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.pendingReviewArticles || []).map((article) => (
-                <button
+                <div
                   key={`review-${article.id}`}
-                  onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-amber-50/40 text-left transition-colors group bg-white"
+                  className="flex items-center gap-3 px-3 py-2.5 hover:bg-amber-50/40 transition-colors group bg-white"
                   data-testid={`action-review-${article.id}`}
                 >
-                  <div className="w-8 h-8 bg-amber-50 flex items-center justify-center flex-shrink-0">
-                    <FileText size={14} className="text-amber-600" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
-                    <p className="text-[11px] text-stone-500">Venter på godkjenning</p>
-                  </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 bg-amber-100 text-amber-700 flex-shrink-0">GJENNOMGANG</span>
-                  <ArrowUpRight size={12} className="text-stone-300 group-hover:text-amber-600 flex-shrink-0" />
-                </button>
+                  <button
+                    onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left"
+                  >
+                    <div className="w-8 h-8 bg-amber-50 flex items-center justify-center flex-shrink-0">
+                      <FileText size={14} className="text-amber-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
+                      <p className="text-[11px] text-stone-500">Venter på godkjenning</p>
+                    </div>
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); approveArticleMutation.mutate(article.id); }}
+                    disabled={approveArticleMutation.isPending}
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors flex-shrink-0"
+                    data-testid={`button-approve-article-${article.id}`}
+                  >
+                    <Check size={12} />
+                    Godkjenn
+                  </button>
+                  <button
+                    onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
+                    className="p-1.5 text-stone-400 hover:text-amber-600 flex-shrink-0"
+                    title="Åpne artikkel"
+                    data-testid={`button-open-article-${article.id}`}
+                  >
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
               ))}
             </div>
           </div>
