@@ -262,6 +262,15 @@ function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: s
     },
   });
 
+  const approvePlanMutation = useMutation({
+    mutationFn: (planId: string) =>
+      apiRequest(`/api/admin/content-plans/${planId}/approve`, { method: "PUT" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/action-items"] });
+      queryClient.invalidateQueries({ queryKey: ["content-plans"] });
+    },
+  });
+
   const fraudCount = data?.fraudHeldOrders?.length || 0;
   const articleCount = data?.pendingReviewArticles?.length || 0;
   const planCount = data?.pendingContentPlans?.length || 0;
@@ -375,24 +384,43 @@ function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: s
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.pendingContentPlans || []).map((plan) => (
-                <button
+                <div
                   key={`plan-${plan.id}`}
-                  onClick={() => onNavigate("marketing-center")}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50 text-left transition-colors group bg-white"
+                  className="flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50 transition-colors group bg-white"
                   data-testid={`action-plan-${plan.id}`}
                 >
-                  <div className="w-8 h-8 bg-stone-100 flex items-center justify-center flex-shrink-0">
-                    <Layers size={14} className="text-stone-500" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-medium text-stone-800">
-                      {MONTH_NAMES[plan.month]} {plan.year}
-                    </p>
-                    <p className="text-[11px] text-stone-500">{plan.totalArticles || 0} artikler planlagt · venter på godkjenning</p>
-                  </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-600 flex-shrink-0">GODKJENN</span>
-                  <ArrowUpRight size={12} className="text-stone-300 group-hover:text-stone-600 flex-shrink-0" />
-                </button>
+                  <button
+                    onClick={() => onNavigate("marketing-center")}
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left"
+                  >
+                    <div className="w-8 h-8 bg-stone-100 flex items-center justify-center flex-shrink-0">
+                      <Layers size={14} className="text-stone-500" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13px] font-medium text-stone-800">
+                        {MONTH_NAMES[plan.month]} {plan.year}
+                      </p>
+                      <p className="text-[11px] text-stone-500">{plan.totalArticles || 0} artikler planlagt · venter på godkjenning</p>
+                    </div>
+                  </button>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); approvePlanMutation.mutate(plan.id); }}
+                    disabled={approvePlanMutation.isPending}
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors flex-shrink-0"
+                    data-testid={`button-approve-plan-${plan.id}`}
+                  >
+                    <Check size={12} />
+                    Godkjenn
+                  </button>
+                  <button
+                    onClick={() => onNavigate("marketing-center")}
+                    className="p-1.5 text-stone-400 hover:text-stone-600 flex-shrink-0"
+                    title="Åpne plan"
+                    data-testid={`button-open-plan-${plan.id}`}
+                  >
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
               ))}
             </div>
           </div>
