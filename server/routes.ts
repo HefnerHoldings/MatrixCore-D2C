@@ -238,6 +238,200 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/admin/ai-citations", requireAdmin, async (_req, res) => {
+    try {
+      const { getAiCitationSummary } = await import("./ai-citation-monitor");
+      const summary = await getAiCitationSummary();
+      res.json(summary);
+    } catch (error) {
+      console.error('[AI Citation] Error:', error);
+      res.status(500).json({ error: "Kunne ikke hente AI-siteringsdata" });
+    }
+  });
+
+  app.post("/api/admin/ai-citations/run", requireAdmin, async (_req, res) => {
+    try {
+      const { runAiCitationCheck } = await import("./ai-citation-monitor");
+      const result = await runAiCitationCheck();
+      res.json(result);
+    } catch (error) {
+      console.error('[AI Citation] Run error:', error);
+      res.status(500).json({ error: "AI-siteringssjekk feilet" });
+    }
+  });
+
+  app.get("/api/admin/cannibalization", requireAdmin, async (_req, res) => {
+    try {
+      const { getCannibalizationSummary } = await import("./cannibalization-analyzer");
+      const summary = await getCannibalizationSummary();
+      res.json(summary);
+    } catch (error) {
+      console.error('[Cannibalization] Error:', error);
+      res.status(500).json({ error: "Kunne ikke hente kannibaliseringsdata" });
+    }
+  });
+
+  app.post("/api/admin/cannibalization/run", requireAdmin, async (_req, res) => {
+    try {
+      const { runCannibalizationAnalysis } = await import("./cannibalization-analyzer");
+      const result = await runCannibalizationAnalysis();
+      res.json(result);
+    } catch (error) {
+      console.error('[Cannibalization] Run error:', error);
+      res.status(500).json({ error: "Kannibaliseringsanalyse feilet" });
+    }
+  });
+
+  app.post("/api/admin/cannibalization/:id/dismiss", requireAdmin, async (req, res) => {
+    try {
+      const { dismissCannibalizationReport } = await import("./cannibalization-analyzer");
+      await dismissCannibalizationReport(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke avvise rapport" });
+    }
+  });
+
+  app.get("/api/admin/content-roi-extended", requireAdmin, async (req, res) => {
+    try {
+      const days = parseInt(req.query?.days as string) || 90;
+      const { articles, orders, categories, contentCosts, pageViews } = await import("@shared/schema");
+      const { eq, gte, sql, desc } = await import("drizzle-orm");
+      const { db } = await import("./db");
+
+      const since = new Date();
+      since.setDate(since.getDate() - days);
+
+      const publishedArticles = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        categoryId: articles.categoryId,
+        publishedAt: articles.publishedAt,
+        views: articles.views,
+      }).from(articles).where(eq(articles.status, "published"));
+
+      const completedOrders = await db.select({
+        landingPage: orders.landingPage,
+        orderValue: orders.orderValue,
+        customerId: orders.customerId,
+      }).from(orders).where(
+        sql`${orders.status} = 'completed' AND ${orders.createdAt} >= ${since}`
+      );
+
+      const allCosts = await db.select({
+        articleId: contentCosts.articleId,
+        amountNok: contentCosts.amountNok,
+      }).from(contentCosts);
+
+      const allCategories = await db.select({
+        id: categories.id,
+        name: categories.name,
+        slug: categories.slug,
+      }).from(categories);
+
+      const categoryMap = new Map(allCategories.map(c => [c.id, c]));
+
+      const categoryStats: Record<string, {
+        name: string;
+        articles: number;
+        totalCost: number;
+        totalRevenue: number;
+        totalConversions: number;
+        uniqueCustomers: Set<string>;
+      }> = {};
+
+      for (const art of publishedArticles) {
+        const catId = art.categoryId || "uncategorized";
+        const cat = categoryMap.get(catId);
+        if (!categoryStats[catId]) {
+          categoryStats[catId] = {
+            name: cat?.name || "Ukategorisert",
+            articles: 0,
+            totalCost: 0,
+            totalRevenue: 0,
+            totalConversions: 0,
+            uniqueCustomers: new Set(),
+          };
+        }
+        categoryStats[catId].articles++;
+
+        const artCosts = allCosts.filter(c => c.articleId === art.id);
+        categoryStats[catId].totalCost += artCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
+
+        const artOrders = completedOrders.filter(o =>
+          o.landingPage && (
+            o.landingPage.includes(art.slug) ||
+            o.landingPage === `/${art.slug}`
+          )
+        );
+        categoryStats[catId].totalConversions += artOrders.length;
+        categoryStats[catId].totalRevenue += artOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
+        for (const o of artOrders) {
+          if (o.customerId) categoryStats[catId].uniqueCustomers.add(o.customerId);
+        }
+      }
+
+      const categoryRoi = Object.entries(categoryStats).map(([catId, stats]) => {
+        const avgRevenuePerCustomer = stats.uniqueCustomers.size > 0
+          ? Math.round(stats.totalRevenue / stats.uniqueCustomers.size)
+          : 0;
+        const ltv = Math.round(avgRevenuePerCustomer * 3);
+        const cac = stats.totalConversions > 0
+          ? Math.round(stats.totalCost / stats.totalConversions)
+          : 0;
+        const ltvCacRatio = cac > 0 ? Math.round((ltv / cac) * 10) / 10 : 0;
+
+        return {
+          categoryId: catId,
+          categoryName: stats.name,
+          articles: stats.articles,
+          totalCost: stats.totalCost,
+          totalRevenue: stats.totalRevenue,
+          totalConversions: stats.totalConversions,
+          uniqueCustomers: stats.uniqueCustomers.size,
+          ltv,
+          cac,
+          ltvCacRatio,
+          roi: stats.totalCost > 0
+            ? Math.round(((stats.totalRevenue - stats.totalCost) / stats.totalCost) * 100)
+            : 0,
+        };
+      }).sort((a, b) => b.ltvCacRatio - a.ltvCacRatio);
+
+      const topArticlesByRevenue = publishedArticles.map(art => {
+        const artOrders = completedOrders.filter(o =>
+          o.landingPage && o.landingPage.includes(art.slug)
+        );
+        return {
+          id: art.id,
+          title: art.title,
+          slug: art.slug,
+          views: art.views || 0,
+          conversions: artOrders.length,
+          revenue: artOrders.reduce((s, o) => s + (o.orderValue || 0), 0),
+        };
+      }).filter(a => a.conversions > 0).sort((a, b) => b.revenue - a.revenue).slice(0, 15);
+
+      const totalOrgRevenue = completedOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
+      const totalCostAll = allCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
+
+      res.json({
+        categoryRoi,
+        topArticlesByRevenue,
+        summary: {
+          totalArticles: publishedArticles.length,
+          totalRevenue: totalOrgRevenue,
+          totalCost: totalCostAll,
+          overallRoi: totalCostAll > 0 ? Math.round(((totalOrgRevenue - totalCostAll) / totalCostAll) * 100) : 0,
+        },
+      });
+    } catch (error) {
+      console.error('[Content ROI Extended] Error:', error);
+      res.status(500).json({ error: "Kunne ikke hente utvidet ROI-data" });
+    }
+  });
+
   app.get("/api/health", async (_req, res) => {
     try {
       await pool.query('SELECT 1');

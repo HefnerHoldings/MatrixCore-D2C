@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, formatCurrency, formatDateShort } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
+import { ExtendedRoiPanel } from "./ExtendedRoiPanel";
 import { motion } from "framer-motion";
 import {
   DollarSign,
@@ -369,6 +370,8 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           )}
         </div>
       )}
+
+      <ExtendedRoiPanel />
     </motion.div>
   );
 }

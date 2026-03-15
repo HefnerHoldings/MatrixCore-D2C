@@ -2,6 +2,8 @@ import { useState, useMemo, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
+import { AiCitationPanel } from "./AiCitationPanel";
+import { CannibalizationPanel } from "./CannibalizationPanel";
 import {
   BarChart3,
   TrendingUp,
@@ -1373,6 +1375,8 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
         </div>
       </div>
 
+      <AiCitationPanel />
+      <CannibalizationPanel />
       <ContentHealthSection />
       <KeywordRevenueSection />
       <RefreshedArticlesSection />
