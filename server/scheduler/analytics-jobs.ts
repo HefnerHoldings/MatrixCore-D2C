@@ -113,14 +113,27 @@ export async function processRankTracking(): Promise<void> {
 }
 
 let gscSyncLastRun: Date | null = null;
-let aiCitationLastRun: Date | null = null;
-let cannibalizationLastRun: Date | null = null;
+
+async function getLastRunFromDb(table: string): Promise<Date | null> {
+  try {
+    const result = await db.execute(sql`SELECT MAX(created_at) as last_run FROM ${sql.identifier(table)}`);
+    const rows = result.rows as any[];
+    if (rows.length > 0 && rows[0].last_run) {
+      return new Date(rows[0].last_run);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export async function processAiCitationCheck(): Promise<void> {
   try {
     const now = new Date();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-    if (aiCitationLastRun && (now.getTime() - aiCitationLastRun.getTime()) < thirtyDaysMs) {
+
+    const lastRun = await getLastRunFromDb("ai_citation_checks");
+    if (lastRun && (now.getTime() - lastRun.getTime()) < thirtyDaysMs) {
       return;
     }
 
@@ -131,7 +144,6 @@ export async function processAiCitationCheck(): Promise<void> {
     console.log("[Scheduler] Starting monthly AI citation check...");
     const { runAiCitationCheck } = await import("../ai-citation-monitor");
     const result = await runAiCitationCheck();
-    aiCitationLastRun = now;
     console.log(`[Scheduler] AI citation check: ${result.cited}/${result.checked} cited, avg SoV: ${result.avgShareOfVoice}%`);
   } catch (error) {
     console.error("[Scheduler] AI citation check error:", error);
@@ -142,14 +154,15 @@ export async function processCannibalizationAnalysis(): Promise<void> {
   try {
     const now = new Date();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-    if (cannibalizationLastRun && (now.getTime() - cannibalizationLastRun.getTime()) < thirtyDaysMs) {
+
+    const lastRun = await getLastRunFromDb("cannibalization_reports");
+    if (lastRun && (now.getTime() - lastRun.getTime()) < thirtyDaysMs) {
       return;
     }
 
     console.log("[Scheduler] Starting monthly cannibalization analysis...");
     const { runCannibalizationAnalysis } = await import("../cannibalization-analyzer");
     const result = await runCannibalizationAnalysis();
-    cannibalizationLastRun = now;
     console.log(`[Scheduler] Cannibalization: ${result.cannibalized} found, potential savings: ${result.totalPotentialSavings} kr`);
   } catch (error) {
     console.error("[Scheduler] Cannibalization analysis error:", error);
