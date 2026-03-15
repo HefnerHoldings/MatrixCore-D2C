@@ -621,10 +621,13 @@ export async function generateFullArticleFromOutline(
   let templateInstructions = "";
   if (articleTemplate) {
     try {
-      const { getTemplatePromptInstructions, getProductMentionRules } = await import("./cold-start-strategy");
-      templateInstructions = getTemplatePromptInstructions(articleTemplate as any);
-      const mentionRule = getProductMentionRules(articleTemplate as any);
-      templateInstructions += `\n**PRODUKTNEVNELSE-REGEL:** ${mentionRule}\n`;
+      const { getTemplatePromptInstructions, getProductMentionRules, ARTICLE_TEMPLATES } = await import("./cold-start-strategy");
+      if (articleTemplate in ARTICLE_TEMPLATES) {
+        const validTemplate = articleTemplate as keyof typeof ARTICLE_TEMPLATES;
+        templateInstructions = getTemplatePromptInstructions(validTemplate);
+        const mentionRule = getProductMentionRules(validTemplate);
+        templateInstructions += `\n**PRODUKTNEVNELSE-REGEL:** ${mentionRule}\n`;
+      }
     } catch {}
   } else {
     templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget.\n`;

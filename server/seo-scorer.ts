@@ -544,7 +544,7 @@ export function scoreArticle(article: {
 
   const isCommercial = template === 'conversion_landing' || template === 'commercial_comparison' || template === 'problem_solution' || articleType === 'conversion';
 
-  const result: Record<string, any> = {
+  const base = {
     seoScore: seo.score,
     seoDetails: seo.details,
     readabilityScore: lix.score,
@@ -557,9 +557,8 @@ export function scoreArticle(article: {
 
   if (isCommercial) {
     const conversion = calculateConversionScore(article.content);
-    result.conversionScore = conversion.score;
-    result.conversionDetails = conversion.details;
+    return { ...base, conversionScore: conversion.score, conversionDetails: conversion.details };
   }
 
-  return result;
+  return base;
 }
