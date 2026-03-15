@@ -2495,3 +2495,50 @@ export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
 });
 export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
 export type AuditLog = typeof auditLogs.$inferSelect;
+
+export const aiCitationChecks = pgTable("ai_citation_checks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  platform: text("platform").notNull(),
+  cited: boolean("cited").default(false).notNull(),
+  citationSnippet: text("citation_snippet"),
+  competitorsCited: jsonb("competitors_cited"),
+  shareOfVoice: integer("share_of_voice").default(0),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+}, (table) => [
+  index("ai_citation_keyword_idx").on(table.keyword),
+  index("ai_citation_checked_idx").on(table.checkedAt),
+]);
+
+export const insertAiCitationCheckSchema = createInsertSchema(aiCitationChecks).omit({
+  id: true,
+  checkedAt: true,
+});
+export type InsertAiCitationCheck = z.infer<typeof insertAiCitationCheckSchema>;
+export type AiCitationCheck = typeof aiCitationChecks.$inferSelect;
+
+export const cannibalizationReports = pgTable("cannibalization_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  organicPosition: integer("organic_position"),
+  organicClicks: integer("organic_clicks").default(0),
+  organicImpressions: integer("organic_impressions").default(0),
+  paidClicks: integer("paid_clicks").default(0),
+  paidSpend: integer("paid_spend").default(0),
+  paidCpa: integer("paid_cpa").default(0),
+  articleId: varchar("article_id"),
+  recommendation: text("recommendation"),
+  potentialSavings: integer("potential_savings").default(0),
+  status: text("status").default("open").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("cannibalization_keyword_idx").on(table.keyword),
+  index("cannibalization_created_idx").on(table.createdAt),
+]);
+
+export const insertCannibalizationReportSchema = createInsertSchema(cannibalizationReports).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCannibalizationReport = z.infer<typeof insertCannibalizationReportSchema>;
+export type CannibalizationReport = typeof cannibalizationReports.$inferSelect;

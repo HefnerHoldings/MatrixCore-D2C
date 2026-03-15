@@ -1,11 +1,11 @@
 import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
-import { processRankTracking, processAutoTuning, processGSCSync } from "./analytics-jobs";
+import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
-export { processRankTracking, processAutoTuning, processGSCSync } from "./analytics-jobs";
+export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
 export { processAdSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
 
@@ -69,6 +69,8 @@ export async function runScheduler(): Promise<void> {
     await processContentRefresh();
     await processWeeklyAdOptimization();
     await processMarketingAiScheduledJobs();
+    await processAiCitationCheck();
+    await processCannibalizationAnalysis();
 
     const now = Date.now();
     const SIX_HOURS = 6 * 60 * 60 * 1000;

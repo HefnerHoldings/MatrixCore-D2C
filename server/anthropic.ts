@@ -188,14 +188,16 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Gjør innholdet engasjerende og verdifullt for leseren
 - Tilpass produktnevnelser basert på artikkeltype
 - Mål for LIX 30-40: korte setninger (12-18 ord), begrens lange ord (>6 bokstaver)
+- **ANSWER-FIRST (GEO-optimalisering):** Start artikkelen med et kort, direkte svar (30-60 ord) som oppsummerer hovedpoenget. Dette er det AI-søkemotorer (ChatGPT, Perplexity, Gemini) siterer.
 - Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
 - Inkluder minst ett tall/statistikk per 150-200 ord
+- Inkluder minst én datatabell (<table>) med proprietære data, sammenligninger eller dosering-informasjon
+- Bruk eksplisitte faktapåstander med kildehenvisninger: "Ifølge EFSA..." eller "En studie publisert i..."
 - Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
 - Plasser 2-3 kontekstuelle bilder: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
 - BILDEPLASSERING: Sett første bilde etter første avsnitt under første H2. Påfølgende bilder etter første avsnitt under annenhver H2.
 - SØKEORD: Hvert data-query MÅ være unikt og svært spesifikt (3-5 engelske ord). Unngå generiske søk. Inkluder det spesifikke emnet.
 - ALT-TEKST: Beskriv bildeinnholdet spesifikt for skjermlesere — aldri gjenta artikkeltittelen.
-- Lag en sammenligningstabell (<table>) der relevant
 - Bruk <strong> for nøkkelfakta
 
 Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
@@ -342,6 +344,22 @@ export async function generateArticleCTA(articleTitle: string, articleExcerpt: s
 - CTA 2 (85%): Med tilbud. "Start i dag — 179,- første måned"
 - Bruk sesong-urgency: "Perfekt timing" / "Før sommeren" / "Gjennom vinteren"`;
       toneGuidance = 'Aktuell, hjelpsom, tidssensitiv';
+      break;
+    case 'geo_hub':
+      styleInstructions = `**CTA-STIL: AUTORITATIV (2 CTAs i hub-format)**
+- CTA 1 (40%): Etter sammenligningstabell. "Se hvorfor Royal Tan er Norges mest populære betakaroten-tilskudd"
+- CTA 2 (80%): Etter kalkulator/data. "Prøv Royal Tan — 179,- første måned med 40% rabatt"
+- Hub-artikler er autoritative referansesider. CTAene skal føles som naturlige konklusjoner fra dataen.
+
+**HUB-SPESIFIKKE INNHOLDSREGLER:**
+- Inkluder MINST 2 datarike tabeller (<table>) med proprietære sammenligningsdata
+- Inkluder en interaktiv kalkulator-widget: <div data-widget="calculator" data-type="dosage|savings|comparison" data-title="Tittel"></div>
+- Strukturer innholdet som en komplett referanseguide med tydelige seksjoner
+- Inkluder "Rask oversikt"-boks i starten med nøkkelfakta
+- Bruk accordion for detaljerte sammenligninger mellom produkter/ingredienser
+- Avslutt med "Oppsummering og anbefalinger"-seksjon
+- Inkluder definitions-felt med 5-8 nøkkelbegreper for schema markup`;
+      toneGuidance = 'Autoritativ, datarik, objektiv, referansemessig';
       break;
     default:
       styleInstructions = `**CTA-STIL: STANDARD**
