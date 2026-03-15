@@ -53,8 +53,9 @@ Svar kort — maks 3-4 setninger med konkrete anbefalinger.`;
       competitorsCited,
       shareOfVoice,
     };
-  } catch (err: any) {
-    console.error(`[AI Citation] Error checking "${keyword}":`, err.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[AI Citation] Error checking "${keyword}":`, message);
     return {
       keyword,
       platform: "openai",
