@@ -114,10 +114,12 @@ export async function processRankTracking(): Promise<void> {
 
 let gscSyncLastRun: Date | null = null;
 
-async function getLastRunFromDb(table: string): Promise<Date | null> {
+async function getLastRunFromDb(table: string, column: string): Promise<Date | null> {
   try {
-    const result = await db.execute(sql`SELECT MAX(created_at) as last_run FROM ${sql.identifier(table)}`);
-    const rows = result.rows as any[];
+    const result = await db.execute(
+      sql`SELECT MAX(${sql.identifier(column)}) as last_run FROM ${sql.identifier(table)}`
+    );
+    const rows = result.rows as Array<{ last_run: string | null }>;
     if (rows.length > 0 && rows[0].last_run) {
       return new Date(rows[0].last_run);
     }
@@ -132,7 +134,7 @@ export async function processAiCitationCheck(): Promise<void> {
     const now = new Date();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
-    const lastRun = await getLastRunFromDb("ai_citation_checks");
+    const lastRun = await getLastRunFromDb("ai_citation_checks", "checked_at");
     if (lastRun && (now.getTime() - lastRun.getTime()) < thirtyDaysMs) {
       return;
     }
@@ -155,7 +157,7 @@ export async function processCannibalizationAnalysis(): Promise<void> {
     const now = new Date();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
-    const lastRun = await getLastRunFromDb("cannibalization_reports");
+    const lastRun = await getLastRunFromDb("cannibalization_reports", "created_at");
     if (lastRun && (now.getTime() - lastRun.getTime()) < thirtyDaysMs) {
       return;
     }
