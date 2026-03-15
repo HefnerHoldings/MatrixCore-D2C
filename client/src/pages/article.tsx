@@ -46,6 +46,7 @@ interface Article {
   canonicalUrl: string | null;
   updatedAt: string | null;
   author: string | null;
+  articleTemplate: string | null;
 }
 
 interface Category {
@@ -298,6 +299,35 @@ export default function ArticlePage() {
         name: step.name,
         text: step.text,
       })),
+    });
+  }
+
+  if (article.articleTemplate === "geo_hub" && article.definitions && article.definitions.length > 0) {
+    jsonLd.push({
+      "@context": "https://schema.org",
+      "@type": "DefinedTermSet",
+      name: `${article.title} — Nøkkelbegreper`,
+      hasDefinedTerm: article.definitions.map((def: { term: string; definition: string }) => ({
+        "@type": "DefinedTerm",
+        name: def.term,
+        description: def.definition,
+        inDefinedTermSet: `https://betakaroten.plus/${article.slug}#definisjoner`,
+      })),
+    });
+
+    jsonLd.push({
+      "@context": "https://schema.org",
+      "@type": "Dataset",
+      name: `${article.title} — Sammenligningsdata`,
+      description: article.excerpt || article.metaDescription || "",
+      url: `https://betakaroten.plus/${article.slug}`,
+      creator: {
+        "@type": "Organization",
+        name: "Royal Tan by Vita Pura",
+        url: "https://betakaroten.plus",
+      },
+      inLanguage: "nb-NO",
+      license: "https://creativecommons.org/licenses/by-nc/4.0/",
     });
   }
 

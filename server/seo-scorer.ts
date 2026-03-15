@@ -396,13 +396,16 @@ export function calculateLLMScore(
 
   details.push({ name: 'FAQ-seksjon', score: Math.min(faqScore, 10), maxScore: 10, status: faqScore >= 8 ? 'good' : faqScore >= 4 ? 'warning' : 'bad', suggestion: faqSuggestion });
 
-  // 7. Tables & Structured Data Elements (5 points)
+  // 7. Tables & Structured Data Elements (10 points — increased for GEO)
   let tblScore = 0;
   let tblSuggestion: string | undefined;
   const tableCount = (content.match(/<table/gi) || []).length;
-  if (tableCount >= 2) tblScore += 3;
+  if (tableCount >= 2) tblScore += 4;
   else if (tableCount >= 1) tblScore += 2;
-  else tblSuggestion = 'Legg til en sammenlignlingstabell. AI-søkemotorer trekker ut tabelldata effektivt.';
+  else tblSuggestion = 'Legg til en sammenligningstabell med proprietære data. AI-søkemotorer trekker ut tabelldata effektivt.';
+
+  const hasProprietaryData = content.includes('data-source="royal-tan"') || content.includes('data-widget="stats"') || content.includes('data-widget="pros-cons"');
+  if (hasProprietaryData) tblScore += 2;
 
   const hasAccordion = content.includes('data-widget="accordion"');
   if (hasAccordion) tblScore += 1;
@@ -410,7 +413,29 @@ export function calculateLLMScore(
   const hasCallout = content.includes('data-widget="callout"');
   if (hasCallout) tblScore += 1;
 
-  details.push({ name: 'Tabeller og widgets', score: Math.min(tblScore, 5), maxScore: 5, status: tblScore >= 4 ? 'good' : tblScore >= 2 ? 'warning' : 'bad', suggestion: tblSuggestion });
+  const hasChecklist = content.includes('data-widget="checklist"');
+  if (hasChecklist) tblScore += 1;
+
+  const hasCalculator = content.includes('data-widget="calculator"') || content.includes('data-widget="comparison"');
+  if (hasCalculator) tblScore += 1;
+
+  details.push({ name: 'Tabeller og widgets', score: Math.min(tblScore, 10), maxScore: 10, status: tblScore >= 7 ? 'good' : tblScore >= 3 ? 'warning' : 'bad', suggestion: tblSuggestion });
+
+  // 8. Expert Authority Signals (5 points — new GEO criterion)
+  let expertScore = 0;
+  let expertSuggestion: string | undefined;
+  const expertPatterns = plainText.match(/(ekspert|lege|ernæringsfysiolog|dermatolog|dr\.|professor|spesialist|forsker|klinisk|vitenskapelig)/gi) || [];
+  if (expertPatterns.length >= 3) expertScore += 3;
+  else if (expertPatterns.length >= 1) expertScore += 1;
+  else expertSuggestion = 'Referer til eksperter eller fagpersoner for økt E-E-A-T og AI-troverdighet.';
+
+  const hasSchema = content.includes('itemtype="https://schema.org') || content.includes('data-schema=');
+  if (hasSchema) expertScore += 1;
+
+  const hasAuthorInfo = content.includes('data-widget="author"') || content.includes('class="author-bio"') || plainText.match(/(skrevet av|forfatter|medisinsk gjennomgått)/gi);
+  if (hasAuthorInfo) expertScore += 1;
+
+  details.push({ name: 'Ekspertautoritet', score: Math.min(expertScore, 5), maxScore: 5, status: expertScore >= 4 ? 'good' : expertScore >= 2 ? 'warning' : 'bad', suggestion: expertSuggestion });
 
   const totalScore = details.reduce((sum, d) => sum + d.score, 0);
   return { score: Math.min(totalScore, 100), details };

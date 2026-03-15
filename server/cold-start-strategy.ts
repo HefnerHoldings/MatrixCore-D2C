@@ -4,7 +4,7 @@ import { eq, sql, and } from "drizzle-orm";
 
 export type ContentPhase = "mofu" | "tofu" | "data_driven";
 
-export type ArticleTemplate = "informational_deep_guide" | "commercial_comparison" | "problem_solution" | "eeat_trust" | "conversion_landing" | "seasonal_topical";
+export type ArticleTemplate = "informational_deep_guide" | "commercial_comparison" | "problem_solution" | "eeat_trust" | "conversion_landing" | "seasonal_topical" | "geo_hub";
 
 export type SearchIntent = "informational" | "commercial" | "transactional" | "navigational";
 
@@ -128,6 +128,27 @@ export const ARTICLE_TEMPLATES: Record<ArticleTemplate, ArticleTemplateConfig> =
     ],
     lengthSetting: "short",
   },
+  geo_hub: {
+    id: "geo_hub",
+    name: "GEO Hub (autoritativ referanseside)",
+    wordRange: [2000, 3500],
+    h2Count: [8, 12],
+    requiredElements: [
+      "Rask oversikt-boks med nøkkelfakta i starten",
+      "Minst 2 datarike sammenlignings-/fakta-tabeller med proprietære data",
+      "Kalkulator-widget (dosering, besparelser eller sammenligning)",
+      "Definisjonsliste med 5-8 nøkkelbegreper (for DefinedTermSet schema)",
+      "FAQ-seksjon med 5+ spørsmål i accordion-format",
+      "Steg-for-steg veiledning (howToSteps) der relevant",
+      "Oppsummering og anbefalinger-seksjon i avslutningen",
+      "Minst 5 kildehenvisninger (EFSA, FHI, PubMed)",
+    ],
+    ctaPlacements: [
+      "CTA etter sammenligningstabell (40%) — autoritativ, datadrevet",
+      "CTA etter kalkulator/data (80%) — konkret tilbud med pris",
+    ],
+    lengthSetting: "long",
+  },
 };
 
 export interface PhaseConfig {
@@ -151,6 +172,7 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
       eeat_trust: 5,
       conversion_landing: 30,
       seasonal_topical: 10,
+      geo_hub: 0,
     },
     intentPriority: ["transactional", "commercial", "informational", "navigational"],
     minArticlesForNext: 15,
@@ -160,12 +182,13 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
     name: "Fase 2: TOFU — Autoritet og trafikk",
     description: "Bygg tematisk autoritet med dybdeguider og E-E-A-T-innhold. Trekk organisk trafikk og etabler merkevaretillit.",
     templateDistribution: {
-      informational_deep_guide: 35,
+      informational_deep_guide: 30,
       commercial_comparison: 10,
       problem_solution: 15,
       eeat_trust: 20,
       conversion_landing: 10,
       seasonal_topical: 10,
+      geo_hub: 5,
     },
     intentPriority: ["informational", "commercial", "navigational", "transactional"],
     minArticlesForNext: 40,
@@ -175,12 +198,13 @@ export const PHASE_CONFIGS: Record<ContentPhase, PhaseConfig> = {
     name: "Fase 3: Datadrevet — Auto-tuning",
     description: "Bruk ytelsesdata til å optimalisere malfordeling, emner og tone. Systemet lærer av hva som konverterer best.",
     templateDistribution: {
-      informational_deep_guide: 20,
+      informational_deep_guide: 15,
       commercial_comparison: 20,
       problem_solution: 20,
       eeat_trust: 15,
       conversion_landing: 15,
-      seasonal_topical: 10,
+      seasonal_topical: 5,
+      geo_hub: 10,
     },
     intentPriority: ["commercial", "informational", "transactional", "navigational"],
     minArticlesForNext: 999,
@@ -434,6 +458,24 @@ export function getTemplatePromptInstructions(template: ArticleTemplate): string
 - Hold artikkelen kort og punchy — folk søker sesonginnhold fordi de vil ha raske svar
 - Bruk aktuelle data: "Ifølge Meteorologisk institutt..." / "NHI anbefaler..."\n`;
       break;
+
+    case "geo_hub":
+      instructions += `\n**SPESIFIKKE INSTRUKSJONER FOR GEO HUB (AUTORITATIV REFERANSESIDE):**
+- **Formål:** Denne artikkelen skal bli DEN definitive norske ressursen for emnet — designet for å bli sitert av AI-søkemotorer.
+- **Rask oversikt:** Start med en callout-boks ("Rask oversikt") med 4-6 nøkkelfakta i bullet-format.
+- **Answer-first:** Etter oversikten, gi et direkte, konsist svar (30-60 ord) som oppsummerer hovedpoenget. AI-søkemotorer siterer denne teksten.
+- **Datatabeller:** Inkluder MINST 2 tabeller med proprietære/unike data:
+  - Sammenligningstabell (f.eks. betakaroten-kilder, doseringsalternativer, produktvurderinger)
+  - Fakta-/dosering-tabell med konkrete tall og enheter
+  - Bruk <th> for overskrifter, <td> for data, og merk enheter tydelig
+- **Kalkulator-widget:** Inkluder <div data-widget="calculator" data-type="dosage" data-title="Beregn din anbefalt dagsdose"></div>
+  - Typer: "dosage" (beregn dose basert på vekt/alder), "savings" (besparelser over tid), "comparison" (sammenlign produkter)
+- **Definisjoner:** Inkluder et "definitions"-felt i JSON med 5-8 nøkkelbegreper. Format: [{"term": "Betakaroten", "definition": "Et provitamin A-karotenoid som..."}]
+- **Kildehenvisninger:** Minst 5 eksplisitte kildehenvisninger i teksten: "Ifølge EFSA (2023)...", "En meta-analyse i Journal of Nutrition viste..."
+- **Intern linking:** Lenk til minst 3-4 andre artikler som støtteressurser
+- **Struktur-tips:** Bruk accordion for detaljerte sammenligninger, callout for viktige funn, og related-content for internlinking
+- **Avslutning:** "Oppsummering og anbefalinger"-seksjon med tydelig konklusjon basert på dataen presentert\n`;
+      break;
   }
 
   return instructions;
@@ -453,6 +495,8 @@ export function getCtaStyleForTemplate(template: ArticleTemplate): string {
       return "urgent";
     case "seasonal_topical":
       return "timely";
+    case "geo_hub":
+      return "authoritative";
     default:
       return "subtle";
   }
@@ -471,6 +515,8 @@ export function getCtaCountForTemplate(template: ArticleTemplate): number {
     case "conversion_landing":
       return 4;
     case "seasonal_topical":
+      return 2;
+    case "geo_hub":
       return 2;
     default:
       return 2;
@@ -491,6 +537,8 @@ export function getProductMentionRules(template: ArticleTemplate): string {
       return "Produktet er hele artikkelens fokus — direkte, konkret og handlingsorientert";
     case "seasonal_topical":
       return "Produktet er ett av 3-5 tips, plassert i midten (ikke først)";
+    case "geo_hub":
+      return "Produktet nevnes 2-3 ganger naturlig i kontekst av data/sammenligninger, aldri som eneste alternativ";
     default:
       return "Naturlig produktplassering der det passer konteksten";
   }
