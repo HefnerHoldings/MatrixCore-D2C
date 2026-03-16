@@ -479,6 +479,17 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
     const existingArticles = await storage.getArticles();
     const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+    const existingSearchPhrases = new Set(
+      existingArticles
+        .filter(a => a.searchPhrase)
+        .map(a => a.searchPhrase!.toLowerCase())
+    );
+    const existingKeywordSets = existingArticles
+      .filter(a => a.keywords)
+      .map(a => ({
+        title: a.title,
+        keywords: new Set(a.keywords!.split(",").map(k => k.trim().toLowerCase()).filter(Boolean)),
+      }));
 
     const targetAudience = settings?.defaultAudience || undefined;
     const tone = settings?.defaultTone || undefined;
@@ -500,6 +511,41 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         }
 
         const keyword = item.searchPhrase;
+        const keywordLower = keyword.toLowerCase();
+        const keywordWords = new Set(keywordLower.split(/\s+/).filter(w => w.length > 2));
+
+        if (existingSearchPhrases.has(keywordLower)) {
+          console.log(`[Scheduler] Cannibalization: skipping "${keyword}" — exact match with existing article`);
+          await db.update(contentPlanItems)
+            .set({ status: "planned", notes: (item.notes || "") + "\n[Kannibaliseringssjekk] Eksakt duplikat av eksisterende artikkel — tilbakestilt" })
+            .where(eq(contentPlanItems.id, item.id));
+          continue;
+        }
+
+        let cannibalizationRisk = false;
+        for (const existing of existingKeywordSets) {
+          if (keywordWords.size === 0) break;
+          const existingWords = new Set<string>();
+          for (const phrase of existing.keywords) {
+            for (const w of phrase.split(/\s+/)) {
+              if (w.length > 2) existingWords.add(w);
+            }
+          }
+          const overlap = [...keywordWords].filter(w => existingWords.has(w)).length;
+          const overlapRatio = overlap / keywordWords.size;
+          if (overlapRatio >= 0.7) {
+            console.log(`[Scheduler] Cannibalization: "${keyword}" has ${Math.round(overlapRatio * 100)}% keyword overlap with "${existing.title}" — flagging`);
+            cannibalizationRisk = true;
+            break;
+          }
+        }
+
+        if (cannibalizationRisk) {
+          await db.update(contentPlanItems)
+            .set({ notes: (item.notes || "") + "\n[Kannibaliseringssjekk] Høy overlapping med eksisterende innhold — vurder differensiering" })
+            .where(eq(contentPlanItems.id, item.id));
+        }
+
         const title = item.searchPhrase;
 
         const { style: writingStyle, nextIndex: nextStyleIdx } = selectNextWritingStyle(styleIndex);
