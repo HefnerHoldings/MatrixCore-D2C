@@ -643,7 +643,7 @@ Skriv en komplett, høykvalitets artikkel basert på følgende plan:
 **Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
 **Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${templateInstructions}${styleGuide}${memoryContext}
 
-**ÅPNINGSINSTRUKSJON:** ${tone && tone.includes("Start ") ? tone.split(". ").find(s => s.startsWith("Start ")) || "Start artikkelen på en engasjerende måte." : "Start artikkelen på en engasjerende måte."}
+**ÅPNINGSINSTRUKSJON (OBLIGATORISK):** Artikkelen MÅ starte med et direkte, faktabasert svar på hovedspørsmålet i de første 50-80 ordene. Inkluder minst ett tall eller statistikk. Ingen generell innledning — svar umiddelbart. ${tone && tone.includes("Start ") ? tone.split(". ").find(s => s.startsWith("Start ")) || "" : ""}
 
 **Artikkelstruktur:**
 ${outline.outline.map(s => `${s.type === "h2" ? "##" : "###"} ${s.heading}\n${s.description}`).join("\n\n")}
@@ -664,7 +664,9 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
 - Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
 - Følg EFSA-regler for helsepåstander
-- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner${ctaInstructions}
+- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner
+- OBLIGATORISK: Inkluder minst 1 datatabell (<table>) med fakta/sammenligninger
+- OBLIGATORISK: Inkluder 3-5 eksplisitte kildehenvisninger inline (EFSA, FHI, PubMed) som <a> lenker${ctaInstructions}
 
 **LESERVENNLIGHET (LIX-mål: 30-40 for blogg):**
 - Bruk korte setninger (snitt 12-18 ord per setning)
