@@ -175,10 +175,26 @@ export async function seedQ2Strategy(): Promise<{ settingsUpdated: boolean; plan
     return { settingsUpdated: false, plansCreated: {} };
   }
 
-  const keywordCount = settings.focusKeywords
-    ? settings.focusKeywords.split(",").map(k => k.trim()).filter(Boolean).length
-    : 0;
-  const alreadySeeded = keywordCount >= 30 && settings.articlesPerWeek === 4;
+  const existingKeywords = settings.focusKeywords
+    ? settings.focusKeywords.split(",").map(k => k.trim()).filter(Boolean)
+    : [];
+  const hasExpectedKeywords = existingKeywords.length >= 30;
+  const hasExpectedRate = settings.articlesPerWeek === 4;
+
+  let hasExpectedDistribution = false;
+  try {
+    const dist = typeof settings.categoryDistribution === "string"
+      ? JSON.parse(settings.categoryDistribution)
+      : settings.categoryDistribution;
+    if (dist && typeof dist === "object") {
+      const vals = Object.values(dist) as number[];
+      hasExpectedDistribution = vals.length === 6 && vals.some(v => v === 20) && vals.some(v => v === 15);
+    }
+  } catch {}
+
+  const hasSignatureKeyword = existingKeywords.some(k => k.includes("betakaroten"));
+
+  const alreadySeeded = hasExpectedKeywords && hasExpectedRate && hasExpectedDistribution && hasSignatureKeyword;
 
   let settingsUpdated = false;
   if (!alreadySeeded) {
