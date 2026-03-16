@@ -175,21 +175,32 @@ export async function seedQ2Strategy(): Promise<{ settingsUpdated: boolean; plan
     return { settingsUpdated: false, plansCreated: {} };
   }
 
-  await db
-    .update(pipelineSettings)
-    .set({
-      articlesPerWeek: 4,
-      focusKeywords: Q2_FOCUS_KEYWORDS.join(", "),
-      categoryDistribution: JSON.stringify(CATEGORY_DISTRIBUTION),
-      publishDays: JSON.stringify(PUBLISH_DAYS),
-      pillarFrequency: 3,
-      researchFrequency: 1,
-      researchEnabled: true,
-      updatedAt: new Date(),
-    })
-    .where(eq(pipelineSettings.id, settings.id));
+  const keywordCount = settings.focusKeywords
+    ? settings.focusKeywords.split(",").map(k => k.trim()).filter(Boolean).length
+    : 0;
+  const alreadySeeded = keywordCount >= 30 && settings.articlesPerWeek === 4;
 
-  console.log(`[seed-q2] Pipeline settings updated: 4 articles/week, ${Q2_FOCUS_KEYWORDS.length} keywords, balanced distribution`);
+  let settingsUpdated = false;
+  if (!alreadySeeded) {
+    await db
+      .update(pipelineSettings)
+      .set({
+        articlesPerWeek: 4,
+        focusKeywords: Q2_FOCUS_KEYWORDS.join(", "),
+        categoryDistribution: JSON.stringify(CATEGORY_DISTRIBUTION),
+        publishDays: JSON.stringify(PUBLISH_DAYS),
+        pillarFrequency: 3,
+        researchFrequency: 1,
+        researchEnabled: true,
+        updatedAt: new Date(),
+      })
+      .where(eq(pipelineSettings.id, settings.id));
+
+    settingsUpdated = true;
+    console.log(`[seed-q2] Pipeline settings updated: 4 articles/week, ${Q2_FOCUS_KEYWORDS.length} keywords, balanced distribution`);
+  } else {
+    console.log("[seed-q2] Pipeline settings already configured, skipping");
+  }
 
   const april = await createMonthPlan(4, 2026, APRIL_ITEMS, catMap);
   const may = await createMonthPlan(5, 2026, MAY_ITEMS, catMap);
@@ -198,7 +209,7 @@ export async function seedQ2Strategy(): Promise<{ settingsUpdated: boolean; plan
   console.log(`[seed-q2] Content plans: April=${april}, May=${may}, June=${june} new items`);
 
   return {
-    settingsUpdated: true,
+    settingsUpdated,
     plansCreated: { april, may, june },
   };
 }
