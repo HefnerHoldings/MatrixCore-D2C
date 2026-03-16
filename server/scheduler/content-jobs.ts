@@ -542,8 +542,13 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
         if (cannibalizationRisk) {
           await db.update(contentPlanItems)
-            .set({ notes: (item.notes || "") + "\n[Kannibaliseringssjekk] Høy overlapping med eksisterende innhold — vurder differensiering" })
+            .set({
+              status: "planned",
+              notes: (item.notes || "") + "\n[Kannibaliseringssjekk] BLOKKERT: Høy overlapping med eksisterende innhold — vurder differensiering før ny generering",
+            })
             .where(eq(contentPlanItems.id, item.id));
+          console.log(`[Scheduler] Cannibalization block: skipping generation for "${keyword}"`);
+          continue;
         }
 
         const title = item.searchPhrase;
