@@ -188,11 +188,11 @@ ${request.additionalContext ? `**Ekstra kontekst:** ${request.additionalContext}
 - Gjør innholdet engasjerende og verdifullt for leseren
 - Tilpass produktnevnelser basert på artikkeltype
 - Mål for LIX 30-40: korte setninger (12-18 ord), begrens lange ord (>6 bokstaver)
-- **ANSWER-FIRST (GEO-optimalisering):** Start artikkelen med et kort, direkte svar (30-60 ord) som oppsummerer hovedpoenget. Dette er det AI-søkemotorer (ChatGPT, Perplexity, Gemini) siterer.
-- Start hver H2-seksjon med direkte svar på spørsmålet (for AI-søkemotorer)
+- **ANSWER-FIRST (GEO-optimalisering — OBLIGATORISK):** Start artikkelen med et kort, direkte svar (50-80 ord) som oppsummerer hovedpoenget. Bruk tall og fakta. Denne åpningen siteres av AI-søkemotorer (ChatGPT, Perplexity, Gemini).
+- Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
 - Inkluder minst ett tall/statistikk per 150-200 ord
-- Inkluder minst én datatabell (<table>) med proprietære data, sammenligninger eller dosering-informasjon
-- Bruk eksplisitte faktapåstander med kildehenvisninger: "Ifølge EFSA..." eller "En studie publisert i..."
+- **OBLIGATORISK DATATABELL:** Inkluder minst én datatabell (<table>) med proprietære data, sammenligninger eller dosering-informasjon
+- **OBLIGATORISK KILDEHENVISNINGER (3-5 stk):** Bruk eksplisitte faktapåstander med kildehenvisninger inline: "Ifølge EFSA...", "En studie publisert i Journal of Nutrition...", "FHI anbefaler...". Prioriter norske kilder (FHI, Helsedirektoratet, Mattilsynet), deretter internasjonale (EFSA, PubMed, WHO)
 - Bruk editor-widgets: <div data-widget="callout" data-type="info" data-title="Tittel"><p>Innhold</p></div> for tips
 - Plasser 2-3 kontekstuelle bilder: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
 - BILDEPLASSERING: Sett første bilde etter første avsnitt under første H2. Påfølgende bilder etter første avsnitt under annenhver H2.
@@ -729,10 +729,10 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - ALT-TEKST: Beskriv bildeinnholdet spesifikt for skjermlesere — aldri gjenta artikkeltittelen.
 
 **STRUKTURERT DATA-FELT:**
-- 'shortAnswer': Kort faktaboks (30-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer.
+- 'shortAnswer': OBLIGATORISK kort faktaboks (50-80 ord) som direkte besvarer hovedspørsmålet. Bruk tall og fakta. Denne siteres av AI-søkemotorer (ChatGPT, Perplexity, Gemini). MÅ inkludere minst ett tall/statistikk.
 - 'definitions': 3-5 definisjoner av nøkkelbegreper. Format: term + klar definisjon på norsk.
 - 'howToSteps': Steg-for-steg instruksjoner hvis artikkelen er en guide/veiledning. Sett null hvis ikke relevant.
-- 'citations': 5+ kildehenvisninger med tittel, URL og utgiver. Prioriter norske kilder (FHI, Helsedirektoratet, Mattilsynet), deretter internasjonale (EFSA, PubMed, WHO).
+- 'citations': OBLIGATORISK 3-5 kildehenvisninger med tittel, URL og utgiver. Prioriter norske kilder (FHI, Helsedirektoratet, Mattilsynet), deretter internasjonale (EFSA, PubMed, WHO). Minimum 3 kilder.
 
 Returner kun JSON (ingen markdown):
 {

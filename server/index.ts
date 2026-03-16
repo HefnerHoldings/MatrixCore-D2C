@@ -175,6 +175,12 @@ function gracefulShutdown(signal: string) {
       } catch (err: any) {
         console.log(`[startup] Øre-migration skipped: ${err.message}`);
       }
+      try {
+        const { seedQ2Strategy } = await import("./seed-q2-2026");
+        await seedQ2Strategy();
+      } catch (err: any) {
+        console.log(`[startup] Q2 seed skipped: ${err.message}`);
+      }
     },
   );
 })();
