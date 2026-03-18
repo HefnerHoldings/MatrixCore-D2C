@@ -78,7 +78,17 @@ export default function BlogPage() {
     layerB.src = blogHeroVideos[1];
     layerA.load();
     layerB.load();
-    layerA.play().catch(() => {});
+
+    const tryPlay = (video: HTMLVideoElement) => {
+      video.play().catch(() => {
+        const onCanPlay = () => {
+          video.play().catch(() => {});
+          video.removeEventListener("canplay", onCanPlay);
+        };
+        video.addEventListener("canplay", onCanPlay);
+      });
+    };
+    tryPlay(layerA);
 
     const crossfade = (currentVideo: HTMLVideoElement, nextVideo: HTMLVideoElement, nextLayer: 0 | 1) => {
       if (transitioningRef.current) return;
@@ -121,10 +131,19 @@ export default function BlogPage() {
       if (!res.ok) throw new Error("Failed to fetch articles");
       return res.json();
     },
+    retry: 2,
+    staleTime: 5 * 60 * 1000,
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["/api/categories"],
+    queryFn: async () => {
+      const res = await fetch("/api/categories");
+      if (!res.ok) throw new Error("Failed to fetch categories");
+      return res.json();
+    },
+    retry: 2,
+    staleTime: 5 * 60 * 1000,
   });
 
   const sortedArticles = [...allArticles].sort(
@@ -175,22 +194,12 @@ export default function BlogPage() {
       <Header />
 
       <main className="pt-28 pb-24">
-        {articlesLoading ? (
-          <div className="flex items-center justify-center py-40" data-testid="loading-articles">
-            <Loader2 className="w-7 h-7 text-[#B8965A] animate-spin" />
-          </div>
-        ) : articlesError ? (
-          <div className="flex flex-col items-center justify-center py-40 text-center" data-testid="error-articles">
-            <p className="text-stone-500 text-lg mb-2">Kunne ikke laste artikler</p>
-            <p className="text-stone-400 text-sm">Prøv å laste siden på nytt.</p>
-          </div>
-        ) : (
-          <>
-            <section className="relative -mt-28 mb-12 overflow-hidden" data-testid="section-header">
+        <section className="relative -mt-28 mb-12 overflow-hidden" data-testid="section-header">
               <div className="absolute inset-0">
                 <video
                   ref={videoLayerA}
                   muted
+                  autoPlay
                   playsInline
                   preload="auto"
                   className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${activeLayer === 0 ? "opacity-100" : "opacity-0"}`}
@@ -198,6 +207,7 @@ export default function BlogPage() {
                 <video
                   ref={videoLayerB}
                   muted
+                  autoPlay
                   playsInline
                   preload="auto"
                   className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${activeLayer === 1 ? "opacity-100" : "opacity-0"}`}
@@ -263,6 +273,17 @@ export default function BlogPage() {
               </nav>
             </section>
 
+        {articlesLoading ? (
+          <div className="flex items-center justify-center py-40" data-testid="loading-articles">
+            <Loader2 className="w-7 h-7 text-[#B8965A] animate-spin" />
+          </div>
+        ) : articlesError ? (
+          <div className="flex flex-col items-center justify-center py-40 text-center" data-testid="error-articles">
+            <p className="text-stone-500 text-lg mb-2">Kunne ikke laste artikler</p>
+            <p className="text-stone-400 text-sm">Prøv å laste siden på nytt.</p>
+          </div>
+        ) : (
+          <>
             {featuredArticle && !selectedCategory && (
               <section className="container mx-auto px-4 max-w-7xl mb-16" data-testid="section-featured">
                 <motion.div
