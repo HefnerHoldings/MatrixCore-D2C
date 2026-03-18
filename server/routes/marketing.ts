@@ -886,6 +886,46 @@ export function registerMarketingRoutes(app: Express) {
     }
   });
 
+  app.post("/api/marketing/conversions/reprocess-expired", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const expired = await db.execute(sql`
+        SELECT id, woo_order_id FROM pending_conversions
+        WHERE status = 'expired' AND woo_order_id IS NOT NULL
+      `);
+      const rows = (expired.rows || expired) as any[];
+      let requeued = 0;
+      for (const row of rows) {
+        await db.execute(sql`
+          UPDATE pending_conversions
+          SET status = 'pending', cancel_reason = NULL, cancelled_at = NULL, fired_at = NULL
+          WHERE id = ${row.id}
+        `);
+        requeued++;
+      }
+      console.log(`[Conversions] Reprocessing ${requeued} expired conversions`);
+      if (requeued > 0) {
+        const { retryFailedConversions } = await import("../delayed-conversion");
+        let totalRetried = 0;
+        let sweep = 0;
+        const MAX_SWEEPS = 25;
+        while (sweep < MAX_SWEEPS) {
+          sweep++;
+          const result = await retryFailedConversions();
+          if (typeof result === 'object' && result && 'retried' in result) {
+            totalRetried += (result as any).retried || 0;
+            if ((result as any).retried === 0) break;
+          } else {
+            break;
+          }
+        }
+        console.log(`[Conversions] Completed ${sweep} sweeps, ${totalRetried} total retried`);
+      }
+      res.json({ requeued, message: `${requeued} utløpte konverteringer satt tilbake til ventende for re-prosessering` });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.get("/api/marketing/optimization-reports", requireAdmin, async (_req: Request, res: Response) => {
     try {
       const reports = await db.select().from(adOptimizationReports)

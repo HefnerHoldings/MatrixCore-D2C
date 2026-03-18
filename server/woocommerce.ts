@@ -69,6 +69,29 @@ async function wooFetch(endpoint: string, options: RequestInit = {}) {
   return response.json();
 }
 
+const WOO_STATUS_MAP: Record<string, string> = {
+  'pending': 'pending',
+  'processing': 'processing',
+  'on-hold': 'on-hold',
+  'completed': 'completed',
+  'cancelled': 'cancelled',
+  'refunded': 'refunded',
+  'failed': 'failed',
+  'trash': 'cancelled',
+};
+
+export async function fetchWooOrderStatus(wooOrderId: string): Promise<string | null> {
+  try {
+    const data = await wooFetch(`/orders/${wooOrderId}?_fields=status`);
+    const rawStatus = data?.status;
+    if (!rawStatus) return null;
+    return WOO_STATUS_MAP[rawStatus] || rawStatus;
+  } catch (err: any) {
+    console.error(`[WooCommerce] Failed to fetch order ${wooOrderId} status: ${err.message}`);
+    return null;
+  }
+}
+
 export async function lookupCustomerByPhone(phone: string): Promise<{
   found: boolean;
   customer?: {

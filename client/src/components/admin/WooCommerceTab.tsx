@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
   RefreshCw,
@@ -59,13 +59,14 @@ const conversionStatusConfig: Record<string, { label: string; color: string; bg:
   fired: { label: "Sendt", color: "text-green-700", bg: "bg-green-100" },
   cancelled: { label: "Kansellert", color: "text-red-700", bg: "bg-red-100" },
   fraud_blocked: { label: "Fraud-blokkert", color: "text-red-700", bg: "bg-red-100" },
+  expired: { label: "Utløpt", color: "text-stone-700", bg: "bg-stone-100" },
 };
 
 const syncStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
   success: { label: "Vellykket", color: "text-green-700", bg: "bg-green-100" },
   completed: { label: "Fullført", color: "text-green-700", bg: "bg-green-100" },
   failed: { label: "Feilet", color: "text-red-700", bg: "bg-red-100" },
-  running: { label: "Kjører", color: "text-blue-700", bg: "bg-blue-100" },
+  running: { label: "Kjører", color: "text-stone-700", bg: "bg-stone-100" },
   pending: { label: "Venter", color: "text-yellow-700", bg: "bg-yellow-100" },
 };
 
@@ -112,9 +113,10 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
     const fired = allConversions.filter(c => c.status === "fired").length;
     const cancelled = allConversions.filter(c => c.status === "cancelled").length;
     const fraudBlocked = allConversions.filter(c => c.status === "fraud_blocked").length;
+    const expired = allConversions.filter(c => c.status === "expired").length;
     const total = allConversions.length;
     const fireRate = total > 0 ? Math.round((fired / total) * 100) : 0;
-    return { pending, fired, cancelled, fraudBlocked, total, fireRate };
+    return { pending, fired, cancelled, fraudBlocked, expired, total, fireRate };
   }, [allConversions]);
 
   const syncStats = useMemo(() => {
@@ -133,10 +135,19 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
     return { total, successful, failed, successRate, totalProcessed, totalErrors };
   }, [syncLogs]);
 
+  const queryClient = useQueryClient();
+  const reprocessMutation = useMutation({
+    mutationFn: () => apiRequest<{ requeued: number; message: string }>("/api/marketing/conversions/reprocess-expired", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-conversions-pending"] });
+    },
+  });
+
   const pipelineSteps = [
     { label: "Totalt", count: conversionStats.total, color: "bg-stone-500", icon: ShoppingCart },
     { label: "Ventende", count: conversionStats.pending, color: "bg-yellow-500", icon: Clock },
     { label: "FB sendt", count: conversionStats.fired, color: "bg-green-500", icon: Zap },
+    { label: "Utløpt", count: conversionStats.expired, color: "bg-stone-400", icon: AlertTriangle },
     { label: "Kansellert", count: conversionStats.cancelled, color: "bg-red-500", icon: XCircle },
     { label: "Fraud-blokkert", count: conversionStats.fraudBlocked, color: "bg-red-600", icon: ShieldAlert },
   ];
@@ -156,7 +167,7 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
       </div>
       {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="woo-conversion-kpis">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="woo-conversion-kpis">
         {pipelineSteps.map(step => {
           const Icon = step.icon;
           return (
@@ -175,12 +186,12 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
         <div className="flex items-center gap-0">
           {[
             { label: "Ordre mottatt", color: "bg-stone-500" },
-            { label: "WooCommerce godkjent", color: "bg-blue-500" },
-            { label: "FB Purchase sendt", color: "bg-green-500" },
+            { label: "WooCommerce godkjent", color: "bg-stone-700" },
+            { label: "FB Purchase sendt", color: "bg-green-600" },
           ].map((step, i) => (
             <div key={step.label} className="flex items-center">
               <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-200">
-                <div className={`w-2 h-2 rounded-full ${step.color}`} />
+                <div className={`w-2 h-2 ${step.color}`} />
                 <span className="text-xs font-medium text-stone-700">{step.label}</span>
               </div>
               {i < 2 && <ArrowRight size={12} className="text-stone-500 mx-1" />}
@@ -191,6 +202,27 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
           </div>
         </div>
       </div>
+
+      {conversionStats.expired > 0 && (
+        <div className="border border-stone-200 bg-stone-50 p-3 mb-6 flex items-center justify-between" data-testid="panel-expired-conversions-alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={14} className="text-stone-500" />
+            <span className="text-xs text-stone-600">
+              <span className="font-semibold">{conversionStats.expired}</span> konverteringer utløpt uten WooCommerce-bekreftelse.
+              Re-prosessering henter ordrestatus direkte fra WooCommerce API.
+            </span>
+          </div>
+          <button
+            onClick={() => reprocessMutation.mutate()}
+            disabled={reprocessMutation.isPending}
+            className="px-3 py-1.5 text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 flex items-center gap-1.5"
+            data-testid="button-reprocess-expired"
+          >
+            <RefreshCw size={12} className={reprocessMutation.isPending ? "animate-spin" : ""} />
+            {reprocessMutation.isPending ? "Prosesserer..." : "Re-prosesser utløpte"}
+          </button>
+        </div>
+      )}
 
       <div className="border border-stone-200 bg-white mb-6" data-testid="panel-pending-conversions">
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
@@ -206,6 +238,7 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
               <SelectItem value="all">Alle statuser</SelectItem>
               <SelectItem value="pending">Ventende ({conversionStats.pending})</SelectItem>
               <SelectItem value="fired">Sendt ({conversionStats.fired})</SelectItem>
+              <SelectItem value="expired">Utløpt ({conversionStats.expired})</SelectItem>
               <SelectItem value="cancelled">Kansellert ({conversionStats.cancelled})</SelectItem>
               <SelectItem value="fraud_blocked">Fraud-blokkert ({conversionStats.fraudBlocked})</SelectItem>
             </SelectContent>

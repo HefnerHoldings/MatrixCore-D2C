@@ -302,7 +302,25 @@ export async function retryFailedConversions(): Promise<{ retried: number; fired
       if (pending.wooOrderId) {
         try {
           const order = await storage.getOrderByWooOrderId(pending.wooOrderId);
-          if (order && FIRE_STATUSES.includes(order.wooStatus || '')) {
+          let effectiveStatus = order?.wooStatus || '';
+
+          if (!FIRE_STATUSES.includes(effectiveStatus) && !BLOCKED_STATUSES.includes(effectiveStatus)) {
+            try {
+              const { fetchWooOrderStatus } = await import('./woocommerce');
+              const liveStatus = await fetchWooOrderStatus(pending.wooOrderId);
+              if (liveStatus) {
+                effectiveStatus = liveStatus;
+                if (order) {
+                  await storage.updateOrderWooStatus(order.id, liveStatus);
+                  console.log(`[DelayedConversion] Synced wooStatus from API: order ${pending.wooOrderId} → ${liveStatus}`);
+                }
+              }
+            } catch (apiErr: any) {
+              console.warn(`[DelayedConversion] WooCommerce API check failed for ${pending.wooOrderId}: ${apiErr.message}`);
+            }
+          }
+
+          if (FIRE_STATUSES.includes(effectiveStatus)) {
             const t = tracker || { attempts: 0, lastAttempt: 0 };
             t.attempts++;
             t.lastAttempt = now;
@@ -316,9 +334,9 @@ export async function retryFailedConversions(): Promise<{ retried: number; fired
               conversionRetryTracker.delete(pending.id);
               console.log(`[DelayedConversion] Retry successful for woo order ${pending.wooOrderId}`);
             }
-          } else if (order && BLOCKED_STATUSES.includes(order.wooStatus || '')) {
+          } else if (BLOCKED_STATUSES.includes(effectiveStatus)) {
             await storage.updatePendingConversionStatus(pending.id, 'cancelled', {
-              cancelReason: `Kansellert ved retry: WooCommerce-status ${order.wooStatus}`,
+              cancelReason: `Kansellert ved retry: WooCommerce-status ${effectiveStatus}`,
             });
             conversionRetryTracker.delete(pending.id);
             processed++;
