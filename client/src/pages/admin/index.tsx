@@ -36,7 +36,7 @@ import { DriftTab } from "@/components/admin/DriftTab";
 import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
-import { KapteinChat } from "@/components/admin/KapteinChat";
+import { CommandChat } from "@/components/admin/CommandChat";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
@@ -458,7 +458,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </main>
       </div>
 
-      <KapteinChat activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
+      <CommandChat activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
     </div>
     </AdminDataProvider>
   );

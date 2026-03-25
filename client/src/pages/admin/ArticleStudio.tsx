@@ -47,7 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor, RichTextEditorHandle } from "@/components/RichTextEditor";
-import { AICopilotChat } from "@/components/AICopilotChat";
+import { CommandChat } from "@/components/admin/CommandChat";
 import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
 import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
@@ -1821,7 +1821,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         </DialogContent>
       </Dialog>
 
-      {/* AI Copilot Panel */}
+      {/* AI Kommandosentral Panel */}
       <AnimatePresence>
         {showCopilot && (
           <motion.div
@@ -1831,11 +1831,14 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             transition={{ duration: 0.3 }}
             className="fixed right-4 top-16 bottom-4 w-96 z-50"
           >
-            <AICopilotChat
-              articleId={article?.id}
-              articleTitle={title}
-              articleContent={content}
-              articleExcerpt={excerpt}
+            <CommandChat
+              mode="article"
+              articleContext={{
+                articleId: article?.id,
+                title,
+                content,
+                excerpt,
+              }}
               onApplySuggestion={(type, suggestion) => {
                 if (type === "content") {
                   setContent((prev) => prev + "\n\n" + suggestion);

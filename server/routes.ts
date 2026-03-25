@@ -43,6 +43,7 @@ import { registerContentIntelligenceRoutes } from "./routes/content-intelligence
 import { registerDriftslederRoutes } from "./routes/driftsleder";
 import { registerKapteinRoutes } from "./routes/kaptein";
 import { registerArticleAiRoutes } from "./routes/article-ai";
+import { registerCommandChatRoutes } from "./routes/command-chat";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -486,6 +487,7 @@ export async function registerRoutes(
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
   registerArticleAiRoutes(app);
+  registerCommandChatRoutes(app);
 
   const { startScheduler } = await import("./scheduler/index");
   startScheduler(180);
