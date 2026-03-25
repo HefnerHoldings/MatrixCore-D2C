@@ -14,6 +14,7 @@ import {
   Columns2, Columns3, LayoutTemplate, GalleryVertical
 } from "lucide-react";
 import { SEOScorePanel } from "@/components/admin/SEOScorePanel";
+import { ArticleAIPanel } from "@/components/admin/ArticleAIPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,7 +86,7 @@ interface ArticleStudioProps {
   onSave: () => void;
 }
 
-type RightTab = "seo" | "metadata" | "settings" | "scores";
+type RightTab = "seo" | "metadata" | "settings" | "scores" | "ai";
 
 const convertMarkdownToHtml = (text: string): string => {
   if (!text) return "";
@@ -1240,6 +1241,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
                   { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
+                  { id: "ai" as RightTab, label: "AI", icon: Wand2 },
                   { id: "scores" as RightTab, label: "Score", icon: Target },
                   { id: "metadata" as RightTab, label: "Meta", icon: Tag },
                   { id: "settings" as RightTab, label: "Mer", icon: Settings },
@@ -1437,6 +1439,34 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* AI Tab */}
+                {rightTab === "ai" && (
+                  <ArticleAIPanel
+                    articleId={article?.id || undefined}
+                    content={content}
+                    title={title}
+                    metaTitle={metaTitle}
+                    metaDescription={metaDescription}
+                    keywords={keywords}
+                    featuredImageUrl={featuredImageUrl}
+                    featuredImageAlt={featuredImageAlt}
+                    excerpt={excerpt}
+                    onContentUpdate={(newContent) => {
+                      setContent(newContent);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onMetaTitleUpdate={(newMetaTitle) => {
+                      setMetaTitle(newMetaTitle);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onMetaDescriptionUpdate={(newMetaDesc) => {
+                      setMetaDescription(newMetaDesc);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onRestoreVersion={handleRestoreVersion}
+                  />
                 )}
 
                 {/* Metadata Tab */}

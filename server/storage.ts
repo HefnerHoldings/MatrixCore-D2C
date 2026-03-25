@@ -52,6 +52,7 @@ import {
   aiContextSnapshots,
   type AuditLog, type InsertAuditLog, auditLogs,
   type SiteSetting, siteSettings,
+  type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -206,6 +207,10 @@ export interface IStorage {
   createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion>;
   getLatestVersionNumber(articleId: string): Promise<number>;
   getArticleVersionById(id: string): Promise<ArticleVersion | undefined>;
+
+  // AI Article Changes
+  getAiArticleChanges(articleId: string, limit?: number): Promise<AiArticleChange[]>;
+  createAiArticleChange(change: InsertAiArticleChange): Promise<AiArticleChange>;
 
   // Redirects
   getRedirects(options?: { isActive?: boolean; limit?: number }): Promise<Redirect[]>;
@@ -1375,6 +1380,19 @@ export class DatabaseStorage implements IStorage {
   async getArticleVersionById(id: string): Promise<ArticleVersion | undefined> {
     const [version] = await db.select().from(articleVersions).where(eq(articleVersions.id, id));
     return version;
+  }
+
+  // AI Article Changes
+  async getAiArticleChanges(articleId: string, limit: number = 10): Promise<AiArticleChange[]> {
+    return db.select().from(aiArticleChanges)
+      .where(eq(aiArticleChanges.articleId, articleId))
+      .orderBy(desc(aiArticleChanges.createdAt))
+      .limit(limit);
+  }
+
+  async createAiArticleChange(change: InsertAiArticleChange): Promise<AiArticleChange> {
+    const [newChange] = await db.insert(aiArticleChanges).values(change).returning();
+    return newChange;
   }
 
   // Redirects
