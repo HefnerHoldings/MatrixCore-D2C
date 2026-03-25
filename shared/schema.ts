@@ -805,6 +805,23 @@ export const insertArticleVersionSchema = createInsertSchema(articleVersions).om
 export type InsertArticleVersion = z.infer<typeof insertArticleVersionSchema>;
 export type ArticleVersion = typeof articleVersions.$inferSelect;
 
+export const aiArticleChanges = pgTable("ai_article_changes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id).notNull(),
+  versionId: varchar("version_id").references(() => articleVersions.id),
+  description: text("description").notNull(),
+  actionType: text("action_type").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiArticleChangeSchema = createInsertSchema(aiArticleChanges).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAiArticleChange = z.infer<typeof insertAiArticleChangeSchema>;
+export type AiArticleChange = typeof aiArticleChanges.$inferSelect;
+
 // URL Redirects: Automatic 301 redirects when slugs change
 export const redirects = pgTable("redirects", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

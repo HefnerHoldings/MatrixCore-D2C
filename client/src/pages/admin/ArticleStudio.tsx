@@ -14,6 +14,7 @@ import {
   Columns2, Columns3, LayoutTemplate, GalleryVertical
 } from "lucide-react";
 import { SEOScorePanel } from "@/components/admin/SEOScorePanel";
+import { ArticleAIPanel } from "@/components/admin/ArticleAIPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,7 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor, RichTextEditorHandle } from "@/components/RichTextEditor";
-import { AICopilotChat } from "@/components/AICopilotChat";
+import { CommandChat } from "@/components/admin/CommandChat";
 import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
 import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
@@ -85,7 +86,7 @@ interface ArticleStudioProps {
   onSave: () => void;
 }
 
-type RightTab = "seo" | "metadata" | "settings" | "scores";
+type RightTab = "seo" | "metadata" | "settings" | "scores" | "ai";
 
 const convertMarkdownToHtml = (text: string): string => {
   if (!text) return "";
@@ -1240,6 +1241,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
               <div className="flex border-b border-stone-200 shrink-0">
                 {([
                   { id: "seo" as RightTab, label: "SEO", icon: BarChart3 },
+                  { id: "ai" as RightTab, label: "AI", icon: Wand2 },
                   { id: "scores" as RightTab, label: "Score", icon: Target },
                   { id: "metadata" as RightTab, label: "Meta", icon: Tag },
                   { id: "settings" as RightTab, label: "Mer", icon: Settings },
@@ -1437,6 +1439,34 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* AI Tab */}
+                {rightTab === "ai" && (
+                  <ArticleAIPanel
+                    articleId={article?.id || undefined}
+                    content={content}
+                    title={title}
+                    metaTitle={metaTitle}
+                    metaDescription={metaDescription}
+                    keywords={keywords}
+                    featuredImageUrl={featuredImageUrl}
+                    featuredImageAlt={featuredImageAlt}
+                    excerpt={excerpt}
+                    onContentUpdate={(newContent) => {
+                      setContent(newContent);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onMetaTitleUpdate={(newMetaTitle) => {
+                      setMetaTitle(newMetaTitle);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onMetaDescriptionUpdate={(newMetaDesc) => {
+                      setMetaDescription(newMetaDesc);
+                      setHasUnsavedChanges(true);
+                    }}
+                    onRestoreVersion={handleRestoreVersion}
+                  />
                 )}
 
                 {/* Metadata Tab */}
@@ -1791,7 +1821,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         </DialogContent>
       </Dialog>
 
-      {/* AI Copilot Panel */}
+      {/* AI Kommandosentral Panel */}
       <AnimatePresence>
         {showCopilot && (
           <motion.div
@@ -1801,11 +1831,14 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             transition={{ duration: 0.3 }}
             className="fixed right-4 top-16 bottom-4 w-96 z-50"
           >
-            <AICopilotChat
-              articleId={article?.id}
-              articleTitle={title}
-              articleContent={content}
-              articleExcerpt={excerpt}
+            <CommandChat
+              mode="article"
+              articleContext={{
+                articleId: article?.id,
+                title,
+                content,
+                excerpt,
+              }}
               onApplySuggestion={(type, suggestion) => {
                 if (type === "content") {
                   setContent((prev) => prev + "\n\n" + suggestion);

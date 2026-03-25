@@ -23,7 +23,8 @@ Preferred communication style: Simple, everyday language.
 - **Runtime**: Node.js with Express
 - **API Pattern**: RESTful, modular route architecture
 - **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
-- **Routes**: Split into 12 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget, kaptein. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
+- **Routes**: Split into 13 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget, kaptein, command-chat. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
+- **AI Kommandosentral**: Unified AI chat (`server/routes/command-chat.ts` + `server/command-tools.ts`) replacing AICopilotChat, KapteinChat, DriftslederChat. Uses OpenAI GPT-4o with tool-calling (26 tools), brand-aware system prompt with Royal Tan DNA, web research via Brave Search API. Frontend: `client/src/components/admin/CommandChat.tsx` with stone palette, flat design, session history, tool indicators.
 - **Frontend Fetch**: Public pages use default queryFn from `client/src/lib/queryClient.ts`; admin pages use `apiRequest()` from `client/src/lib/admin-utils.ts`.
 
 ### Data Storage

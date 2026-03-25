@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool } from "./db";
+import { db, pool, ensureSessionTable } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -42,6 +42,8 @@ import { registerSupportRoutes } from "./routes/support";
 import { registerContentIntelligenceRoutes } from "./routes/content-intelligence";
 import { registerDriftslederRoutes } from "./routes/driftsleder";
 import { registerKapteinRoutes } from "./routes/kaptein";
+import { registerArticleAiRoutes } from "./routes/article-ai";
+import { registerCommandChatRoutes } from "./routes/command-chat";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -105,6 +107,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
+  await ensureSessionTable();
   setupAuth(app);
   app.use(csrfProtection);
 
@@ -484,6 +487,8 @@ export async function registerRoutes(
   registerContentIntelligenceRoutes(app);
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
+  registerArticleAiRoutes(app);
+  registerCommandChatRoutes(app);
 
   const { startScheduler } = await import("./scheduler/index");
   startScheduler(180);
