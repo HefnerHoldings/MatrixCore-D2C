@@ -284,7 +284,7 @@ export function CommandChat({
 
   if (mode === "article") {
     return (
-      <div className="flex flex-col h-full bg-stone-950 border border-stone-800" data-testid="panel-command-chat">
+      <div className="flex flex-col h-full bg-white border border-stone-200" data-testid="panel-command-chat">
         <ChatHeader
           onClose={onClose}
           onNewConversation={handleNewConversation}
@@ -343,7 +343,7 @@ export function CommandChat({
       <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2">
         <button
           onClick={() => setIsMinimized(false)}
-          className="bg-stone-950 text-white px-4 py-2 text-sm font-medium flex items-center gap-2 border border-stone-700 hover:border-[#D4AF37] transition-colors"
+          className="bg-white text-stone-900 px-4 py-2 text-sm font-medium flex items-center gap-2 border border-stone-300 hover:border-[#D4AF37] transition-colors shadow-sm"
           data-testid="button-command-restore"
         >
           <span className="text-[#D4AF37]">◆</span>
@@ -352,7 +352,7 @@ export function CommandChat({
         </button>
         <button
           onClick={() => { setIsOpen(false); setIsMinimized(false); }}
-          className="bg-stone-950 text-stone-400 hover:text-white p-2 border border-stone-700 transition-colors"
+          className="bg-white text-stone-400 hover:text-stone-700 p-2 border border-stone-300 transition-colors"
           data-testid="button-command-close-min"
         >
           <X size={14} />
@@ -362,7 +362,7 @@ export function CommandChat({
   }
 
   return (
-    <div className="fixed top-0 right-0 bottom-0 z-50 w-[400px] bg-stone-950 border-l border-stone-800 flex flex-col" data-testid="panel-command-chat">
+    <div className="fixed top-0 right-0 bottom-0 z-50 w-[400px] bg-white border-l border-stone-200 flex flex-col" data-testid="panel-command-chat">
       <ChatHeader
         onMinimize={() => setIsMinimized(true)}
         onClose={() => { setIsOpen(false); setIsMinimized(false); }}
@@ -423,17 +423,17 @@ function ChatHeader({
   isPending: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-b border-stone-800 bg-stone-950">
+    <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 bg-stone-50">
       <div className="flex items-center gap-2">
         <span className="text-[#D4AF37] text-lg">◆</span>
-        <span className="text-sm font-semibold text-white">Kommandosentral</span>
-        <span className="text-[10px] text-stone-500 bg-white/5 px-1.5 py-0.5">AI</span>
+        <span className="text-sm font-semibold text-stone-900">Kommandosentral</span>
+        <span className="text-[10px] text-stone-500 bg-stone-200/60 px-1.5 py-0.5">AI</span>
         {isPending && <Loader2 size={12} className="animate-spin text-[#D4AF37]" />}
       </div>
       <div className="flex items-center gap-1">
         <button
           onClick={() => { setShowTools(!showTools); setShowSessions(false); }}
-          className={`p-1.5 transition-colors ${showTools ? "text-[#D4AF37]" : "text-stone-400 hover:text-white"}`}
+          className={`p-1.5 transition-colors ${showTools ? "text-[#D4AF37]" : "text-stone-400 hover:text-stone-700"}`}
           title="Verktøy"
           data-testid="button-command-tools"
         >
@@ -441,22 +441,22 @@ function ChatHeader({
         </button>
         <button
           onClick={() => { setShowSessions(!showSessions); setShowTools(false); }}
-          className={`p-1.5 transition-colors ${showSessions ? "text-[#D4AF37]" : "text-stone-400 hover:text-white"}`}
+          className={`p-1.5 transition-colors ${showSessions ? "text-[#D4AF37]" : "text-stone-400 hover:text-stone-700"}`}
           title="Samtalehistorikk"
           data-testid="button-command-sessions"
         >
           <History size={14} />
         </button>
-        <button onClick={onNewConversation} className="p-1.5 text-stone-400 hover:text-white transition-colors" title="Ny samtale" data-testid="button-command-new">
+        <button onClick={onNewConversation} className="p-1.5 text-stone-400 hover:text-stone-700 transition-colors" title="Ny samtale" data-testid="button-command-new">
           <Plus size={14} />
         </button>
         {onMinimize && (
-          <button onClick={onMinimize} className="p-1.5 text-stone-400 hover:text-white transition-colors" title="Minimer" data-testid="button-command-minimize">
+          <button onClick={onMinimize} className="p-1.5 text-stone-400 hover:text-stone-700 transition-colors" title="Minimer" data-testid="button-command-minimize">
             <Minimize2 size={14} />
           </button>
         )}
         {onClose && (
-          <button onClick={onClose} className="p-1.5 text-stone-400 hover:text-white transition-colors" title="Lukk" data-testid="button-command-close">
+          <button onClick={onClose} className="p-1.5 text-stone-400 hover:text-stone-700 transition-colors" title="Lukk" data-testid="button-command-close">
             <X size={14} />
           </button>
         )}
@@ -509,12 +509,12 @@ function ChatBody({
           <button
             key={s.session_id}
             onClick={() => onLoadSession(s.session_id)}
-            className="w-full text-left px-3 py-2 border border-stone-800 hover:border-stone-600 transition-colors"
+            className="w-full text-left px-3 py-2 border border-stone-200 hover:border-stone-400 transition-colors bg-white"
             data-testid={`btn-session-${s.session_id}`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs text-stone-300 truncate">{s.session_id}</span>
-              <span className="text-[10px] text-stone-600">{s.message_count} mld.</span>
+              <span className="text-xs text-stone-700 truncate">{s.session_id}</span>
+              <span className="text-[10px] text-stone-400">{s.message_count} mld.</span>
             </div>
             <p className="text-[10px] text-stone-500 mt-0.5">
               {new Date(s.last_message).toLocaleDateString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
@@ -556,16 +556,16 @@ function ChatBody({
                 onQuickAction(prompt, TOOL_LABELS[t.name] || t.name);
               }
             }}
-            className={`w-full text-left px-3 py-2 border border-stone-800 transition-colors ${
-              toolPrompts[t.name] ? "hover:border-[#D4AF37]/30 hover:bg-stone-900/50 cursor-pointer" : "opacity-60"
+            className={`w-full text-left px-3 py-2 border border-stone-200 transition-colors bg-white ${
+              toolPrompts[t.name] ? "hover:border-[#D4AF37]/30 hover:bg-stone-50 cursor-pointer" : "opacity-60"
             }`}
             disabled={!toolPrompts[t.name]}
             data-testid={`tool-trigger-${t.name}`}
           >
             <div className="flex items-center gap-2">
               <Wrench size={10} className="text-[#D4AF37] flex-shrink-0" />
-              <span className="text-xs text-stone-300 font-medium">{TOOL_LABELS[t.name] || t.name}</span>
-              {toolPrompts[t.name] && <ArrowRight size={10} className="text-stone-600 ml-auto" />}
+              <span className="text-xs text-stone-700 font-medium">{TOOL_LABELS[t.name] || t.name}</span>
+              {toolPrompts[t.name] && <ArrowRight size={10} className="text-stone-400 ml-auto" />}
             </div>
             <p className="text-[10px] text-stone-500 mt-0.5 ml-4">{t.description}</p>
           </button>
@@ -578,9 +578,9 @@ function ChatBody({
     <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4" style={{ scrollbarWidth: "thin" }}>
       {messages.length === 0 && !showQuickActions && (
         <div className="text-center py-12">
-          <span className="text-3xl text-stone-700 block mb-3">◆</span>
-          <p className="text-sm text-stone-400 mb-1">Kommandosentral</p>
-          <p className="text-xs text-stone-600 max-w-[280px] mx-auto">
+          <span className="text-3xl text-stone-300 block mb-3">◆</span>
+          <p className="text-sm text-stone-500 mb-1">Kommandosentral</p>
+          <p className="text-xs text-stone-400 max-w-[280px] mx-auto">
             Din AI-partner for SEO, salg, branding og strategi. Jeg har tilgang til hele systemet og kan utføre handlinger for deg.
           </p>
         </div>
@@ -588,9 +588,9 @@ function ChatBody({
 
       {showQuickActions && messages.length === 0 && (
         <div className="pt-6">
-          <span className="text-3xl text-stone-700 block mb-3 text-center">◆</span>
-          <p className="text-sm text-stone-400 mb-1 text-center">Kommandosentral</p>
-          <p className="text-xs text-stone-600 max-w-[280px] mx-auto text-center mb-4">
+          <span className="text-3xl text-stone-300 block mb-3 text-center">◆</span>
+          <p className="text-sm text-stone-500 mb-1 text-center">Kommandosentral</p>
+          <p className="text-xs text-stone-400 max-w-[280px] mx-auto text-center mb-4">
             Hva kan jeg hjelpe med?
           </p>
           <div className="space-y-1.5">
@@ -598,7 +598,7 @@ function ChatBody({
               <button
                 key={action.id}
                 onClick={() => onQuickAction(action.prompt, action.label)}
-                className="flex items-center gap-2 w-full px-3 py-2 text-xs text-stone-400 hover:text-stone-200 border border-stone-800 hover:border-stone-600 transition-colors text-left"
+                className="flex items-center gap-2 w-full px-3 py-2 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 hover:border-stone-400 transition-colors text-left bg-white"
                 disabled={isPending}
                 data-testid={`btn-quick-${action.id}`}
               >
@@ -616,7 +616,7 @@ function ChatBody({
             {msg.toolsUsed && msg.toolsUsed.length > 0 && (
               <div className="flex flex-wrap gap-1 mb-1.5">
                 {msg.toolsUsed.map((tool, ti) => (
-                  <span key={ti} className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] text-[#D4AF37] bg-[#D4AF37]/10 border border-[#D4AF37]/20">
+                  <span key={ti} className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] text-[#D4AF37] bg-[#D4AF37]/5 border border-[#D4AF37]/15">
                     <Wrench size={8} />
                     {TOOL_LABELS[tool] || tool}
                   </span>
@@ -627,8 +627,8 @@ function ChatBody({
             <div
               className={`px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap ${
                 msg.role === "user"
-                  ? "bg-stone-800 text-stone-100"
-                  : "bg-stone-900 text-stone-200 border border-stone-800"
+                  ? "bg-stone-100 text-stone-900"
+                  : "bg-stone-50 text-stone-800 border border-stone-200"
               }`}
               data-testid={`chat-message-${msg.role}-${i}`}
             >
@@ -641,30 +641,30 @@ function ChatBody({
                   <Sparkles size={12} className="text-[#D4AF37]" />
                   <span className="text-[11px] font-semibold text-[#D4AF37]">Morgenbriefing</span>
                 </div>
-                <p className="text-[12px] text-stone-300 whitespace-pre-wrap leading-relaxed">{msg.brief}</p>
+                <p className="text-[12px] text-stone-600 whitespace-pre-wrap leading-relaxed">{msg.brief}</p>
               </div>
             )}
 
             {msg.researchResults && msg.researchResults.length > 0 && (
               <div className="mt-1.5 space-y-1.5">
                 {msg.researchResults.map((r, ri) => (
-                  <div key={ri} className="border border-stone-800 bg-stone-900/50">
-                    <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-stone-800">
+                  <div key={ri} className="border border-stone-200 bg-stone-50">
+                    <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-stone-200">
                       <Globe size={10} className="text-[#D4AF37] flex-shrink-0" />
                       <span className="text-[10px] text-stone-400">Research: {r.query}</span>
                     </div>
                     {r.sources && r.sources.length > 0 && (
-                      <div className="divide-y divide-stone-800">
+                      <div className="divide-y divide-stone-200">
                         {r.sources.map((src, si) => (
                           <a
                             key={si}
                             href={src.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex flex-col gap-0.5 px-2 py-1.5 hover:bg-stone-800/50 transition-colors"
+                            className="flex flex-col gap-0.5 px-2 py-1.5 hover:bg-stone-100 transition-colors"
                             data-testid={`link-research-source-${ri}-${si}`}
                           >
-                            <span className="text-[11px] font-medium text-stone-200 truncate">{src.title}</span>
+                            <span className="text-[11px] font-medium text-stone-700 truncate">{src.title}</span>
                             <span className="text-[10px] text-stone-500 line-clamp-2">{src.snippet}</span>
                             <span className="text-[9px] text-[#D4AF37]/60 truncate">{src.url}</span>
                           </a>
@@ -682,7 +682,7 @@ function ChatBody({
                   <button
                     key={ni}
                     onClick={() => onNavigateAction(nav)}
-                    className="flex items-center gap-1.5 w-full px-3 py-2 text-[12px] font-medium text-[#D4AF37] border border-[#D4AF37]/20 hover:border-[#D4AF37]/40 hover:bg-[#D4AF37]/5 transition-colors"
+                    className="flex items-center gap-1.5 w-full px-3 py-2 text-[12px] font-medium text-[#D4AF37] border border-[#D4AF37]/15 hover:border-[#D4AF37]/30 hover:bg-[#D4AF37]/5 transition-colors"
                     data-testid={`btn-navigate-${nav.tab}`}
                   >
                     <ArrowRight size={12} />
@@ -698,13 +698,13 @@ function ChatBody({
                   <div
                     key={ai}
                     className={`border p-3 ${
-                      action.status === "approved" ? "border-emerald-700 bg-emerald-950/30"
-                        : action.status === "rejected" ? "border-stone-800 bg-stone-900 opacity-50"
-                        : "border-stone-700 bg-stone-900"
+                      action.status === "approved" ? "border-emerald-300 bg-emerald-50"
+                        : action.status === "rejected" ? "border-stone-200 bg-stone-50 opacity-50"
+                        : "border-stone-300 bg-white"
                     }`}
                     data-testid={`action-card-${i}-${ai}`}
                   >
-                    <p className="text-xs font-medium text-stone-200 mb-2">{action.message}</p>
+                    <p className="text-xs font-medium text-stone-700 mb-2">{action.message}</p>
                     {action.status === "pending" && (
                       <div className="flex items-center gap-2">
                         <button
@@ -716,7 +716,7 @@ function ChatBody({
                         </button>
                         <button
                           onClick={() => onConfirmAction(i, ai, false)}
-                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-stone-700 text-stone-400 hover:text-stone-200 transition-colors"
+                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-stone-300 text-stone-500 hover:text-stone-700 transition-colors"
                           data-testid={`button-reject-${i}-${ai}`}
                         >
                           <XCircle size={12} /> Avbryt
@@ -760,7 +760,7 @@ function ChatBody({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-stone-300 line-clamp-4">{msg.suggestion.preview}</p>
+                <p className="text-xs text-stone-600 line-clamp-4">{msg.suggestion.preview}</p>
               </div>
             )}
           </div>
@@ -769,9 +769,9 @@ function ChatBody({
 
       {isPending && (
         <div className="flex justify-start">
-          <div className="bg-stone-900 border border-stone-800 px-3 py-2 flex items-center gap-2">
+          <div className="bg-stone-50 border border-stone-200 px-3 py-2 flex items-center gap-2">
             <Loader2 size={14} className="animate-spin text-[#D4AF37]" />
-            <span className="text-xs text-stone-500">Tenker...</span>
+            <span className="text-xs text-stone-400">Tenker...</span>
           </div>
         </div>
       )}
@@ -799,7 +799,7 @@ function ChatInput({
   placeholder: string;
 }) {
   return (
-    <div className="border-t border-stone-800 p-3">
+    <div className="border-t border-stone-200 p-3">
       <div className="flex items-end gap-2">
         <textarea
           ref={inputRef}
@@ -808,7 +808,7 @@ function ChatInput({
           onKeyDown={onKeyDown}
           placeholder={placeholder}
           rows={1}
-          className="flex-1 resize-none bg-stone-900 border border-stone-700 px-3 py-2 text-sm text-stone-200 placeholder:text-stone-600 focus:outline-none focus:border-[#D4AF37] transition-colors"
+          className="flex-1 resize-none bg-white border border-stone-300 px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-[#D4AF37] transition-colors"
           style={{ maxHeight: "120px" }}
           data-testid="input-command-message"
         />
