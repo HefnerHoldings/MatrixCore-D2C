@@ -2576,6 +2576,36 @@ export const IMAGE_MOTIF_CATEGORIES = [
 
 export type ImageMotifCategory = typeof IMAGE_MOTIF_CATEGORIES[number];
 
+export const IMAGE_COMPOSITIONS = [
+  "narbilde",
+  "vidvinkel",
+  "ovenfra",
+  "detalj_makro",
+  "portrett_miljo",
+] as const;
+
+export type ImageComposition = typeof IMAGE_COMPOSITIONS[number];
+
+export const IMAGE_LIGHTINGS = [
+  "gyllen_morgen",
+  "hard_middag",
+  "myk_oversky",
+  "solnedgang_gyllen",
+  "blatime",
+] as const;
+
+export type ImageLighting = typeof IMAGE_LIGHTINGS[number];
+
+export const IMAGE_COLOR_TONES = [
+  "varm_gyllen",
+  "kjolig_blagronn",
+  "jordfarger",
+  "pastellmyk",
+  "kontrast_frisk",
+] as const;
+
+export type ImageColorTone = typeof IMAGE_COLOR_TONES[number];
+
 export const imageLog = pgTable("image_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   articleId: varchar("article_id").notNull(),
@@ -2585,6 +2615,9 @@ export const imageLog = pgTable("image_log", {
   imageUrl: text("image_url"),
   aiDescription: text("ai_description"),
   imageType: text("image_type").default("contextual"),
+  composition: text("composition"),
+  lighting: text("lighting"),
+  colorTone: text("color_tone"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("image_log_article_idx").on(table.articleId),

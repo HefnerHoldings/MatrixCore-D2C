@@ -44,12 +44,18 @@ export async function ensureImageLogTable(): Promise<void> {
         "image_url" text,
         "ai_description" text,
         "image_type" text DEFAULT 'contextual',
+        "composition" text,
+        "lighting" text,
+        "color_tone" text,
         "created_at" timestamp DEFAULT NOW() NOT NULL
       );
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_article_idx" ON "image_log" ("article_id");`);
     await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_category_idx" ON "image_log" ("motif_category");`);
     await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_created_idx" ON "image_log" ("created_at");`);
+    await pool.query(`ALTER TABLE "image_log" ADD COLUMN IF NOT EXISTS "composition" text`);
+    await pool.query(`ALTER TABLE "image_log" ADD COLUMN IF NOT EXISTS "lighting" text`);
+    await pool.query(`ALTER TABLE "image_log" ADD COLUMN IF NOT EXISTS "color_tone" text`);
     console.log('[Database] Image log table ready');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
