@@ -5,7 +5,7 @@ import { requireAdmin } from "../auth";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
-import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
+import { generateArticleFeaturedImage, processArticleImages, getRecentImageLog } from "../image-pipeline";
 import { clampInt } from "./shared";
 import { logAudit } from "../audit";
 import { invalidateSitemapCache } from "../sitemap";
@@ -1554,6 +1554,17 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     } catch (error) {
       console.error("Single image regen error:", error);
       res.status(500).json({ error: "Kunne ikke regenerere bilde" });
+    }
+  });
+
+  app.get("/api/admin/image-log", requireAdmin, async (_req: any, res: any) => {
+    try {
+      const limit = parseInt(_req.query.limit as string) || 50;
+      const logs = await getRecentImageLog(Math.min(limit, 200));
+      res.json(logs);
+    } catch (error) {
+      console.error("Image log fetch error:", error);
+      res.status(500).json({ error: "Kunne ikke hente bildeoversikt" });
     }
   });
 

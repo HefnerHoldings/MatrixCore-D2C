@@ -31,3 +31,28 @@ export async function ensureSessionTable(): Promise<void> {
     console.error('[Database] Failed to ensure session table:', message);
   }
 }
+
+export async function ensureImageLogTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "image_log" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "article_id" varchar NOT NULL,
+        "motif_category" text NOT NULL,
+        "prompt" text NOT NULL,
+        "method" text NOT NULL,
+        "image_url" text,
+        "ai_description" text,
+        "image_type" text DEFAULT 'contextual',
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_article_idx" ON "image_log" ("article_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_category_idx" ON "image_log" ("motif_category");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "image_log_created_idx" ON "image_log" ("created_at");`);
+    console.log('[Database] Image log table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure image_log table:', message);
+  }
+}

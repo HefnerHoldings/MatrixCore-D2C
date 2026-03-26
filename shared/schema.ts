@@ -2559,3 +2559,39 @@ export const insertCannibalizationReportSchema = createInsertSchema(cannibalizat
 });
 export type InsertCannibalizationReport = z.infer<typeof insertCannibalizationReportSchema>;
 export type CannibalizationReport = typeof cannibalizationReports.$inferSelect;
+
+export const IMAGE_MOTIF_CATEGORIES = [
+  "strand_kyst",
+  "basseng_spa",
+  "aktiv_utendors",
+  "mat_ingredienser",
+  "livsstil_venner",
+  "morgenrutine_bad",
+  "natur_solnedgang",
+  "tanning_sol",
+] as const;
+
+export type ImageMotifCategory = typeof IMAGE_MOTIF_CATEGORIES[number];
+
+export const imageLog = pgTable("image_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").notNull(),
+  motifCategory: text("motif_category").notNull(),
+  prompt: text("prompt").notNull(),
+  method: text("method").notNull(),
+  imageUrl: text("image_url"),
+  aiDescription: text("ai_description"),
+  imageType: text("image_type").default("contextual"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("image_log_article_idx").on(table.articleId),
+  index("image_log_category_idx").on(table.motifCategory),
+  index("image_log_created_idx").on(table.createdAt),
+]);
+
+export const insertImageLogSchema = createInsertSchema(imageLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertImageLog = z.infer<typeof insertImageLogSchema>;
+export type ImageLog = typeof imageLog.$inferSelect;

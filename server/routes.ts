@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool, ensureSessionTable } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -108,6 +108,7 @@ export async function registerRoutes(
 ): Promise<Server> {
 
   await ensureSessionTable();
+  await ensureImageLogTable();
   setupAuth(app);
   app.use(csrfProtection);
 

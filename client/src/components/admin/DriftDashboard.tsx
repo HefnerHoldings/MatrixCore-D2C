@@ -12,6 +12,7 @@ import {
   Database,
   Eye,
   ShoppingCart,
+  Image,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -51,6 +52,29 @@ interface HighRiskOrder {
   orderValue: number | null;
 }
 
+interface ImageLogEntry {
+  id: string;
+  articleId: string;
+  motifCategory: string;
+  prompt: string;
+  method: string;
+  imageUrl: string | null;
+  aiDescription: string | null;
+  imageType: string | null;
+  createdAt: string;
+}
+
+const MOTIF_LABELS: Record<string, string> = {
+  strand_kyst: "Strand/kyst",
+  basseng_spa: "Basseng/spa",
+  aktiv_utendors: "Aktiv utendørs",
+  mat_ingredienser: "Mat/ingredienser",
+  livsstil_venner: "Livsstil/venner",
+  morgenrutine_bad: "Morgenrutine/bad",
+  natur_solnedgang: "Natur/solnedgang",
+  tanning_sol: "Tanning/sol",
+};
+
 interface DriftDashboardProps {
   onExpand: (view: string) => void;
   onNavigate?: (tab: string, filter?: { search: string }) => void;
@@ -86,6 +110,23 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
     queryKey: ["admin-fraud-high-risk"],
     queryFn: () => apiRequest<HighRiskOrder[]>("/api/admin/fraud/high-risk-orders?minScore=31"),
   });
+
+  const { data: imageLogs = [] } = useQuery<ImageLogEntry[]>({
+    queryKey: ["admin-image-log"],
+    queryFn: () => apiRequest<ImageLogEntry[]>("/api/admin/image-log?limit=20"),
+  });
+
+  const imageLogStats = useMemo(() => {
+    const total = imageLogs.length;
+    const aiCount = imageLogs.filter(l => l.method === "ai").length;
+    const pexelsCount = imageLogs.filter(l => l.method === "pexels").length;
+    const categoryCounts = new Map<string, number>();
+    imageLogs.forEach(l => {
+      categoryCounts.set(l.motifCategory, (categoryCounts.get(l.motifCategory) || 0) + 1);
+    });
+    const uniqueCategories = categoryCounts.size;
+    return { total, aiCount, pexelsCount, uniqueCategories };
+  }, [imageLogs]);
 
   const syncStats = useMemo(() => {
     const total = syncLogs.length;
@@ -254,6 +295,89 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
               >
                 Gjennomgå →
               </button>
+            </div>
+          )}
+        </div>
+      </DashboardSection>
+
+      <DashboardSection
+        title="Bildeoversikt"
+        description="Automatisk genererte artikkelbilder med motivkategori og variasjon"
+        icon={<Image size={16} />}
+        delay={0.15}
+        testId="section-image-log"
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-4 gap-4 text-sm">
+            <div>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Totalt</span>
+              <span className="font-semibold text-stone-900">{imageLogStats.total}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">AI-generert</span>
+              <span className="font-semibold text-blue-700">{imageLogStats.aiCount}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Pexels</span>
+              <span className="font-semibold text-stone-900">{imageLogStats.pexelsCount}</span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Kategorier</span>
+              <span className="font-semibold text-stone-900">{imageLogStats.uniqueCategories}/8</span>
+            </div>
+          </div>
+
+          {imageLogs.length > 0 && (
+            <div className="border border-stone-100 overflow-hidden">
+              <table className="w-full text-xs" data-testid="table-image-log">
+                <thead>
+                  <tr className="bg-stone-50 border-b border-stone-100">
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Artikkel</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Kategori</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Metode</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Type</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Beskrivelse</th>
+                    <th className="text-left px-2 py-1.5 font-semibold text-stone-600">Tidspunkt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {imageLogs.slice(0, 10).map(log => (
+                    <tr key={log.id} className="border-b border-stone-50 hover:bg-stone-50/50" data-testid={`row-image-log-${log.id}`}>
+                      <td className="px-2 py-1.5">
+                        <span
+                          className="text-[10px] font-medium text-stone-700 cursor-pointer hover:text-[#D4AF37] truncate block max-w-[100px]"
+                          title={log.articleId}
+                          onClick={() => onNavigate?.("content", { search: log.articleId })}
+                          data-testid={`link-article-${log.articleId}`}
+                        >
+                          {log.articleId.substring(0, 8)}...
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          {MOTIF_LABELS[log.motifCategory] || log.motifCategory}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <span className={`text-[10px] font-medium ${log.method === "ai" ? "text-blue-600" : "text-green-600"}`}>
+                          {log.method === "ai" ? "AI" : "Pexels"}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-stone-600">{log.imageType || "kontekstuelt"}</td>
+                      <td className="px-2 py-1.5 text-stone-500 max-w-[180px] truncate" title={log.aiDescription || log.prompt}>
+                        {(log.aiDescription || log.prompt).substring(0, 50)}...
+                      </td>
+                      <td className="px-2 py-1.5 text-stone-500 whitespace-nowrap">{formatDateTime(log.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {imageLogs.length === 0 && (
+            <div className="text-xs text-stone-400 text-center py-4">
+              Ingen bilder logget ennå. Bildene logges automatisk ved artikkelgenerering.
             </div>
           )}
         </div>
