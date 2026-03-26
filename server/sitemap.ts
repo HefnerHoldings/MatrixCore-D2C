@@ -1,14 +1,14 @@
 import { storage } from "./storage";
 import { db } from "./db";
-import { mediaAssets, videoReviews } from "@shared/schema";
-import { eq, desc, sql } from "drizzle-orm";
+import { mediaAssets, mediaUsage, articles, videoReviews } from "@shared/schema";
+import { eq, desc, sql, and } from "drizzle-orm";
 
 const sitemapCacheStore = new Map<string, { xml: string; ts: number }>();
 const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
 
 const sitemapLastModified = new Map<string, string>();
 
-const STATIC_PAGE_LASTMOD = '2025-01-15';
+const STATIC_PAGE_LASTMOD = new Date().toISOString().split('T')[0];
 
 export function invalidateSitemapCache(): void {
   sitemapCacheStore.clear();
@@ -56,7 +56,7 @@ function escapeXml(str: string): string {
 }
 
 function xmlHeader(extra?: string): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${extra ? '\n        ' + extra : ''}>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:xhtml="http://www.w3.org/1999/xhtml"${extra ? '\n        ' + extra : ''}>`;
 }
 
 interface UrlEntry {
@@ -71,6 +71,7 @@ function renderUrl(u: UrlEntry): string {
   if (u.lastmod) xml += `\n    <lastmod>${u.lastmod}</lastmod>`;
   if (u.changefreq) xml += `\n    <changefreq>${u.changefreq}</changefreq>`;
   if (u.priority !== undefined) xml += `\n    <priority>${u.priority.toFixed(1)}</priority>`;
+  xml += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(u.loc)}" />`;
   xml += `\n  </url>`;
   return xml;
 }
@@ -81,17 +82,13 @@ export async function generateSitemapIndex(baseUrl: string): Promise<string> {
     { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: sitemapLastModified.get('blog') || STATIC_PAGE_LASTMOD },
     { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: sitemapLastModified.get('categories') || STATIC_PAGE_LASTMOD },
     { loc: `${baseUrl}/sitemap-images.xml`, lastmod: sitemapLastModified.get('images') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: sitemapLastModified.get('landing') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-video.xml`, lastmod: sitemapLastModified.get('video') || STATIC_PAGE_LASTMOD },
   ];
 
-  try {
-    const vids = await db.select({ id: videoReviews.id }).from(videoReviews).limit(1);
-    if (vids.length > 0) {
-      sitemaps.push({ loc: `${baseUrl}/sitemap-video.xml`, lastmod: sitemapLastModified.get('video') || STATIC_PAGE_LASTMOD });
-    }
-  } catch {}
-
   return `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+             xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${sitemaps.map(s => `  <sitemap>
     <loc>${escapeXml(s.loc)}</loc>
     <lastmod>${s.lastmod}</lastmod>
@@ -168,6 +165,7 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
         entry += `\n    </image:image>`;
       }
 
+      entry += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(`${baseUrl}/${article.slug}`)}" />`;
       entry += `\n  </url>`;
       urls.push(entry);
     }
@@ -183,6 +181,7 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${urls.join('\n')}
 </urlset>`;
@@ -235,18 +234,60 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
       .orderBy(desc(mediaAssets.createdAt))
       .limit(1000);
 
+    const usageRows = await db
+      .select({
+        mediaAssetId: mediaUsage.mediaAssetId,
+        entityId: mediaUsage.entityId,
+        entityType: mediaUsage.entityType,
+      })
+      .from(mediaUsage);
+
+    const articleRows = await db
+      .select({ id: articles.id, slug: articles.slug })
+      .from(articles)
+      .where(eq(articles.status, 'published'));
+
+    const articleSlugMap = new Map<string, string>();
+    for (const a of articleRows) {
+      articleSlugMap.set(a.id, a.slug);
+    }
+
+    const imageToArticleSlug = new Map<string, string>();
+    for (const u of usageRows) {
+      if (u.entityType === 'article' && articleSlugMap.has(u.entityId)) {
+        imageToArticleSlug.set(u.mediaAssetId, articleSlugMap.get(u.entityId)!);
+      }
+    }
+
+    const pageImageMap = new Map<string, { imgUrl: string; title?: string; caption?: string }[]>();
+
     for (const img of images) {
       if (!isValidImageUrl(img.url)) continue;
 
       const imgUrl = img.url!.startsWith('http') ? img.url! : `${baseUrl}${img.url}`;
-      const pageUrl = `${baseUrl}/blogg`;
+      const slug = imageToArticleSlug.get(img.id);
+      const pageUrl = slug ? `${baseUrl}/${slug}` : `${baseUrl}/blogg`;
 
+      if (!pageImageMap.has(pageUrl)) {
+        pageImageMap.set(pageUrl, []);
+      }
+      pageImageMap.get(pageUrl)!.push({
+        imgUrl,
+        title: img.title || undefined,
+        caption: img.altText || undefined,
+      });
+    }
+
+    for (const [pageUrl, imgs] of Array.from(pageImageMap.entries())) {
       let entry = `  <url>\n    <loc>${escapeXml(pageUrl)}</loc>`;
-      entry += `\n    <image:image>`;
-      entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
-      if (img.title) entry += `\n      <image:title>${escapeXml(img.title)}</image:title>`;
-      if (img.altText) entry += `\n      <image:caption>${escapeXml(img.altText)}</image:caption>`;
-      entry += `\n    </image:image>`;
+      for (const img of imgs) {
+        entry += `\n    <image:image>`;
+        entry += `\n      <image:loc>${escapeXml(img.imgUrl)}</image:loc>`;
+        if (img.title) entry += `\n      <image:title>${escapeXml(img.title)}</image:title>`;
+        if (img.caption) entry += `\n      <image:caption>${escapeXml(img.caption)}</image:caption>`;
+        entry += `\n    </image:image>`;
+      }
+      entry += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(pageUrl)}" />`;
       entry += `\n  </url>`;
       entries.push(entry);
     }
@@ -258,6 +299,7 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 ${entries.join('\n')}
 </urlset>`;
@@ -295,14 +337,15 @@ export async function generateVideoSitemap(baseUrl: string): Promise<string> {
       if (video.thumbnailUrl) {
         entry += `\n      <video:thumbnail_loc>${escapeXml(video.thumbnailUrl)}</video:thumbnail_loc>`;
       }
-      entry += `\n      <video:title>${escapeXml(video.customerName || 'Kundehistorie')}</video:title>`;
-      if (video.reviewText) {
-        entry += `\n      <video:description>${escapeXml(video.reviewText.substring(0, 2048))}</video:description>`;
+      entry += `\n      <video:title>${escapeXml(`${video.firstName} ${video.lastName}` || 'Kundehistorie')}</video:title>`;
+      if (video.moderatorNotes) {
+        entry += `\n      <video:description>${escapeXml(video.moderatorNotes.substring(0, 2048))}</video:description>`;
       }
       if (video.duration) {
         entry += `\n      <video:duration>${video.duration}</video:duration>`;
       }
       entry += `\n    </video:video>`;
+      entry += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(`${baseUrl}/historier`)}" />`;
       entry += `\n  </url>`;
       entries.push(entry);
     }
@@ -313,12 +356,14 @@ export async function generateVideoSitemap(baseUrl: string): Promise<string> {
   if (entries.length === 0) {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
 </urlset>`;
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
 ${entries.join('\n')}
 </urlset>`;
