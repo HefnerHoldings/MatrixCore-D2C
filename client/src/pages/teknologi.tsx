@@ -74,6 +74,41 @@ export default function Teknologi() {
         description="Oppdag den avanserte formuleringen bak Royal Tan. Lær om Black Carrot-ekstrakt, Gold Source betakaroten og bio-enhancers som maksimerer opptaket."
         keywords="betakaroten teknologi, black carrot ekstrakt, gold source betakaroten, naturlig brunfarge, piperin opptak"
         canonicalPath="/teknologi"
+        jsonLd={[{
+          "@context": "https://schema.org",
+          "@type": "Product",
+          "name": "Royal Tan Betakaroten",
+          "description": "Norges mest effektive betakaroten-tilskudd med 21 aktive ingredienser for naturlig gylden brunfarge, sterk hud og vakkert hår.",
+          "brand": { "@type": "Brand", "name": "Royal Tan" },
+          "url": "https://betakaroten.plus",
+          "image": "https://betakaroten.plus/og-image.png",
+          "offers": {
+            "@type": "Offer",
+            "priceCurrency": "NOK",
+            "price": "399",
+            "availability": "https://schema.org/InStock",
+            "url": "https://betakaroten.plus/bestill",
+            "seller": { "@type": "Organization", "name": "Riverty Health AS" },
+            "hasMerchantReturnPolicy": {
+              "@type": "MerchantReturnPolicy",
+              "applicableCountry": "NO",
+              "returnPolicyCategory": "https://schema.org/MerchantReturnFiniteReturnWindow",
+              "merchantReturnDays": 14,
+              "returnMethod": "https://schema.org/ReturnByMail",
+              "returnFees": "https://schema.org/FreeReturn"
+            },
+            "shippingDetails": {
+              "@type": "OfferShippingDetails",
+              "shippingDestination": { "@type": "DefinedRegion", "addressCountry": "NO" },
+              "shippingRate": { "@type": "MonetaryAmount", "value": "0", "currency": "NOK" },
+              "deliveryTime": {
+                "@type": "ShippingDeliveryTime",
+                "handlingTime": { "@type": "QuantitativeValue", "minValue": 1, "maxValue": 2, "unitCode": "DAY" },
+                "transitTime": { "@type": "QuantitativeValue", "minValue": 2, "maxValue": 5, "unitCode": "DAY" }
+              }
+            }
+          }
+        }]}
       />
       <Header />
       <main>
