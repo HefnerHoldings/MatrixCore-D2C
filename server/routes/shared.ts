@@ -221,6 +221,13 @@ export const reviewSchema = z.object({
   wouldRecommend: z.boolean().optional(),
   verifiedPurchase: z.boolean().optional(),
   images: z.array(z.string().url().max(2000)).max(5).optional(),
+  gyllenGlod: z.number().min(1).max(5).optional(),
+  hudkvalitet: z.number().min(1).max(5).optional(),
+  opplevdVerdi: z.number().min(1).max(5).optional(),
+  brukervennlighet: z.number().min(1).max(5).optional(),
+  villeAnbefalt: z.number().min(1).max(5).optional(),
+  orderId: z.string().max(200).optional(),
+  reviewToken: z.string().max(200).optional(),
 });
 
 export const videoReviewSchema = z.object({

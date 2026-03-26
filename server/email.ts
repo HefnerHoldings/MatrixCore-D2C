@@ -301,3 +301,47 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
     return false;
   }
 }
+
+export async function sendReviewRequestEmail(params: {
+  customerEmail: string;
+  firstName: string;
+  reviewUrl: string;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: params.customerEmail,
+      subject: 'Hvordan var opplevelsen din med Royal Tan? 🌟',
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
+            <p style="color:#999;margin:8px 0">Gylden hud fra innsiden</p>
+          </div>
+          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
+            <h2 style="color:#fff;margin:0 0 12px">Hei ${escapeHtml(params.firstName)}!</h2>
+            <p style="color:#ccc;line-height:1.6">Vi håper du er fornøyd med Royal Tan! Nå som du har brukt produktet en stund, vil vi gjerne høre hva du synes.</p>
+            <p style="color:#ccc;line-height:1.6">Din tilbakemelding hjelper andre kunder med å ta riktig valg — og som takk sender vi deg en <strong style="color:#D4AF37">rabattkode på 100 kr</strong> etter at anmeldelsen er godkjent.</p>
+          </div>
+          <div style="text-align:center;margin:24px 0">
+            <a href="${params.reviewUrl}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Skriv din anmeldelse</a>
+          </div>
+          <div style="background:#2a2a3e;padding:16px;border-radius:8px;border-left:4px solid #D4AF37;margin-bottom:16px">
+            <p style="color:#ccc;margin:0;font-size:14px">Det tar kun 2 minutter — og skjemaet er forhåndsutfylt med dine opplysninger.</p>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#666;font-size:12px">Royal Tan — Betakaroten for en naturlig, gylden glød</p>
+            <p style="color:#555;font-size:11px;margin-top:8px">Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Review request email sent to ${params.customerEmail}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send review request email:', error);
+    return false;
+  }
+}

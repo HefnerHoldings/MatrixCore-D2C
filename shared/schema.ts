@@ -421,6 +421,8 @@ export const orders = pgTable("orders", {
   fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
   customerId: varchar("customer_id"),
   retryCount: integer("retry_count").default(0),
+  reviewRequestSentAt: timestamp("review_request_sent_at"),
+  processingStartedAt: timestamp("processing_started_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -1033,11 +1035,12 @@ export const productReviews = pgTable("product_reviews", {
   title: text("title").notNull(),
   content: text("content").notNull(),
   // Attribute ratings (1-5 each) - specific to Royal Tan
-  solbrunGlod: integer("solbrun_glod"), // Natural tan glow result
-  hudkvalitet: integer("hudkvalitet"), // Skin quality improvement
-  har: integer("har"), // Hair health/shine
-  negler: integer("negler"), // Nail strength
-  generellEffekt: integer("generell_effekt"), // Overall effectiveness
+  gyllenGlod: integer("gyllen_glod"),
+  hudkvalitet: integer("hudkvalitet"),
+  opplevdVerdi: integer("opplevd_verdi"),
+  brukervennlighet: integer("brukervennlighet"),
+  villeAnbefalt: integer("ville_anbefalt"),
+  reviewToken: varchar("review_token").unique(),
   // Images attached to review
   images: text("images"), // JSON array of image URLs
   // Moderation

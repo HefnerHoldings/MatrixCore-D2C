@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
 import { 
   type User, type InsertUser, users,
   type Category, type InsertCategory, categories,
@@ -257,13 +257,14 @@ export interface IStorage {
     pendingReviews: number;
     averageRating: number;
     attributeAverages: {
-      solbrunGlod: number;
+      gyllenGlod: number;
       hudkvalitet: number;
-      har: number;
-      negler: number;
-      generellEffekt: number;
+      opplevdVerdi: number;
+      brukervennlighet: number;
+      villeAnbefalt: number;
     };
   }>;
+  getProductReviewByToken(token: string): Promise<ProductReview | undefined>;
 
   // Video Reviews
   getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]>;
@@ -1743,6 +1744,8 @@ export class DatabaseStorage implements IStorage {
 
   // Product Reviews
   async getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]> {
+    const excludePending = ne(productReviews.status, "token_pending");
+
     if (options?.status && options?.limit) {
       return db.select().from(productReviews)
         .where(eq(productReviews.status, options.status))
@@ -1756,10 +1759,11 @@ export class DatabaseStorage implements IStorage {
     }
     if (options?.limit) {
       return db.select().from(productReviews)
+        .where(excludePending)
         .orderBy(desc(productReviews.createdAt))
         .limit(options.limit);
     }
-    return db.select().from(productReviews).orderBy(desc(productReviews.createdAt));
+    return db.select().from(productReviews).where(excludePending).orderBy(desc(productReviews.createdAt));
   }
 
   async getProductReviewById(id: string): Promise<ProductReview | undefined> {
@@ -1868,14 +1872,15 @@ export class DatabaseStorage implements IStorage {
     pendingReviews: number;
     averageRating: number;
     attributeAverages: {
-      solbrunGlod: number;
+      gyllenGlod: number;
       hudkvalitet: number;
-      har: number;
-      negler: number;
-      generellEffekt: number;
+      opplevdVerdi: number;
+      brukervennlighet: number;
+      villeAnbefalt: number;
     };
   }> {
     const allReviews = await db.select().from(productReviews);
+    const submittedReviews = allReviews.filter(r => r.status !== 'token_pending');
     const approvedReviews = allReviews.filter(r => r.status === 'approved');
     const pendingReviews = allReviews.filter(r => r.status === 'pending');
 
@@ -1889,18 +1894,23 @@ export class DatabaseStorage implements IStorage {
     };
 
     return {
-      totalReviews: allReviews.length,
+      totalReviews: submittedReviews.length,
       approvedReviews: approvedReviews.length,
       pendingReviews: pendingReviews.length,
       averageRating: Math.round(avgRating * 10) / 10,
       attributeAverages: {
-        solbrunGlod: Math.round(getAvg('solbrunGlod') * 10) / 10,
+        gyllenGlod: Math.round(getAvg('gyllenGlod') * 10) / 10,
         hudkvalitet: Math.round(getAvg('hudkvalitet') * 10) / 10,
-        har: Math.round(getAvg('har') * 10) / 10,
-        negler: Math.round(getAvg('negler') * 10) / 10,
-        generellEffekt: Math.round(getAvg('generellEffekt') * 10) / 10,
+        opplevdVerdi: Math.round(getAvg('opplevdVerdi') * 10) / 10,
+        brukervennlighet: Math.round(getAvg('brukervennlighet') * 10) / 10,
+        villeAnbefalt: Math.round(getAvg('villeAnbefalt') * 10) / 10,
       }
     };
+  }
+
+  async getProductReviewByToken(token: string): Promise<ProductReview | undefined> {
+    const [review] = await db.select().from(productReviews).where(eq(productReviews.reviewToken, token)).limit(1);
+    return review;
   }
 
   // Video Reviews
@@ -2351,7 +2361,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined> {
-    const [updated] = await db.update(orders).set({ wooStatus, wooSyncedAt: new Date() }).where(eq(orders.id, id)).returning();
+    const updateData: Record<string, unknown> = { wooStatus, wooSyncedAt: new Date() };
+    if (wooStatus === "processing") {
+      const [existing] = await db.select({ processingStartedAt: orders.processingStartedAt }).from(orders).where(eq(orders.id, id)).limit(1);
+      if (existing && !existing.processingStartedAt) {
+        updateData.processingStartedAt = new Date();
+      }
+    }
+    const [updated] = await db.update(orders).set(updateData).where(eq(orders.id, id)).returning();
     return updated;
   }
 

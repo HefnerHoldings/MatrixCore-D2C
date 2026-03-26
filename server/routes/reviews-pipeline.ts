@@ -61,11 +61,11 @@ export function registerReviewsPipelineRoutes(app: Express) {
         rating: r.rating,
         title: r.title,
         content: r.content,
-        solbrunGlod: r.solbrunGlod,
+        gyllenGlod: r.gyllenGlod,
         hudkvalitet: r.hudkvalitet,
-        har: r.har,
-        negler: r.negler,
-        generellEffekt: r.generellEffekt,
+        opplevdVerdi: r.opplevdVerdi,
+        brukervennlighet: r.brukervennlighet,
+        villeAnbefalt: r.villeAnbefalt,
         verifiedPurchase: r.verifiedPurchase,
         helpfulCount: r.helpfulCount,
         images: r.images ? JSON.parse(r.images) : [],
@@ -148,18 +148,163 @@ export function registerReviewsPipelineRoutes(app: Express) {
     }
   });
 
-  // Create product review (for customers - no auth required)
+  app.post("/api/reviews/verify-order", publicLimiter, async (req, res) => {
+    try {
+      const { email, orderNumber } = req.body;
+      if (!email || !orderNumber) {
+        return res.status(400).json({ error: "E-post og ordrenummer er påkrevd" });
+      }
+
+      const { orders } = await import("@shared/schema");
+      const normalizedEmail = email.trim().toLowerCase();
+      const orderStr = String(orderNumber).trim();
+
+      const [order] = await db
+        .select()
+        .from(orders)
+        .where(
+          sql`LOWER(${orders.email}) = ${normalizedEmail}
+            AND (${orders.wooOrderId} = ${orderStr} OR ${orders.id} = ${orderStr})`
+        )
+        .limit(1);
+
+      if (!order) {
+        return res.status(404).json({ error: "Fant ingen bestilling med denne e-postadressen og ordrenummeret" });
+      }
+
+      res.json({
+        valid: true,
+        customerName: `${order.firstName} ${order.lastName}`.trim(),
+        customerEmail: order.email,
+        orderId: order.id,
+      });
+    } catch (error) {
+      console.error("Order verification error:", error);
+      res.status(500).json({ error: "Kunne ikke verifisere bestilling" });
+    }
+  });
+
+  app.get("/api/reviews/verify-token/:token", publicLimiter, async (req, res) => {
+    try {
+      const { token } = req.params;
+      if (!token || token.length < 10) return res.status(400).json({ error: "Ugyldig token" });
+
+      const pendingReview = await storage.getProductReviewByToken(token);
+      if (!pendingReview) {
+        return res.status(404).json({ error: "Ugyldig eller utløpt token" });
+      }
+
+      if (pendingReview.status !== "token_pending") {
+        return res.json({
+          valid: true,
+          alreadySubmitted: true,
+          customerName: pendingReview.customerName,
+          customerEmail: pendingReview.customerEmail,
+        });
+      }
+
+      res.json({
+        valid: true,
+        alreadySubmitted: false,
+        customerName: pendingReview.customerName,
+        customerEmail: pendingReview.customerEmail,
+        orderId: pendingReview.orderId,
+        reviewId: pendingReview.id,
+      });
+    } catch (error) {
+      console.error("Token verification error:", error);
+      res.status(500).json({ error: "Kunne ikke verifisere token" });
+    }
+  });
+
   app.post("/api/reviews", publicLimiter, async (req, res) => {
     try {
       const parsed = reviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const { name, email, images, ...rest } = parsed.data;
+      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, ...rest } = parsed.data;
+
+      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
+
+      if (reviewToken) {
+        const existing = await storage.getProductReviewByToken(reviewToken);
+        if (!existing) {
+          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
+        }
+        if (existing.status !== "token_pending") {
+          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
+        }
+        const updated = await storage.updateProductReview(existing.id, {
+          customerName: name,
+          customerEmail: email || existing.customerEmail,
+          rating: rest.rating,
+          title: rest.title || "",
+          content: rest.content,
+          images: imageStr,
+          gyllenGlod: gyllenGlod ?? null,
+          hudkvalitet: hudkvalitet ?? null,
+          opplevdVerdi: opplevdVerdi ?? null,
+          brukervennlighet: brukervennlighet ?? null,
+          villeAnbefalt: villeAnbefalt ?? null,
+          status: "pending",
+          verifiedPurchase: true,
+        });
+        return res.status(201).json(updated);
+      }
+
+      let isVerifiedPurchase = false;
+      let validatedOrderId: string | null = null;
+
+      if (orderId && email) {
+        const { orders } = await import("@shared/schema");
+        const [order] = await db
+          .select()
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
+          isVerifiedPurchase = true;
+          validatedOrderId = order.id;
+
+          const { productReviews } = await import("@shared/schema");
+          const [existingPending] = await db
+            .select()
+            .from(productReviews)
+            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
+            .limit(1);
+          if (existingPending) {
+            const updated = await storage.updateProductReview(existingPending.id, {
+              customerName: name,
+              customerEmail: email,
+              rating: rest.rating,
+              title: rest.title || "",
+              content: rest.content,
+              images: imageStr,
+              gyllenGlod: gyllenGlod ?? null,
+              hudkvalitet: hudkvalitet ?? null,
+              opplevdVerdi: opplevdVerdi ?? null,
+              brukervennlighet: brukervennlighet ?? null,
+              villeAnbefalt: villeAnbefalt ?? null,
+              status: "pending",
+              verifiedPurchase: true,
+            });
+            return res.status(201).json(updated);
+          }
+        }
+      }
+
       const review = await storage.createProductReview({
         ...rest,
         customerName: name,
         customerEmail: email || "",
         title: rest.title || "",
-        images: images && images.length > 0 ? JSON.stringify(images) : null,
+        images: imageStr,
+        gyllenGlod: gyllenGlod ?? null,
+        hudkvalitet: hudkvalitet ?? null,
+        opplevdVerdi: opplevdVerdi ?? null,
+        brukervennlighet: brukervennlighet ?? null,
+        villeAnbefalt: villeAnbefalt ?? null,
+        orderId: validatedOrderId,
+        verifiedPurchase: isVerifiedPurchase,
       });
       res.status(201).json(review);
     } catch (error) {
