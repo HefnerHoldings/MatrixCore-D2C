@@ -9,11 +9,11 @@ interface ReviewStats {
   pendingReviews: number;
   averageRating: number;
   attributeAverages: {
-    solbrunGlod: number;
+    gyllenGlod: number;
     hudkvalitet: number;
-    har: number;
-    negler: number;
-    generellEffekt: number;
+    opplevdVerdi: number;
+    brukervennlighet: number;
+    villeAnbefalt: number;
   };
 }
 
@@ -23,11 +23,11 @@ interface PublicReview {
   rating: number;
   title: string;
   content: string;
-  solbrunGlod: number | null;
+  gyllenGlod: number | null;
   hudkvalitet: number | null;
-  har: number | null;
-  negler: number | null;
-  generellEffekt: number | null;
+  opplevdVerdi: number | null;
+  brukervennlighet: number | null;
+  villeAnbefalt: number | null;
   verifiedPurchase: boolean;
   helpfulCount: number;
   createdAt: string;
@@ -706,11 +706,11 @@ export function ReviewSection() {
             <div className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800">
               <h3 className="text-lg font-medium text-white mb-4">Effekt-vurdering</h3>
               <div className="space-y-3">
-                <AttributeBarometer label="Solbrun glød" value={stats.attributeAverages.solbrunGlod || 0} />
+                <AttributeBarometer label="Gyllen glød" value={stats.attributeAverages.gyllenGlod || 0} />
                 <AttributeBarometer label="Hudkvalitet" value={stats.attributeAverages.hudkvalitet || 0} />
-                <AttributeBarometer label="Hår" value={stats.attributeAverages.har || 0} />
-                <AttributeBarometer label="Negler" value={stats.attributeAverages.negler || 0} />
-                <AttributeBarometer label="Generell effekt" value={stats.attributeAverages.generellEffekt || 0} />
+                <AttributeBarometer label="Opplevd verdi" value={stats.attributeAverages.opplevdVerdi || 0} />
+                <AttributeBarometer label="Brukervennlighet" value={stats.attributeAverages.brukervennlighet || 0} />
+                <AttributeBarometer label="Ville anbefalt" value={stats.attributeAverages.villeAnbefalt || 0} />
               </div>
             </div>
           </motion.div>

@@ -421,6 +421,8 @@ export const orders = pgTable("orders", {
   fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
   customerId: varchar("customer_id"),
   retryCount: integer("retry_count").default(0),
+  reviewRequestSentAt: timestamp("review_request_sent_at"),
+  processingStartedAt: timestamp("processing_started_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("orders_created_at_idx").on(table.createdAt),
@@ -1033,11 +1035,12 @@ export const productReviews = pgTable("product_reviews", {
   title: text("title").notNull(),
   content: text("content").notNull(),
   // Attribute ratings (1-5 each) - specific to Royal Tan
-  solbrunGlod: integer("solbrun_glod"), // Natural tan glow result
-  hudkvalitet: integer("hudkvalitet"), // Skin quality improvement
-  har: integer("har"), // Hair health/shine
-  negler: integer("negler"), // Nail strength
-  generellEffekt: integer("generell_effekt"), // Overall effectiveness
+  gyllenGlod: integer("gyllen_glod"),
+  hudkvalitet: integer("hudkvalitet"),
+  opplevdVerdi: integer("opplevd_verdi"),
+  brukervennlighet: integer("brukervennlighet"),
+  villeAnbefalt: integer("ville_anbefalt"),
+  reviewToken: varchar("review_token").unique(),
   // Images attached to review
   images: text("images"), // JSON array of image URLs
   // Moderation
@@ -2559,3 +2562,39 @@ export const insertCannibalizationReportSchema = createInsertSchema(cannibalizat
 });
 export type InsertCannibalizationReport = z.infer<typeof insertCannibalizationReportSchema>;
 export type CannibalizationReport = typeof cannibalizationReports.$inferSelect;
+
+export const IMAGE_MOTIF_CATEGORIES = [
+  "strand_kyst",
+  "basseng_spa",
+  "aktiv_utendors",
+  "mat_ingredienser",
+  "livsstil_venner",
+  "morgenrutine_bad",
+  "natur_solnedgang",
+  "tanning_sol",
+] as const;
+
+export type ImageMotifCategory = typeof IMAGE_MOTIF_CATEGORIES[number];
+
+export const imageLog = pgTable("image_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").notNull(),
+  motifCategory: text("motif_category").notNull(),
+  prompt: text("prompt").notNull(),
+  method: text("method").notNull(),
+  imageUrl: text("image_url"),
+  aiDescription: text("ai_description"),
+  imageType: text("image_type").default("contextual"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("image_log_article_idx").on(table.articleId),
+  index("image_log_category_idx").on(table.motifCategory),
+  index("image_log_created_idx").on(table.createdAt),
+]);
+
+export const insertImageLogSchema = createInsertSchema(imageLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertImageLog = z.infer<typeof insertImageLogSchema>;
+export type ImageLog = typeof imageLog.$inferSelect;

@@ -2,7 +2,7 @@ import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
@@ -31,6 +31,7 @@ async function runQuickTasks(): Promise<void> {
     await processModelRetraining();
     await processSubscriptionSync();
     await processConversionRetry();
+    await processReviewRequests();
 
     const now = Date.now();
     const ONE_HOUR = 60 * 60 * 1000;

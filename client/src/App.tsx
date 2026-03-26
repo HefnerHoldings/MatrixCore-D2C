@@ -37,6 +37,7 @@ const SolklarPage = lazy(() => import("@/pages/landing/SolklarPage"));
 const NaturligGlodPage = lazy(() => import("@/pages/landing/NaturligGlodPage"));
 const TilbudPage = lazy(() => import("@/pages/landing/TilbudPage"));
 const VitenskapPage = lazy(() => import("@/pages/landing/VitenskapPage"));
+const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 
 function PageLoader() {
@@ -127,6 +128,7 @@ const STATIC_ROUTES = [
   "/admin/innstillinger",
   "/admin/content-review",
   "/admin/review",
+  "/erfaringer",
   "/maksimal-opptak",
   "/bestill",
   "/takk",
@@ -153,6 +155,7 @@ function Router() {
         <Route path="/historier" component={HistorierPage} />
         <Route path="/historier/marianne" component={CaseStudyPage} />
         <Route path="/historier/lene" component={StoryLenePage} />
+        <Route path="/erfaringer" component={ErfaringerPage} />
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />

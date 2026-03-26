@@ -110,6 +110,7 @@ export async function generatePagesSitemap(baseUrl: string): Promise<string> {
     { loc: `${baseUrl}/historier`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.75 },
     { loc: `${baseUrl}/historier/marianne`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
     { loc: `${baseUrl}/historier/lene`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
+    { loc: `${baseUrl}/erfaringer`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.8 },
     { loc: `${baseUrl}/support`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.5 },
     { loc: `${baseUrl}/vilkar`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
     { loc: `${baseUrl}/integritetspolicy`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },

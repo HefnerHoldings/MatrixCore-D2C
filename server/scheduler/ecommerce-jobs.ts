@@ -2,6 +2,7 @@ import { processAbandonedCarts } from "../abandoned-cart-scheduler";
 import { db } from "../db";
 import { eq, and, isNotNull } from "drizzle-orm";
 
+let lastReviewRequestRun: string | null = null;
 let lastDropoutAnalysisRun: string | null = null;
 let lastAudienceSyncRun: string | null = null;
 let lastHypothesisLoopRun: string | null = null;
@@ -288,5 +289,91 @@ export async function processConversionRetry(): Promise<void> {
     await retryFailedConversions();
   } catch (error) {
     console.error("[Scheduler] Conversion retry error:", error);
+  }
+}
+
+export async function processReviewRequests(): Promise<void> {
+  const now = new Date();
+  const hour = now.getUTCHours() + 1;
+  const today = now.toISOString().split("T")[0];
+
+  if (hour !== 10 || lastReviewRequestRun === today) return;
+
+  try {
+    console.log("[Scheduler] Running review request emails...");
+    const { orders, productReviews } = await import("@shared/schema");
+    const { sql } = await import("drizzle-orm");
+    const crypto = await import("crypto");
+    const { sendReviewRequestEmail } = await import("../email");
+
+    const sixteenDaysAgo = new Date(Date.now() - 16 * 24 * 60 * 60 * 1000);
+    const eighteenDaysAgo = new Date(Date.now() - 18 * 24 * 60 * 60 * 1000);
+
+    const eligibleOrders = await db
+      .select()
+      .from(orders)
+      .where(
+        sql`${orders.wooStatus} = 'processing'
+          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) <= ${sixteenDaysAgo}
+          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) >= ${eighteenDaysAgo}
+          AND ${orders.reviewRequestSentAt} IS NULL
+          AND ${orders.email} IS NOT NULL
+          AND ${orders.email} != ''`
+      )
+      .limit(50);
+
+    let sent = 0;
+    const baseUrl = process.env.REPLIT_DOMAINS
+      ? `https://${process.env.REPLIT_DOMAINS.split(",")[0]}`
+      : process.env.BASE_URL || "https://betakaroten.plus";
+
+    for (const order of eligibleOrders) {
+      try {
+        const existingReview = await db
+          .select({ id: productReviews.id })
+          .from(productReviews)
+          .where(sql`${productReviews.orderId} = ${order.id}`)
+          .limit(1);
+        if (existingReview.length > 0) {
+          await db.update(orders).set({ reviewRequestSentAt: new Date() }).where(eq(orders.id, order.id));
+          continue;
+        }
+
+        const token = crypto.randomBytes(32).toString("base64url");
+        const reviewUrl = `${baseUrl}/erfaringer?token=${token}`;
+
+        const success = await sendReviewRequestEmail({
+          customerEmail: order.email,
+          firstName: order.firstName,
+          reviewUrl,
+        });
+
+        if (success) {
+          await db.insert(productReviews).values({
+            orderId: order.id,
+            customerEmail: order.email,
+            customerName: `${order.firstName} ${order.lastName}`.trim(),
+            rating: 0,
+            title: "",
+            content: "",
+            reviewToken: token,
+            status: "token_pending",
+            verifiedPurchase: true,
+          });
+
+          await db.update(orders).set({
+            reviewRequestSentAt: new Date(),
+          }).where(eq(orders.id, order.id));
+          sent++;
+        }
+      } catch (err) {
+        console.error(`[Scheduler] Review request error for order ${order.id}:`, err);
+      }
+    }
+
+    lastReviewRequestRun = today;
+    console.log(`[Scheduler] Review request emails: ${sent} sent out of ${eligibleOrders.length} eligible`);
+  } catch (error) {
+    console.error("[Scheduler] Review request error:", error);
   }
 }

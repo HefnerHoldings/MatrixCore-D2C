@@ -34,11 +34,11 @@ interface ProductReview {
   rating: number;
   title: string;
   content: string;
-  solbrunGlod: number | null;
+  gyllenGlod: number | null;
   hudkvalitet: number | null;
-  har: number | null;
-  negler: number | null;
-  generellEffekt: number | null;
+  opplevdVerdi: number | null;
+  brukervennlighet: number | null;
+  villeAnbefalt: number | null;
   images: string | null;
   status: string;
   rejectionReason: string | null;
@@ -82,11 +82,11 @@ interface ReviewStats {
   pendingReviews: number;
   averageRating: number;
   attributeAverages: {
-    solbrunGlod: number;
+    gyllenGlod: number;
     hudkvalitet: number;
-    har: number;
-    negler: number;
-    generellEffekt: number;
+    opplevdVerdi: number;
+    brukervennlighet: number;
+    villeAnbefalt: number;
   };
 }
 
@@ -519,11 +519,11 @@ export function ReviewsTab() {
 
                     {/* Attribute Ratings */}
                     <div className="grid grid-cols-2 gap-2 mb-3">
-                      <AttributeBar label="Solbrun glød" value={review.solbrunGlod} />
+                      <AttributeBar label="Gyllen glød" value={review.gyllenGlod} />
                       <AttributeBar label="Hudkvalitet" value={review.hudkvalitet} />
-                      <AttributeBar label="Hår" value={review.har} />
-                      <AttributeBar label="Negler" value={review.negler} />
-                      <AttributeBar label="Generell" value={review.generellEffekt} />
+                      <AttributeBar label="Opplevd verdi" value={review.opplevdVerdi} />
+                      <AttributeBar label="Brukervennlighet" value={review.brukervennlighet} />
+                      <AttributeBar label="Ville anbefalt" value={review.villeAnbefalt} />
                     </div>
 
                     <div className="flex items-center gap-4 text-xs text-stone-500">
