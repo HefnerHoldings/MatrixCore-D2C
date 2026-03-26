@@ -4,7 +4,8 @@ import {
   Shield, CheckCircle2, AlertTriangle, XCircle, RefreshCw,
   Wrench, Copy, Check, Globe, Send, Clock, FileText,
   Bot, Zap, BarChart3, ExternalLink, ChevronDown, ChevronRight,
-  Search
+  Search, Link2, TrendingUp, ArrowUpRight, ArrowDownRight, Minus,
+  Database, Wifi, WifiOff, UploadCloud
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +41,40 @@ interface IndexNowHistoryItem {
   error?: string;
   urlCount: number;
   timestamp: string;
+}
+
+interface GSCStatus {
+  connected: boolean;
+  siteUrl?: string;
+  lastSync?: string;
+  lastSuccessfulSync?: string;
+  syncError?: string;
+  consecutiveErrors?: number;
+}
+
+interface GSCPerformanceRow {
+  keys: string[];
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+interface GSCQuickWin {
+  keyword: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+  opportunity: string;
+}
+
+interface GSCIndexResult {
+  url: string;
+  indexed: boolean;
+  verdict: string;
+  lastCrawled: string | null;
+  error?: string;
 }
 
 const categoryLabels: Record<string, { label: string; icon: any }> = {
@@ -386,6 +421,376 @@ export function SEOAuditTab() {
               </div>
             </div>
           )}
+        </>
+      )}
+
+      <GSCDashboard />
+    </div>
+  );
+}
+
+function OpportunityBadge({ opportunity }: { opportunity: string }) {
+  const labels: Record<string, { text: string; className: string }> = {
+    low_ctr: { text: "Lav CTR", className: "bg-amber-100 text-amber-700" },
+    push_to_page_1: { text: "Nær side 1", className: "bg-blue-100 text-blue-700" },
+    high_volume_improvable: { text: "Høyt volum", className: "bg-purple-100 text-purple-700" },
+    general: { text: "Mulighet", className: "bg-stone-100 text-stone-600" },
+  };
+  const l = labels[opportunity] || labels.general;
+  return <Badge className={`${l.className} text-xs px-1.5 py-0 font-medium`}>{l.text}</Badge>;
+}
+
+function GSCDashboard() {
+  const queryClient = useQueryClient();
+  const [showQuickWins, setShowQuickWins] = useState(true);
+  const [showPerformance, setShowPerformance] = useState(true);
+
+  const { data: gscStatus, isLoading: statusLoading } = useQuery<GSCStatus>({
+    queryKey: ["gsc-status"],
+    queryFn: () => apiRequest<GSCStatus>("/api/gsc/status"),
+    staleTime: 60_000,
+  });
+
+  const { data: performanceData } = useQuery<{ rows?: GSCPerformanceRow[] }>({
+    queryKey: ["gsc-performance"],
+    queryFn: () => apiRequest<{ rows?: GSCPerformanceRow[] }>("/api/gsc/performance?days=28&dimension=query"),
+    enabled: gscStatus?.connected === true,
+    staleTime: 5 * 60_000,
+  });
+
+  const { data: quickWins } = useQuery<GSCQuickWin[]>({
+    queryKey: ["gsc-quick-wins"],
+    queryFn: () => apiRequest<GSCQuickWin[]>("/api/gsc/quick-wins"),
+    enabled: gscStatus?.connected === true,
+    staleTime: 5 * 60_000,
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () => apiRequest<{ keywordsChecked: number; keywordsSaved: number; topKeywords: { keyword: string; clicks: number; impressions: number; position: number }[]; errors: string[] }>("/api/gsc/sync", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["gsc-status"] });
+      queryClient.invalidateQueries({ queryKey: ["gsc-performance"] });
+      queryClient.invalidateQueries({ queryKey: ["gsc-quick-wins"] });
+    },
+  });
+
+  const submitSitemapsMutation = useMutation({
+    mutationFn: async () => {
+      const siteUrl = gscStatus?.siteUrl || 'https://betakaroten.plus';
+      const sitemaps = [
+        `${siteUrl}/sitemap.xml`,
+        `${siteUrl}/sitemap-pages.xml`,
+        `${siteUrl}/sitemap-blog.xml`,
+        `${siteUrl}/sitemap-categories.xml`,
+        `${siteUrl}/sitemap-images.xml`,
+        `${siteUrl}/sitemap-landing.xml`,
+        `${siteUrl}/sitemap-video.xml`,
+      ];
+      const results = [];
+      for (const url of sitemaps) {
+        try {
+          await apiRequest("/api/gsc/submit-sitemap", {
+            method: "POST",
+            body: JSON.stringify({ sitemapUrl: url }),
+            headers: { "Content-Type": "application/json" },
+          });
+          results.push({ url, success: true });
+        } catch (e: any) {
+          results.push({ url, success: false, error: e.message });
+        }
+      }
+      return results;
+    },
+  });
+
+  const [inspectResults, setInspectResults] = useState<GSCIndexResult[] | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+
+  const handleInspectUrls = async () => {
+    setInspecting(true);
+    try {
+      const siteUrl = gscStatus?.siteUrl || 'https://betakaroten.plus';
+      const urls = [
+        `${siteUrl}/`,
+        `${siteUrl}/bestill`,
+        `${siteUrl}/blogg`,
+        `${siteUrl}/slik-fungerer-det`,
+        `${siteUrl}/virkestoffer`,
+      ];
+      const results = await apiRequest<GSCIndexResult[]>("/api/gsc/inspect-urls", {
+        method: "POST",
+        body: JSON.stringify({ urls }),
+        headers: { "Content-Type": "application/json" },
+      });
+      setInspectResults(results);
+    } catch {
+      setInspectResults([]);
+    } finally {
+      setInspecting(false);
+    }
+  };
+
+  const topKeywords = performanceData?.rows
+    ?.sort((a, b) => b.clicks - a.clicks)
+    .slice(0, 20) || [];
+
+  return (
+    <div className="space-y-4" data-testid="panel-gsc-dashboard">
+      <div className="border border-stone-200 bg-white" data-testid="gsc-connection-status">
+        <div className="p-4 border-b border-stone-100">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Database size={18} className="text-stone-600" />
+              <span className="font-medium text-stone-900">Google Search Console</span>
+              {statusLoading ? (
+                <Badge className="bg-stone-100 text-stone-500 text-xs px-2 py-0.5">Laster...</Badge>
+              ) : gscStatus?.connected ? (
+                <Badge className="bg-green-100 text-green-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-connected">
+                  <Wifi size={10} className="mr-1" /> Koblet til
+                </Badge>
+              ) : (
+                <Badge className="bg-red-100 text-red-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-disconnected">
+                  <WifiOff size={10} className="mr-1" /> Ikke koblet
+                </Badge>
+              )}
+            </div>
+            <div className="flex gap-2">
+              {gscStatus?.connected && (
+                <>
+                  <Button
+                    onClick={() => syncMutation.mutate()}
+                    disabled={syncMutation.isPending}
+                    className="bg-stone-900 text-white hover:bg-stone-800 text-sm px-3 py-2"
+                    data-testid="button-gsc-sync"
+                  >
+                    {syncMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <RefreshCw size={14} className="mr-2" />}
+                    {syncMutation.isPending ? "Synker..." : "Manuell synk"}
+                  </Button>
+                  <Button
+                    onClick={() => submitSitemapsMutation.mutate()}
+                    disabled={submitSitemapsMutation.isPending}
+                    className="bg-[#D4AF37] text-white hover:bg-[#c5a030] text-sm px-3 py-2"
+                    data-testid="button-gsc-submit-sitemaps"
+                  >
+                    {submitSitemapsMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <UploadCloud size={14} className="mr-2" />}
+                    {submitSitemapsMutation.isPending ? "Sender..." : "Send inn sidekart"}
+                  </Button>
+                </>
+              )}
+              {!gscStatus?.connected && !statusLoading && (
+                <Button
+                  onClick={async () => {
+                    try {
+                      const data = await apiRequest<{ authUrl: string }>("/api/auth/gsc/authorize");
+                      if (data.authUrl) {
+                        window.open(data.authUrl, "_blank");
+                      }
+                    } catch {}
+                  }}
+                  className="bg-blue-600 text-white hover:bg-blue-700 text-sm px-4 py-2"
+                  data-testid="button-gsc-connect"
+                >
+                  <Link2 size={14} className="mr-2" />
+                  Koble til GSC
+                </Button>
+              )}
+            </div>
+          </div>
+          {gscStatus?.connected && (
+            <div className="flex gap-6 mt-3 text-xs text-stone-500">
+              {gscStatus.siteUrl && (
+                <span>Nettsted: <span className="text-stone-700 font-medium">{gscStatus.siteUrl}</span></span>
+              )}
+              {gscStatus.lastSuccessfulSync && (
+                <span className="flex items-center gap-1">
+                  <Clock size={11} />
+                  Siste synk: {new Date(gscStatus.lastSuccessfulSync).toLocaleString('nb-NO')}
+                </span>
+              )}
+              {gscStatus.syncError && (
+                <span className="text-red-500">Feil: {gscStatus.syncError}</span>
+              )}
+            </div>
+          )}
+          {syncMutation.isSuccess && (
+            <div className="mt-2 text-xs text-green-600 flex items-center gap-1">
+              <CheckCircle2 size={12} />
+              Synk fullført: {syncMutation.data?.keywordsSaved || 0} søkeord lagret
+            </div>
+          )}
+          {submitSitemapsMutation.isSuccess && submitSitemapsMutation.data && (
+            <div className="mt-2 text-xs space-y-1">
+              {(() => {
+                const results = submitSitemapsMutation.data as { url: string; success: boolean; error?: string }[];
+                const succeeded = results.filter(r => r.success).length;
+                const failed = results.filter(r => !r.success);
+                return (
+                  <>
+                    <div className={`flex items-center gap-1 ${failed.length > 0 ? 'text-amber-600' : 'text-green-600'}`}>
+                      {failed.length > 0 ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
+                      {succeeded}/{results.length} sidekart sendt inn
+                    </div>
+                    {failed.map((f, i) => (
+                      <div key={i} className="text-red-500 pl-4">{f.url.split('/').pop()}: {f.error}</div>
+                    ))}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {gscStatus?.connected && (
+        <>
+          {topKeywords.length > 0 && (
+            <div className="border border-stone-200 bg-white" data-testid="gsc-top-keywords">
+              <button
+                onClick={() => setShowPerformance(!showPerformance)}
+                className="w-full flex items-center justify-between p-4 hover:bg-stone-50 transition-colors"
+                data-testid="button-toggle-gsc-performance"
+              >
+                <div className="flex items-center gap-2">
+                  <BarChart3 size={18} className="text-stone-600" />
+                  <span className="font-medium text-stone-900">Topp søkeord (siste 28 dager)</span>
+                  <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{topKeywords.length}</Badge>
+                </div>
+                {showPerformance ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
+              </button>
+              {showPerformance && (
+                <div className="border-t border-stone-100 overflow-x-auto">
+                  <table className="w-full text-sm" data-testid="table-gsc-keywords">
+                    <thead>
+                      <tr className="border-b border-stone-100 text-xs text-stone-500">
+                        <th className="text-left p-3 font-medium">Søkeord</th>
+                        <th className="text-right p-3 font-medium">Klikk</th>
+                        <th className="text-right p-3 font-medium">Visninger</th>
+                        <th className="text-right p-3 font-medium">CTR</th>
+                        <th className="text-right p-3 font-medium">Posisjon</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {topKeywords.map((row, i) => (
+                        <tr key={i} className="border-b border-stone-50 hover:bg-stone-50" data-testid={`gsc-keyword-row-${i}`}>
+                          <td className="p-3 text-stone-800 font-medium">{row.keys[0]}</td>
+                          <td className="p-3 text-right text-stone-700">{row.clicks}</td>
+                          <td className="p-3 text-right text-stone-500">{row.impressions.toLocaleString('nb-NO')}</td>
+                          <td className="p-3 text-right text-stone-500">{(row.ctr * 100).toFixed(1)}%</td>
+                          <td className="p-3 text-right">
+                            <span className={`font-medium ${row.position <= 10 ? 'text-green-600' : row.position <= 20 ? 'text-amber-600' : 'text-stone-500'}`}>
+                              {row.position.toFixed(1)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {quickWins && quickWins.length > 0 && (
+            <div className="border border-stone-200 bg-white" data-testid="gsc-quick-wins">
+              <button
+                onClick={() => setShowQuickWins(!showQuickWins)}
+                className="w-full flex items-center justify-between p-4 hover:bg-stone-50 transition-colors"
+                data-testid="button-toggle-quick-wins"
+              >
+                <div className="flex items-center gap-2">
+                  <TrendingUp size={18} className="text-[#D4AF37]" />
+                  <span className="font-medium text-stone-900">Quick Wins</span>
+                  <Badge className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0">{quickWins.length}</Badge>
+                </div>
+                {showQuickWins ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
+              </button>
+              {showQuickWins && (
+                <div className="border-t border-stone-100 overflow-x-auto">
+                  <div className="p-3 text-xs text-stone-500 bg-amber-50 border-b border-stone-100">
+                    Søkeord nær side 1 som kan forbedres med innholdsoptimalisering
+                  </div>
+                  <table className="w-full text-sm" data-testid="table-quick-wins">
+                    <thead>
+                      <tr className="border-b border-stone-100 text-xs text-stone-500">
+                        <th className="text-left p-3 font-medium">Søkeord</th>
+                        <th className="text-left p-3 font-medium">Type</th>
+                        <th className="text-right p-3 font-medium">Klikk</th>
+                        <th className="text-right p-3 font-medium">Visninger</th>
+                        <th className="text-right p-3 font-medium">CTR</th>
+                        <th className="text-right p-3 font-medium">Posisjon</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {quickWins.slice(0, 20).map((qw, i) => (
+                        <tr key={i} className="border-b border-stone-50 hover:bg-stone-50" data-testid={`quick-win-row-${i}`}>
+                          <td className="p-3 text-stone-800 font-medium">{qw.keyword}</td>
+                          <td className="p-3"><OpportunityBadge opportunity={qw.opportunity} /></td>
+                          <td className="p-3 text-right text-stone-700">{qw.clicks}</td>
+                          <td className="p-3 text-right text-stone-500">{qw.impressions.toLocaleString('nb-NO')}</td>
+                          <td className="p-3 text-right text-stone-500">{qw.ctr.toFixed(1)}%</td>
+                          <td className="p-3 text-right">
+                            <span className={`font-medium ${qw.position <= 10 ? 'text-green-600' : 'text-amber-600'}`}>
+                              {qw.position.toFixed(1)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="border border-stone-200 bg-white" data-testid="gsc-indexing-status">
+            <div className="p-4 border-b border-stone-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Globe size={18} className="text-stone-600" />
+                  <span className="font-medium text-stone-900">Indekseringsstatus</span>
+                </div>
+                <Button
+                  onClick={handleInspectUrls}
+                  disabled={inspecting}
+                  className="bg-stone-900 text-white hover:bg-stone-800 text-sm px-3 py-2"
+                  data-testid="button-inspect-urls"
+                >
+                  {inspecting ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Search size={14} className="mr-2" />}
+                  {inspecting ? "Sjekker..." : "Sjekk nøkkelsider"}
+                </Button>
+              </div>
+              <p className="text-xs text-stone-500 mt-1">Sjekker indekseringsstatus for de viktigste sidene via URL Inspection API</p>
+            </div>
+            {inspectResults && inspectResults.length > 0 && (
+              <div className="divide-y divide-stone-50">
+                {inspectResults.map((result, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-3" data-testid={`index-result-${i}`}>
+                    {result.indexed
+                      ? <CheckCircle2 size={16} className="text-green-500 shrink-0" />
+                      : <XCircle size={16} className="text-red-500 shrink-0" />}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm text-stone-800 truncate">{result.url}</div>
+                      <div className="text-xs text-stone-500 flex gap-3 mt-0.5">
+                        <span>Status: <span className={result.indexed ? 'text-green-600' : 'text-red-500'}>{result.verdict}</span></span>
+                        {result.lastCrawled && <span>Sist crawlet: {new Date(result.lastCrawled).toLocaleDateString('nb-NO')}</span>}
+                        {result.error && <span className="text-red-500">{result.error}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {inspectResults && inspectResults.length === 0 && (
+              <div className="p-6 text-center text-stone-400 text-sm">
+                Ingen resultater. Sjekk at GSC-tilkoblingen fungerer.
+              </div>
+            )}
+            {!inspectResults && (
+              <div className="p-6 text-center text-stone-400 text-sm">
+                Trykk «Sjekk nøkkelsider» for å se indekseringsstatus.
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

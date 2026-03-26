@@ -13,7 +13,7 @@ import { logger } from "./logger";
 import {
   generateSitemapIndex, generatePagesSitemap, generateBlogSitemap,
   generateCategoriesSitemap, generateImagesSitemap,
-  generateVideoSitemap, generateRobotsTxt, generateLlmsTxt,
+  generateVideoSitemap, generateLandingSitemap, generateRobotsTxt, generateLlmsTxt,
   getCachedSitemap, setCachedSitemap
 } from "./sitemap";
 import { getIndexNowKey, pushAllSitemapUrls, getPushHistory } from "./indexnow";
@@ -134,6 +134,7 @@ export async function registerRoutes(
     'sitemap-categories.xml': generateCategoriesSitemap,
     'sitemap-images.xml': generateImagesSitemap,
     'sitemap-video.xml': generateVideoSitemap,
+    'sitemap-landing.xml': generateLandingSitemap,
   };
 
   for (const [filename, generator] of Object.entries(sitemapGenerators)) {
