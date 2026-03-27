@@ -237,7 +237,7 @@ export default function ArticlePage() {
       headline: article.title,
       description: article.excerpt || article.metaDescription || "",
       image: article.featuredImageUrl || undefined,
-      datePublished: article.publishedAt || undefined,
+      datePublished: article.publishedAt || article.updatedAt || undefined,
       dateModified: article.updatedAt || article.publishedAt || undefined,
       url: `https://betakaroten.plus/${article.slug}`,
       wordCount,
@@ -272,20 +272,6 @@ export default function ArticlePage() {
     },
   ];
 
-  if (article.faqSchema && article.faqSchema.length > 0) {
-    jsonLd.push({
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: article.faqSchema.map((faq) => ({
-        "@type": "Question",
-        name: faq.question,
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: faq.answer,
-        },
-      })),
-    });
-  }
 
   if (article.howToSteps && article.howToSteps.length > 0) {
     jsonLd.push({

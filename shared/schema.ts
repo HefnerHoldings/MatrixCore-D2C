@@ -2631,3 +2631,32 @@ export const insertImageLogSchema = createInsertSchema(imageLog).omit({
 });
 export type InsertImageLog = z.infer<typeof insertImageLogSchema>;
 export type ImageLog = typeof imageLog.$inferSelect;
+
+export const trackedKeywords = pgTable("tracked_keywords", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  country: text("country").default("NOR"),
+  source: text("source").default("manual"),
+  articleId: varchar("article_id"),
+  isActive: boolean("is_active").default(true),
+  position: integer("position"),
+  previousPosition: integer("previous_position"),
+  clicks: integer("clicks").default(0),
+  impressions: integer("impressions").default(0),
+  ctr: real("ctr"),
+  lastCheckedAt: timestamp("last_checked_at"),
+  positionHistory: jsonb("position_history"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("tracked_keywords_keyword_idx").on(table.keyword),
+  index("tracked_keywords_article_idx").on(table.articleId),
+  index("tracked_keywords_active_idx").on(table.isActive),
+]);
+
+export const insertTrackedKeywordSchema = createInsertSchema(trackedKeywords).omit({
+  id: true,
+  createdAt: true,
+  lastCheckedAt: true,
+});
+export type InsertTrackedKeyword = z.infer<typeof insertTrackedKeywordSchema>;
+export type TrackedKeyword = typeof trackedKeywords.$inferSelect;

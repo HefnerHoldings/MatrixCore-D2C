@@ -62,3 +62,34 @@ export async function ensureImageLogTable(): Promise<void> {
     console.error('[Database] Failed to ensure image_log table:', message);
   }
 }
+
+export async function ensureTrackedKeywordsTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "tracked_keywords" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "keyword" text NOT NULL,
+        "country" text DEFAULT 'NOR',
+        "source" text DEFAULT 'manual',
+        "article_id" varchar,
+        "is_active" boolean DEFAULT true,
+        "position" integer,
+        "previous_position" integer,
+        "clicks" integer DEFAULT 0,
+        "impressions" integer DEFAULT 0,
+        "ctr" real,
+        "last_checked_at" timestamp,
+        "position_history" jsonb,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "tracked_keywords_keyword_idx" ON "tracked_keywords" ("keyword");`);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS "tracked_keywords_keyword_country_active_idx" ON "tracked_keywords" ("keyword", "country") WHERE "is_active" = true;`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "tracked_keywords_article_idx" ON "tracked_keywords" ("article_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "tracked_keywords_active_idx" ON "tracked_keywords" ("is_active");`);
+    console.log('[Database] Tracked keywords table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure tracked_keywords table:', message);
+  }
+}

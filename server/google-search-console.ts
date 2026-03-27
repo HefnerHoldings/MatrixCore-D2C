@@ -57,7 +57,7 @@ function getBaseUrl(): string {
   return process.env.PUBLIC_BASE_URL || process.env.BASE_URL || "https://betakaroten.plus";
 }
 
-function getSiteUrl(): string {
+export function getSiteUrl(): string {
   return process.env.GSC_SITE_URL || getBaseUrl();
 }
 
@@ -114,7 +114,7 @@ async function getCredentials(): Promise<GSCCredentials> {
   };
 }
 
-async function gscApiFetch(path: string, options: RequestInit = {}): Promise<any> {
+export async function gscApiFetch(path: string, options: RequestInit = {}): Promise<any> {
   const credentials = await getCredentials();
   const accessToken = await getAccessToken(credentials);
 

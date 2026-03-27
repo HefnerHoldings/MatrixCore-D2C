@@ -1,0 +1,148 @@
+import { useQuery } from "@tanstack/react-query";
+import { Activity, RefreshCw } from "lucide-react";
+import { apiRequest } from "@/lib/admin-utils";
+
+interface CWVMetric {
+  p75: number;
+  good: number;
+  needsImprovement: number;
+  poor: number;
+}
+
+interface CWVData {
+  available: boolean;
+  message?: string;
+  metrics: {
+    lcp: CWVMetric | null;
+    inp: CWVMetric | null;
+    cls: CWVMetric | null;
+    fcp: CWVMetric | null;
+    ttfb: CWVMetric | null;
+  } | null;
+}
+
+const CWV_THRESHOLDS: Record<string, { good: number; poor: number; unit: string; label: string; format: (v: number | null | undefined) => string }> = {
+  lcp: { good: 2500, poor: 4000, unit: "ms", label: "LCP (Largest Contentful Paint)", format: v => v != null ? `${(v / 1000).toFixed(1)}s` : "—" },
+  inp: { good: 200, poor: 500, unit: "ms", label: "INP (Interaction to Next Paint)", format: v => v != null ? `${v}ms` : "—" },
+  cls: { good: 0.1, poor: 0.25, unit: "", label: "CLS (Cumulative Layout Shift)", format: v => v != null ? v.toFixed(2) : "—" },
+  fcp: { good: 1800, poor: 3000, unit: "ms", label: "FCP (First Contentful Paint)", format: v => v != null ? `${(v / 1000).toFixed(1)}s` : "—" },
+  ttfb: { good: 800, poor: 1800, unit: "ms", label: "TTFB (Time to First Byte)", format: v => v != null ? `${v}ms` : "—" },
+};
+
+function getStatusColor(metricKey: string, p75: number | null | undefined): string {
+  const t = CWV_THRESHOLDS[metricKey];
+  if (!t || p75 == null) return "text-stone-500";
+  if (p75 <= t.good) return "text-green-600";
+  if (p75 <= t.poor) return "text-yellow-600";
+  return "text-red-600";
+}
+
+function getStatusBg(metricKey: string, p75: number | null | undefined): string {
+  const t = CWV_THRESHOLDS[metricKey];
+  if (!t || p75 == null) return "bg-stone-100 border-stone-200";
+  if (p75 <= t.good) return "bg-green-50 border-green-200";
+  if (p75 <= t.poor) return "bg-yellow-50 border-yellow-200";
+  return "bg-red-50 border-red-200";
+}
+
+function getStatusLabel(metricKey: string, p75: number | null | undefined): string {
+  const t = CWV_THRESHOLDS[metricKey];
+  if (!t || p75 == null) return "Ukjent";
+  if (p75 <= t.good) return "Bra";
+  if (p75 <= t.poor) return "Trenger forbedring";
+  return "Dårlig";
+}
+
+function MetricBar({ good, needsImprovement, poor }: { good: number; needsImprovement: number; poor: number }) {
+  const total = good + needsImprovement + poor;
+  if (total === 0) return null;
+  return (
+    <div className="flex h-1.5 overflow-hidden mt-1">
+      <div className="bg-green-500" style={{ width: `${(good / total) * 100}%` }} />
+      <div className="bg-yellow-400" style={{ width: `${(needsImprovement / total) * 100}%` }} />
+      <div className="bg-red-500" style={{ width: `${(poor / total) * 100}%` }} />
+    </div>
+  );
+}
+
+export function CoreWebVitals() {
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery<CWVData>({
+    queryKey: ["core-web-vitals"],
+    queryFn: () => apiRequest<CWVData>("/api/admin/core-web-vitals"),
+    staleTime: 60 * 60 * 1000,
+  });
+
+  return (
+    <div className="space-y-3" data-testid="panel-cwv">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Activity size={16} className="text-stone-600" />
+          <h3 className="font-medium text-stone-900">Core Web Vitals</h3>
+        </div>
+        <button
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="text-xs text-stone-500 hover:text-stone-700 flex items-center gap-1"
+          data-testid="button-refresh-cwv"
+        >
+          <RefreshCw size={12} className={isFetching ? "animate-spin" : ""} />
+          Oppdater
+        </button>
+      </div>
+
+      {isLoading && (
+        <div className="p-6 text-center text-stone-400 text-sm">
+          <RefreshCw size={16} className="animate-spin mx-auto mb-2" />
+          Henter CrUX-data...
+        </div>
+      )}
+
+      {isError && (
+        <div className="bg-red-50 border border-red-200 p-4 text-sm text-red-700" data-testid="cwv-error">
+          <p className="font-medium">Kunne ikke hente Core Web Vitals</p>
+          <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
+        </div>
+      )}
+
+      {data && !data.available && (
+        <div className="bg-stone-50 border border-stone-200 p-4 text-sm text-stone-600" data-testid="cwv-unavailable">
+          {data.message || "Core Web Vitals-data er ikke tilgjengelig ennå."}
+        </div>
+      )}
+
+      {data?.available && data.metrics && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {(["lcp", "inp", "cls"] as const).map(key => {
+            const metric = data.metrics![key];
+            const t = CWV_THRESHOLDS[key];
+            if (!metric) return (
+              <div key={key} className="border border-stone-200 bg-white p-3" data-testid={`cwv-${key}`}>
+                <p className="text-xs text-stone-500 font-medium">{t.label}</p>
+                <p className="text-stone-400 text-sm mt-1">Ingen data</p>
+              </div>
+            );
+            return (
+              <div key={key} className={`border p-3 ${getStatusBg(key, metric.p75)}`} data-testid={`cwv-${key}`}>
+                <p className="text-xs text-stone-500 font-medium mb-1">{t.label}</p>
+                <div className="flex items-baseline gap-2">
+                  <span className={`text-xl font-bold ${getStatusColor(key, metric.p75)}`}>
+                    {t.format(metric.p75)}
+                  </span>
+                  <span className={`text-xs font-medium ${getStatusColor(key, metric.p75)}`}>
+                    {getStatusLabel(key, metric.p75)}
+                  </span>
+                </div>
+                <MetricBar good={metric.good} needsImprovement={metric.needsImprovement} poor={metric.poor} />
+                <div className="flex justify-between text-[10px] text-stone-400 mt-0.5">
+                  <span>{Math.round(metric.good * 100)}% bra</span>
+                  <span>{Math.round(metric.needsImprovement * 100)}% ok</span>
+                  <span>{Math.round(metric.poor * 100)}% dårlig</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

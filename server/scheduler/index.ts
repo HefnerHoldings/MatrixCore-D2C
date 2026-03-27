@@ -9,6 +9,23 @@ export { processRankTracking, processAutoTuning, processGSCSync, processAiCitati
 export { processAdSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
 
+let lastKeywordSync = 0;
+
+async function processTrackedKeywordSync(): Promise<void> {
+  try {
+    const now = Date.now();
+    const ONE_DAY = 24 * 60 * 60 * 1000;
+    if (now - lastKeywordSync < ONE_DAY) return;
+
+    const { syncTrackedKeywords } = await import("../routes/seo-tools");
+    const result = await syncTrackedKeywords();
+    lastKeywordSync = now;
+    console.log(`[TrackedKeywords] Sync: ${result.collected} nye, ${result.updated} oppdatert${result.errors.length > 0 ? `, ${result.errors.length} feil` : ""}`);
+  } catch (error) {
+    console.error("[TrackedKeywords] Sync error:", error);
+  }
+}
+
 async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -65,6 +82,7 @@ export async function runScheduler(): Promise<void> {
     await processContentPlanAutoGeneration();
     await processRankTracking();
     await processGSCSync();
+    await processTrackedKeywordSync();
     await processAutoTuning();
     await processPerformanceMemory();
     await processContentRefresh();
