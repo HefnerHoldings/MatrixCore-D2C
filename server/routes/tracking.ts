@@ -542,33 +542,45 @@ export function registerTrackingRoutes(app: Express) {
         return res.status(400).json({ error: "page parameter er påkrevd" });
       }
 
-      const [test] = await db
+      const activeTests = await db
         .select()
         .from(abTests)
-        .where(and(eq(abTests.page, page), eq(abTests.status, "running")))
-        .limit(1);
+        .where(and(eq(abTests.page, page), eq(abTests.status, "running")));
 
-      if (!test) {
-        return res.json(null);
+      if (activeTests.length === 0) {
+        return res.json([]);
       }
 
-      let variants: string[];
-      try {
-        variants = JSON.parse(test.variants);
-      } catch {
-        variants = [test.variants];
-      }
+      const result = activeTests.map((test) => {
+        let parsedVariants: unknown;
+        try {
+          parsedVariants = JSON.parse(test.variants);
+        } catch {
+          parsedVariants = [test.variants];
+        }
 
-      const trafficSplit = test.trafficSplit || 50;
-      const assignedVariant = Math.random() * 100 < trafficSplit ? variants[0] : variants[variants.length - 1];
+        let variants: Array<{ id: string; name: string; content: string }>;
 
-      res.json({
-        testId: test.id,
-        name: test.name,
-        element: test.element,
-        variant: assignedVariant,
-        variants,
+        if (Array.isArray(parsedVariants) && parsedVariants.length > 0 && typeof parsedVariants[0] === 'object' && parsedVariants[0] !== null && 'id' in (parsedVariants[0] as object)) {
+          variants = parsedVariants as Array<{ id: string; name: string; content: string }>;
+        } else if (Array.isArray(parsedVariants)) {
+          variants = (parsedVariants as string[]).map((v, i) => {
+            const variantId = String.fromCharCode(97 + i);
+            return { id: variantId, name: `Variant ${variantId.toUpperCase()}`, content: String(v) };
+          });
+        } else {
+          variants = [{ id: 'a', name: 'Variant A', content: String(parsedVariants) }];
+        }
+
+        return {
+          id: test.id,
+          element: test.element,
+          variants,
+          trafficSplit: test.trafficSplit || 50,
+        };
       });
+
+      res.json(result);
     } catch (error) {
       console.error("Active AB test error:", error);
       res.status(500).json({ error: "Kunne ikke hente aktiv A/B-test" });

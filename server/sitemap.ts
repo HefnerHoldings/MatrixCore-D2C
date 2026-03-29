@@ -289,6 +289,8 @@ export async function generateLandingSitemap(baseUrl: string): Promise<string> {
     { loc: `${baseUrl}/lp/naturlig-glod` },
     { loc: `${baseUrl}/lp/tilbud` },
     { loc: `${baseUrl}/lp/vitenskap` },
+    { loc: `${baseUrl}/lp/vg-artikel` },
+    { loc: `${baseUrl}/lp/vg-video` },
   ];
 
   return `${xmlHeader()}
