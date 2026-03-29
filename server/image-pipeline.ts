@@ -1,8 +1,8 @@
 import { storage } from "./storage";
 import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
-import { articles, pipelineSettings, imageLog, IMAGE_MOTIF_CATEGORIES } from "@shared/schema";
-import type { ImageMotifCategory, ImageLog } from "@shared/schema";
+import { articles, pipelineSettings, imageLog, IMAGE_MOTIF_CATEGORIES, IMAGE_COMPOSITIONS, IMAGE_LIGHTINGS, IMAGE_COLOR_TONES } from "@shared/schema";
+import type { ImageMotifCategory, ImageComposition, ImageLighting, ImageColorTone, ImageLog } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
@@ -69,6 +69,30 @@ const MOTIF_CATEGORY_DESCRIPTIONS: Record<ImageMotifCategory, string> = {
   tanning_sol: "Tanning/sol — aktiv soling, solkrem, solseng, balkongtanning",
 };
 
+const COMPOSITION_DESCRIPTIONS: Record<ImageComposition, string> = {
+  narbilde: "close-up shot, tight framing on the subject",
+  vidvinkel: "wide-angle shot, expansive environment visible",
+  ovenfra: "overhead / bird's-eye view, looking straight down",
+  detalj_makro: "macro detail shot, extreme close-up on textures",
+  portrett_miljo: "environmental portrait, subject in their surroundings",
+};
+
+const LIGHTING_DESCRIPTIONS: Record<ImageLighting, string> = {
+  gyllen_morgen: "golden morning light, warm soft sunrise tones",
+  hard_middag: "hard midday sun, bright direct light with strong shadows",
+  myk_oversky: "soft overcast light, even diffused illumination",
+  solnedgang_gyllen: "golden sunset light, warm orange-pink backlight",
+  blatime: "blue hour twilight, cool ambient dusk light",
+};
+
+const COLOR_TONE_DESCRIPTIONS: Record<ImageColorTone, string> = {
+  varm_gyllen: "warm golden tones, amber and honey hues",
+  kjolig_blagronn: "cool blue-green tones, teal and aqua palette",
+  jordfarger: "earthy tones, terracotta, olive, and warm brown palette",
+  pastellmyk: "soft pastel tones, muted pink, lavender, and mint",
+  kontrast_frisk: "vibrant high-contrast tones, bold saturated colors",
+};
+
 const DEFAULT_STYLE_DIRECTIVE = "Variert og autentisk: Bildene skal balansere mellom 8 distinkte motivkategorier med lik vekt: (1) Strand/kyst med sandstrand og bølger, (2) Basseng/spa med svømmebasseng og avslapning, (3) Aktiv utendørs med sport og bevegelse, (4) Mat/ingredienser med fargerike matretter og kosttilskudd, (5) Livsstil/venner med grupper og sosiale settinger, (6) Morgenrutine/bad med baderom og naturlig lys, (7) Natur/solnedgang med landskap uten mennesker, (8) Tanning/sol med aktiv soling og solkrem. Vis mennesker i forskjellige aldre (20-50+) der det passer, men sørg for at minst 30% av bildene er UTEN mennesker (mat, natur, produkter). Unngå å gjenta samme motivtype på rad. Prioriter varme, levende farger og autentisk atmosfære.";
 
 let cachedStyleDirective: string | null = null;
@@ -89,7 +113,7 @@ async function getImageStyleDirective(): Promise<string> {
   }
 }
 
-export async function getRecentImageLog(limit: number = 10): Promise<ImageLog[]> {
+export async function getRecentImageLog(limit: number = 25): Promise<ImageLog[]> {
   try {
     return await db.select().from(imageLog).orderBy(desc(imageLog.createdAt)).limit(limit);
   } catch (err) {
@@ -126,6 +150,9 @@ async function logGeneratedImage(
   imageUrl?: string | null,
   altText?: string | null,
   imageType: string = "contextual",
+  composition?: string | null,
+  lighting?: string | null,
+  colorTone?: string | null,
 ): Promise<void> {
   try {
     const aiDescription = await generateImageDescription(prompt, motifCategory);
@@ -137,6 +164,9 @@ async function logGeneratedImage(
       imageUrl: imageUrl || undefined,
       aiDescription,
       imageType,
+      composition: composition || undefined,
+      lighting: lighting || undefined,
+      colorTone: colorTone || undefined,
     });
   } catch (err) {
     console.warn("[ImagePipeline] Failed to log generated image:", err);
@@ -145,7 +175,28 @@ async function logGeneratedImage(
 
 interface MotifSelection {
   category: ImageMotifCategory;
+  composition: ImageComposition;
+  lighting: ImageLighting;
+  colorTone: ImageColorTone;
   sceneInstruction: string;
+}
+
+function pickLeastUsed<T extends string>(recentValues: (string | null)[], allValues: readonly T[]): T {
+  const counts = new Map<string, number>();
+  allValues.forEach(v => counts.set(v, 0));
+  recentValues.filter(Boolean).forEach(v => counts.set(v!, (counts.get(v!) || 0) + 1));
+
+  let minCount = Infinity;
+  let candidates: T[] = [];
+  for (const [val, cnt] of counts) {
+    if (cnt < minCount) {
+      minCount = cnt;
+      candidates = [val as T];
+    } else if (cnt === minCount) {
+      candidates.push(val as T);
+    }
+  }
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 async function selectImageMotif(
@@ -155,16 +206,28 @@ async function selectImageMotif(
 ): Promise<MotifSelection> {
   try {
     const anthropic = new Anthropic();
-    const recentCategories = recentLog.map(l => l.motifCategory).slice(0, 10);
+    const recentCategories = recentLog.map(l => l.motifCategory).slice(0, 25);
     const recentSummary = recentCategories.length > 0
       ? recentCategories.map((c, i) => `${i + 1}. ${MOTIF_CATEGORY_DESCRIPTIONS[c as ImageMotifCategory] || c}`).join("\n")
       : "Ingen tidligere bilder logget.";
 
+    const recentCompositions = recentLog.map(l => l.composition).filter(Boolean).slice(0, 5);
+    const recentLightings = recentLog.map(l => l.lighting).filter(Boolean).slice(0, 5);
+    const recentColorTones = recentLog.map(l => l.colorTone).filter(Boolean).slice(0, 5);
+
     const categoryList = IMAGE_MOTIF_CATEGORIES.map(c => `- ${c}: ${MOTIF_CATEGORY_DESCRIPTIONS[c]}`).join("\n");
+    const compositionList = IMAGE_COMPOSITIONS.map(c => `- ${c}: ${COMPOSITION_DESCRIPTIONS[c]}`).join("\n");
+    const lightingList = IMAGE_LIGHTINGS.map(c => `- ${c}: ${LIGHTING_DESCRIPTIONS[c]}`).join("\n");
+    const colorToneList = IMAGE_COLOR_TONES.map(c => `- ${c}: ${COLOR_TONE_DESCRIPTIONS[c]}`).join("\n");
+
+    const recentDimensionsSummary = `
+SISTE 5 BRUKTE KOMPOSISJONER: ${recentCompositions.length > 0 ? recentCompositions.join(", ") : "ingen"}
+SISTE 5 BRUKTE LYSSETTINGER: ${recentLightings.length > 0 ? recentLightings.join(", ") : "ingen"}
+SISTE 5 BRUKTE FARGETONER: ${recentColorTones.length > 0 ? recentColorTones.join(", ") : "ingen"}`;
 
     const response = await anthropic.messages.create({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 400,
+      max_tokens: 600,
       messages: [{
         role: "user",
         content: `Du er art director for en helse/skjønnhets-blogg om betakaroten og naturlig hudpleie.
@@ -172,23 +235,37 @@ async function selectImageMotif(
 ARTIKKEL TITTEL: "${articleTitle}"
 ARTIKKELINNHOLD (forkortet): "${articleContent.slice(0, 800)}"
 
-SISTE 10 PUBLISERTE ARTIKKELERS BILDEKATEGORIER (nyeste først):
+SISTE 25 PUBLISERTE ARTIKKELERS BILDEKATEGORIER (nyeste først):
 ${recentSummary}
+${recentDimensionsSummary}
 
 TILGJENGELIGE MOTIVKATEGORIER:
 ${categoryList}
 
+TILGJENGELIGE KOMPOSISJONER:
+${compositionList}
+
+TILGJENGELIGE LYSSETTINGER:
+${lightingList}
+
+TILGJENGELIGE FARGETONER:
+${colorToneList}
+
 OPPGAVE:
 1. Analyser artikkelens tema og tone
 2. Se på de siste brukte kategoriene — UNNGÅ de som er brukt nylig
-3. Velg den kategorien som (a) passer BEST til artikkelen OG (b) er MINST nylig brukt
-4. Sørg for variasjon: minst 30% av bilder bør være uten mennesker (mat_ingredienser, natur_solnedgang)
-5. Returner en SPESIFIKK scene-instruksjon (2-3 setninger på engelsk) for bildegeneratoren
+3. Du SKAL velge en annen komposisjon, lyssetting OG fargetone enn de 5 siste
+4. Velg den kategorien som (a) passer BEST til artikkelen OG (b) er MINST nylig brukt
+5. Sørg for variasjon: minst 30% av bilder bør være uten mennesker (mat_ingredienser, natur_solnedgang)
+6. Returner en SPESIFIKK scene-instruksjon (2-3 setninger på engelsk) som inkluderer den valgte komposisjonen, lyssettingen og fargetonen
 
 Returner KUN JSON (ingen markdown):
 {
   "category": "kategori_id",
-  "sceneInstruction": "Detailed scene description in English for the image generator"
+  "composition": "komposisjon_id",
+  "lighting": "lyssetting_id",
+  "colorTone": "fargetone_id",
+  "sceneInstruction": "Detailed scene description in English incorporating the chosen composition, lighting and color tone"
 }`
       }],
     });
@@ -200,9 +277,21 @@ Returner KUN JSON (ingen markdown):
       const validCategory = IMAGE_MOTIF_CATEGORIES.includes(parsed.category)
         ? parsed.category as ImageMotifCategory
         : pickLeastUsedCategory(recentCategories);
+      const validComposition = IMAGE_COMPOSITIONS.includes(parsed.composition)
+        ? parsed.composition as ImageComposition
+        : pickLeastUsed(recentCompositions, IMAGE_COMPOSITIONS);
+      const validLighting = IMAGE_LIGHTINGS.includes(parsed.lighting)
+        ? parsed.lighting as ImageLighting
+        : pickLeastUsed(recentLightings, IMAGE_LIGHTINGS);
+      const validColorTone = IMAGE_COLOR_TONES.includes(parsed.colorTone)
+        ? parsed.colorTone as ImageColorTone
+        : pickLeastUsed(recentColorTones, IMAGE_COLOR_TONES);
       return {
         category: validCategory,
-        sceneInstruction: parsed.sceneInstruction || getDefaultSceneInstruction(validCategory),
+        composition: validComposition,
+        lighting: validLighting,
+        colorTone: validColorTone,
+        sceneInstruction: parsed.sceneInstruction || getDefaultSceneInstruction(validCategory, validComposition, validLighting, validColorTone),
       };
     }
   } catch (err) {
@@ -210,10 +299,19 @@ Returner KUN JSON (ingen markdown):
   }
 
   const recentCategories = recentLog.map(l => l.motifCategory);
+  const recentCompositions = recentLog.map(l => l.composition).filter(Boolean);
+  const recentLightings = recentLog.map(l => l.lighting).filter(Boolean);
+  const recentColorTones = recentLog.map(l => l.colorTone).filter(Boolean);
   const fallbackCategory = pickLeastUsedCategory(recentCategories);
+  const fallbackComposition = pickLeastUsed(recentCompositions, IMAGE_COMPOSITIONS);
+  const fallbackLighting = pickLeastUsed(recentLightings, IMAGE_LIGHTINGS);
+  const fallbackColorTone = pickLeastUsed(recentColorTones, IMAGE_COLOR_TONES);
   return {
     category: fallbackCategory,
-    sceneInstruction: getDefaultSceneInstruction(fallbackCategory),
+    composition: fallbackComposition,
+    lighting: fallbackLighting,
+    colorTone: fallbackColorTone,
+    sceneInstruction: getDefaultSceneInstruction(fallbackCategory, fallbackComposition, fallbackLighting, fallbackColorTone),
   };
 }
 
@@ -235,7 +333,12 @@ function pickLeastUsedCategory(recentCategories: string[]): ImageMotifCategory {
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
-function getDefaultSceneInstruction(category: ImageMotifCategory): string {
+function getDefaultSceneInstruction(
+  category: ImageMotifCategory,
+  composition?: ImageComposition,
+  lighting?: ImageLighting,
+  colorTone?: ImageColorTone,
+): string {
   const defaults: Record<ImageMotifCategory, string> = {
     strand_kyst: "A sunlit sandy beach with gentle waves rolling in, warm golden light reflecting off the water, sea shells scattered on the shore",
     basseng_spa: "An inviting turquoise swimming pool at a luxury resort, palm trees casting shadows, crystal clear water with soft reflections",
@@ -246,7 +349,15 @@ function getDefaultSceneInstruction(category: ImageMotifCategory): string {
     natur_solnedgang: "A breathtaking golden hour sunset over a calm ocean, silhouetted horizon, warm orange and pink sky, no people",
     tanning_sol: "A woman applying sunscreen on a sun lounger by the pool, tropical setting, bright midday sun, relaxed summer atmosphere",
   };
-  return defaults[category];
+  let instruction = defaults[category];
+  const extras: string[] = [];
+  if (composition) extras.push(COMPOSITION_DESCRIPTIONS[composition]);
+  if (lighting) extras.push(LIGHTING_DESCRIPTIONS[lighting]);
+  if (colorTone) extras.push(COLOR_TONE_DESCRIPTIONS[colorTone]);
+  if (extras.length > 0) {
+    instruction += ". " + extras.join(", ");
+  }
+  return instruction;
 }
 
 async function injectProductImageOverCta(html: string): Promise<string> {
@@ -572,11 +683,14 @@ async function generateContextualPrompt(
   articleTitle: string,
   sectionContext: string,
   existingQuery: string,
-  motifContext?: { category: ImageMotifCategory; sceneInstruction: string; recentCategories?: string[] },
+  motifContext?: { category: ImageMotifCategory; sceneInstruction: string; recentCategories?: string[]; composition?: ImageComposition; lighting?: ImageLighting; colorTone?: ImageColorTone },
 ): Promise<string> {
   const styleDirective = await getImageStyleDirective();
   const motifInstruction = motifContext
     ? `\nVALGT MOTIVKATEGORI: ${MOTIF_CATEGORY_DESCRIPTIONS[motifContext.category]}\nSCENE-INSTRUKSJON: ${motifContext.sceneInstruction}`
+    : "";
+  const dimensionInstruction = motifContext
+    ? `\nKOMPOSISJON: ${motifContext.composition ? COMPOSITION_DESCRIPTIONS[motifContext.composition] : "fri"}\nLYSSETTING: ${motifContext.lighting ? LIGHTING_DESCRIPTIONS[motifContext.lighting] : "fri"}\nFARGETONE: ${motifContext.colorTone ? COLOR_TONE_DESCRIPTIONS[motifContext.colorTone] : "fri"}`
     : "";
   const historyContext = motifContext?.recentCategories?.length
     ? `\nDE SISTE BILDENE VAR: ${motifContext.recentCategories.slice(0, 5).join(", ")} — velg noe HELT annerledes!`
@@ -593,11 +707,12 @@ async function generateContextualPrompt(
 ARTIKKEL: "${articleTitle}"
 SEKSJONSINNHOLD (nærliggende tekst): "${sectionContext.slice(0, 500)}"
 OPPRINNELIG SØKEORD: "${existingQuery}"
-${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}${motifInstruction}${historyContext}
+${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}${motifInstruction}${dimensionInstruction}${historyContext}
 
 Krav:
 - Beskriv en SPESIFIKK, UNIK scene som er direkte relatert til seksjonens innhold
 - FØLG den valgte motivkategorien og scene-instruksjonen nøye
+- BRUK den spesifiserte komposisjonen, lyssettingen og fargetonen i beskrivelsen
 - Ikke gjenta standardbilder (unngå: enkeltperson mot nøytral bakgrunn, generisk "woman smiling")
 - VARIER mellom: vennegjenger, par, grupper, enkeltpersoner, ulike aldre, ulike situasjoner
 - Sørg for at scenen matcher den valgte kategorien
@@ -624,11 +739,14 @@ async function generateFeaturedPrompt(
   title: string,
   excerpt: string | null | undefined,
   keywords: string | null | undefined,
-  motifContext?: { category: ImageMotifCategory; sceneInstruction: string; recentCategories?: string[] },
+  motifContext?: { category: ImageMotifCategory; sceneInstruction: string; recentCategories?: string[]; composition?: ImageComposition; lighting?: ImageLighting; colorTone?: ImageColorTone },
 ): Promise<string> {
   const styleDirective = await getImageStyleDirective();
   const motifInstruction = motifContext
     ? `\nVALGT MOTIVKATEGORI: ${MOTIF_CATEGORY_DESCRIPTIONS[motifContext.category]}\nSCENE-INSTRUKSJON: ${motifContext.sceneInstruction}`
+    : "";
+  const dimensionInstruction = motifContext
+    ? `\nKOMPOSISJON: ${motifContext.composition ? COMPOSITION_DESCRIPTIONS[motifContext.composition] : "fri"}\nLYSSETTING: ${motifContext.lighting ? LIGHTING_DESCRIPTIONS[motifContext.lighting] : "fri"}\nFARGETONE: ${motifContext.colorTone ? COLOR_TONE_DESCRIPTIONS[motifContext.colorTone] : "fri"}`
     : "";
   const historyContext = motifContext?.recentCategories?.length
     ? `\nDE SISTE BILDENE VAR: ${motifContext.recentCategories.slice(0, 5).join(", ")} — velg noe HELT annerledes!`
@@ -647,11 +765,12 @@ Lag en UNIK og SPESIFIKK fotobeskrivelse for hovedbildet til denne artikkelen:
 TITTEL: "${title}"
 UTDRAG: "${(excerpt || "").slice(0, 300)}"
 NØKKELORD: "${keywords || ""}"
-${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}${motifInstruction}${historyContext}
+${styleDirective ? `\nSTILDIREKTIV (VIKTIG — FØLG DETTE): ${styleDirective}` : ""}${motifInstruction}${dimensionInstruction}${historyContext}
 
 Krav:
 - Beskriv en helt unik scene som INGEN annen artikkel ville brukt
 - FØLG den valgte motivkategorien og scene-instruksjonen nøye
+- BRUK den spesifiserte komposisjonen, lyssettingen og fargetonen i beskrivelsen
 - Scenen skal visuelt representere artikkelen tema på en kreativ måte
 - VARIER typen scene basert på den valgte kategorien
 - Vis mennesker i ULIKE ALDRE (20-50+) der det passer, men følg kategori-instruksjonen
@@ -774,12 +893,12 @@ export async function processArticleImages(
       title = art?.title || "";
     }
 
-    const recentLog = await getRecentImageLog(10);
+    const recentLog = await getRecentImageLog(25);
     const recentCategories = recentLog.map(l => l.motifCategory);
 
     const plainContent = htmlContent.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     const motif = await selectImageMotif(title, plainContent, recentLog);
-    console.log(`[ImagePipeline] Selected motif category: ${motif.category} — scene: "${motif.sceneInstruction.substring(0, 100)}..."`);
+    console.log(`[ImagePipeline] Selected motif: ${motif.category}, composition: ${motif.composition}, lighting: ${motif.lighting}, colorTone: ${motif.colorTone}`);
 
     let processedHtml = htmlContent;
     let imageIndex = 0;
@@ -800,6 +919,9 @@ export async function processArticleImages(
           category: motif.category,
           sceneInstruction: motif.sceneInstruction,
           recentCategories,
+          composition: motif.composition,
+          lighting: motif.lighting,
+          colorTone: motif.colorTone,
         });
         usedPrompt = contextualPrompt;
         console.log(`[ImagePipeline] Contextual prompt for image ${imageIndex}: "${contextualPrompt.substring(0, 150)}..."`);
@@ -862,6 +984,9 @@ export async function processArticleImages(
           publicUrl,
           altText,
           "contextual",
+          motif.composition,
+          motif.lighting,
+          motif.colorTone,
         );
 
         const figureHtml = `<figure class="contextual-image" style="margin: 2rem 0;"><img src="${publicUrl}" alt="${altText}" loading="lazy" style="width: 100%;" />${caption ? `<figcaption style="text-align: center; font-size: 0.875rem; color: #78716c; margin-top: 0.5rem;">${caption}</figcaption>` : ''}</figure>`;
@@ -927,7 +1052,7 @@ export async function regenerateSingleImage(
     const title = articleTitle || query;
     const context = sectionContext || "";
 
-    const recentLog = await getRecentImageLog(10);
+    const recentLog = await getRecentImageLog(25);
     const recentCategories = recentLog.map(l => l.motifCategory);
     const motif = await selectImageMotif(title, context || query, recentLog);
 
@@ -935,6 +1060,9 @@ export async function regenerateSingleImage(
       category: motif.category,
       sceneInstruction: motif.sceneInstruction,
       recentCategories,
+      composition: motif.composition,
+      lighting: motif.lighting,
+      colorTone: motif.colorTone,
     });
     console.log(`[ImagePipeline] AI-generated unique prompt: "${uniquePrompt.substring(0, 200)}..."`);
 
@@ -943,7 +1071,7 @@ export async function regenerateSingleImage(
       const alt = `Illustrasjon: ${query}`;
       const result = await saveImageResult(articleId, aiResult, slug, query, alt, `contextual-regen`, true);
       if (result) {
-        await logGeneratedImage(articleId, motif.category, uniquePrompt, "ai", result.url, alt, "contextual-regen");
+        await logGeneratedImage(articleId, motif.category, uniquePrompt, "ai", result.url, alt, "contextual-regen", motif.composition, motif.lighting, motif.colorTone);
         console.log(`[ImagePipeline] Single image regenerated (AI): ${result.url}`);
         return result;
       }
@@ -958,7 +1086,7 @@ export async function regenerateSingleImage(
         const alt = photo.alt || `Illustrasjon: ${query}`;
         const result = await saveImageResult(articleId, downloaded, slug, query, alt, `contextual-regen`, false);
         if (result) {
-          await logGeneratedImage(articleId, motif.category, enrichedQuery, "pexels", result.url, alt, "contextual-regen");
+          await logGeneratedImage(articleId, motif.category, enrichedQuery, "pexels", result.url, alt, "contextual-regen", motif.composition, motif.lighting, motif.colorTone);
           console.log(`[ImagePipeline] Single image regenerated (Pexels fallback): ${result.url}`);
           return result;
         }
@@ -983,16 +1111,19 @@ export async function generateArticleFeaturedImage(
   try {
     console.log(`[ImagePipeline] Generating featured image for "${title}"`);
 
-    const recentLog = await getRecentImageLog(10);
+    const recentLog = await getRecentImageLog(25);
     const recentCategories = recentLog.map(l => l.motifCategory);
     const plainContent = `${title} ${excerpt || ""} ${keywords || ""}`;
     const motif = await selectImageMotif(title, plainContent, recentLog);
-    console.log(`[ImagePipeline] Featured motif: ${motif.category}`);
+    console.log(`[ImagePipeline] Featured motif: ${motif.category}, composition: ${motif.composition}, lighting: ${motif.lighting}, colorTone: ${motif.colorTone}`);
 
     const aiSubject = await generateFeaturedPrompt(title, excerpt, keywords, {
       category: motif.category,
       sceneInstruction: motif.sceneInstruction,
       recentCategories,
+      composition: motif.composition,
+      lighting: motif.lighting,
+      colorTone: motif.colorTone,
     });
     console.log(`[ImagePipeline] Featured AI prompt: "${aiSubject.substring(0, 200)}..."`);
     const aiResult = await generateAIImage(aiSubject);
@@ -1005,7 +1136,7 @@ export async function generateArticleFeaturedImage(
           .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
           .where(eq(articles.id, articleId));
 
-        await logGeneratedImage(articleId, motif.category, aiSubject, "ai", result.url, alt, "featured");
+        await logGeneratedImage(articleId, motif.category, aiSubject, "ai", result.url, alt, "featured", motif.composition, motif.lighting, motif.colorTone);
 
         console.log(`[ImagePipeline] Featured image (gpt-image-1): ${result.url}`);
         return result;
@@ -1025,7 +1156,7 @@ export async function generateArticleFeaturedImage(
             .set({ featuredImageUrl: result.url, featuredImageAlt: result.alt })
             .where(eq(articles.id, articleId));
 
-          await logGeneratedImage(articleId, motif.category, searchQuery, "pexels", result.url, alt, "featured");
+          await logGeneratedImage(articleId, motif.category, searchQuery, "pexels", result.url, alt, "featured", motif.composition, motif.lighting, motif.colorTone);
 
           console.log(`[ImagePipeline] Featured image (Pexels fallback): ${result.url}`);
           return result;

@@ -473,6 +473,30 @@ export default function ErfaringerPage() {
 
   const formatDate = (dateStr: string) => new Date(dateStr).toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" });
 
+  const aggregateRatingJsonLd = stats && stats.approvedReviews > 0 ? {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: "Royal Tan Betakaroten+",
+    description: "Premium betakarotentilskudd for naturlig solbrun glød, sunn hud og hår.",
+    brand: { "@type": "Brand", name: "Royal Tan" },
+    url: "https://betakaroten.plus/erfaringer",
+    aggregateRating: {
+      "@type": "AggregateRating",
+      ratingValue: parseFloat(stats.averageRating.toFixed(1)),
+      bestRating: "5",
+      worstRating: "1",
+      ratingCount: stats.approvedReviews,
+    },
+    review: reviews.slice(0, 10).map(r => ({
+      "@type": "Review",
+      author: { "@type": "Person", name: r.customerName },
+      datePublished: r.createdAt.split("T")[0],
+      reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5 },
+      reviewBody: r.content,
+      ...(r.title ? { name: r.title } : {}),
+    })),
+  } : null;
+
   return (
     <div className="min-h-screen bg-[#1C1C1C] text-white">
       <SEOHead
@@ -481,6 +505,12 @@ export default function ErfaringerPage() {
         keywords="betakaroten erfaringer, Royal Tan erfaringer, Royal Tan anmeldelser, betakaroten anmeldelser, betakaroten resultater"
         canonicalPath="/erfaringer"
       />
+      {aggregateRatingJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(aggregateRatingJsonLd) }}
+        />
+      )}
       <Header />
 
       <section className="pt-32 pb-16 relative overflow-hidden">

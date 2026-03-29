@@ -8,8 +8,6 @@ const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
 
 const sitemapLastModified = new Map<string, string>();
 
-const STATIC_PAGE_LASTMOD = new Date().toISOString().split('T')[0];
-
 export function invalidateSitemapCache(): void {
   sitemapCacheStore.clear();
   console.log('[Sitemap] Cache invalidated — will regenerate on next request');
@@ -34,7 +32,7 @@ export function setCachedSitemap(key: string, xml: string): void {
 }
 
 function formatDate(date: Date | string | null): string {
-  if (!date) return STATIC_PAGE_LASTMOD;
+  if (!date) return new Date().toISOString().split('T')[0];
   const d = typeof date === 'string' ? new Date(date) : date;
   return d.toISOString().split('T')[0];
 }
@@ -62,15 +60,11 @@ function xmlHeader(extra?: string): string {
 interface UrlEntry {
   loc: string;
   lastmod?: string;
-  changefreq?: string;
-  priority?: number;
 }
 
 function renderUrl(u: UrlEntry): string {
   let xml = `  <url>\n    <loc>${escapeXml(u.loc)}</loc>`;
   if (u.lastmod) xml += `\n    <lastmod>${u.lastmod}</lastmod>`;
-  if (u.changefreq) xml += `\n    <changefreq>${u.changefreq}</changefreq>`;
-  if (u.priority !== undefined) xml += `\n    <priority>${u.priority.toFixed(1)}</priority>`;
   xml += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(u.loc)}" />`;
   xml += `\n  </url>`;
   return xml;
@@ -78,40 +72,39 @@ function renderUrl(u: UrlEntry): string {
 
 export async function generateSitemapIndex(baseUrl: string): Promise<string> {
   const sitemaps = [
-    { loc: `${baseUrl}/sitemap-pages.xml`, lastmod: sitemapLastModified.get('pages') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: sitemapLastModified.get('blog') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: sitemapLastModified.get('categories') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-images.xml`, lastmod: sitemapLastModified.get('images') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: sitemapLastModified.get('landing') || STATIC_PAGE_LASTMOD },
-    { loc: `${baseUrl}/sitemap-video.xml`, lastmod: sitemapLastModified.get('video') || STATIC_PAGE_LASTMOD },
+    { loc: `${baseUrl}/sitemap-pages.xml`, lastmod: sitemapLastModified.get('pages') },
+    { loc: `${baseUrl}/sitemap-blog.xml`, lastmod: sitemapLastModified.get('blog') },
+    { loc: `${baseUrl}/sitemap-categories.xml`, lastmod: sitemapLastModified.get('categories') },
+    { loc: `${baseUrl}/sitemap-images.xml`, lastmod: sitemapLastModified.get('images') },
+    { loc: `${baseUrl}/sitemap-landing.xml`, lastmod: sitemapLastModified.get('landing') },
+    { loc: `${baseUrl}/sitemap-video.xml`, lastmod: sitemapLastModified.get('video') },
   ];
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
              xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${sitemaps.map(s => `  <sitemap>
-    <loc>${escapeXml(s.loc)}</loc>
-    <lastmod>${s.lastmod}</lastmod>
+    <loc>${escapeXml(s.loc)}</loc>${s.lastmod ? `\n    <lastmod>${s.lastmod}</lastmod>` : ''}
   </sitemap>`).join('\n')}
 </sitemapindex>`;
 }
 
 export async function generatePagesSitemap(baseUrl: string): Promise<string> {
   const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'daily', priority: 1.0 },
-    { loc: `${baseUrl}/bestill`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'daily', priority: 0.95 },
-    { loc: `${baseUrl}/slik-fungerer-det`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.85 },
-    { loc: `${baseUrl}/virkestoffer`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.85 },
-    { loc: `${baseUrl}/teknologi`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.8 },
-    { loc: `${baseUrl}/maksimal-opptak`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.8 },
-    { loc: `${baseUrl}/historier`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.75 },
-    { loc: `${baseUrl}/historier/marianne`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
-    { loc: `${baseUrl}/historier/lene`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.65 },
-    { loc: `${baseUrl}/erfaringer`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.8 },
-    { loc: `${baseUrl}/support`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'monthly', priority: 0.5 },
-    { loc: `${baseUrl}/vilkar`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
-    { loc: `${baseUrl}/integritetspolicy`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
-    { loc: `${baseUrl}/angrerett-retur`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'yearly', priority: 0.3 },
+    { loc: `${baseUrl}/` },
+    { loc: `${baseUrl}/bestill` },
+    { loc: `${baseUrl}/slik-fungerer-det` },
+    { loc: `${baseUrl}/virkestoffer` },
+    { loc: `${baseUrl}/teknologi` },
+    { loc: `${baseUrl}/maksimal-opptak` },
+    { loc: `${baseUrl}/historier` },
+    { loc: `${baseUrl}/historier/marianne` },
+    { loc: `${baseUrl}/historier/lene` },
+    { loc: `${baseUrl}/erfaringer` },
+    { loc: `${baseUrl}/support` },
+    { loc: `${baseUrl}/vilkar` },
+    { loc: `${baseUrl}/integritetspolicy` },
+    { loc: `${baseUrl}/angrerett-retur` },
   ];
 
   return `${xmlHeader()}
@@ -133,15 +126,13 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
 
     const latestArticleDate = sorted.length > 0
       ? formatDate(sorted[0].publishedAt ? new Date(sorted[0].publishedAt) : new Date(sorted[0].updatedAt))
-      : STATIC_PAGE_LASTMOD;
+      : undefined;
 
     updateSitemapLastModified('blog');
 
     urls.push(renderUrl({
       loc: `${baseUrl}/blogg`,
       lastmod: latestArticleDate,
-      changefreq: 'daily',
-      priority: 0.9,
     }));
 
     for (const article of sorted) {
@@ -149,8 +140,6 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
 
       let entry = `  <url>\n    <loc>${escapeXml(`${baseUrl}/${article.slug}`)}</loc>`;
       entry += `\n    <lastmod>${lastmod}</lastmod>`;
-      entry += `\n    <changefreq>weekly</changefreq>`;
-      entry += `\n    <priority>0.7</priority>`;
 
       if (isValidImageUrl(article.featuredImageUrl)) {
         const imgUrl = article.featuredImageUrl!.startsWith('http')
@@ -158,10 +147,6 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
           : `${baseUrl}${article.featuredImageUrl}`;
         entry += `\n    <image:image>`;
         entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
-        entry += `\n      <image:title>${escapeXml(article.title)}</image:title>`;
-        if (article.excerpt) {
-          entry += `\n      <image:caption>${escapeXml(article.excerpt.substring(0, 200))}</image:caption>`;
-        }
         entry += `\n    </image:image>`;
       }
 
@@ -173,9 +158,6 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
     console.error('[Sitemap] Error fetching articles for blog sitemap:', error);
     urls.push(renderUrl({
       loc: `${baseUrl}/blogg`,
-      lastmod: STATIC_PAGE_LASTMOD,
-      changefreq: 'daily',
-      priority: 0.9,
     }));
   }
 
@@ -208,8 +190,6 @@ export async function generateCategoriesSitemap(baseUrl: string): Promise<string
       urls.push({
         loc: `${baseUrl}/kategori/${category.slug}`,
         lastmod: latestDate ? formatDate(latestDate) : formatDate(category.createdAt),
-        changefreq: 'weekly',
-        priority: 0.6,
       });
     }
 
@@ -283,8 +263,6 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
       for (const img of imgs) {
         entry += `\n    <image:image>`;
         entry += `\n      <image:loc>${escapeXml(img.imgUrl)}</image:loc>`;
-        if (img.title) entry += `\n      <image:title>${escapeXml(img.title)}</image:title>`;
-        if (img.caption) entry += `\n      <image:caption>${escapeXml(img.caption)}</image:caption>`;
         entry += `\n    </image:image>`;
       }
       entry += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(pageUrl)}" />`;
@@ -307,10 +285,12 @@ ${entries.join('\n')}
 
 export async function generateLandingSitemap(baseUrl: string): Promise<string> {
   const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/lp/solklar`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/naturlig-glod`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/tilbud`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
-    { loc: `${baseUrl}/lp/vitenskap`, lastmod: STATIC_PAGE_LASTMOD, changefreq: 'weekly', priority: 0.7 },
+    { loc: `${baseUrl}/lp/solklar` },
+    { loc: `${baseUrl}/lp/naturlig-glod` },
+    { loc: `${baseUrl}/lp/tilbud` },
+    { loc: `${baseUrl}/lp/vitenskap` },
+    { loc: `${baseUrl}/lp/vg-artikel` },
+    { loc: `${baseUrl}/lp/vg-video` },
   ];
 
   return `${xmlHeader()}
@@ -430,8 +410,6 @@ Disallow: /admin
 Disallow: /api/
 
 Sitemap: ${baseUrl}/sitemap.xml
-
-Crawl-delay: 1
 `;
 }
 

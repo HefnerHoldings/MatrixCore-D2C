@@ -10,6 +10,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { apiRequest } from "@/lib/admin-utils";
+import { KeywordTracker } from "./KeywordTracker";
+import { CoreWebVitals } from "./CoreWebVitals";
+import { InternalLinksOverview } from "./InternalLinksOverview";
 
 interface AuditCheck {
   id: string;
@@ -425,6 +428,18 @@ export function SEOAuditTab() {
       )}
 
       <GSCDashboard />
+
+      <div className="border border-stone-200 bg-white p-4">
+        <KeywordTracker />
+      </div>
+
+      <div className="border border-stone-200 bg-white p-4">
+        <CoreWebVitals />
+      </div>
+
+      <div className="border border-stone-200 bg-white p-4">
+        <InternalLinksOverview />
+      </div>
     </div>
   );
 }
