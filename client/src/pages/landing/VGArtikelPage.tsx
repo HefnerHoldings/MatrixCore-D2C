@@ -591,13 +591,6 @@ function VGArtikelPage() {
           </ol>
         </section>
 
-        <VGCtaBox
-          ctaId="vg_artikel_bottom"
-          position="bottom"
-          scrollTargetId="order"
-          heading="Klar til å prøve Royal Tan?"
-        />
-
         <div className="text-center py-4" data-testid="order-anchor-label">
           <span className="text-xs text-stone-400 uppercase tracking-widest font-medium">
             ↓ Bestill direkte her — leveres innen 2–4 dager
