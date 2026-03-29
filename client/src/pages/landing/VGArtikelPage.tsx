@@ -5,6 +5,7 @@ import { useABTest } from "@/hooks/useABTest";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { fbTrackViewContent, fbTrackInitiateCheckout } from "@/lib/fbTracking";
 import { VGCtaBox } from "@/components/landing/VGCtaBox";
+import { OrderSection } from "@/components/landing/OrderSection";
 import { Quote, Star, FlaskConical, Zap, ShieldCheck, Clock } from "lucide-react";
 import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
 import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
@@ -47,6 +48,11 @@ function VGArtikelPage() {
   useEffect(() => {
     fbTrackViewContent("vg-artikel");
   }, []);
+
+  const scrollToOrder = () => {
+    const el = document.getElementById("order");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const scrollToTop = () => {
     const el = document.getElementById("vg-cta-top");
@@ -259,6 +265,7 @@ function VGArtikelPage() {
             <VGCtaBox
               ctaId="vg_artikel_top"
               position="top"
+              scrollTargetId="order"
               heading="Start din naturlige glød i dag"
             />
           </div>
@@ -267,6 +274,7 @@ function VGArtikelPage() {
             <VGCtaBox
               ctaId="vg_artikel_top"
               position="top"
+              scrollTargetId="order"
               heading="Gjør som Marianne — prøv Royal Tan"
             />
           </div>
@@ -402,6 +410,7 @@ function VGArtikelPage() {
         <VGCtaBox
           ctaId="vg_artikel_mid"
           position="mid"
+          scrollTargetId="order"
           heading="Bli klar til sommeren — bestill Royal Tan"
         />
 
@@ -585,17 +594,28 @@ function VGArtikelPage() {
         <VGCtaBox
           ctaId="vg_artikel_bottom"
           position="bottom"
+          scrollTargetId="order"
           heading="Klar til å prøve Royal Tan?"
         />
 
+        <div className="text-center py-4" data-testid="order-anchor-label">
+          <span className="text-xs text-stone-400 uppercase tracking-widest font-medium">
+            ↓ Bestill direkte her — leveres innen 2–4 dager
+          </span>
+        </div>
+
         <button
           onClick={scrollToTop}
-          className="text-xs text-stone-400 underline hover:text-[#D4AF37] transition-colors mt-4 block mx-auto"
+          className="text-xs text-stone-400 underline hover:text-[#D4AF37] transition-colors mt-2 mb-6 block mx-auto"
           data-testid="button-scroll-top"
         >
           ↑ Tilbake til toppen
         </button>
       </main>
+
+      <div id="order">
+        <OrderSection />
+      </div>
 
       <footer className="border-t border-stone-200 py-6 px-4 mt-8" data-testid="footer-vg">
         <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -620,8 +640,7 @@ function VGArtikelPage() {
           onClick={() => {
             trackCTA("vg_artikel_sticky");
             fbTrackInitiateCheckout(228);
-            const el = document.getElementById("vg-cta-top");
-            if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+            scrollToOrder();
           }}
           className="bg-black text-white text-xs font-bold px-4 py-2 shrink-0"
           data-testid="button-sticky-cta"
