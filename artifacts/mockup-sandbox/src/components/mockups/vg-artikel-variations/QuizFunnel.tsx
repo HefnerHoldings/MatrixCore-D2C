@@ -237,7 +237,7 @@ export default function QuizFunnel() {
                   alt="Royal Tan Bottle" 
                   className="w-48 relative z-10 drop-shadow-xl"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&q=80&w=400";
+                    (e.target as HTMLImageElement).style.opacity = "0.3";
                   }}
                 />
               </div>
