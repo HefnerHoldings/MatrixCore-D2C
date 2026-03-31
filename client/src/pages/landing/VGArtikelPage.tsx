@@ -17,6 +17,72 @@ const HEADLINES: Record<string, string> = {
   b: "Soleksem, hvit hud og oransje tabletter: Myten om betakaroten slått i stykker",
 };
 
+function BeautyWithinLogo({ compact = false }: { compact?: boolean }) {
+  if (compact) {
+    return (
+      <svg
+        viewBox="0 0 280 30"
+        width="280"
+        height="30"
+        aria-label="Beauty Within"
+        role="img"
+        data-testid="beauty-within-logo"
+        style={{ maxWidth: "100%", height: "auto" }}
+      >
+        <text
+          x="140"
+          y="22"
+          textAnchor="middle"
+          fontFamily="Georgia, 'Times New Roman', serif"
+          fontSize="20"
+          fontWeight="bold"
+          fill="#1C1C1C"
+          letterSpacing="5"
+        >
+          BEAUTY WITHIN
+        </text>
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 380 56"
+      width="380"
+      height="56"
+      aria-label="Beauty Within — The Magazine"
+      role="img"
+      data-testid="beauty-within-logo"
+      style={{ maxWidth: "100%", height: "auto" }}
+    >
+      <line x1="4" y1="20" x2="48" y2="20" stroke="#1C1C1C" strokeWidth="0.8" strokeOpacity="0.3" />
+      <text
+        x="190"
+        y="26"
+        textAnchor="middle"
+        fontFamily="Georgia, 'Times New Roman', serif"
+        fontSize="24"
+        fontWeight="bold"
+        fill="#1C1C1C"
+        letterSpacing="6"
+      >
+        BEAUTY WITHIN
+      </text>
+      <line x1="332" y1="20" x2="376" y2="20" stroke="#1C1C1C" strokeWidth="0.8" strokeOpacity="0.3" />
+      <text
+        x="190"
+        y="44"
+        textAnchor="middle"
+        fontFamily="Georgia, 'Times New Roman', serif"
+        fontSize="9"
+        fill="#888888"
+        letterSpacing="5"
+      >
+        THE MAGAZINE
+      </text>
+    </svg>
+  );
+}
+
 function StarRating({ count = 5 }: { count?: number }) {
   return (
     <div className="flex gap-0.5">
@@ -68,20 +134,25 @@ function VGArtikelPage() {
         noIndex
       />
 
-      <header className="sticky top-0 z-50 bg-white border-b border-stone-200 px-4 py-2.5">
-        <div className="max-w-3xl mx-auto flex items-center justify-between">
-          <span className="text-xs text-stone-400 font-medium tracking-wide uppercase">
-            Annonsørinnhold
-          </span>
-          <span className="text-sm font-bold text-[#1C1C1C] tracking-wide">Royal Tan</span>
+      <header className="sticky top-0 z-50 bg-white border-b border-stone-200" data-testid="magazine-header">
+        <div className="bg-stone-100 text-center py-1">
+          <span className="text-[10px] text-stone-400 uppercase tracking-widest">Annonsørinnhold</span>
         </div>
+        <div className="max-w-3xl mx-auto px-4 py-2 md:py-3 text-center">
+          <span className="md:hidden"><BeautyWithinLogo compact /></span>
+          <span className="hidden md:inline"><BeautyWithinLogo /></span>
+          <p className="hidden md:block text-[10px] text-stone-400 tracking-[0.3em] uppercase mt-1">
+            Skjønnhet · Helse · Livsstil
+          </p>
+        </div>
+        <div className="h-px bg-[#D4AF37] opacity-40" />
       </header>
 
       <main className="max-w-3xl mx-auto px-4 pb-24 md:pb-8">
 
         <div className="pt-6 pb-2 border-b border-stone-200 mb-6">
           <span className="text-xs text-stone-400 uppercase tracking-widest font-medium">
-            Annonsørinnhold · betakaroten.plus
+            Presentert av Royal Tan · betakaroten.plus
           </span>
         </div>
 
