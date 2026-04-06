@@ -36,11 +36,14 @@ const benefits = [
 ];
 
 export function Hero() {
-  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const [nextVideoIndex, setNextVideoIndex] = useState(1);
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const nextVideoRef = useRef<HTMLVideoElement>(null);
+  const videoARef = useRef<HTMLVideoElement>(null);
+  const videoBRef = useRef<HTMLVideoElement>(null);
+  const activeSlotRef = useRef<"a" | "b">("a");
+  const [activeSlot, setActiveSlot] = useState<"a" | "b">("a");
+  const [fading, setFading] = useState(false);
+  const nextQueueIdx = useRef(2);
+  const isFadingRef = useRef(false);
+
   const heroHeadline = useABTest('/', 'Overskrift');
   const heroCta = useABTest('/', 'CTA-knapp');
 
@@ -51,56 +54,74 @@ export function Hero() {
     }
   };
 
-  const handleVideoTimeUpdate = () => {
-    if (videoRef.current) {
-      const timeLeft = videoRef.current.duration - videoRef.current.currentTime;
-      if (timeLeft <= 1.5 && !isTransitioning) {
-        setIsTransitioning(true);
-        if (nextVideoRef.current) {
-          nextVideoRef.current.play().catch(() => {});
-        }
-      }
-    }
-  };
-
-  const handleVideoEnd = () => {
-    setCurrentVideoIndex(nextVideoIndex);
-    setNextVideoIndex((nextVideoIndex + 1) % heroVideos.length);
-    setIsTransitioning(false);
-  };
-
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.load();
-      videoRef.current.play().catch(() => {});
+    const a = videoARef.current;
+    const b = videoBRef.current;
+    if (a) {
+      a.src = heroVideos[0];
+      a.load();
+      a.play().catch(() => {});
     }
-  }, [currentVideoIndex]);
+    if (b) {
+      b.src = heroVideos[1];
+      b.load();
+    }
+  }, []);
+
+  const getActiveRef = () => activeSlotRef.current === "a" ? videoARef : videoBRef;
+  const getInactiveRef = () => activeSlotRef.current === "a" ? videoBRef : videoARef;
+
+  const handleTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    if (isFadingRef.current || !video.duration) return;
+    if (video.duration - video.currentTime <= 1.5) {
+      isFadingRef.current = true;
+      getInactiveRef().current?.play().catch(() => {});
+      setFading(true);
+    }
+  };
+
+  const handleEnded = () => {
+    const newActive = activeSlotRef.current === "a" ? "b" : "a";
+    const nowInactiveRef = activeSlotRef.current === "a" ? videoARef : videoBRef;
+
+    const nextSrc = heroVideos[nextQueueIdx.current % heroVideos.length];
+    nextQueueIdx.current++;
+
+    if (nowInactiveRef.current) {
+      nowInactiveRef.current.src = nextSrc;
+      nowInactiveRef.current.load();
+    }
+
+    activeSlotRef.current = newActive;
+    setActiveSlot(newActive);
+    setFading(false);
+    isFadingRef.current = false;
+  };
+
+  const isAVisible = fading ? activeSlot !== "a" : activeSlot === "a";
+  const isBVisible = fading ? activeSlot !== "b" : activeSlot === "b";
 
   return (
     <section className="relative pt-32 pb-20 md:pt-40 md:pb-28 overflow-hidden bg-[#FAF9F6]">
-      {/* Background Videos with Crossfade - Optimized */}
+      {/* Background Videos with Crossfade */}
       <div className="absolute inset-0 z-0 overflow-hidden">
-        <video 
-          ref={nextVideoRef}
+        <video
+          ref={videoARef}
           muted
           playsInline
-          preload="none"
-          className="absolute inset-0 w-full h-full object-cover"
-        >
-          <source src={heroVideos[nextVideoIndex]} type="video/mp4" />
-        </video>
-        <video 
-          ref={videoRef}
-          autoPlay 
+          onTimeUpdate={handleTimeUpdate}
+          onEnded={handleEnded}
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isAVisible ? "opacity-100" : "opacity-0"}`}
+        />
+        <video
+          ref={videoBRef}
           muted
           playsInline
-          preload="metadata"
-          onTimeUpdate={handleVideoTimeUpdate}
-          onEnded={handleVideoEnd}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isTransitioning ? 'opacity-0' : 'opacity-100'}`}
-        >
-          <source src={heroVideos[currentVideoIndex]} type="video/mp4" />
-        </video>
+          onTimeUpdate={handleTimeUpdate}
+          onEnded={handleEnded}
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isBVisible ? "opacity-100" : "opacity-0"}`}
+        />
       </div>
       {/* Dark overlay */}
       <div className="absolute inset-0 bg-gradient-to-b from-[#1C1C1C]/75 via-[#1C1C1C]/65 to-[#2A2A2A]/80 z-0" />
