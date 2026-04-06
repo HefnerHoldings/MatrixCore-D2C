@@ -105,6 +105,7 @@ export function getUtmParams(): Record<string, string | null> {
     utmCampaign: params.get("utm_campaign"),
     utmTerm: params.get("utm_term"),
     utmContent: params.get("utm_content"),
+    utmId: params.get("utm_id"),
     gclid: params.get("gclid"),
     fbclid: params.get("fbclid"),
   };

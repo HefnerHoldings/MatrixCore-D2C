@@ -893,6 +893,59 @@ Returner kun den reviderte seksjonen som HTML, ingen ekstra kommentarer.`;
   return reviseMsg.content[0].type === 'text' ? reviseMsg.content[0].text : '';
 }
 
+export interface AdAngle {
+  type: string;
+  hook: string;
+  recommendedPlatform: string;
+  recommendedCTA: string;
+}
+
+export interface GenerateAdAnglesParams {
+  productContext: string;
+  targetAudience: string;
+  seasonOrSituation?: string;
+  campaignGoal: string;
+}
+
+export async function generateAdAngles(params: GenerateAdAnglesParams): Promise<AdAngle[]> {
+  const prompt = `Du er en kreativ strateg for Royal Tan, et norsk premium betakarotentilskudd som gir naturlig bronse-glød fra innsiden.
+
+**Produktkontekst:** ${params.productContext}
+**Målgruppe:** ${params.targetAudience}
+**Sesong/situasjon:** ${params.seasonOrSituation || "Generell lansering"}
+**Kampanjemål:** ${params.campaignGoal}
+
+Generer 7 strategiske annonsevinklinger. Bruk disse vinklingstypene:
+- Vitenskaplig (basert på ingredienser/forskning)
+- Sosial bevis (anmeldelser, antall kunder)
+- Problem-løsning (et problem målgruppen kjenner seg igjen i)
+- Tidspress (tilbudsfrist, sesong)
+- UGC (autentisk kundeperspektiv)
+- Emosjonell (identitet, drøm, selvfølelse)
+- Nyhet (ny produkt-info, innovasjon)
+
+VIKTIG: Ingen medisinske påstander. Følg EFSA-regler. Ikke lov resultater direkte.
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "type": "Vitenskaplig|Sosial bevis|Problem-løsning|Tidspress|UGC|Emosjonell|Nyhet",
+  "hook": "2-3 setninger som konkret eksempel-hook for denne vinklingen",
+  "recommendedPlatform": "Facebook|Instagram|VG Native|TikTok|Google Display",
+  "recommendedCTA": "Kjøp nå|Les mer|Bestill nå|Prøv gratis|Se mer"
+}]`;
+
+  const msg = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 2048,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+  const json = text.match(/\[[\s\S]*\]/);
+  if (!json) throw new Error("Kunne ikke parse vinklinger fra AI");
+  return JSON.parse(json[0]) as AdAngle[];
+}
+
 export interface AdCopyGenerationParams {
   campaignObjective: string;
   productInfo?: string;
@@ -902,6 +955,8 @@ export interface AdCopyGenerationParams {
   tone?: string;
   knowledgeBaseContext?: string;
   articleContext?: string;
+  platform?: string;
+  angleContext?: string;
 }
 
 export interface GeneratedAdVariant {
@@ -923,7 +978,36 @@ export async function generateAdCopy(params: AdCopyGenerationParams): Promise<Ge
 
   const frameworkGuide = frameworkInstructions[params.copyFramework] || frameworkInstructions["benefit_focused"];
 
-  const adCopyPrompt = `Du er en ekspert Facebook-annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+  const platformLimits: Record<string, string> = {
+    vg_native: `**STRENGE TEKSTGRENSER (VG Native):**
+- Overskrift: MAKS 50 tegn
+- Ingress/tekst: MAKS 90 tegn
+- CTA-knapp: MAKS 20 tegn
+- Returner feltene: "headline", "primaryText" (ingress), "description" (CTA-tekst)`,
+    facebook: `**STRENGE TEKSTGRENSER (Facebook Ads Manager):**
+- Headline (overskrift): MAKS 40 tegn (inkl. mellomrom)
+- Primary text (primærtekst): Maks 125 tegn synlig
+- Description (beskrivelse): MAKS 30 tegn (inkl. mellomrom)
+- Call to action: Velg fra SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW`,
+    google_display: `**STRENGE TEKSTGRENSER (Google Display):**
+- Overskrift A: MAKS 30 tegn
+- Overskrift B: MAKS 30 tegn
+- Beskrivelse: MAKS 90 tegn
+- Returner feltene: "headline" (Overskrift A), "description" (Overskrift B), "primaryText" (Beskrivelse)`,
+    tiktok: `**STRENGE TEKSTGRENSER (TikTok):**
+- Hook-script (5 sek): 1-2 setninger for oppning av video
+- Tekst-overlay: MAKS 100 tegn
+- Returner feltene: "headline" (hook-script), "primaryText" (tekst-overlay)`,
+    instagram: `**STRENGE TEKSTGRENSER (Instagram):**
+- Primærtekst: Maks 125 tegn synlig
+- Ingen separat overskrift
+- Inkluder 3-5 relevante hashtags i "description"-feltet
+- Call to action: Velg fra SHOP_NOW, LEARN_MORE, SIGN_UP`,
+  };
+
+  const platformGuide = platformLimits[params.platform || "facebook"] || platformLimits["facebook"];
+
+  const adCopyPrompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd. Plattform: ${params.platform || "facebook"}.
 
 **Kampanjemål:** ${params.campaignObjective}
 **Produktinfo:** ${params.productInfo || "Royal Tan er et norsk premium betakarotentilskudd som gir en naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber. Pris: 299,- (intro 179,- med 40% rabatt). Tablettform, 60 tabletter per flaske, 1 daglig dose."}
@@ -933,11 +1017,9 @@ export async function generateAdCopy(params: AdCopyGenerationParams): Promise<Ge
 **Copy-framework:** ${params.copyFramework}
 ${frameworkGuide}
 
-**STRENGE TEKSTGRENSER (Facebook Ads Manager):**
-- Headline (overskrift): MAKS 40 tegn (inkl. mellomrom)
-- Primary text (primærtekst): Maks 125 tegn synlig, kan være lengre men de første 125 tegnene MÅ være fengslende
-- Description (beskrivelse): MAKS 30 tegn (inkl. mellomrom)
-- Call to action: Velg fra SHOP_NOW, LEARN_MORE, SIGN_UP, ORDER_NOW
+${params.angleContext ? `**VALGT VINKLING (bruk dette som utgangspunkt):**\n${params.angleContext}\n` : ""}
+
+${platformGuide}
 
 **EFSA-COMPLIANCE (KRITISK):**
 - ALDRI bruk medisinske påstander
@@ -954,9 +1036,9 @@ Generer ${params.numVariants} unike varianter. Hver variant skal ha ulik vinklin
 
 Returner kun JSON-array (ingen markdown):
 [{
-  "primaryText": "Primærtekst for Facebook-annonsen",
-  "headline": "Overskrift maks 40 tegn",
-  "description": "Beskrivelse maks 30 tegn",
+  "primaryText": "Primærtekst/hovdtekst",
+  "headline": "Overskrift",
+  "description": "Beskrivelse/CTA-tekst/hashtags",
   "callToAction": "SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW"
 }]`;
 

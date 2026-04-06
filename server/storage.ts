@@ -53,6 +53,7 @@ import {
   type AuditLog, type InsertAuditLog, auditLogs,
   type SiteSetting, siteSettings,
   type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
+  type ImpressionEvent, type InsertImpressionEvent, impressionEvents,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -95,7 +96,7 @@ export interface IStorage {
   getSession(id: string): Promise<Session | undefined>;
   getSessionByVisitorId(visitorId: string): Promise<Session | undefined>;
   updateSessionLastSeen(id: string): Promise<void>;
-  updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null }): Promise<void>;
+  updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null; utmId?: string | null }): Promise<void>;
   
   createPageView(pageView: InsertPageView): Promise<PageView>;
   updatePageViewDuration(url: string, visitorId: string | null, sessionId: string | null, duration: number): Promise<void>;
@@ -394,6 +395,19 @@ export interface IStorage {
   createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot>;
   getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]>;
   getVariantPerformanceHistory(variantId: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+
+  // Impression Events (pixel tracking)
+  createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent>;
+  getImpressionEventsByVariant(variantId: string, days?: number): Promise<ImpressionEvent[]>;
+  getImpressionEventsByCampaign(campaignId: string, days?: number): Promise<ImpressionEvent[]>;
+
+  // Campaign share token
+  getAdCampaignByShareToken(token: string): Promise<AdCampaign | undefined>;
+  updateAdCampaignShareToken(id: string, token: string): Promise<AdCampaign | undefined>;
+
+  // Campaign rapport aggregation
+  getSessionsByUtmCampaign(campaignName: string, days?: number): Promise<Session[]>;
+  getOrdersByUtmContents(utmContents: string[], days?: number): Promise<Order[]>;
 
   // Ad Analytics
   getTopPerformingVariants(limit: number, metric: string): Promise<AdCreativeVariant[]>;
@@ -724,13 +738,14 @@ export class DatabaseStorage implements IStorage {
       .where(eq(sessions.id, id));
   }
 
-  async updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null }): Promise<void> {
+  async updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null; utmId?: string | null }): Promise<void> {
     const updates: Record<string, unknown> = {};
     if (attrs.utmSource) updates.utmSource = attrs.utmSource;
     if (attrs.utmMedium) updates.utmMedium = attrs.utmMedium;
     if (attrs.utmCampaign) updates.utmCampaign = attrs.utmCampaign;
     if (attrs.utmContent) updates.utmContent = attrs.utmContent;
     if (attrs.utmTerm) updates.utmTerm = attrs.utmTerm;
+    if (attrs.utmId) updates.utmId = attrs.utmId;
     if (Object.keys(updates).length > 0) {
       await db.update(sessions).set(updates).where(eq(sessions.id, id));
     }
@@ -2692,6 +2707,66 @@ export class DatabaseStorage implements IStorage {
         gte(adPerformanceSnapshots.date, startDate)
       ))
       .orderBy(adPerformanceSnapshots.date);
+  }
+
+  async createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent> {
+    const [event] = await db.insert(impressionEvents).values(data).returning();
+    return event;
+  }
+
+  async getImpressionEventsByVariant(variantId: string, days: number = 30): Promise<ImpressionEvent[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    return db.select().from(impressionEvents)
+      .where(and(
+        eq(impressionEvents.variantId, variantId),
+        gte(impressionEvents.createdAt, startDate)
+      ))
+      .orderBy(desc(impressionEvents.createdAt));
+  }
+
+  async getImpressionEventsByCampaign(campaignId: string, days: number = 30): Promise<ImpressionEvent[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    return db.select().from(impressionEvents)
+      .where(and(
+        eq(impressionEvents.campaignId, campaignId),
+        gte(impressionEvents.createdAt, startDate)
+      ))
+      .orderBy(desc(impressionEvents.createdAt));
+  }
+
+  async getAdCampaignByShareToken(token: string): Promise<AdCampaign | undefined> {
+    const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.shareToken, token));
+    return campaign;
+  }
+
+  async updateAdCampaignShareToken(id: string, token: string): Promise<AdCampaign | undefined> {
+    const [updated] = await db.update(adCampaigns)
+      .set({ shareToken: token, updatedAt: new Date() })
+      .where(eq(adCampaigns.id, id))
+      .returning();
+    return updated;
+  }
+
+  async getSessionsByUtmCampaign(campaignName: string, days: number = 30): Promise<Session[]> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const slug = campaignName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    return db.select().from(sessions)
+      .where(and(
+        sql`lower(${sessions.utmCampaign}) like ${"%" + slug + "%"}`,
+        gte(sessions.firstSeen, since),
+      ));
+  }
+
+  async getOrdersByUtmContents(utmContents: string[], days: number = 30): Promise<Order[]> {
+    if (utmContents.length === 0) return [];
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    return db.select().from(orders)
+      .where(and(
+        inArray(orders.utmContent, utmContents),
+        gte(orders.createdAt, since),
+      ));
   }
 
   async getTopPerformingVariants(limit: number = 10, metric: string = 'conversions'): Promise<AdCreativeVariant[]> {

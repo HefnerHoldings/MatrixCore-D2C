@@ -4,8 +4,10 @@ import AdsManagerTab from "@/components/admin/AdsManagerTab";
 import { MarketingCenterTab } from "@/components/admin/marketing-center";
 import { ABTestingTab } from "@/components/admin/ABTestingTab";
 import { AudiencesTab } from "@/components/admin/AudiencesTab";
+import AdCreativeStudioTab from "@/components/admin/AdCreativeStudioTab";
+import CampaignAnalysisTab from "@/components/admin/CampaignAnalysisTab";
 
-type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | null;
+type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | "kampanjeanalyse" | null;
 
 interface KampanjerTabProps {
   initialSection?: string;
@@ -31,6 +33,8 @@ export function KampanjerTab({ initialSection, prefillSegment }: KampanjerTabPro
         {expandedView === "senter" && <MarketingCenterTab onBack={goBack} />}
         {expandedView === "ab-testing" && <ABTestingTab onBack={goBack} />}
         {expandedView === "malgrupper" && <AudiencesTab prefillSegment={prefillSegment} onBack={goBack} />}
+        {expandedView === "annonsestudio" && <AdCreativeStudioTab onBack={goBack} />}
+        {expandedView === "kampanjeanalyse" && <CampaignAnalysisTab onBack={goBack} />}
       </div>
     );
   }

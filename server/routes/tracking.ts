@@ -18,7 +18,7 @@ export function registerTrackingRoutes(app: Express) {
       if ((req.session as any)?.isAdmin) return res.json({ ok: true });
       const parsed = pageviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Invalid data" });
-      const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, gclid, fbclid, device, browser } = parsed.data;
+      const { url, title, referrer, visitorId, sessionId, utmSource, utmMedium, utmCampaign, utmContent, utmTerm, utmId, gclid, fbclid, device, browser } = parsed.data;
 
       const traffic = classifyTraffic(referrer, utmSource, utmMedium);
 
@@ -32,6 +32,7 @@ export function registerTrackingRoutes(app: Express) {
           utmCampaign: utmCampaign || null,
           utmContent: utmContent || null,
           utmTerm: utmTerm || null,
+          utmId: utmId || null,
           landingPage: url,
           device: device || null,
           browser: browser || null,
@@ -40,7 +41,7 @@ export function registerTrackingRoutes(app: Express) {
       } else {
         if (!session.utmSource && utmSource) {
           await storage.updateSessionAttribution(session.id, {
-            utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
+            utmSource, utmMedium, utmCampaign, utmContent, utmTerm, utmId,
           });
         }
         await storage.updateSessionLastSeen(session.id);

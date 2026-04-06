@@ -157,6 +157,7 @@ export const sessions = pgTable("sessions", {
   utmCampaign: text("utm_campaign"),
   utmTerm: text("utm_term"),
   utmContent: text("utm_content"),
+  utmId: text("utm_id"),
   referrer: text("referrer"),
   landingPage: text("landing_page"),
   device: text("device"),
@@ -394,6 +395,7 @@ export const orders = pgTable("orders", {
   utmCampaign: text("utm_campaign"),
   utmTerm: text("utm_term"),
   utmContent: text("utm_content"),
+  utmId: text("utm_id"),
   referrer: text("referrer"),
   landingPage: text("landing_page"),
   sessionId: varchar("session_id"),
@@ -1775,6 +1777,7 @@ export const adCampaigns = pgTable("ad_campaigns", {
   name: text("name").notNull(),
   objective: text("objective").notNull().default("conversions"),
   status: text("status").notNull().default("draft"),
+  platform: text("platform").default("custom"),
   targetAudience: jsonb("target_audience"),
   budget: integer("budget"), // Budsjett i kroner (NOK, heltall)
   budgetType: text("budget_type").default("daily"),
@@ -1784,6 +1787,11 @@ export const adCampaigns = pgTable("ad_campaigns", {
   totalSpend: integer("total_spend").default(0), // Forbruk i kroner
   totalConversions: integer("total_conversions").default(0),
   totalRevenue: integer("total_revenue").default(0), // Inntekt i kroner
+  goalType: text("goal_type").default("conversions"), // klikk/konverteringer/omsetning/cpa
+  goalValue: integer("goal_value"), // Målverdi (antall eller kr)
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  shareToken: varchar("share_token").unique(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -1833,6 +1841,9 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   creativeId: varchar("creative_id").notNull(),
   campaignId: varchar("campaign_id").notNull(),
   variantLabel: text("variant_label").notNull().default("A"),
+  utmId: text("utm_id"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
   utmContent: text("utm_content").notNull().unique(),
   primaryText: text("primary_text"),
   headline: text("headline"),
@@ -2660,3 +2671,27 @@ export const insertTrackedKeywordSchema = createInsertSchema(trackedKeywords).om
 });
 export type InsertTrackedKeyword = z.infer<typeof insertTrackedKeywordSchema>;
 export type TrackedKeyword = typeof trackedKeywords.$inferSelect;
+
+// Impression Events: raw pixel tracking data per variant
+export const impressionEvents = pgTable("impression_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  utmId: text("utm_id"),
+  utmContent: text("utm_content"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  referer: text("referer"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("impression_events_variant_idx").on(table.variantId),
+  index("impression_events_campaign_idx").on(table.campaignId),
+  index("impression_events_created_idx").on(table.createdAt),
+]);
+
+export const insertImpressionEventSchema = createInsertSchema(impressionEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertImpressionEvent = z.infer<typeof insertImpressionEventSchema>;
+export type ImpressionEvent = typeof impressionEvents.$inferSelect;
