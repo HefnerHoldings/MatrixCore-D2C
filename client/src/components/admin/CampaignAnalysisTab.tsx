@@ -799,6 +799,21 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
 
   const [shareUrl, setShareUrl] = useState<string | null>(campaign?.shareToken ? `${window.location.origin}/rapport/${campaign.shareToken}` : null);
   const [generatingShare, setGeneratingShare] = useState(false);
+  const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
+
+  const updateVariantStatus = async (variantId: string, status: string) => {
+    setUpdatingVariant(variantId);
+    try {
+      await apiRequest(`/api/admin/ads/variants/${variantId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+        headers: { "Content-Type": "application/json" },
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants", campaignId] });
+    } finally {
+      setUpdatingVariant(null);
+    }
+  };
 
   const generateShareToken = async () => {
     setGeneratingShare(true);
@@ -917,6 +932,146 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
           <p className="text-[10px] text-stone-400 mt-1">{goalProgress}% av målet nådd</p>
         </div>
       )}
+
+      {variants.length > 0 && (() => {
+        const goalType = campaign.goalType || "konverteringer";
+        const isCpa = goalType === "cpa";
+        const metricOf = (v: Variant): number => {
+          if (goalType === "omsetning") return v.revenue || 0;
+          if (goalType === "klikk") return v.clicks || 0;
+          if (goalType === "rekkevidde") return v.impressions || 0;
+          if (goalType === "cpa") return v.spend > 0 && v.conversions > 0 ? Math.round(v.spend / v.conversions) : 0;
+          return v.conversions || 0;
+        };
+        const labelOf = (v: Variant): string => {
+          const m = metricOf(v);
+          if (goalType === "omsetning") return m > 0 ? `${m.toLocaleString("nb-NO")} kr` : "–";
+          if (goalType === "cpa") return m > 0 ? `${m} kr CPA` : "–";
+          if (goalType === "klikk") return `${m} klikk`;
+          if (goalType === "rekkevidde") return m > 0 ? `${m.toLocaleString("nb-NO")} imp.` : "–";
+          return `${m} konv.`;
+        };
+        const ranked = [...variants].sort((a, b) => isCpa
+          ? (metricOf(a) === 0 ? 1 : metricOf(b) === 0 ? -1 : metricOf(a) - metricOf(b))
+          : metricOf(b) - metricOf(a)
+        );
+        const best = metricOf(ranked[0]);
+        const hasData = best > 0;
+        const GOAL_LABELS: Record<string, string> = { konverteringer: "konv.", omsetning: "omsetning", klikk: "klikk", cpa: "CPA", rekkevidde: "rekkevidde" };
+        const STATUS_VARIANT_COLORS: Record<string, string> = {
+          active: "bg-green-50 text-green-700 border border-green-200",
+          paused: "bg-stone-100 text-stone-500 border border-stone-200",
+          scaling: "bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/30",
+          draft: "bg-yellow-50 text-yellow-700 border border-yellow-200",
+        };
+        const STATUS_VARIANT_LABELS: Record<string, string> = {
+          active: "Aktiv", paused: "Pauset", scaling: "Eskaleres", draft: "Utkast",
+        };
+        return (
+          <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="optimization-panel">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
+                <TrendingUp size={14} className="text-[#D4AF37]" /> Hurtigoptimering
+              </h3>
+              <span className="text-[10px] text-stone-400">Rangert etter {GOAL_LABELS[goalType] || goalType}</span>
+            </div>
+            <div className="space-y-2">
+              {ranked.map((v, i) => {
+                const isFirst = i === 0;
+                const isLast = i === ranked.length - 1 && ranked.length > 1;
+                const metric = metricOf(v);
+                const bar = hasData && !isCpa ? Math.max(4, Math.round((metric / best) * 100))
+                  : hasData && isCpa ? (metric > 0 ? Math.max(4, Math.round((best / metric) * 100)) : 4)
+                  : 4;
+                const isPaused = v.status === "paused";
+                const isScaling = v.status === "scaling";
+                const isLoading = updatingVariant === v.id;
+                return (
+                  <div
+                    key={v.id}
+                    className={`flex items-center gap-3 p-3 border-l-2 transition-colors ${
+                      isFirst && hasData ? "border-l-[#D4AF37] bg-[#D4AF37]/5"
+                      : isLast && hasData ? "border-l-red-300 bg-red-50/50"
+                      : "border-l-stone-200 bg-stone-50"
+                    }`}
+                    data-testid={`opt-variant-${v.id}`}
+                  >
+                    <span className={`text-sm font-bold w-5 shrink-0 ${isFirst && hasData ? "text-[#D4AF37]" : isLast && hasData ? "text-red-400" : "text-stone-300"}`}>
+                      #{i + 1}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className="text-xs font-medium text-stone-800">Variant {v.variantLabel}</span>
+                        {isFirst && hasData && <span className="text-[10px] text-[#D4AF37] font-semibold">★ Vinner</span>}
+                        {isLast && hasData && ranked.length > 1 && <span className="text-[10px] text-red-500 font-medium">Svakest</span>}
+                        <span className={`text-[9px] px-1.5 py-0.5 ${STATUS_VARIANT_COLORS[v.status] || "bg-stone-100 text-stone-600"}`}>
+                          {STATUS_VARIANT_LABELS[v.status] || v.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 bg-stone-200 overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${isFirst && hasData ? "bg-[#D4AF37]" : isLast && hasData ? "bg-red-300" : "bg-stone-400"}`}
+                            style={{ width: `${bar}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] text-stone-600 font-medium shrink-0 w-24 text-right">
+                          {hasData ? labelOf(v) : "Ingen data ennå"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isPaused ? (
+                        <button
+                          onClick={() => updateVariantStatus(v.id, "active")}
+                          disabled={isLoading}
+                          className="text-[10px] px-2 py-1 bg-stone-800 text-white hover:bg-stone-700 transition-colors disabled:opacity-40"
+                          data-testid={`button-activate-${v.id}`}
+                        >
+                          {isLoading ? "…" : "▶ Aktiver"}
+                        </button>
+                      ) : isScaling ? (
+                        <button
+                          onClick={() => updateVariantStatus(v.id, "active")}
+                          disabled={isLoading}
+                          className="text-[10px] px-2 py-1 border border-[#D4AF37] text-[#C4A030] hover:bg-[#D4AF37]/10 transition-colors disabled:opacity-40"
+                          data-testid={`button-normalize-${v.id}`}
+                        >
+                          {isLoading ? "…" : "Normal"}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => updateVariantStatus(v.id, "paused")}
+                            disabled={isLoading}
+                            className="text-[10px] px-2 py-1 border border-red-200 text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40"
+                            data-testid={`button-pause-${v.id}`}
+                          >
+                            {isLoading ? "…" : "⏸ Pause"}
+                          </button>
+                          {isFirst && (
+                            <button
+                              onClick={() => updateVariantStatus(v.id, "scaling")}
+                              disabled={isLoading}
+                              className="text-[10px] px-2 py-1 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-40 font-medium"
+                              data-testid={`button-scale-${v.id}`}
+                            >
+                              {isLoading ? "…" : "⬆ Eskaler"}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {!hasData && (
+              <p className="text-[10px] text-stone-400 mt-3">Ingen ytelsesdata ennå — UTM-tracking aktiveres når annonser er live og pikselet er installert.</p>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="creative-gallery">
         <h3 className="text-xs font-bold text-stone-700 mb-3 flex items-center gap-1.5"><ImageIcon size={14} /> Kreativt galleri</h3>
