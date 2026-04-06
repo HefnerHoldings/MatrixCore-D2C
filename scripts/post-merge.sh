@@ -47,6 +47,9 @@ psql "$DATABASE_URL" -c "
   ALTER TABLE sessions ADD COLUMN IF NOT EXISTS utm_id text;
 " 2>&1 || echo "[post-merge] column additions skipped (non-fatal)"
 
+echo "[post-merge] Installing npm dependencies..."
+npm install --no-audit 2>&1 || echo "[post-merge] npm install failed (non-fatal)"
+
 echo "[post-merge] Pushing database schema..."
 npx drizzle-kit push --force 2>&1 || echo "[post-merge] drizzle-kit push skipped or failed (non-fatal)"
 
