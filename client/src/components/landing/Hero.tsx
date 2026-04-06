@@ -9,8 +9,24 @@ import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
 import heroVideo1 from "@assets/generated_videos/long_nordic_poolside_relaxation.mp4";
 import heroVideo2 from "@assets/generated_videos/long_beach_sunset_walk.mp4";
 import heroVideo3 from "@assets/generated_videos/long_yacht_celebration_clip.mp4";
+import heroVideo4 from "@assets/generated_videos/tanned_women_relaxing_poolside_video.mp4";
+import heroVideo5 from "@assets/generated_videos/nordic_women_poolside_loop_video.mp4";
+import heroVideo6 from "@assets/generated_videos/nordic_woman_beach_sunset_walk.mp4";
+import heroVideo7 from "@assets/generated_videos/tanned_skin_close-up_beauty.mp4";
+import heroVideo8 from "@assets/generated_videos/nordic_friends_yacht_celebration.mp4";
+import heroVideo9 from "@assets/generated_videos/golden_sunlight_rays.mp4";
+import heroVideo10 from "@assets/generated_videos/tanned_skin_sunlight.mp4";
+import heroVideo11 from "@assets/generated_videos/golden_summer_beach_slow_motion.mp4";
+import heroVideo12 from "@assets/generated_videos/seamless_nordic_poolside_loop.mp4";
+import heroVideo13 from "@assets/generated_videos/calm_ocean_waves_washing_over_golden_sand_beach_top_down_view.mp4";
 
-const heroVideos = [heroVideo1, heroVideo2, heroVideo3];
+const heroVideos = [
+  heroVideo1, heroVideo2, heroVideo3,
+  heroVideo4, heroVideo5, heroVideo6,
+  heroVideo7, heroVideo8, heroVideo9,
+  heroVideo10, heroVideo11, heroVideo12,
+  heroVideo13,
+];
 
 const benefits = [
   {
