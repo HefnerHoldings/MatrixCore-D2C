@@ -83,7 +83,7 @@ export function registerOrderRoutes(app: Express) {
         return res.status(429).json({ error: "For mange forespørsler. Prøv igjen om 2 minutter." });
       }
 
-      const { utmCampaign, utmTerm, utmContent, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
+      const { utmCampaign, utmTerm, utmContent, utmId, referrer, landingPage, sessionId, visitorId, gclid, fbclid, fbc, fbp, paymentMethod, screenWidth, scrollDepth, sessionPages, sessionEntry, sessionDuration } = req.body;
       let utmSource: string | null = req.body.utmSource || null;
       let utmMedium: string | null = req.body.utmMedium || null;
       if (fbclid && !utmSource) { utmSource = 'facebook'; utmMedium = utmMedium || 'paid'; }
@@ -177,6 +177,7 @@ export function registerOrderRoutes(app: Express) {
         utmCampaign: utmCampaign || null,
         utmTerm: utmTerm || null,
         utmContent: utmContent || null,
+        utmId: utmId || null,
         referrer: referrer || null,
         landingPage: landingPage || null,
         sessionId: sessionId || null,

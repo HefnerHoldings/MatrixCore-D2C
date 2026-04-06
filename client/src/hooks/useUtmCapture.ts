@@ -6,6 +6,7 @@ export interface UtmData {
   utmCampaign: string | null;
   utmTerm: string | null;
   utmContent: string | null;
+  utmId: string | null;
   referrer: string | null;
   landingPage: string | null;
   gclid: string | null;
@@ -57,6 +58,7 @@ function captureUtmFromUrl(): UtmData {
     utmCampaign: params.get('utm_campaign'),
     utmTerm: params.get('utm_term'),
     utmContent: params.get('utm_content'),
+    utmId: params.get('utm_id'),
     referrer: document.referrer || null,
     landingPage: window.location.pathname + window.location.search,
     gclid,

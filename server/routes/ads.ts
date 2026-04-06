@@ -14,15 +14,6 @@ function generateUtmContent(variantId: string): string {
   return `rt-v${variantId.substring(0, 8)}-${shortHash}`;
 }
 
-function buildTrackingUrl(baseUrl: string, campaignSlug: string, utmContent: string): string {
-  const url = new URL(baseUrl);
-  url.searchParams.set("utm_source", "facebook");
-  url.searchParams.set("utm_medium", "paid");
-  url.searchParams.set("utm_campaign", campaignSlug);
-  url.searchParams.set("utm_content", utmContent);
-  return url.toString();
-}
-
 export function registerAdsRoutes(app: Express) {
   app.get("/api/admin/ads/campaigns", requireAdmin, async (_req, res) => {
     try {
@@ -179,9 +170,11 @@ export function registerAdsRoutes(app: Express) {
 
       const creative = await storage.getAdCreative(req.body.creativeId);
       const campaign = creative ? await storage.getAdCampaign(creative.campaignId) : null;
-      const campaignSlug = campaign ? campaign.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40) : "campaign";
+      const campaignName = campaign?.name || "campaign";
+      const platform = campaign?.platform || req.body.platform || "custom";
       const baseUrl = req.body.landingPageUrl || creative?.landingPageUrl || "https://betakaroten.plus";
-      const trackingUrl = buildTrackingUrl(baseUrl, campaignSlug, utmContent);
+      const utmId = req.body.utmId || "";
+      const trackingUrl = buildUtmUrl(baseUrl, platform, utmId, utmContent, campaignName);
 
       const data = {
         ...req.body,
@@ -549,15 +542,17 @@ export function registerAdsRoutes(app: Express) {
         });
       }
 
-      const campaignSlug = campaignData.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 40);
       const savedVariants = [];
+      const aiPlatform = campaign.platform || "custom";
 
       for (const v of variants) {
         const utmContent = generateUtmContent(crypto.randomBytes(4).toString("hex"));
-        const trackingUrl = buildTrackingUrl(
+        const trackingUrl = buildUtmUrl(
           "https://betakaroten.plus",
-          campaignSlug,
-          utmContent
+          aiPlatform,
+          "",
+          utmContent,
+          campaign.name
         );
 
         const variant = await storage.createAdVariant({
@@ -827,6 +822,248 @@ export function registerAdsRoutes(app: Express) {
       }
       console.error("Failed to generate platform copy:", error);
       res.status(500).json({ error: "Kunne ikke generere plattformkopi" });
+    }
+  });
+
+  // === UTM-platform template builder ===
+  function buildUtmUrl(baseUrl: string, platform: string, utmId: string, utmContent: string, campaignName: string): string {
+    const url = new URL(baseUrl.startsWith("http") ? baseUrl : `https://${baseUrl}`);
+    const slug = campaignName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    switch (platform) {
+      case "vg":
+        url.searchParams.set("utm_source", "vg");
+        url.searchParams.set("utm_medium", "native");
+        url.searchParams.set("utm_campaign", slug);
+        url.searchParams.set("utm_id", utmId);
+        url.searchParams.set("utm_content", utmContent);
+        break;
+      case "facebook":
+        url.searchParams.set("utm_source", "facebook");
+        url.searchParams.set("utm_medium", "paid_social");
+        url.searchParams.set("utm_campaign", slug);
+        url.searchParams.set("utm_id", utmId);
+        url.searchParams.set("utm_content", utmContent);
+        break;
+      case "google":
+        url.searchParams.set("utm_source", "google");
+        url.searchParams.set("utm_medium", "cpc");
+        url.searchParams.set("utm_campaign", slug);
+        url.searchParams.set("utm_id", utmId);
+        url.searchParams.set("utm_content", utmContent);
+        break;
+      case "tiktok":
+        url.searchParams.set("utm_source", "tiktok");
+        url.searchParams.set("utm_medium", "paid_social");
+        url.searchParams.set("utm_campaign", slug);
+        url.searchParams.set("utm_id", utmId);
+        url.searchParams.set("utm_content", utmContent);
+        break;
+      default:
+        url.searchParams.set("utm_source", platform || "custom");
+        url.searchParams.set("utm_medium", "paid");
+        url.searchParams.set("utm_campaign", slug);
+        url.searchParams.set("utm_id", utmId);
+        url.searchParams.set("utm_content", utmContent);
+    }
+    return url.toString();
+  }
+
+  // === Impression pixel endpoint (1×1 transparent GIF) ===
+  const TRANSPARENT_GIF = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "base64"
+  );
+
+  app.get("/api/pixel/:variantId.gif", async (req, res) => {
+    res.set({
+      "Content-Type": "image/gif",
+      "Cache-Control": "no-store, no-cache, must-revalidate, private",
+      "Pragma": "no-cache",
+      "Expires": "0",
+    });
+    res.send(TRANSPARENT_GIF);
+
+    const { variantId } = req.params;
+    try {
+      const variant = await storage.getAdVariant(variantId);
+      if (variant) {
+        await storage.createImpressionEvent({
+          variantId,
+          campaignId: variant.campaignId,
+          utmId: variant.utmId || null,
+          utmContent: variant.utmContent || null,
+          ipAddress: (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || null,
+          userAgent: req.headers["user-agent"] || null,
+          referer: req.headers["referer"] || null,
+        });
+        await storage.updateAdVariant(variantId, {
+          impressions: (variant.impressions || 0) + 1,
+        });
+      }
+    } catch (err) {
+      console.error("[Pixel] Failed to log impression:", err);
+    }
+  });
+
+  // === Generate share token for a campaign ===
+  app.post("/api/admin/ads/campaigns/:id/generate-share-token", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+      const token = crypto.randomBytes(24).toString("hex");
+      const updated = await storage.updateAdCampaignShareToken(id, token);
+      if (!updated) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      res.json({ shareToken: token });
+    } catch (error) {
+      console.error("Failed to generate share token:", error);
+      res.status(500).json({ error: "Kunne ikke generere delelenke" });
+    }
+  });
+
+  // === Public rapport endpoint (no auth) ===
+  type RapportResponseData = {
+    campaign: { id: string; name: string; platform: string; status: string; startDate: Date | null; endDate: Date | null; goalType: string | null; goalValue: number | null };
+    summary: { totalImpressions: number; totalClicks: number; totalConversions: number; totalRevenue: number; ctr: string; cpa: number };
+    variantBreakdown: Array<{ id: string; label: string | null; utmId: string | null; utmContent: string; headline: string | null; impressions: number; clicks: number; ctr: string; conversions: number; revenue: number; cpa: number; isWinner: boolean }>;
+    timeChart: Array<{ date: string; clicks: number }>;
+  };
+  const rapportCache = new Map<string, { data: RapportResponseData; cachedAt: number }>();
+  const RAPPORT_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+  app.get("/api/rapport/:token", async (req, res) => {
+    try {
+      const { token } = req.params;
+      const cached = rapportCache.get(token);
+      if (cached && Date.now() - cached.cachedAt < RAPPORT_CACHE_TTL) {
+        return res.json(cached.data);
+      }
+
+      const campaign = await storage.getAdCampaignByShareToken(token);
+      if (!campaign) return res.status(404).json({ error: "Rapport ikke funnet" });
+
+      const variants = await storage.getAdVariantsByCampaign(campaign.id);
+      const utmContents = variants.map(v => v.utmContent).filter(Boolean) as string[];
+
+      // Aggregate clicks from sessions and conversions/revenue from orders via UTM attribution
+      const [allSessions, attributedOrders] = await Promise.all([
+        storage.getSessionsByUtmCampaign(campaign.name, 30),
+        storage.getOrdersByUtmContents(utmContents, 30),
+      ]);
+
+      // Filter sessions to only those belonging to a known campaign variant (utm_content match)
+      // For strict (utm_id × utm_content) matching, sessions must have matching utmContent to a variant
+      const knownUtmContents = new Set(utmContents);
+      const attributedSessions = allSessions.filter(s => s.utmContent && knownUtmContents.has(s.utmContent));
+
+      const totalImpressions = variants.reduce((s, v) => s + (v.impressions || 0), 0);
+      const totalClicks = attributedSessions.length > 0 ? attributedSessions.length : variants.reduce((s, v) => s + (v.clicks || 0), 0);
+      const totalConversions = attributedOrders.length > 0 ? attributedOrders.length : variants.reduce((s, v) => s + (v.conversions || 0), 0);
+      const totalRevenue = attributedOrders.length > 0
+        ? attributedOrders.reduce((s, o) => s + (o.orderValue || 0), 0)
+        : variants.reduce((s, v) => s + (v.revenue || 0), 0);
+      const totalSpend = variants.reduce((s, v) => s + (v.spend || 0), 0);
+      const ctr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : "0";
+      const cpa = totalConversions > 0 ? Math.round(totalSpend / totalConversions) : 0;
+
+      // Group orders and sessions by utm_content (and verify utm_id if set)
+      const ordersByContent: Record<string, typeof attributedOrders> = {};
+      for (const o of attributedOrders) {
+        if (o.utmContent) {
+          if (!ordersByContent[o.utmContent]) ordersByContent[o.utmContent] = [];
+          ordersByContent[o.utmContent].push(o);
+        }
+      }
+      const sessionsByContent: Record<string, typeof attributedSessions> = {};
+      for (const s of attributedSessions) {
+        if (s.utmContent) {
+          if (!sessionsByContent[s.utmContent]) sessionsByContent[s.utmContent] = [];
+          sessionsByContent[s.utmContent].push(s);
+        }
+      }
+
+      const variantBreakdown = variants.map(v => {
+        const vc = v.utmContent;
+        const vid = v.utmId;
+        // Sessions: match by utm_content, then additionally verify utm_id if variant has one
+        const rawSessions = vc ? (sessionsByContent[vc] || []) : [];
+        const vSessions = vid ? rawSessions.filter(s => !s.utmId || s.utmId === vid) : rawSessions;
+        // Orders: match by utm_content, verify utm_id if available
+        const rawOrders = vc ? (ordersByContent[vc] || []) : [];
+        const vOrders = vid ? rawOrders.filter(o => !o.utmId || o.utmId === vid) : rawOrders;
+        const vImpressions = v.impressions || 0;
+        const vClicks = vSessions.length > 0 ? vSessions.length : (v.clicks || 0);
+        const vConversions = vOrders.length > 0 ? vOrders.length : (v.conversions || 0);
+        const vRevenue = vOrders.length > 0 ? vOrders.reduce((s, o) => s + (o.orderValue || 0), 0) : (v.revenue || 0);
+        const vSpend = v.spend || 0;
+        return {
+          id: v.id,
+          label: v.variantLabel,
+          utmId: v.utmId || null,
+          utmContent: v.utmContent,
+          headline: v.headline || null,
+          impressions: vImpressions,
+          clicks: vClicks,
+          ctr: vImpressions > 0 ? ((vClicks / vImpressions) * 100).toFixed(2) : "0",
+          conversions: vConversions,
+          revenue: vRevenue,
+          cpa: vConversions > 0 ? Math.round(vSpend / vConversions) : 0,
+          isWinner: false,
+        };
+      });
+
+      const bestByConversions = [...variantBreakdown].sort((a, b) => b.conversions - a.conversions)[0];
+      if (bestByConversions && bestByConversions.conversions > 0) {
+        const idx = variantBreakdown.findIndex(v => v.id === bestByConversions.id);
+        if (idx >= 0) variantBreakdown[idx].isWinner = true;
+      }
+
+      // Time chart: clicks per day from sessions (last 30 days)
+      const clickDayMap: Record<string, number> = {};
+      for (const s of attributedSessions) {
+        const day = s.firstSeen.toISOString().split("T")[0];
+        clickDayMap[day] = (clickDayMap[day] || 0) + 1;
+      }
+      // Fallback: use impression events per day if no sessions
+      if (Object.keys(clickDayMap).length === 0) {
+        const impressionsByDay = await storage.getImpressionEventsByCampaign(campaign.id, 30);
+        for (const ev of impressionsByDay) {
+          const day = ev.createdAt.toISOString().split("T")[0];
+          clickDayMap[day] = (clickDayMap[day] || 0) + 1;
+        }
+      }
+
+      const timeChart = Object.entries(clickDayMap)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, count]) => ({ date, clicks: count }));
+
+      const data = {
+        campaign: {
+          id: campaign.id,
+          name: campaign.name,
+          platform: campaign.platform || "custom",
+          status: campaign.status,
+          startDate: campaign.startDate,
+          endDate: campaign.endDate,
+          goalType: campaign.goalType,
+          goalValue: campaign.goalValue,
+        },
+        summary: {
+          totalImpressions,
+          totalClicks,
+          totalConversions,
+          totalRevenue,
+          ctr,
+          cpa,
+        },
+        variantBreakdown,
+        timeChart,
+      };
+
+      rapportCache.set(token, { data, cachedAt: Date.now() });
+      res.json(data);
+    } catch (error) {
+      console.error("Failed to get rapport:", error);
+      res.status(500).json({ error: "Kunne ikke hente rapport" });
     }
   });
 

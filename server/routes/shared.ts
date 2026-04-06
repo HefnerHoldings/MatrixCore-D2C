@@ -118,6 +118,7 @@ export const pageviewSchema = z.object({
   utmCampaign: z.string().max(500).optional().nullable(),
   utmContent: z.string().max(500).optional().nullable(),
   utmTerm: z.string().max(500).optional().nullable(),
+  utmId: z.string().max(500).optional().nullable(),
   gclid: z.string().max(200).optional().nullable(),
   fbclid: z.string().max(200).optional().nullable(),
   device: z.string().max(50).optional().nullable(),

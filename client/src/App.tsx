@@ -42,6 +42,7 @@ const VGVideoPage = lazy(() => import("@/pages/landing/VGVideoPage"));
 const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
+const RapportPage = lazy(() => import("@/pages/RapportPage"));
 
 function PageLoader() {
   return (
@@ -147,6 +148,7 @@ const STATIC_ROUTES = [
   "/lp/vg-artikel",
   "/lp/vg-video",
   "/lp/film",
+  "/rapport",
 ];
 
 function Router() {
@@ -207,6 +209,7 @@ function Router() {
         <Route path="/lp/vg-video" component={VGVideoPage} />
         <Route path="/lp/film" component={FilmPage} />
         <Route path="/blogg" component={BlogPage} />
+        <Route path="/rapport/:token" component={RapportPage} />
         <Route path="/blogg/:slug">
           {() => <ArticlePage />}
         </Route>
