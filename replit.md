@@ -260,6 +260,18 @@ Preferred communication style: Simple, everyday language.
 - **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase.
 - **Note**: `.replit` [userenv.shared] still contains some duplicated credentials (ADMIN_PASSWORD, INTOUCH_USERNAME, INTOUCH_PASSWORD) that should be manually removed by the user — agent cannot edit `.replit` directly.
 
+### Kampanjeanalyseverktøy og Annonsestudio (Task #20 + #21)
+- **CampaignAnalysisTab.tsx**: Fullstendig kampanjestyring under Kampanjer → Kampanjeanalyse. Wizard for opprettelse av kampanjer med plattformvalg (VG Native/Facebook/Google/TikTok/Custom), kampanjemål (måltype + verdi), variant-oppsett med utm_id og utm_content. Kreativt galleri med bildethumbs, kopiérbar UTM-URL og impression-pikselkode per variant. A/B-resultattabell (utm_id × utm_content → impressions/klikk/CTR/konv./CPA) med vinnende variant fremhevet. Fremdriftsbar mot kampanjemål. Delelenke-generator.
+- **Impression-piksel**: `GET /api/pixel/:variantId.gif` — public, returnerer 1×1 transparent GIF, logger til `impression_events`-tabell. Kan settes inn i VG Native "Impression tracking pixel"-felt, Adform, Google Tag Manager.
+- **Offentlig delbar rapport**: `/rapport/:token` (ingen innlogging) med `RapportPage.tsx`. Viser kampanje-KPIer, variant-breakdown, tidsgraf. Genereres med `POST /api/admin/ads/campaigns/:id/generate-share-token`. Caches 5 minutter server-side.
+- **Plattform-UTM-maler**: Automatisk UTM-byggere for VG (utm_source=vg&utm_medium=native&utm_id=[kreativ]&utm_content=[tekst]), Facebook, Google, TikTok, Custom.
+- **UTM-tracking**: `utm_id` lagt til `sessions`, `orders`, og `ad_creative_variants`. `impression_events`-tabell med kolonner variant_id, campaign_id, utm_content, utm_id, ip_hash, user_agent, referer.
+- **AdCreativeStudioTab.tsx**: 4-stegs annonsestudio under Kampanjer → Annonsestudio: (1) Vinklingsbrainstorm → AI genererer 7 strategiske angles med type/hook/anbefalt plattform/CTA, (2) Platform-spesifikk kopi-generator med live tegntelller (VG/Facebook/Google/TikTok/Instagram), (3) AI-grafikkgenerering i 3 formater (1200×627/1:1/9:16) via gpt-image-1 → Object Storage, (4) CSS-basert annonseforhåndsvisning for VG native/Facebook/Instagram Stories/TikTok.
+- **PlatformCopyEditor.tsx**: Komponent med platform-spesifikke tegngrenser og fargekodede live-tellere.
+- **AdPreviewMockup.tsx**: CSS-baserte mockup-rammer for VG.no (beige redaksjonell), Facebook feed (hvit kortbakgrunn), Instagram Stories (mørk 9:16, swipe-up), TikTok. Eksporter til PNG via html2canvas.
+- **Nye API-ruter**: `POST /api/admin/ads/generate-angles`, `POST /api/admin/ads/generate-image`, `POST /api/admin/ads/generate-copy-platform` (multi-platform kopi med angle-kontekst).
+- **Schema-tillegg**: `adCampaigns` fikk platform/shareToken/utmSource/utmMedium/goalType/goalValue. `adCreativeVariants` fikk utmId/utmSource/utmMedium. `orders` og `sessions` fikk utmId.
+
 ### Admin Dashboard Architecture (Del A)
 - **Pattern**: Vertical dashboard sections (HubSpot/Shopify/Meta style). Max 1 level deep.
 - **Shared components**: `client/src/components/admin/shared/` — `DashboardSection.tsx` (flat card with expand button), `FullScreenHeader.tsx` (← Tilbake + title), `MiniKPIStripe.tsx` (horizontal KPI bar).
