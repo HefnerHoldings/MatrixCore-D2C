@@ -1,9 +1,11 @@
 import { useState, useCallback, type Dispatch, type SetStateAction } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
   Sparkles, ChevronRight, ChevronLeft, Check, Download,
-  Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus
+  Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
+  BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
+  DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
@@ -96,6 +98,7 @@ interface AdCreativeStudioTabProps {
 }
 
 export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps) {
+  const [mode, setMode] = useState<"oversikt" | "studio">("oversikt");
   const [step, setStep] = useState<Step>(1);
 
   const [angleForm, setAngleForm] = useState<AngleFormState>({
@@ -278,94 +281,117 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
         onBack={onBack}
       />
 
-      <div className="flex items-center gap-0 mb-6 border border-stone-200">
-        {STEPS.map((s, i) => {
-          const stepNum = (i + 1) as Step;
-          const isActive = step === stepNum;
-          const isDone = step > stepNum;
-          return (
-            <button
-              key={stepNum}
-              onClick={() => {
-                if (stepNum === 1 || (stepNum === 2 && canGoToStep2) || (stepNum === 3 && canGoToStep3) || stepNum === 4) {
-                  setStep(stepNum);
-                }
-              }}
-              className={`flex-1 flex items-center justify-center gap-2 py-3 text-xs font-medium border-r border-stone-200 last:border-r-0 transition-colors ${
-                isActive ? "bg-[#D4AF37] text-[#1C1C1C]" : isDone ? "bg-stone-50 text-stone-600" : "bg-white text-stone-400"
-              }`}
-              data-testid={`step-${stepNum}`}
-            >
-              {isDone ? <Check size={12} className="text-emerald-600" /> : s.icon}
-              <span className="hidden sm:inline">{s.label}</span>
-              <span className="sm:hidden">{stepNum}</span>
-            </button>
-          );
-        })}
+      <div className="flex items-center gap-1 mb-5">
+        <button
+          onClick={() => setMode("oversikt")}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "oversikt" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
+          data-testid="button-mode-oversikt"
+        >
+          <BarChart3 size={12} /> Oversikt
+        </button>
+        <button
+          onClick={() => setMode("studio")}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "studio" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
+          data-testid="button-mode-studio"
+        >
+          <Wand2 size={12} /> Studio
+        </button>
       </div>
 
-      {step === 1 && (
-        <Step1Vinklinger
-          form={angleForm}
-          setForm={setAngleForm}
-          angles={angles}
-          selectedAngle={selectedAngle}
-          onSelectAngle={setSelectedAngle}
-          loading={anglesLoading}
-          error={anglesError}
-          onGenerate={generateAngles}
-          onNext={() => canGoToStep2 && setStep(2)}
-        />
-      )}
+      {mode === "oversikt" && <StudioOverview />}
 
-      {step === 2 && (
-        <Step2Kopi
-          selectedAngle={selectedAngle}
-          platform={selectedPlatform}
-          onPlatformChange={setSelectedPlatform}
-          objective={copyObjective}
-          onObjectiveChange={setCopyObjective}
-          variants={copyVariants}
-          selectedVariant={selectedVariant}
-          onSelectVariant={setSelectedVariant}
-          loading={copyLoading}
-          error={copyError}
-          onGenerate={generateCopy}
-          onNext={() => canGoToStep3 && setStep(3)}
-          onBack={() => setStep(1)}
-        />
-      )}
+      {mode === "studio" && (
+        <>
+          <div className="flex items-center gap-0 mb-6 border border-stone-200">
+            {STEPS.map((s, i) => {
+              const stepNum = (i + 1) as Step;
+              const isActive = step === stepNum;
+              const isDone = step > stepNum;
+              return (
+                <button
+                  key={stepNum}
+                  onClick={() => {
+                    if (stepNum === 1 || (stepNum === 2 && canGoToStep2) || (stepNum === 3 && canGoToStep3) || stepNum === 4) {
+                      setStep(stepNum);
+                    }
+                  }}
+                  className={`flex-1 flex items-center justify-center gap-2 py-3 text-xs font-medium border-r border-stone-200 last:border-r-0 transition-colors ${
+                    isActive ? "bg-[#D4AF37] text-[#1C1C1C]" : isDone ? "bg-stone-50 text-stone-600" : "bg-white text-stone-400"
+                  }`}
+                  data-testid={`step-${stepNum}`}
+                >
+                  {isDone ? <Check size={12} className="text-emerald-600" /> : s.icon}
+                  <span className="hidden sm:inline">{s.label}</span>
+                  <span className="sm:hidden">{stepNum}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      {step === 3 && (
-        <Step3Grafikk
-          selectedAngle={selectedAngle}
-          imageStyle={selectedStyle}
-          onStyleChange={setSelectedStyle}
-          imageFormat={selectedFormat}
-          onFormatChange={setSelectedFormat}
-          images={generatedImages}
-          selectedImage={selectedImage}
-          onSelectImage={setSelectedImage}
-          loading={imageLoading}
-          error={imageError}
-          onGenerate={generateImages}
-          onNext={() => setStep(4)}
-          onBack={() => setStep(2)}
-        />
-      )}
+          {step === 1 && (
+            <Step1Vinklinger
+              form={angleForm}
+              setForm={setAngleForm}
+              angles={angles}
+              selectedAngle={selectedAngle}
+              onSelectAngle={setSelectedAngle}
+              loading={anglesLoading}
+              error={anglesError}
+              onGenerate={generateAngles}
+              onNext={() => canGoToStep2 && setStep(2)}
+            />
+          )}
 
-      {step === 4 && (
-        <Step4Preview
-          previewPlatform={previewPlatform}
-          onPreviewPlatformChange={setPreviewPlatform}
-          previewData={previewData}
-          campaigns={campaigns}
-          selectedCampaignId={selectedCampaignId}
-          onCampaignChange={setSelectedCampaignId}
-          onSave={saveToCampaign}
-          saveStatus={saveStatus}
-          onBack={() => setStep(3)}
-        />
+          {step === 2 && (
+            <Step2Kopi
+              selectedAngle={selectedAngle}
+              platform={selectedPlatform}
+              onPlatformChange={setSelectedPlatform}
+              objective={copyObjective}
+              onObjectiveChange={setCopyObjective}
+              variants={copyVariants}
+              selectedVariant={selectedVariant}
+              onSelectVariant={setSelectedVariant}
+              loading={copyLoading}
+              error={copyError}
+              onGenerate={generateCopy}
+              onNext={() => canGoToStep3 && setStep(3)}
+              onBack={() => setStep(1)}
+            />
+          )}
+
+          {step === 3 && (
+            <Step3Grafikk
+              selectedAngle={selectedAngle}
+              imageStyle={selectedStyle}
+              onStyleChange={setSelectedStyle}
+              imageFormat={selectedFormat}
+              onFormatChange={setSelectedFormat}
+              images={generatedImages}
+              selectedImage={selectedImage}
+              onSelectImage={setSelectedImage}
+              loading={imageLoading}
+              error={imageError}
+              onGenerate={generateImages}
+              onNext={() => setStep(4)}
+              onBack={() => setStep(2)}
+            />
+          )}
+
+          {step === 4 && (
+            <Step4Preview
+              previewPlatform={previewPlatform}
+              onPreviewPlatformChange={setPreviewPlatform}
+              previewData={previewData}
+              campaigns={campaigns}
+              selectedCampaignId={selectedCampaignId}
+              onCampaignChange={setSelectedCampaignId}
+              onSave={saveToCampaign}
+              saveStatus={saveStatus}
+              onBack={() => setStep(3)}
+            />
+          )}
+        </>
       )}
     </div>
   );
@@ -869,6 +895,273 @@ function Step4Preview({
           <ChevronLeft size={14} /> Tilbake
         </button>
       </div>
+    </div>
+  );
+}
+
+interface FullCampaign {
+  id: string;
+  name: string;
+  platform: string;
+  status: string;
+  totalSpend: number;
+  totalRevenue: number;
+  totalConversions: number;
+  goalType: string | null;
+  goalValue: number | null;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+interface VariantData {
+  id: string;
+  campaignId: string;
+  variantLabel: string;
+  utmId: string | null;
+  utmContent: string;
+  headline: string | null;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  revenue: number;
+  spend: number;
+  status: string;
+}
+
+interface FunnelStat {
+  campaignId: string;
+  landing: number;
+  productView: number;
+  checkoutStart: number;
+  formSubmitted: number;
+  checkoutComplete: number;
+  ordersCount: number;
+  ordersRevenue: number;
+}
+
+const PLATFORM_BADGE: Record<string, string> = {
+  vg: "VG", facebook: "FB", google: "GGL", instagram: "IG", tiktok: "TT",
+};
+const STATUS_DOT: Record<string, string> = {
+  active: "bg-green-500", paused: "bg-stone-400", draft: "bg-yellow-400", completed: "bg-blue-400", scaling: "bg-[#D4AF37]",
+};
+
+function StudioOverview() {
+  const queryClient = useQueryClient();
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
+
+  const { data: fullCampaigns = [] } = useQuery<FullCampaign[]>({
+    queryKey: ["/api/admin/ads/campaigns"],
+  });
+
+  const { data: allVariants = [] } = useQuery<VariantData[]>({
+    queryKey: ["/api/admin/ads/variants"],
+    queryFn: () => apiRequest("/api/admin/ads/variants"),
+  });
+
+  const { data: funnelStats = [] } = useQuery<FunnelStat[]>({
+    queryKey: ["/api/admin/ads/funnel-stats"],
+    queryFn: () => apiRequest("/api/admin/ads/funnel-stats"),
+  });
+
+  const updateVariantStatus = async (variantId: string, status: string) => {
+    setUpdatingVariant(variantId);
+    try {
+      await apiRequest(`/api/admin/ads/variants/${variantId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+        headers: { "Content-Type": "application/json" },
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
+    } finally {
+      setUpdatingVariant(null);
+    }
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const totalClicks = fullCampaigns.reduce((s, c) => s + (allVariants.filter(v => v.campaignId === c.id).reduce((a, v) => a + (v.clicks || 0), 0)), 0);
+  const totalCheckoutStarts = funnelStats.reduce((s, f) => s + f.checkoutStart, 0);
+  const totalPurchases = fullCampaigns.reduce((s, c) => s + (c.totalConversions || 0), 0);
+  const totalRevenue = fullCampaigns.reduce((s, c) => s + (c.totalRevenue || 0), 0);
+  const totalSpend = fullCampaigns.reduce((s, c) => s + (c.totalSpend || 0), 0);
+  const globalCPA = totalPurchases > 0 ? Math.round(totalSpend / totalPurchases) : 0;
+
+  return (
+    <div data-testid="studio-overview">
+      <div className="grid grid-cols-3 md:grid-cols-6 gap-px bg-stone-200 border border-stone-200 mb-6">
+        {[
+          { label: "Kampanjer", value: String(fullCampaigns.length), icon: <BarChart3 size={13} /> },
+          { label: "Klikk", value: totalClicks.toLocaleString("nb-NO"), icon: <MousePointerClick size={13} /> },
+          { label: "Legg i kurv", value: totalCheckoutStarts.toLocaleString("nb-NO"), icon: <ShoppingCart size={13} /> },
+          { label: "Kjøp", value: String(totalPurchases), icon: <Target size={13} /> },
+          { label: "Omsetning", value: totalRevenue > 0 ? `${totalRevenue.toLocaleString("nb-NO")} kr` : "–", icon: <TrendingUp size={13} /> },
+          { label: "CPA", value: globalCPA > 0 ? `${globalCPA} kr` : "–", icon: <DollarSign size={13} /> },
+        ].map(kpi => (
+          <div key={kpi.label} className="bg-white p-3" data-testid={`kpi-overview-${kpi.label}`}>
+            <div className="flex items-center gap-1.5 text-stone-400 mb-1">{kpi.icon}<span className="text-[10px]">{kpi.label}</span></div>
+            <p className="text-base font-bold text-stone-900">{kpi.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {fullCampaigns.length === 0 ? (
+        <div className="border border-stone-200 bg-white p-10 text-center">
+          <BarChart3 size={36} className="mx-auto text-stone-300 mb-3" />
+          <p className="text-sm font-medium text-stone-700 mb-1">Ingen kampanjer ennå</p>
+          <p className="text-xs text-stone-400">Gå til Kampanjeanalyse for å opprette din første kampanje</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {fullCampaigns.map(c => {
+            const funnel = funnelStats.find(f => f.campaignId === c.id);
+            const variants = allVariants.filter(v => v.campaignId === c.id);
+            const totalClicks = variants.reduce((s, v) => s + (v.clicks || 0), 0);
+            const totalImpressions = variants.reduce((s, v) => s + (v.impressions || 0), 0);
+            const ctr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(1) : "0";
+            const cpa = c.totalConversions > 0 ? Math.round(c.totalSpend / c.totalConversions) : 0;
+            const isExpanded = expandedIds.has(c.id);
+            const checkoutStart = funnel?.checkoutStart || 0;
+            const purchases = funnel?.checkoutComplete || c.totalConversions || 0;
+            const funnelMax = Math.max(totalImpressions, totalClicks, checkoutStart, purchases, 1);
+
+            return (
+              <div key={c.id} className="bg-white border border-stone-200" data-testid={`overview-campaign-${c.id}`}>
+                <div className="p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex items-center gap-1.5 pt-0.5 shrink-0">
+                      <span className={`inline-block w-2 h-2 ${STATUS_DOT[c.status] || "bg-stone-300"}`} />
+                      <span className="text-[10px] text-stone-500">{PLATFORM_BADGE[c.platform] || c.platform}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-stone-800 truncate">{c.name}</p>
+                      <div className="flex items-center gap-3 mt-0.5 flex-wrap">
+                        {[
+                          { icon: <Eye size={10} />, val: totalImpressions > 0 ? totalImpressions.toLocaleString("nb-NO") : "–", tip: "Imp." },
+                          { icon: <MousePointerClick size={10} />, val: totalClicks > 0 ? totalClicks.toLocaleString("nb-NO") : "–", tip: "Klikk" },
+                          { icon: <Percent size={10} />, val: `${ctr}%`, tip: "CTR" },
+                          { icon: <ShoppingCart size={10} />, val: checkoutStart > 0 ? String(checkoutStart) : "–", tip: "Kurv" },
+                          { icon: <Target size={10} />, val: purchases > 0 ? String(purchases) : "–", tip: "Kjøp" },
+                          { icon: <TrendingUp size={10} />, val: c.totalRevenue > 0 ? `${c.totalRevenue.toLocaleString("nb-NO")} kr` : "–", tip: "Omsetn." },
+                          { icon: <DollarSign size={10} />, val: cpa > 0 ? `${cpa} kr` : "–", tip: "CPA" },
+                        ].map(m => (
+                          <span key={m.tip} className="flex items-center gap-1 text-[10px] text-stone-500">
+                            {m.icon}
+                            <span className="text-stone-400">{m.tip}</span>
+                            <span className="font-medium text-stone-700">{m.val}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => toggleExpand(c.id)}
+                      className="shrink-0 p-1 hover:bg-stone-100 transition-colors"
+                      data-testid={`button-expand-${c.id}`}
+                    >
+                      <ChevronDown size={14} className={`text-stone-400 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-1">
+                    {[
+                      { label: "Imp.", val: totalImpressions, color: "bg-stone-300" },
+                      { label: "Klikk", val: totalClicks, color: "bg-stone-500" },
+                      { label: "Kurv", val: checkoutStart, color: "bg-[#D4AF37]" },
+                      { label: "Kjøp", val: purchases, color: "bg-green-500" },
+                    ].map((f, fi, arr) => (
+                      <div key={f.label} className="flex items-center gap-1">
+                        <div className="relative h-2 overflow-hidden" style={{ width: `${Math.max(12, Math.round((f.val / funnelMax) * 80))}px` }}>
+                          <div className={`h-full w-full ${f.color}`} />
+                        </div>
+                        <span className="text-[9px] text-stone-400">{f.label}</span>
+                        {fi < arr.length - 1 && <ArrowRight size={8} className="text-stone-300" />}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {isExpanded && variants.length > 0 && (
+                  <div className="border-t border-stone-100">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-stone-50 border-b border-stone-100">
+                            <th className="text-left text-[9px] font-medium text-stone-500 px-4 py-2">Variant</th>
+                            <th className="text-left text-[9px] font-medium text-stone-500 py-2">utm_id</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Imp.</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Klikk</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">CTR</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Konv.</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Omsetn.</th>
+                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Status</th>
+                            <th className="py-2 pr-4" />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...variants].sort((a, b) => (b.conversions || 0) - (a.conversions || 0)).map((v, vi) => {
+                            const vCtr = v.impressions > 0 ? ((v.clicks / v.impressions) * 100).toFixed(1) : "0";
+                            const isWinner = vi === 0 && v.conversions > 0;
+                            const isLoading = updatingVariant === v.id;
+                            return (
+                              <tr key={v.id} className={`border-b border-stone-50 ${isWinner ? "bg-[#D4AF37]/5" : ""}`}>
+                                <td className="px-4 py-2">
+                                  <div className="flex items-center gap-1">
+                                    <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
+                                    {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
+                                  </div>
+                                  {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[140px]">{v.headline}</p>}
+                                </td>
+                                <td className="py-2 pr-3">
+                                  <span className="font-mono text-[9px] text-stone-500">{v.utmId || "–"}</span>
+                                </td>
+                                <td className="text-right py-2 pr-3 text-stone-600">{v.impressions > 0 ? v.impressions.toLocaleString("nb-NO") : "–"}</td>
+                                <td className="text-right py-2 pr-3 text-stone-600">{v.clicks > 0 ? v.clicks.toLocaleString("nb-NO") : "–"}</td>
+                                <td className="text-right py-2 pr-3 text-stone-500">{vCtr}%</td>
+                                <td className="text-right py-2 pr-3 text-stone-600">{v.conversions || "–"}</td>
+                                <td className="text-right py-2 pr-3 text-stone-600">{v.revenue > 0 ? `${v.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
+                                <td className="text-right py-2 pr-3">
+                                  <span className={`text-[9px] px-1.5 py-0.5 ${v.status === "active" ? "bg-green-50 text-green-700" : v.status === "paused" ? "bg-stone-100 text-stone-500" : v.status === "scaling" ? "bg-[#D4AF37]/10 text-[#C4A030]" : "bg-stone-50 text-stone-400"}`}>
+                                    {v.status === "active" ? "Aktiv" : v.status === "paused" ? "Pauset" : v.status === "scaling" ? "↑ Eskaler" : v.status}
+                                  </span>
+                                </td>
+                                <td className="py-2 pr-4">
+                                  <div className="flex items-center gap-1 justify-end">
+                                    {v.status === "paused" ? (
+                                      <button onClick={() => updateVariantStatus(v.id, "active")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-white disabled:opacity-40">
+                                        {isLoading ? "…" : <Play size={8} className="inline" />}
+                                      </button>
+                                    ) : (
+                                      <button onClick={() => updateVariantStatus(v.id, "paused")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 border border-stone-200 text-stone-500 hover:border-red-200 hover:text-red-500 disabled:opacity-40">
+                                        {isLoading ? "…" : <PauseCircle size={8} className="inline" />}
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+                {isExpanded && variants.length === 0 && (
+                  <div className="border-t border-stone-100 px-4 py-3">
+                    <p className="text-[10px] text-stone-400">Ingen varianter ennå</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

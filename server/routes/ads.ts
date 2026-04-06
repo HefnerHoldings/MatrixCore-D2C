@@ -3,11 +3,11 @@ import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
 import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
-import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance } from "@shared/schema";
+import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance, funnelEvents, orders } from "@shared/schema";
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
-import { eq, and, gte, sql, desc } from "drizzle-orm";
+import { eq, and, gte, sql, desc, count, isNotNull } from "drizzle-orm";
 
 function generateUtmContent(variantId: string): string {
   const shortHash = crypto.randomBytes(3).toString("hex");
@@ -230,6 +230,54 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to delete ad variant:", error);
       res.status(500).json({ error: "Kunne ikke slette variant" });
+    }
+  });
+
+  app.get("/api/admin/ads/funnel-stats", requireAdmin, async (_req, res) => {
+    try {
+      const campaigns = await storage.getAdCampaigns();
+
+      const funnelRows = await db.select({
+        utmCampaign: funnelEvents.utmCampaign,
+        step: funnelEvents.step,
+        cnt: count(),
+      })
+        .from(funnelEvents)
+        .where(isNotNull(funnelEvents.utmCampaign))
+        .groupBy(funnelEvents.utmCampaign, funnelEvents.step);
+
+      const orderRows = await db.select({
+        utmCampaign: orders.utmCampaign,
+        total: sql<number>`coalesce(sum(${orders.total}), 0)`.mapWith(Number),
+        cnt: count(),
+      })
+        .from(orders)
+        .where(isNotNull(orders.utmCampaign))
+        .groupBy(orders.utmCampaign);
+
+      const result = campaigns.map(c => {
+        const slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+        const rows = funnelRows.filter(r => r.utmCampaign === slug);
+        const ord = orderRows.find(r => r.utmCampaign === slug);
+        const gc = (step: string) => Number(rows.find(r => r.step === step)?.cnt || 0);
+        return {
+          campaignId: c.id,
+          slug,
+          landing: gc("landing"),
+          productView: gc("product_view"),
+          checkoutStart: gc("checkout_start"),
+          formPhoneEntered: gc("form_phone_entered"),
+          formSubmitted: gc("form_submitted"),
+          checkoutComplete: gc("checkout_complete"),
+          ordersRevenue: ord ? ord.total : 0,
+          ordersCount: ord ? Number(ord.cnt) : 0,
+        };
+      });
+
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to get funnel stats:", error);
+      res.status(500).json({ error: "Kunne ikke hente funnel-statistikk" });
     }
   });
 
