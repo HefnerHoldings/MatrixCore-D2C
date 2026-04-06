@@ -8,13 +8,14 @@ import {
   UsersRound,
   FlaskConical,
   Brain,
+  Wand2,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { fmtCurrency, fmtCompact } from "@/components/admin/shared/formatters";
 import { apiRequest } from "@/lib/admin-utils";
 
-type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | null;
+type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | null;
 
 interface KampanjerDashboardProps {
   onExpand: (view: ExpandedView) => void;
@@ -97,6 +98,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         <p className="text-xs text-stone-500 mb-4">Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.</p>
         <div className="flex items-center gap-1 flex-wrap">
           {[
+            { label: "Annonsestudio", icon: <Wand2 size={12} />, view: "annonsestudio" as ExpandedView },
             { label: "Kampanjebygger", icon: <Megaphone size={12} />, view: "kampanjebygger" as ExpandedView },
             { label: "Målgrupper", icon: <UsersRound size={12} />, view: "malgrupper" as ExpandedView },
             { label: "A/B-testing", icon: <FlaskConical size={12} />, view: "ab-testing" as ExpandedView },

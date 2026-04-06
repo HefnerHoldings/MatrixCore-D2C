@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
-import { generateAdCopy, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
+import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
 import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance } from "@shared/schema";
 import { z } from "zod";
 import crypto from "crypto";
@@ -687,6 +687,146 @@ export function registerAdsRoutes(app: Express) {
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/generate-angles", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productContext: z.string().min(1),
+        targetAudience: z.string().min(1),
+        seasonOrSituation: z.string().optional(),
+        campaignGoal: z.string().min(1),
+      });
+      const params = schema.parse(req.body);
+      const angles = await generateAdAngles(params);
+      res.json({ angles });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate ad angles:", error);
+      res.status(500).json({ error: "Kunne ikke generere vinklinger" });
+    }
+  });
+
+  app.post("/api/admin/ads/generate-image", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        angleType: z.string().optional(),
+        hook: z.string().optional(),
+        imageStyle: z.enum(["product", "lifestyle", "minimalist", "ugc"]),
+        imageFormat: z.enum(["horizontal", "square", "vertical"]),
+        campaignGoal: z.string().optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const sizeMap: Record<string, "1024x1024" | "1792x1024" | "1024x1792"> = {
+        horizontal: "1792x1024",
+        square: "1024x1024",
+        vertical: "1024x1792",
+      };
+
+      const stylePrompts: Record<string, string> = {
+        product: "Premium product photography of Royal Tan supplement bottle on a warm gradient background with golden light. Elegant, clean, minimalist product shot. Warm amber and gold tones.",
+        lifestyle: "Lifestyle photo of a happy Scandinavian woman outdoors in natural daylight, glowing healthy skin, holding a supplement bottle. Natural, authentic, sun-kissed look. No text.",
+        minimalist: "Minimalist flat lay with Royal Tan supplement bottle, fresh orange slices, carrots and small golden capsules on a clean white surface. Warm golden light.",
+        ugc: "Authentic selfie-style photo of a woman showing glowing skin, candid and natural, warm lighting. No filters, genuine look.",
+      };
+
+      const basePrompt = stylePrompts[params.imageStyle] || stylePrompts["product"];
+      const angleAddition = params.hook ? ` Mood: ${params.hook.substring(0, 100)}` : "";
+      const fullPrompt = basePrompt + angleAddition;
+
+      const { OpenAI } = await import("openai");
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+      const size = sizeMap[params.imageFormat];
+      const response = await openai.images.generate({
+        model: "gpt-image-1",
+        prompt: fullPrompt,
+        n: 1,
+        size: size as "1024x1024" | "1792x1024" | "1024x1792",
+        quality: "high" as "high",
+      });
+
+      const b64 = response.data?.[0]?.b64_json;
+      if (!b64) {
+        return res.status(500).json({ error: "Bildet ble ikke generert" });
+      }
+
+      const buffer = Buffer.from(b64, "base64");
+      const filename = `ad-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
+
+      const { objectStorageClient } = await import("../replit_integrations/object_storage/objectStorage");
+      const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+      const firstPath = publicPaths.split(",")[0]?.trim();
+      if (!firstPath) {
+        return res.status(500).json({ error: "Object storage ikke konfigurert" });
+      }
+      const parts = firstPath.replace(/^\//, "").split("/");
+      const bucketName = parts[0];
+      const prefix = parts.slice(1).join("/");
+      const objectName = `${prefix}/ad-images/${filename}`;
+      const bucket = objectStorageClient.bucket(bucketName);
+      const file = bucket.file(objectName);
+      await file.save(buffer, {
+        contentType: "image/png",
+        metadata: { cacheControl: "public, max-age=31536000" },
+      });
+
+      const imageUrl = `/public/ad-images/${filename}`;
+      const imagePath = objectName;
+
+      res.json({ imageUrl, imagePath, filename });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate ad image:", error);
+      res.status(500).json({ error: "Kunne ikke generere bilde" });
+    }
+  });
+
+  app.post("/api/admin/ads/generate-copy-platform", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        campaignObjective: z.string().min(1),
+        platform: z.enum(["vg_native", "facebook", "google_display", "tiktok", "instagram"]),
+        copyFramework: z.string().min(1),
+        numVariants: z.number().int().min(1).max(5).default(3),
+        targetAudience: z.string().optional(),
+        tone: z.string().optional(),
+        angleContext: z.string().optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const knowledgeBase = await storage.getAdKnowledgeBase();
+      let knowledgeBaseContext = "";
+      if (knowledgeBase.topVariants.length > 0) {
+        knowledgeBaseContext = `Topp-varianter:\n`;
+        knowledgeBase.topVariants.slice(0, 3).forEach((v: any) => {
+          knowledgeBaseContext += `- "${v.headline}" (CPA ${v.cpa || 0} kr)\n`;
+        });
+      }
+
+      const variants = await generateAdCopy({
+        campaignObjective: params.campaignObjective,
+        platform: params.platform,
+        copyFramework: params.copyFramework,
+        numVariants: params.numVariants,
+        targetAudience: params.targetAudience,
+        tone: params.tone,
+        angleContext: params.angleContext,
+        knowledgeBaseContext,
+      });
+      res.json({ variants, platform: params.platform });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate platform copy:", error);
+      res.status(500).json({ error: "Kunne ikke generere plattformkopi" });
     }
   });
 
