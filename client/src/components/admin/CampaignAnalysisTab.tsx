@@ -6,7 +6,7 @@ import {
   Plus, BarChart3, Target, TrendingUp, Eye, MousePointerClick,
   ShoppingCart, Copy, Check, ChevronRight, ChevronLeft,
   Link2, ArrowLeft, Globe, ExternalLink, Star, ImageIcon,
-  DollarSign, Percent
+  DollarSign, Percent, Clipboard, PenLine, AlertCircle
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
@@ -146,6 +146,41 @@ function buildUtmUrl(baseUrl: string, platform: string, utmId: string, utmConten
   } catch {
     return baseUrl;
   }
+}
+
+function parseVariantsFromText(raw: string): VariantForm[] {
+  const labels = "ABCDEFGHIJ";
+  const variants: VariantForm[] = [];
+
+  const blocks = raw
+    .split(/\n{2,}|(?=\bVariant\s+[A-J]\b)/i)
+    .map(b => b.trim())
+    .filter(b => b.length > 0);
+
+  const extract = (block: string, keys: string[]): string => {
+    for (const key of keys) {
+      const re = new RegExp(`(?:^|\\n)\\s*${key}\\s*[:\\-]?\\s*(.+)`, "i");
+      const m = block.match(re);
+      if (m) return m[1].trim();
+    }
+    return "";
+  };
+
+  for (const block of blocks) {
+    const headline = extract(block, ["overskrift", "headline", "tittel", "title"]);
+    const primaryText = extract(block, ["tekst", "annonsetekst", "primærtekst", "primary.?text", "body", "body.?text", "description"]);
+    const utmId = extract(block, ["utm_id", "utm-id", "utmid", "bildekode", "bilde.?id", "bilde.?kode", "creative.?id"]);
+    const utmContent = extract(block, ["utm_content", "utm-content", "utmcontent", "tekstkode", "tekst.?id", "tekst.?kode", "ad.?id"]);
+    const imageUrl = extract(block, ["bilde.?url", "image.?url", "bilde", "image", "img", "src"]);
+    const landingPageUrl = extract(block, ["landingsside", "landing.?page", "url", "link"]) || "https://betakaroten.plus";
+
+    if (headline || utmId || utmContent) {
+      const label = labels[variants.length] || String(variants.length + 1);
+      variants.push({ label, headline, primaryText, utmId, utmContent, imageUrl, landingPageUrl });
+    }
+  }
+
+  return variants.length > 0 ? variants : [];
 }
 
 function CopyButton({ text, label }: { text: string; label?: string }) {
@@ -339,6 +374,20 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
     variants: [{ label: "A", headline: "", primaryText: "", utmId: "", utmContent: "", imageUrl: "", landingPageUrl: "https://betakaroten.plus" }],
   });
   const [error, setError] = useState<string | null>(null);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+
+  const applyPaste = () => {
+    setPasteError(null);
+    const parsed = parseVariantsFromText(pasteText);
+    if (parsed.length === 0) {
+      setPasteError("Kunne ikke gjenkjenne noen varianter i teksten. Sørg for at du har med overskrift, utm_id eller utm_content per variant.");
+      return;
+    }
+    setForm(f => ({ ...f, variants: parsed }));
+    setPasteMode(false);
+  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -541,7 +590,70 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
 
         {step === 3 && (
           <div className="space-y-5">
-            <p className="text-xs text-stone-500">Legg til annonsevarianter. UTM-URL genereres automatisk basert på plattform og utm_id/utm_content.</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-stone-500">Legg til annonsevarianter med UTM-koder, overskrifter og tekster.</p>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => { setPasteMode(false); setPasteError(null); }}
+                  className={`flex items-center gap-1 px-2 py-1 text-[10px] border transition-colors ${!pasteMode ? "border-[#D4AF37] bg-[#D4AF37]/10 text-[#C4A030] font-medium" : "border-stone-200 text-stone-500 hover:border-stone-300"}`}
+                  data-testid="button-mode-manual"
+                >
+                  <PenLine size={10} /> Manuell
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPasteMode(true); setPasteError(null); }}
+                  className={`flex items-center gap-1 px-2 py-1 text-[10px] border transition-colors ${pasteMode ? "border-[#D4AF37] bg-[#D4AF37]/10 text-[#C4A030] font-medium" : "border-stone-200 text-stone-500 hover:border-stone-300"}`}
+                  data-testid="button-mode-paste"
+                >
+                  <Clipboard size={10} /> Lim inn fra dokument
+                </button>
+              </div>
+            </div>
+
+            {pasteMode ? (
+              <div className="space-y-3">
+                <div className="bg-stone-50 border border-stone-200 p-3 text-[10px] text-stone-500 space-y-1">
+                  <p className="font-medium text-stone-700">Format — lim inn ett avsnitt per variant:</p>
+                  <pre className="whitespace-pre-wrap font-mono text-[10px] text-stone-500">{`Overskrift: Få naturlig gyllen hud fra innsiden
+utm_id: bilde1-vg
+utm_content: tekst1-royaltan
+Tekst: Royal Tan betakaroten gir deg...
+Bilde: https://...
+
+Overskrift: Din sommer-hemmelighet
+utm_id: bilde2-vg
+utm_content: tekst2-royaltan
+Tekst: 8 uker til et nytt skinn...`}</pre>
+                  <p className="text-stone-400">Nøkkelord som støttes: Overskrift, Tekst, utm_id, utm_content, Bilde, Landingsside</p>
+                </div>
+                <textarea
+                  value={pasteText}
+                  onChange={e => { setPasteText(e.target.value); setPasteError(null); }}
+                  placeholder="Lim inn tekst fra Word-dokument her..."
+                  rows={14}
+                  className="w-full border border-stone-200 px-3 py-2 text-xs font-mono focus:outline-none focus:border-[#D4AF37] resize-none"
+                  data-testid="textarea-paste-variants"
+                />
+                {pasteError && (
+                  <div className="flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 p-3">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    {pasteError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={applyPaste}
+                  disabled={!pasteText.trim()}
+                  className="flex items-center gap-1.5 text-xs font-medium px-4 py-2 bg-stone-800 text-white hover:bg-stone-700 transition-colors disabled:opacity-40"
+                  data-testid="button-parse-paste"
+                >
+                  <Clipboard size={12} /> Analyser og fyll inn varianter
+                </button>
+              </div>
+            ) : (
+              <>
             {form.variants.map((v, i) => (
               <div key={i} className="border border-stone-200 p-4 bg-stone-50" data-testid={`variant-form-${i}`}>
                 <div className="flex items-center justify-between mb-3">
@@ -636,6 +748,8 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
             >
               <Plus size={12} /> Legg til variant
             </button>
+              </>
+            )}
           </div>
         )}
       </div>
