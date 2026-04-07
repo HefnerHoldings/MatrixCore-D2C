@@ -956,6 +956,7 @@ interface ParsedVariant {
   utmId: string;
   utmContent: string;
   landingPageUrl: string;
+  imageUrl: string;
 }
 
 function parseVariantsFromUrlFormat(raw: string): ParsedVariant[] {
@@ -994,7 +995,7 @@ function parseVariantsFromUrlFormat(raw: string): ParsedVariant[] {
     }
 
     const label = labels[variants.length] || String(variants.length + 1);
-    variants.push({ label, headline, utmSource, utmMedium, utmCampaign, utmId, utmContent, landingPageUrl });
+    variants.push({ label, headline, utmSource, utmMedium, utmCampaign, utmId, utmContent, landingPageUrl, imageUrl: "" });
   }
 
   return variants;
@@ -1012,11 +1013,29 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
   const queryClient = useQueryClient();
   const [headline, setHeadline] = useState("");
   const [urlText, setUrlText] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [parsedUtm, setParsedUtm] = useState<{ utmId: string; utmContent: string; utmSource: string; utmMedium: string; utmCampaign: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handlePaste = (text: string) => {
+  const handleUrlChange = (text: string) => {
     setUrlText(text);
+    if (text.startsWith("http")) {
+      try {
+        const url = new URL(text);
+        setParsedUtm({
+          utmId: url.searchParams.get("utm_id") || "",
+          utmContent: url.searchParams.get("utm_content") || "",
+          utmSource: url.searchParams.get("utm_source") || "",
+          utmMedium: url.searchParams.get("utm_medium") || "",
+          utmCampaign: url.searchParams.get("utm_campaign") || "",
+        });
+      } catch {
+        setParsedUtm(null);
+      }
+    } else {
+      setParsedUtm(null);
+    }
   };
 
   const handleSave = async () => {
@@ -1028,7 +1047,7 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
     setError("");
     try {
       const parsed = parseVariantsFromUrlFormat(`${headline}\n${urlText}`);
-      const v = parsed[0] || { headline: headline.trim(), utmSource: "", utmMedium: "", utmCampaign: "", utmId: "", utmContent: "", landingPageUrl: urlText.trim() };
+      const v = parsed[0] || { headline: headline.trim(), utmSource: "", utmMedium: "", utmCampaign: "", utmId: "", utmContent: "", landingPageUrl: urlText.trim(), imageUrl: "" };
       const labels = "ABCDEFGHIJ";
       const variantLabel = labels[existingCount] || String(existingCount + 1);
 
@@ -1038,9 +1057,13 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
           campaignId,
           variantLabel,
           headline: v.headline,
-          utmId: v.utmId,
-          utmContent: v.utmContent,
+          utmId: v.utmId || undefined,
+          utmContent: v.utmContent || undefined,
+          utmSource: v.utmSource || undefined,
+          utmMedium: v.utmMedium || undefined,
+          utmCampaign: v.utmCampaign || undefined,
           landingPageUrl: v.landingPageUrl || urlText.trim(),
+          imageUrl: imageUrl.trim() || undefined,
           status: "draft",
         }),
         headers: { "Content-Type": "application/json" },
@@ -1061,7 +1084,7 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
       <div className="flex flex-col gap-2">
         <input
           type="text"
-          placeholder="Overskrift"
+          placeholder="Overskrift (annonsekopi)"
           value={headline}
           onChange={e => setHeadline(e.target.value)}
           className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
@@ -1069,12 +1092,29 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
         />
         <input
           type="text"
-          placeholder="https://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=…"
+          placeholder="https://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=…&utm_content=…"
           value={urlText}
-          onChange={e => handlePaste(e.target.value)}
+          onChange={e => handleUrlChange(e.target.value)}
           className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono bg-white"
           data-testid="input-add-variant-url"
         />
+        <input
+          type="text"
+          placeholder="Bilde-URL (valgfritt) — f.eks. https://cdn.../bilde.jpg"
+          value={imageUrl}
+          onChange={e => setImageUrl(e.target.value)}
+          className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+          data-testid="input-add-variant-image-url"
+        />
+        {parsedUtm && (parsedUtm.utmId || parsedUtm.utmContent) && (
+          <div className="flex flex-wrap gap-2 text-[9px] text-stone-500 font-mono bg-stone-100 px-2 py-1.5 border border-stone-200">
+            {parsedUtm.utmSource && <span>src:<b className="text-stone-700">{parsedUtm.utmSource}</b></span>}
+            {parsedUtm.utmMedium && <span>med:<b className="text-stone-700">{parsedUtm.utmMedium}</b></span>}
+            {parsedUtm.utmCampaign && <span>cmp:<b className="text-stone-700">{parsedUtm.utmCampaign}</b></span>}
+            {parsedUtm.utmId && <span>id:<b className="text-stone-700">{parsedUtm.utmId}</b></span>}
+            {parsedUtm.utmContent && <span>ct:<b className="text-stone-700">{parsedUtm.utmContent}</b></span>}
+          </div>
+        )}
         {error && <p className="text-[10px] text-red-500">{error}</p>}
         <div className="flex items-center gap-2">
           <button
@@ -1196,6 +1236,7 @@ function StudioOverview() {
             campaignId: campaign.id,
             variantLabel: v.label,
             headline: v.headline,
+            imageUrl: v.imageUrl.trim() || undefined,
             utmId: v.utmId,
             utmContent: v.utmContent || undefined,
             utmSource: utmSource || v.utmSource || undefined,
@@ -1301,13 +1342,25 @@ function StudioOverview() {
           {parsedVariants.length > 0 && (
             <div className="mb-4">
               <p className="text-[10px] font-medium text-stone-600 mb-2">{parsedVariants.length} variant{parsedVariants.length !== 1 ? "er" : ""} gjenkjent:</p>
-              <div className="space-y-1">
-                {parsedVariants.map(v => (
-                  <div key={v.label} className="flex items-start gap-2 text-[10px] text-stone-600 bg-stone-50 px-2 py-1.5 border border-stone-100" data-testid={`parsed-variant-${v.label}`}>
-                    <span className="font-semibold text-stone-800 shrink-0">Var. {v.label}</span>
-                    <span className="truncate flex-1">{v.headline}</span>
-                    {v.utmId && <span className="font-mono text-stone-400 shrink-0">id:{v.utmId}</span>}
-                    {v.utmContent && <span className="font-mono text-stone-400 shrink-0">ct:{v.utmContent}</span>}
+              <div className="space-y-2">
+                {parsedVariants.map((v, vi) => (
+                  <div key={v.label} className="bg-stone-50 border border-stone-100 px-3 py-2" data-testid={`parsed-variant-${v.label}`}>
+                    <div className="flex items-start gap-2 mb-1.5">
+                      <span className="font-semibold text-[10px] text-stone-800 shrink-0 mt-0.5">Var. {v.label}</span>
+                      <span className="text-[10px] text-stone-600 flex-1 leading-snug">{v.headline}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {v.utmId && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">id:{v.utmId}</span>}
+                        {v.utmContent && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">ct:{v.utmContent}</span>}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Bilde-URL (valgfritt) — https://cdn.../bilde.jpg"
+                      value={v.imageUrl}
+                      onChange={e => setParsedVariants(prev => prev.map((p, i) => i === vi ? { ...p, imageUrl: e.target.value } : p))}
+                      className="w-full text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono"
+                      data-testid={`input-image-url-${v.label}`}
+                    />
                   </div>
                 ))}
               </div>
