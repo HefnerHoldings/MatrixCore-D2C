@@ -167,16 +167,37 @@ function parseVariantsFromText(raw: string): VariantForm[] {
   };
 
   for (const block of blocks) {
-    const headline = extract(block, ["overskrift", "headline", "tittel", "title"]);
-    const primaryText = extract(block, ["tekst", "annonsetekst", "primærtekst", "primary.?text", "body", "body.?text", "description"]);
-    const utmId = extract(block, ["utm_id", "utm-id", "utmid", "bildekode", "bilde.?id", "bilde.?kode", "creative.?id"]);
-    const utmContent = extract(block, ["utm_content", "utm-content", "utmcontent", "tekstkode", "tekst.?id", "tekst.?kode", "ad.?id"]);
-    const imageUrl = extract(block, ["bilde.?url", "image.?url", "bilde", "image", "img", "src"]);
-    const landingPageUrl = extract(block, ["landingsside", "landing.?page", "url", "link"]) || "https://betakaroten.plus";
+    const lines = block.split("\n").map(l => l.trim()).filter(l => l.length > 0);
+    const urlLine = lines.find(l => l.startsWith("http"));
 
-    if (headline || utmId || utmContent) {
-      const label = labels[variants.length] || String(variants.length + 1);
-      variants.push({ label, headline, primaryText, utmId, utmContent, imageUrl, landingPageUrl });
+    if (urlLine) {
+      const headlineLine = lines.find(l => l !== urlLine && !l.startsWith("http")) || "";
+      let utmId = "";
+      let utmContent = "";
+      let landingPageUrl = urlLine;
+      try {
+        const url = new URL(urlLine);
+        utmId = url.searchParams.get("utm_id") || "";
+        utmContent = url.searchParams.get("utm_content") || "";
+        landingPageUrl = `${url.origin}${url.pathname}`;
+      } catch {
+      }
+      if (headlineLine || utmId || utmContent) {
+        const label = labels[variants.length] || String(variants.length + 1);
+        variants.push({ label, headline: headlineLine, primaryText: "", utmId, utmContent, imageUrl: "", landingPageUrl });
+      }
+    } else {
+      const headline = extract(block, ["overskrift", "headline", "tittel", "title"]);
+      const primaryText = extract(block, ["tekst", "annonsetekst", "primærtekst", "primary.?text", "body", "body.?text", "description"]);
+      const utmId = extract(block, ["utm_id", "utm-id", "utmid", "bildekode", "bilde.?id", "bilde.?kode", "creative.?id"]);
+      const utmContent = extract(block, ["utm_content", "utm-content", "utmcontent", "tekstkode", "tekst.?id", "tekst.?kode", "ad.?id"]);
+      const imageUrl = extract(block, ["bilde.?url", "image.?url", "bilde", "image", "img", "src"]);
+      const landingPageUrl = extract(block, ["landingsside", "landing.?page", "url", "link"]) || "https://betakaroten.plus";
+
+      if (headline || utmId || utmContent) {
+        const label = labels[variants.length] || String(variants.length + 1);
+        variants.push({ label, headline, primaryText, utmId, utmContent, imageUrl, landingPageUrl });
+      }
     }
   }
 
@@ -382,7 +403,7 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
     setPasteError(null);
     const parsed = parseVariantsFromText(pasteText);
     if (parsed.length === 0) {
-      setPasteError("Kunne ikke gjenkjenne noen varianter i teksten. Sørg for at du har med overskrift, utm_id eller utm_content per variant.");
+      setPasteError("Kunne ikke gjenkjenne noen varianter. Støttede formater: (1) overskrift + URL per variant, adskilt med tom linje, eller (2) label:verdi-par med overskrift/utm_id per variant.");
       return;
     }
     setForm(f => ({ ...f, variants: parsed }));

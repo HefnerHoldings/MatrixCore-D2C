@@ -5,7 +5,8 @@ import {
   Sparkles, ChevronRight, ChevronLeft, Check, Download,
   Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
   BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
-  DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle
+  DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle,
+  X
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
@@ -946,10 +947,214 @@ const STATUS_DOT: Record<string, string> = {
   active: "bg-green-500", paused: "bg-stone-400", draft: "bg-yellow-400", completed: "bg-blue-400", scaling: "bg-[#D4AF37]",
 };
 
+interface ParsedVariant {
+  label: string;
+  headline: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmId: string;
+  utmContent: string;
+  landingPageUrl: string;
+  imageUrl: string;
+}
+
+function parseVariantsFromUrlFormat(raw: string): ParsedVariant[] {
+  const labels = "ABCDEFGHIJ";
+  const variants: ParsedVariant[] = [];
+
+  const blocks = raw
+    .split(/\n{2,}/)
+    .map(b => b.trim())
+    .filter(b => b.length > 0);
+
+  for (const block of blocks) {
+    const lines = block.split("\n").map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length < 2) continue;
+
+    const headline = lines[0];
+    const urlLine = lines.find(l => l.startsWith("http"));
+    if (!urlLine) continue;
+
+    let utmSource = "";
+    let utmMedium = "";
+    let utmCampaign = "";
+    let utmId = "";
+    let utmContent = "";
+    let landingPageUrl = urlLine;
+
+    try {
+      const url = new URL(urlLine);
+      utmSource = url.searchParams.get("utm_source") || "";
+      utmMedium = url.searchParams.get("utm_medium") || "";
+      utmCampaign = url.searchParams.get("utm_campaign") || "";
+      utmId = url.searchParams.get("utm_id") || "";
+      utmContent = url.searchParams.get("utm_content") || "";
+      landingPageUrl = `${url.origin}${url.pathname}`;
+    } catch {
+    }
+
+    const label = labels[variants.length] || String(variants.length + 1);
+    variants.push({ label, headline, utmSource, utmMedium, utmCampaign, utmId, utmContent, landingPageUrl, imageUrl: "" });
+  }
+
+  return variants;
+}
+
+const OVERVIEW_PLATFORMS = [
+  { value: "vg", label: "VG Native" },
+  { value: "facebook", label: "Facebook" },
+  { value: "google", label: "Google" },
+  { value: "tiktok", label: "TikTok" },
+  { value: "custom", label: "Egendefinert" },
+];
+
+function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: string; existingCount: number; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const [headline, setHeadline] = useState("");
+  const [urlText, setUrlText] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [parsedUtm, setParsedUtm] = useState<{ utmId: string; utmContent: string; utmSource: string; utmMedium: string; utmCampaign: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleUrlChange = (text: string) => {
+    setUrlText(text);
+    if (text.startsWith("http")) {
+      try {
+        const url = new URL(text);
+        setParsedUtm({
+          utmId: url.searchParams.get("utm_id") || "",
+          utmContent: url.searchParams.get("utm_content") || "",
+          utmSource: url.searchParams.get("utm_source") || "",
+          utmMedium: url.searchParams.get("utm_medium") || "",
+          utmCampaign: url.searchParams.get("utm_campaign") || "",
+        });
+      } catch {
+        setParsedUtm(null);
+      }
+    } else {
+      setParsedUtm(null);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!headline.trim() || !urlText.trim()) {
+      setError("Fyll inn både overskrift og URL.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const parsed = parseVariantsFromUrlFormat(`${headline}\n${urlText}`);
+      const v = parsed[0] || { headline: headline.trim(), utmSource: "", utmMedium: "", utmCampaign: "", utmId: "", utmContent: "", landingPageUrl: urlText.trim(), imageUrl: "" };
+      const labels = "ABCDEFGHIJ";
+      const variantLabel = labels[existingCount] || String(existingCount + 1);
+
+      await apiRequest("/api/admin/ads/variants", {
+        method: "POST",
+        body: JSON.stringify({
+          campaignId,
+          variantLabel,
+          headline: v.headline,
+          utmId: v.utmId || undefined,
+          utmContent: v.utmContent || undefined,
+          utmSource: v.utmSource || undefined,
+          utmMedium: v.utmMedium || undefined,
+          utmCampaign: v.utmCampaign || undefined,
+          landingPageUrl: v.landingPageUrl || urlText.trim(),
+          imageUrl: imageUrl.trim() || undefined,
+          status: "draft",
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Lagring feilet");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-stone-100 px-4 py-3 bg-stone-50" data-testid="add-variant-inline">
+      <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">Legg til variant</p>
+      <div className="flex flex-col gap-2">
+        <input
+          type="text"
+          placeholder="Overskrift (annonsekopi)"
+          value={headline}
+          onChange={e => setHeadline(e.target.value)}
+          className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+          data-testid="input-add-variant-headline"
+        />
+        <input
+          type="text"
+          placeholder="https://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=…&utm_content=…"
+          value={urlText}
+          onChange={e => handleUrlChange(e.target.value)}
+          className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono bg-white"
+          data-testid="input-add-variant-url"
+        />
+        <input
+          type="text"
+          placeholder="Bilde-URL (valgfritt) — f.eks. https://cdn.../bilde.jpg"
+          value={imageUrl}
+          onChange={e => setImageUrl(e.target.value)}
+          className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+          data-testid="input-add-variant-image-url"
+        />
+        {parsedUtm && (parsedUtm.utmId || parsedUtm.utmContent) && (
+          <div className="flex flex-wrap gap-2 text-[9px] text-stone-500 font-mono bg-stone-100 px-2 py-1.5 border border-stone-200">
+            {parsedUtm.utmSource && <span>src:<b className="text-stone-700">{parsedUtm.utmSource}</b></span>}
+            {parsedUtm.utmMedium && <span>med:<b className="text-stone-700">{parsedUtm.utmMedium}</b></span>}
+            {parsedUtm.utmCampaign && <span>cmp:<b className="text-stone-700">{parsedUtm.utmCampaign}</b></span>}
+            {parsedUtm.utmId && <span>id:<b className="text-stone-700">{parsedUtm.utmId}</b></span>}
+            {parsedUtm.utmContent && <span>ct:<b className="text-stone-700">{parsedUtm.utmContent}</b></span>}
+          </div>
+        )}
+        {error && <p className="text-[10px] text-red-500">{error}</p>}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="flex items-center gap-1 px-3 py-1.5 text-[10px] font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50 transition-colors"
+            data-testid="button-save-add-variant"
+          >
+            {saving ? <Loader2 size={10} className="animate-spin" /> : <Plus size={10} />}
+            {saving ? "Lagrer…" : "Lagre variant"}
+          </button>
+          <button
+            onClick={onDone}
+            className="text-[10px] text-stone-400 hover:text-stone-600 transition-colors"
+            data-testid="button-cancel-add-variant"
+          >
+            Avbryt
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StudioOverview() {
   const queryClient = useQueryClient();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
+  const [showNewCampaign, setShowNewCampaign] = useState(false);
+  const [addingVariantCampaignId, setAddingVariantCampaignId] = useState<string | null>(null);
+
+  const [newCampaignName, setNewCampaignName] = useState("");
+  const [newCampaignPlatform, setNewCampaignPlatform] = useState("vg");
+  const [pasteText, setPasteText] = useState("");
+  const [parsedVariants, setParsedVariants] = useState<ParsedVariant[]>([]);
+  const [utmSource, setUtmSource] = useState("");
+  const [utmMedium, setUtmMedium] = useState("");
+  const [utmCampaign, setUtmCampaign] = useState("");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveError, setSaveError] = useState("");
 
   const { data: fullCampaigns = [] } = useQuery<FullCampaign[]>({
     queryKey: ["/api/admin/ads/campaigns"],
@@ -987,6 +1192,82 @@ function StudioOverview() {
     });
   };
 
+  const handlePasteChange = (text: string) => {
+    setPasteText(text);
+    if (text.trim()) {
+      const variants = parseVariantsFromUrlFormat(text);
+      setParsedVariants(variants);
+      if (variants.length > 0) {
+        const first = variants[0];
+        if (first.utmSource) setUtmSource(first.utmSource);
+        if (first.utmMedium) setUtmMedium(first.utmMedium);
+        if (first.utmCampaign) setUtmCampaign(first.utmCampaign);
+      }
+    } else {
+      setParsedVariants([]);
+    }
+  };
+
+  const handleSaveCampaign = async () => {
+    if (!newCampaignName.trim()) {
+      setSaveError("Kampanjenavn er påkrevd.");
+      return;
+    }
+    setSaveStatus("saving");
+    setSaveError("");
+    try {
+      const campaign = await apiRequest("/api/admin/ads/campaigns", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newCampaignName.trim(),
+          platform: newCampaignPlatform,
+          objective: "conversions",
+          status: "draft",
+          utmSource: utmSource || undefined,
+          utmMedium: utmMedium || undefined,
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+
+      for (const v of parsedVariants) {
+        await apiRequest("/api/admin/ads/variants", {
+          method: "POST",
+          body: JSON.stringify({
+            campaignId: campaign.id,
+            variantLabel: v.label,
+            headline: v.headline,
+            imageUrl: v.imageUrl.trim() || undefined,
+            utmId: v.utmId,
+            utmContent: v.utmContent || undefined,
+            utmSource: utmSource || v.utmSource || undefined,
+            utmMedium: utmMedium || v.utmMedium || undefined,
+            utmCampaign: utmCampaign || v.utmCampaign || undefined,
+            landingPageUrl: v.landingPageUrl,
+            status: "draft",
+          }),
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
+
+      setShowNewCampaign(false);
+      setNewCampaignName("");
+      setNewCampaignPlatform("vg");
+      setPasteText("");
+      setParsedVariants([]);
+      setUtmSource("");
+      setUtmMedium("");
+      setUtmCampaign("");
+      setSaveStatus("saved");
+      setTimeout(() => setSaveStatus("idle"), 3000);
+    } catch (e) {
+      setSaveStatus("error");
+      setSaveError(e instanceof Error ? e.message : "Lagring feilet. Prøv igjen.");
+    }
+  };
+
   const totalClicks = fullCampaigns.reduce((s, c) => s + (allVariants.filter(v => v.campaignId === c.id).reduce((a, v) => a + (v.clicks || 0), 0)), 0);
   const totalCheckoutStarts = funnelStats.reduce((s, f) => s + f.checkoutStart, 0);
   const totalPurchases = fullCampaigns.reduce((s, c) => s + (c.totalConversions || 0), 0);
@@ -996,6 +1277,158 @@ function StudioOverview() {
 
   return (
     <div data-testid="studio-overview">
+      <div className="flex items-center justify-between mb-4">
+        <div />
+        <button
+          onClick={() => setShowNewCampaign(v => !v)}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors"
+          data-testid="button-new-campaign-overview"
+        >
+          <Plus size={13} /> Ny kampanje
+        </button>
+      </div>
+
+      {showNewCampaign && (
+        <div className="border border-stone-200 bg-white p-5 mb-5" data-testid="new-campaign-panel">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-semibold text-stone-800">Ny kampanje</h3>
+            <button onClick={() => setShowNewCampaign(false)} className="text-stone-400 hover:text-stone-600 transition-colors" data-testid="button-close-new-campaign">
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Kampanjenavn</label>
+              <input
+                type="text"
+                value={newCampaignName}
+                onChange={e => setNewCampaignName(e.target.value)}
+                placeholder="f.eks. April – Sommer 2025"
+                className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
+                data-testid="input-new-campaign-name"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Plattform</label>
+              <div className="flex flex-wrap gap-1.5">
+                {OVERVIEW_PLATFORMS.map(p => (
+                  <button
+                    key={p.value}
+                    onClick={() => setNewCampaignPlatform(p.value)}
+                    className={`px-3 py-1.5 text-xs font-medium border transition-colors ${newCampaignPlatform === p.value ? "bg-[#D4AF37] text-[#1C1C1C] border-[#D4AF37]" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}`}
+                    data-testid={`button-platform-${p.value}`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="mb-4">
+            <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Lim inn varianter</label>
+            <p className="text-[10px] text-stone-400 mb-2">Format: overskrift på linje 1, URL på linje 2, tom linje mellom varianter. UTM-parametere trekkes ut automatisk.</p>
+            <textarea
+              value={pasteText}
+              onChange={e => handlePasteChange(e.target.value)}
+              rows={6}
+              placeholder={`Start nå: Rask sommerfarge, sterkere hår og negler\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=split&utm_content=start\n\nRaskt dyp farge med 20mg betakaroten + vitaminer\nhttps://betakaroten.plus/?utm_source=vg&utm_medium=native&utm_campaign=april&utm_id=lab&utm_content=20mg`}
+              className="w-full text-xs font-mono border border-stone-200 px-3 py-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300"
+              data-testid="textarea-paste-variants"
+            />
+          </div>
+
+          {parsedVariants.length > 0 && (
+            <div className="mb-4">
+              <p className="text-[10px] font-medium text-stone-600 mb-2">{parsedVariants.length} variant{parsedVariants.length !== 1 ? "er" : ""} gjenkjent:</p>
+              <div className="space-y-2">
+                {parsedVariants.map((v, vi) => (
+                  <div key={v.label} className="bg-stone-50 border border-stone-100 px-3 py-2" data-testid={`parsed-variant-${v.label}`}>
+                    <div className="flex items-start gap-2 mb-1.5">
+                      <span className="font-semibold text-[10px] text-stone-800 shrink-0 mt-0.5">Var. {v.label}</span>
+                      <span className="text-[10px] text-stone-600 flex-1 leading-snug">{v.headline}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {v.utmId && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">id:{v.utmId}</span>}
+                        {v.utmContent && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">ct:{v.utmContent}</span>}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Bilde-URL (valgfritt) — https://cdn.../bilde.jpg"
+                      value={v.imageUrl}
+                      onChange={e => setParsedVariants(prev => prev.map((p, i) => i === vi ? { ...p, imageUrl: e.target.value } : p))}
+                      className="w-full text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono"
+                      data-testid={`input-image-url-${v.label}`}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 mt-3">
+                <div>
+                  <label className="block text-[10px] text-stone-500 mb-1">utm_source</label>
+                  <input
+                    type="text"
+                    value={utmSource}
+                    onChange={e => setUtmSource(e.target.value)}
+                    className="w-full text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300"
+                    data-testid="input-utm-source"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-stone-500 mb-1">utm_medium</label>
+                  <input
+                    type="text"
+                    value={utmMedium}
+                    onChange={e => setUtmMedium(e.target.value)}
+                    className="w-full text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300"
+                    data-testid="input-utm-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-stone-500 mb-1">utm_campaign</label>
+                  <input
+                    type="text"
+                    value={utmCampaign}
+                    onChange={e => setUtmCampaign(e.target.value)}
+                    className="w-full text-xs border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300"
+                    data-testid="input-utm-campaign"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {saveError && <p className="text-xs text-red-500 mb-3">{saveError}</p>}
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleSaveCampaign}
+              disabled={saveStatus === "saving" || !newCampaignName.trim()}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-stone-800 text-white hover:bg-stone-700 disabled:opacity-50 transition-colors"
+              data-testid="button-save-campaign"
+            >
+              {saveStatus === "saving" ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
+              {saveStatus === "saving" ? "Lagrer…" : `Lagre kampanje${parsedVariants.length > 0 ? ` (${parsedVariants.length} varianter)` : ""}`}
+            </button>
+            <button
+              onClick={() => setShowNewCampaign(false)}
+              className="text-xs text-stone-400 hover:text-stone-600 transition-colors"
+              data-testid="button-cancel-new-campaign"
+            >
+              Avbryt
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saveStatus === "saved" && (
+        <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs mb-4" data-testid="save-success-banner">
+          <Check size={12} /> Kampanje lagret!
+        </div>
+      )}
+
       <div className="grid grid-cols-3 md:grid-cols-6 gap-px bg-stone-200 border border-stone-200 mb-6">
         {[
           { label: "Kampanjer", value: String(fullCampaigns.length), icon: <BarChart3 size={13} /> },
@@ -1016,7 +1449,14 @@ function StudioOverview() {
         <div className="border border-stone-200 bg-white p-10 text-center">
           <BarChart3 size={36} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm font-medium text-stone-700 mb-1">Ingen kampanjer ennå</p>
-          <p className="text-xs text-stone-400">Gå til Kampanjeanalyse for å opprette din første kampanje</p>
+          <p className="text-xs text-stone-400 mb-4">Opprett en kampanje direkte her for å starte tracking</p>
+          <button
+            onClick={() => setShowNewCampaign(true)}
+            className="text-xs px-3 py-2 bg-[#D4AF37] text-[#1C1C1C] font-medium hover:bg-[#C4A030] transition-colors"
+            data-testid="button-create-first-campaign-overview"
+          >
+            <Plus size={12} className="inline mr-1" />Opprett første kampanje
+          </button>
         </div>
       ) : (
         <div className="space-y-2">
@@ -1031,6 +1471,7 @@ function StudioOverview() {
             const checkoutStart = funnel?.checkoutStart || 0;
             const purchases = funnel?.checkoutComplete || c.totalConversions || 0;
             const funnelMax = Math.max(totalImpressions, totalClicks, checkoutStart, purchases, 1);
+            const isAddingVariant = addingVariantCampaignId === c.id;
 
             return (
               <div key={c.id} className="bg-white border border-stone-200" data-testid={`overview-campaign-${c.id}`}>
@@ -1087,75 +1528,113 @@ function StudioOverview() {
                   </div>
                 </div>
 
-                {isExpanded && variants.length > 0 && (
-                  <div className="border-t border-stone-100">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="bg-stone-50 border-b border-stone-100">
-                            <th className="text-left text-[9px] font-medium text-stone-500 px-4 py-2">Variant</th>
-                            <th className="text-left text-[9px] font-medium text-stone-500 py-2">utm_id</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Imp.</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Klikk</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">CTR</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Konv.</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Omsetn.</th>
-                            <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Status</th>
-                            <th className="py-2 pr-4" />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[...variants].sort((a, b) => (b.conversions || 0) - (a.conversions || 0)).map((v, vi) => {
-                            const vCtr = v.impressions > 0 ? ((v.clicks / v.impressions) * 100).toFixed(1) : "0";
-                            const isWinner = vi === 0 && v.conversions > 0;
-                            const isLoading = updatingVariant === v.id;
-                            return (
-                              <tr key={v.id} className={`border-b border-stone-50 ${isWinner ? "bg-[#D4AF37]/5" : ""}`}>
-                                <td className="px-4 py-2">
-                                  <div className="flex items-center gap-1">
-                                    <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
-                                    {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
-                                  </div>
-                                  {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[140px]">{v.headline}</p>}
-                                </td>
-                                <td className="py-2 pr-3">
-                                  <span className="font-mono text-[9px] text-stone-500">{v.utmId || "–"}</span>
-                                </td>
-                                <td className="text-right py-2 pr-3 text-stone-600">{v.impressions > 0 ? v.impressions.toLocaleString("nb-NO") : "–"}</td>
-                                <td className="text-right py-2 pr-3 text-stone-600">{v.clicks > 0 ? v.clicks.toLocaleString("nb-NO") : "–"}</td>
-                                <td className="text-right py-2 pr-3 text-stone-500">{vCtr}%</td>
-                                <td className="text-right py-2 pr-3 text-stone-600">{v.conversions || "–"}</td>
-                                <td className="text-right py-2 pr-3 text-stone-600">{v.revenue > 0 ? `${v.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
-                                <td className="text-right py-2 pr-3">
-                                  <span className={`text-[9px] px-1.5 py-0.5 ${v.status === "active" ? "bg-green-50 text-green-700" : v.status === "paused" ? "bg-stone-100 text-stone-500" : v.status === "scaling" ? "bg-[#D4AF37]/10 text-[#C4A030]" : "bg-stone-50 text-stone-400"}`}>
-                                    {v.status === "active" ? "Aktiv" : v.status === "paused" ? "Pauset" : v.status === "scaling" ? "↑ Eskaler" : v.status}
-                                  </span>
-                                </td>
-                                <td className="py-2 pr-4">
-                                  <div className="flex items-center gap-1 justify-end">
-                                    {v.status === "paused" ? (
-                                      <button onClick={() => updateVariantStatus(v.id, "active")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-white disabled:opacity-40">
-                                        {isLoading ? "…" : <Play size={8} className="inline" />}
-                                      </button>
-                                    ) : (
-                                      <button onClick={() => updateVariantStatus(v.id, "paused")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 border border-stone-200 text-stone-500 hover:border-red-200 hover:text-red-500 disabled:opacity-40">
-                                        {isLoading ? "…" : <PauseCircle size={8} className="inline" />}
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
+                {isExpanded && (
+                  <>
+                    {variants.length > 0 && (
+                      <div className="border-t border-stone-100">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr className="bg-stone-50 border-b border-stone-100">
+                                <th className="text-left text-[9px] font-medium text-stone-500 px-4 py-2">Variant</th>
+                                <th className="text-left text-[9px] font-medium text-stone-500 py-2">utm_id</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Imp.</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Klikk</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">CTR</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Konv.</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Omsetn.</th>
+                                <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Status</th>
+                                <th className="py-2 pr-4" />
                               </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-                {isExpanded && variants.length === 0 && (
-                  <div className="border-t border-stone-100 px-4 py-3">
-                    <p className="text-[10px] text-stone-400">Ingen varianter ennå</p>
-                  </div>
+                            </thead>
+                            <tbody>
+                              {[...variants].sort((a, b) => (b.conversions || 0) - (a.conversions || 0)).map((v, vi) => {
+                                const vCtr = v.impressions > 0 ? ((v.clicks / v.impressions) * 100).toFixed(1) : "0";
+                                const isWinner = vi === 0 && v.conversions > 0;
+                                const isLoading = updatingVariant === v.id;
+                                return (
+                                  <tr key={v.id} className={`border-b border-stone-50 ${isWinner ? "bg-[#D4AF37]/5" : ""}`}>
+                                    <td className="px-4 py-2">
+                                      <div className="flex items-center gap-1">
+                                        <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
+                                        {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
+                                      </div>
+                                      {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[140px]">{v.headline}</p>}
+                                    </td>
+                                    <td className="py-2 pr-3">
+                                      <span className="font-mono text-[9px] text-stone-500">{v.utmId || "–"}</span>
+                                    </td>
+                                    <td className="text-right py-2 pr-3 text-stone-600">{v.impressions > 0 ? v.impressions.toLocaleString("nb-NO") : "–"}</td>
+                                    <td className="text-right py-2 pr-3 text-stone-600">{v.clicks > 0 ? v.clicks.toLocaleString("nb-NO") : "–"}</td>
+                                    <td className="text-right py-2 pr-3 text-stone-500">{vCtr}%</td>
+                                    <td className="text-right py-2 pr-3 text-stone-600">{v.conversions || "–"}</td>
+                                    <td className="text-right py-2 pr-3 text-stone-600">{v.revenue > 0 ? `${v.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
+                                    <td className="text-right py-2 pr-3">
+                                      <span className={`text-[9px] px-1.5 py-0.5 ${v.status === "active" ? "bg-green-50 text-green-700" : v.status === "paused" ? "bg-stone-100 text-stone-500" : v.status === "scaling" ? "bg-[#D4AF37]/10 text-[#C4A030]" : "bg-stone-50 text-stone-400"}`}>
+                                        {v.status === "active" ? "Aktiv" : v.status === "paused" ? "Pauset" : v.status === "scaling" ? "↑ Eskaler" : v.status}
+                                      </span>
+                                    </td>
+                                    <td className="py-2 pr-4">
+                                      <div className="flex items-center gap-1 justify-end">
+                                        {v.status === "paused" ? (
+                                          <button onClick={() => updateVariantStatus(v.id, "active")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-white disabled:opacity-40">
+                                            {isLoading ? "…" : <Play size={8} className="inline" />}
+                                          </button>
+                                        ) : (
+                                          <button onClick={() => updateVariantStatus(v.id, "paused")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 border border-stone-200 text-stone-500 hover:border-red-200 hover:text-red-500 disabled:opacity-40">
+                                            {isLoading ? "…" : <PauseCircle size={8} className="inline" />}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <div className="px-4 py-2 border-t border-stone-50">
+                          {isAddingVariant ? (
+                            <AddVariantInline
+                              campaignId={c.id}
+                              existingCount={variants.length}
+                              onDone={() => setAddingVariantCampaignId(null)}
+                            />
+                          ) : (
+                            <button
+                              onClick={() => setAddingVariantCampaignId(c.id)}
+                              className="flex items-center gap-1 text-[10px] text-stone-500 hover:text-stone-800 transition-colors py-1"
+                              data-testid={`button-add-variant-${c.id}`}
+                            >
+                              <Plus size={11} /> Legg til variant
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {variants.length === 0 && (
+                      <div className="border-t border-stone-100">
+                        {isAddingVariant ? (
+                          <AddVariantInline
+                            campaignId={c.id}
+                            existingCount={0}
+                            onDone={() => setAddingVariantCampaignId(null)}
+                          />
+                        ) : (
+                          <div className="px-4 py-3 flex items-center justify-between">
+                            <p className="text-[10px] text-stone-400">Ingen varianter ennå</p>
+                            <button
+                              onClick={() => setAddingVariantCampaignId(c.id)}
+                              className="flex items-center gap-1 text-[10px] text-[#D4AF37] hover:text-[#C4A030] transition-colors"
+                              data-testid={`button-add-variant-empty-${c.id}`}
+                            >
+                              <Plus size={11} /> Legg til variant
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             );

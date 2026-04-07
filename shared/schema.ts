@@ -1844,7 +1844,7 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   utmId: text("utm_id"),
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
-  utmContent: text("utm_content").notNull().unique(),
+  utmContent: text("utm_content").notNull(),
   primaryText: text("primary_text"),
   headline: text("headline"),
   description: text("description"),
