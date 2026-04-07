@@ -6,7 +6,7 @@ import {
   Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
   BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
   DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle,
-  X, Upload, EyeOff
+  X, Upload, EyeOff, Calendar
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
@@ -1230,6 +1230,8 @@ function StudioOverview() {
   const [showNewCampaign, setShowNewCampaign] = useState(false);
   const [addingVariantCampaignId, setAddingVariantCampaignId] = useState<string | null>(null);
   const [previewVariantId, setPreviewVariantId] = useState<string | null>(null);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   const [newCampaignName, setNewCampaignName] = useState("");
   const [newCampaignPlatform, setNewCampaignPlatform] = useState("vg");
@@ -1251,8 +1253,14 @@ function StudioOverview() {
   });
 
   const { data: funnelStats = [] } = useQuery<FunnelStat[]>({
-    queryKey: ["/api/admin/ads/funnel-stats"],
-    queryFn: () => apiRequest("/api/admin/ads/funnel-stats"),
+    queryKey: ["/api/admin/ads/funnel-stats", dateFrom, dateTo],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (dateFrom) params.set("from", dateFrom);
+      if (dateTo) params.set("to", dateTo);
+      const qs = params.toString();
+      return apiRequest(`/api/admin/ads/funnel-stats${qs ? `?${qs}` : ""}`);
+    },
   });
 
   const updateVariantStatus = async (variantId: string, status: string) => {
@@ -1362,11 +1370,41 @@ function StudioOverview() {
 
   return (
     <div data-testid="studio-overview">
-      <div className="flex items-center justify-between mb-4">
-        <div />
+      <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Calendar size={12} className="text-stone-400 shrink-0" />
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={e => setDateFrom(e.target.value)}
+            className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+            data-testid="input-date-from"
+          />
+          <span className="text-[10px] text-stone-400">–</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={e => setDateTo(e.target.value)}
+            className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+            data-testid="input-date-to"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              onClick={() => { setDateFrom(""); setDateTo(""); }}
+              className="flex items-center gap-1 text-[10px] text-stone-400 hover:text-stone-700 border border-stone-200 px-2 py-1 transition-colors"
+              data-testid="button-clear-dates"
+              title="Fjern datofilter"
+            >
+              <X size={9} /> Alle datoer
+            </button>
+          )}
+          {(dateFrom || dateTo) && (
+            <span className="text-[9px] text-[#D4AF37] font-medium tracking-wide">FILTRERT</span>
+          )}
+        </div>
         <button
           onClick={() => setShowNewCampaign(v => !v)}
-          className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors"
+          className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors shrink-0"
           data-testid="button-new-campaign-overview"
         >
           <Plus size={13} /> Ny kampanje

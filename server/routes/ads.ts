@@ -7,7 +7,7 @@ import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariant
 import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
-import { eq, and, gte, sql, desc, count, isNotNull } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc, count, isNotNull } from "drizzle-orm";
 
 function generateUtmContent(variantId: string): string {
   const shortHash = crypto.randomBytes(3).toString("hex");
@@ -259,9 +259,13 @@ export function registerAdsRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/ads/funnel-stats", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/ads/funnel-stats", requireAdmin, async (req, res) => {
     try {
       const campaigns = await storage.getAdCampaigns();
+
+      const { from, to } = req.query;
+      const fromDate = from && typeof from === "string" ? new Date(from) : null;
+      const toDate = to && typeof to === "string" ? new Date(to + "T23:59:59.999Z") : null;
 
       const funnelRows = await db.select({
         utmCampaign: funnelEvents.utmCampaign,
@@ -269,7 +273,11 @@ export function registerAdsRoutes(app: Express) {
         cnt: count(),
       })
         .from(funnelEvents)
-        .where(isNotNull(funnelEvents.utmCampaign))
+        .where(and(
+          isNotNull(funnelEvents.utmCampaign),
+          fromDate ? gte(funnelEvents.createdAt, fromDate) : undefined,
+          toDate ? lte(funnelEvents.createdAt, toDate) : undefined,
+        ))
         .groupBy(funnelEvents.utmCampaign, funnelEvents.step);
 
       const orderRows = await db.select({
@@ -278,7 +286,11 @@ export function registerAdsRoutes(app: Express) {
         cnt: count(),
       })
         .from(orders)
-        .where(isNotNull(orders.utmCampaign))
+        .where(and(
+          isNotNull(orders.utmCampaign),
+          fromDate ? gte(orders.createdAt, fromDate) : undefined,
+          toDate ? lte(orders.createdAt, toDate) : undefined,
+        ))
         .groupBy(orders.utmCampaign);
 
       const result = campaigns.map(c => {
