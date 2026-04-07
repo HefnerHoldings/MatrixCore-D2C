@@ -6,7 +6,7 @@ import {
   Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
   BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
   DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle,
-  X
+  X, Upload, EyeOff
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
@@ -921,6 +921,7 @@ interface VariantData {
   utmId: string | null;
   utmContent: string;
   headline: string | null;
+  imageUrl: string | null;
   impressions: number;
   clicks: number;
   conversions: number;
@@ -1008,6 +1009,87 @@ const OVERVIEW_PLATFORMS = [
   { value: "tiktok", label: "TikTok" },
   { value: "custom", label: "Egendefinert" },
 ];
+
+function VGNativePreview({ imageUrl, headline }: { imageUrl?: string | null; headline?: string | null }) {
+  return (
+    <div style={{ width: 280, background: "#fff", border: "1px solid #d1c7bc", fontFamily: "sans-serif", boxShadow: "0 1px 6px rgba(0,0,0,0.08)" }}>
+      <div style={{ width: "100%", aspectRatio: "16/10", background: "#e8e0d4", overflow: "hidden", position: "relative" }}>
+        {imageUrl ? (
+          <img src={imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} alt="Annonse" />
+        ) : (
+          <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, color: "#a09080" }}>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span style={{ fontSize: 10 }}>Legg til bilde</span>
+          </div>
+        )}
+      </div>
+      <div style={{ padding: "14px 16px 18px" }}>
+        <span style={{ background: "#F8E8D4", color: "#5a4a38", fontSize: 11.5, padding: "4px 10px", display: "inline-block", marginBottom: 10, borderRadius: 3 }}>
+          Advert from Royal Tan
+        </span>
+        <p style={{ margin: "0 0 18px", fontSize: 17, fontWeight: 700, color: "#111", lineHeight: 1.28, letterSpacing: "-0.01em" }}>
+          {headline || <span style={{ color: "#aaa" }}>Overskrift vises her</span>}
+        </p>
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "flex-end" }}>
+          <div style={{ textAlign: "right" }}>
+            <p style={{ margin: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", textTransform: "uppercase" }}>ROYAL TAN™</p>
+            <p style={{ margin: 0, fontSize: 7.5, color: "#999", letterSpacing: "0.03em" }}>For a Deep, Golden Tan</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ImageUploader({ value, onChange, compact = false }: { value: string; onChange: (url: string) => void; compact?: boolean }) {
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+
+  const handleFile = async (file: File) => {
+    setUploading(true);
+    setUploadError("");
+    try {
+      const { uploadURL, imageUrl } = await apiRequest("/api/admin/ads/upload-image", { method: "POST" });
+      const resp = await fetch(uploadURL, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
+      if (!resp.ok) throw new Error("PUT feilet");
+      onChange(imageUrl);
+    } catch {
+      setUploadError("Opplasting feilet – lim inn URL manuelt nedenfor.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2">
+        {value && (
+          <div className="relative shrink-0">
+            <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt="Forhåndsvisning" />
+            <button onClick={() => onChange("")} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-red-500" title="Fjern bilde">
+              <X size={7} />
+            </button>
+          </div>
+        )}
+        <label className={`cursor-pointer flex items-center gap-1 ${compact ? "text-[10px] px-2 py-1" : "text-[10px] px-2.5 py-1.5"} border border-stone-200 text-stone-600 hover:border-stone-400 bg-white transition-colors`}>
+          <input type="file" accept="image/*" className="hidden"
+            onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
+          {uploading ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
+          <span>{uploading ? "Laster opp…" : value ? "Bytt bilde" : "Last opp bilde"}</span>
+        </label>
+      </div>
+      <input
+        type="text"
+        placeholder="eller lim inn bilde-URL"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono w-full"
+        data-testid="input-image-url-manual"
+      />
+      {uploadError && <p className="text-[10px] text-red-500">{uploadError}</p>}
+    </div>
+  );
+}
 
 function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: string; existingCount: number; onDone: () => void }) {
   const queryClient = useQueryClient();
@@ -1098,14 +1180,16 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
           className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono bg-white"
           data-testid="input-add-variant-url"
         />
-        <input
-          type="text"
-          placeholder="Bilde-URL (valgfritt) — f.eks. https://cdn.../bilde.jpg"
-          value={imageUrl}
-          onChange={e => setImageUrl(e.target.value)}
-          className="text-xs border border-stone-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
-          data-testid="input-add-variant-image-url"
-        />
+        <div>
+          <p className="text-[10px] text-stone-400 mb-1">Annonsebilde</p>
+          <ImageUploader value={imageUrl} onChange={setImageUrl} />
+        </div>
+        {(imageUrl || headline.trim()) && (
+          <div className="mt-1">
+            <p className="text-[10px] text-stone-400 mb-2">Forhåndsvisning — VG Native</p>
+            <VGNativePreview imageUrl={imageUrl || undefined} headline={headline || undefined} />
+          </div>
+        )}
         {parsedUtm && (parsedUtm.utmId || parsedUtm.utmContent) && (
           <div className="flex flex-wrap gap-2 text-[9px] text-stone-500 font-mono bg-stone-100 px-2 py-1.5 border border-stone-200">
             {parsedUtm.utmSource && <span>src:<b className="text-stone-700">{parsedUtm.utmSource}</b></span>}
@@ -1145,6 +1229,7 @@ function StudioOverview() {
   const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
   const [showNewCampaign, setShowNewCampaign] = useState(false);
   const [addingVariantCampaignId, setAddingVariantCampaignId] = useState<string | null>(null);
+  const [previewVariantId, setPreviewVariantId] = useState<string | null>(null);
 
   const [newCampaignName, setNewCampaignName] = useState("");
   const [newCampaignPlatform, setNewCampaignPlatform] = useState("vg");
@@ -1353,13 +1438,10 @@ function StudioOverview() {
                         {v.utmContent && <span className="font-mono text-[9px] text-stone-400 bg-stone-100 px-1 py-0.5">ct:{v.utmContent}</span>}
                       </div>
                     </div>
-                    <input
-                      type="text"
-                      placeholder="Bilde-URL (valgfritt) — https://cdn.../bilde.jpg"
+                    <ImageUploader
                       value={v.imageUrl}
-                      onChange={e => setParsedVariants(prev => prev.map((p, i) => i === vi ? { ...p, imageUrl: e.target.value } : p))}
-                      className="w-full text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono"
-                      data-testid={`input-image-url-${v.label}`}
+                      onChange={url => setParsedVariants(prev => prev.map((p, i) => i === vi ? { ...p, imageUrl: url } : p))}
+                      compact
                     />
                   </div>
                 ))}
@@ -1548,18 +1630,26 @@ function StudioOverview() {
                               </tr>
                             </thead>
                             <tbody>
-                              {[...variants].sort((a, b) => (b.conversions || 0) - (a.conversions || 0)).map((v, vi) => {
+                              {[...variants].sort((a, b) => (b.conversions || 0) - (a.conversions || 0)).flatMap((v, vi) => {
                                 const vCtr = v.impressions > 0 ? ((v.clicks / v.impressions) * 100).toFixed(1) : "0";
                                 const isWinner = vi === 0 && v.conversions > 0;
                                 const isLoading = updatingVariant === v.id;
-                                return (
+                                const isPreviewing = previewVariantId === v.id;
+                                const rows = [
                                   <tr key={v.id} className={`border-b border-stone-50 ${isWinner ? "bg-[#D4AF37]/5" : ""}`}>
                                     <td className="px-4 py-2">
-                                      <div className="flex items-center gap-1">
-                                        <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
-                                        {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
+                                      <div className="flex items-center gap-2">
+                                        {v.imageUrl && (
+                                          <img src={v.imageUrl} className="h-8 w-12 object-cover border border-stone-200 shrink-0" alt="" />
+                                        )}
+                                        <div>
+                                          <div className="flex items-center gap-1">
+                                            <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
+                                            {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
+                                          </div>
+                                          {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[120px]">{v.headline}</p>}
+                                        </div>
                                       </div>
-                                      {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[140px]">{v.headline}</p>}
                                     </td>
                                     <td className="py-2 pr-3">
                                       <span className="font-mono text-[9px] text-stone-500">{v.utmId || "–"}</span>
@@ -1576,6 +1666,14 @@ function StudioOverview() {
                                     </td>
                                     <td className="py-2 pr-4">
                                       <div className="flex items-center gap-1 justify-end">
+                                        <button
+                                          onClick={() => setPreviewVariantId(isPreviewing ? null : v.id)}
+                                          className={`text-[9px] px-1.5 py-0.5 border transition-colors ${isPreviewing ? "border-stone-400 bg-stone-100 text-stone-700" : "border-stone-200 text-stone-400 hover:border-stone-400 hover:text-stone-600"}`}
+                                          title="Vis VG native forhåndsvisning"
+                                          data-testid={`button-preview-${v.id}`}
+                                        >
+                                          {isPreviewing ? <EyeOff size={8} className="inline" /> : <Eye size={8} className="inline" />}
+                                        </button>
                                         {v.status === "paused" ? (
                                           <button onClick={() => updateVariantStatus(v.id, "active")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-white disabled:opacity-40">
                                             {isLoading ? "…" : <Play size={8} className="inline" />}
@@ -1588,7 +1686,28 @@ function StudioOverview() {
                                       </div>
                                     </td>
                                   </tr>
-                                );
+                                ];
+                                if (isPreviewing) {
+                                  rows.push(
+                                    <tr key={`${v.id}-preview`}>
+                                      <td colSpan={9} className="px-4 py-4 bg-stone-50 border-b border-stone-100">
+                                        <div className="flex items-start gap-6">
+                                          <VGNativePreview imageUrl={v.imageUrl} headline={v.headline} />
+                                          <div className="flex-1 min-w-0 pt-1">
+                                            <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">VG Native — Forhåndsvisning</p>
+                                            <p className="text-[10px] text-stone-400 mb-3">Slik vil annonsen se ut i Schibsted sitt native-nettverk.</p>
+                                            {!v.imageUrl && (
+                                              <p className="text-[10px] text-amber-600 bg-amber-50 px-2 py-1.5 border border-amber-200">
+                                                Ingen bilde tilknyttet — legg til bilde via «Legg til variant»-skjemaet.
+                                              </p>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                }
+                                return rows;
                               })}
                             </tbody>
                           </table>
