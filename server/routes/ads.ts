@@ -168,9 +168,34 @@ export function registerAdsRoutes(app: Express) {
       const tempId = crypto.randomBytes(4).toString("hex");
       const utmContent = req.body.utmContent || generateUtmContent(tempId);
 
-      const creative = await storage.getAdCreative(req.body.creativeId);
-      const campaign = creative ? await storage.getAdCampaign(creative.campaignId) : null;
-      const campaignName = campaign?.name || "campaign";
+      let creativeId = req.body.creativeId;
+      const creative = creativeId ? await storage.getAdCreative(creativeId) : null;
+      let campaign = creative ? await storage.getAdCampaign(creative.campaignId) : null;
+
+      if (!campaign && req.body.campaignId) {
+        campaign = await storage.getAdCampaign(req.body.campaignId);
+      }
+
+      if (!creativeId && req.body.campaignId) {
+        const autoCreative = await storage.createAdCreative({
+          campaignId: req.body.campaignId,
+          name: req.body.headline || `Variant ${req.body.variantLabel || "A"}`,
+          headline: req.body.headline || null,
+          primaryText: req.body.primaryText || null,
+          description: req.body.description || null,
+          callToAction: req.body.callToAction || "SHOP_NOW",
+          imageUrl: req.body.imageUrl || null,
+          imagePath: null,
+          landingPageUrl: req.body.landingPageUrl || "https://betakaroten.plus",
+          aiGenerated: false,
+          generationContext: null,
+          copyFramework: null,
+          status: "active",
+        });
+        creativeId = autoCreative.id;
+      }
+
+      const campaignName = req.body.utmCampaign || campaign?.name || "campaign";
       const platform = campaign?.platform || req.body.platform || "custom";
       const baseUrl = req.body.landingPageUrl || creative?.landingPageUrl || "https://betakaroten.plus";
       const utmId = req.body.utmId || "";
@@ -178,6 +203,7 @@ export function registerAdsRoutes(app: Express) {
 
       const data = {
         ...req.body,
+        creativeId: creativeId || "",
         utmContent,
         trackingUrl,
         campaignId: req.body.campaignId || creative?.campaignId || "",
