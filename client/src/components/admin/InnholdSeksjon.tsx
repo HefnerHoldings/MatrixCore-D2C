@@ -1,19 +1,9 @@
 import { useState, useEffect } from "react";
-import { FileText, CalendarDays, FileCode, Zap, Search } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
 import { InnholdTab } from "@/components/admin/InnholdTab";
 import { ContentWorkspace } from "@/components/admin/ContentWorkspace";
 import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
 
 type InnholdSection = "bibliotek" | "kalender" | "produksjon" | "seo" | "sider";
-
-const SUB_NAV_ITEMS = [
-  { key: "bibliotek", label: "Bibliotek", icon: <FileText size={14} /> },
-  { key: "kalender", label: "Kalender", icon: <CalendarDays size={14} /> },
-  { key: "produksjon", label: "Produksjon", icon: <Zap size={14} /> },
-  { key: "seo", label: "SEO", icon: <Search size={14} /> },
-  { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
-];
 
 const sectionMap: Record<string, InnholdSection> = {
   bibliotek: "bibliotek",
@@ -63,14 +53,6 @@ export function InnholdSeksjon({
 
   return (
     <div data-testid="panel-innhold-seksjon">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as InnholdSection)}
-        />
-      </div>
-
       {(activeSection === "bibliotek" || activeSection === "kalender" || activeSection === "sider") && (
         <InnholdTab
           key={activeSection}

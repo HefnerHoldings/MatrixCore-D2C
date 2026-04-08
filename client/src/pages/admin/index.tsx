@@ -9,8 +9,24 @@ import {
   TrendingUp,
   Cpu,
   LogOut,
-  ChevronDown,
   Menu,
+  BarChart3,
+  Users,
+  Link2,
+  ShieldAlert,
+  CalendarDays,
+  Zap,
+  Search,
+  FileCode2,
+  Megaphone,
+  Wand2,
+  BarChart2,
+  Mail,
+  Wifi,
+  Star,
+  Webhook,
+  Settings,
+  type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
@@ -57,6 +73,49 @@ type ActiveTab =
   | "analyse"
   | "system"
   | "content-review";
+
+interface SubItem {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  badge?: string;
+}
+
+const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
+  salg: [
+    { key: "oversikt", label: "Oversikt", icon: BarChart3 },
+    { key: "ordreliste", label: "Ordreliste", icon: ShoppingCart, badge: "orders" },
+    { key: "kunder", label: "Kunder", icon: Users },
+    { key: "utm", label: "UTM & Attribusjon", icon: Link2 },
+    { key: "svindel", label: "Svindel", icon: ShieldAlert, badge: "fraud" },
+  ],
+  innhold: [
+    { key: "bibliotek", label: "Bibliotek", icon: FileText },
+    { key: "kalender", label: "Kalender", icon: CalendarDays },
+    { key: "produksjon", label: "Produksjon", icon: Zap },
+    { key: "seo", label: "SEO", icon: Search },
+    { key: "sider", label: "Sider", icon: FileCode2 },
+  ],
+  markedsforing: [
+    { key: "oversikt", label: "Oversikt", icon: Target },
+    { key: "kampanjer", label: "Kampanjer", icon: Megaphone },
+    { key: "annonsestudio", label: "Annonsestudio", icon: Wand2 },
+    { key: "ab-testing", label: "AB-Testing", icon: BarChart2 },
+    { key: "malgrupper", label: "Målgrupper", icon: Users },
+    { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
+  ],
+  analyse: [
+    { key: "trafikk", label: "Trafikk", icon: TrendingUp },
+    { key: "innholdsytelse", label: "Innholdsytelse", icon: BarChart3 },
+    { key: "besokere", label: "Besøkere", icon: Users },
+    { key: "sporing", label: "Sporing", icon: Wifi },
+    { key: "anmeldelser", label: "Anmeldelser", icon: Star },
+  ],
+  system: [
+    { key: "drift", label: "Drift", icon: Webhook },
+    { key: "innstillinger", label: "Innstillinger", icon: Settings },
+  ],
+};
 
 const VALID_TABS: ActiveTab[] = [
   "dashboard", "salg", "innhold", "markedsforing", "analyse", "system", "content-review"
@@ -189,8 +248,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
-  const [location, setLocation] = useLocation();
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [, setLocation] = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
   const [subSection, setSubSection] = useState<string | null>(resolveSubSection(initialTab));
@@ -239,9 +297,6 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     enabled: isAuthenticated === true,
   });
 
-  const toggleGroup = useCallback((label: string) => {
-    setCollapsedGroups(prev => ({ ...prev, [label]: !prev[label] }));
-  }, []);
 
   const { data: badgeCounts } = useQuery({
     queryKey: ["admin-badge-counts"],
@@ -368,19 +423,16 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     setSubSection(subSectionMap[tab] || null);
   }, [setActiveTab]);
 
-  const menuGroups: { label: string; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [
-    {
-      label: "NAVIGASJON",
-      items: [
-        { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-        { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders" },
-        { id: "innhold", label: "Innhold", icon: FileText },
-        { id: "markedsforing", label: "Markedsføring", icon: Target },
-        { id: "analyse", label: "Analyse", icon: TrendingUp },
-        { id: "system", label: "System", icon: Cpu, badge: "fraud" },
-      ]
-    },
+  const mainNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string }[] = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders" },
+    { id: "innhold", label: "Innhold", icon: FileText },
+    { id: "markedsforing", label: "Markedsføring", icon: Target },
+    { id: "analyse", label: "Analyse", icon: TrendingUp },
+    { id: "system", label: "System", icon: Cpu, badge: "fraud" },
   ];
+
+  const effectiveSubSection = subSection ?? (SECTION_SUB_ITEMS[activeTab]?.[0]?.key ?? null);
 
   if (isAuthenticated === null) {
     return (
@@ -440,55 +492,74 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </Link>
           </div>
           
-          <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-1" style={{ scrollbarWidth: 'thin', scrollbarColor: '#444 transparent' }}>
-            {menuGroups.map((group) => {
-              const isCollapsed = collapsedGroups[group.label] ?? false;
-              const hasActiveItem = group.items.some(item => item.id === activeTab);
-              return (
-                <div key={group.label}>
-                  <button
-                    onClick={() => toggleGroup(group.label)}
-                    className="w-full flex items-center justify-between px-3 py-2 text-[10px] font-semibold text-stone-500 uppercase tracking-widest hover:text-stone-400 transition-colors"
-                    data-testid={`button-group-${group.label}`}
-                  >
-                    <span className="flex items-center gap-2">
-                      {group.label}
-                      {hasActiveItem && isCollapsed && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+          <nav className="flex-1 overflow-y-auto py-2 px-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#333 transparent' }}>
+            <div className="space-y-0.5">
+              {mainNavItems.map((item) => {
+                const isActive = activeTab === item.id;
+                const subItems = SECTION_SUB_ITEMS[item.id];
+                const mainBadgeCount = item.badge && badgeCounts ? (badgeCounts as Record<string, number>)[item.badge] : undefined;
+
+                return (
+                  <div key={item.id}>
+                    <button
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setTabFilter(null);
+                        setSubSection(null);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-3 px-3 py-2 text-sm text-left transition-all ${
+                        isActive
+                          ? "bg-white/10 text-white font-medium border-l-2 border-[#D4AF37]"
+                          : "text-stone-400 hover:text-white hover:bg-white/5 border-l-2 border-transparent"
+                      }`}
+                      data-testid={`button-tab-${item.id}`}
+                    >
+                      <item.icon size={15} className={isActive ? "text-[#D4AF37]" : "text-stone-500"} />
+                      <span className="flex-1">{item.label}</span>
+                      {mainBadgeCount !== undefined && mainBadgeCount > 0 && !isActive && (
+                        <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-red-500 text-white px-1">
+                          {mainBadgeCount > 99 ? "99+" : mainBadgeCount}
+                        </span>
                       )}
-                    </span>
-                    <ChevronDown size={12} className={`transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`} />
-                  </button>
-                  {!isCollapsed && (
-                    <div className="space-y-0.5 mb-2">
-                      {group.items.map(tab => {
-                        const badgeCount = tab.badge && badgeCounts ? (badgeCounts as Record<string, number>)[tab.badge] : undefined;
-                        return (
-                          <button
-                            key={tab.id}
-                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false); }}
-                            className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
-                              activeTab === tab.id 
-                                ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
-                                : "text-stone-500 hover:text-white hover:bg-white/5"
-                            }`}
-                            data-testid={`button-tab-${tab.id}`}
-                          >
-                            <tab.icon size={16} className={activeTab === tab.id ? 'text-[#D4AF37]' : ''} />
-                            <span className="flex-1">{tab.label}</span>
-                            {badgeCount !== undefined && badgeCount > 0 && (
-                              <span className="min-w-[20px] h-5 flex items-center justify-center text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5">
-                                {badgeCount > 99 ? '99+' : badgeCount}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    </button>
+
+                    {isActive && subItems && (
+                      <div className="mt-0.5 mb-1 border-l border-white/10 ml-[22px]">
+                        {subItems.map((sub) => {
+                          const isSubActive = effectiveSubSection === sub.key;
+                          const subBadgeCount = sub.badge && badgeCounts ? (badgeCounts as Record<string, number>)[sub.badge] : undefined;
+                          return (
+                            <button
+                              key={sub.key}
+                              onClick={() => {
+                                setSubSection(sub.key);
+                                setTabFilter(null);
+                                setMobileMenuOpen(false);
+                              }}
+                              className={`w-full flex items-center gap-2.5 pl-3 pr-3 py-1.5 text-xs text-left transition-all ${
+                                isSubActive
+                                  ? "text-white bg-white/10"
+                                  : "text-stone-500 hover:text-stone-200 hover:bg-white/5"
+                              }`}
+                              data-testid={`subnav-sidebar-${sub.key}`}
+                            >
+                              <sub.icon size={12} className={isSubActive ? "text-[#D4AF37]" : "text-stone-600"} />
+                              <span className="flex-1">{sub.label}</span>
+                              {subBadgeCount !== undefined && subBadgeCount > 0 && (
+                                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-red-500 text-white px-1">
+                                  {subBadgeCount > 99 ? "99+" : subBadgeCount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </nav>
           
           <div className="p-3 border-t border-white/5">

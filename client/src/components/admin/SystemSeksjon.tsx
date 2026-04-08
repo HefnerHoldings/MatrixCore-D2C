@@ -1,15 +1,8 @@
 import { useState, useEffect } from "react";
-import { Webhook, Settings } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
 import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 
 type SystemSection = "drift" | "innstillinger";
-
-const SUB_NAV_ITEMS = [
-  { key: "drift", label: "Drift", icon: <Webhook size={14} /> },
-  { key: "innstillinger", label: "Innstillinger", icon: <Settings size={14} /> },
-];
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -48,14 +41,6 @@ export function SystemSeksjon({ initialSection, isSuperAdmin, onNavigate }: Syst
 
   return (
     <div data-testid="panel-system-seksjon">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as SystemSection)}
-        />
-      </div>
-
       {activeSection === "drift" && (
         <DriftTab onNavigate={onNavigate} initialSection={driftInitialSection} />
       )}
