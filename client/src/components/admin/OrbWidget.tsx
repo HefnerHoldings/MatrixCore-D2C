@@ -4,18 +4,24 @@ import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, ChevronDo
 
 type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
 
-interface Particle {
+interface RingParticle {
   angle: number;
-  orbitR: number;
-  orbitRBase: number;
-  speed: number;
+  angSpeed: number;
+  rOffset: number;
   phase: number;
   pSize: number;
+  bright: boolean;
+}
+
+interface FlameParticle {
+  angle: number;
+  r: number;
+  vr: number;
+  vAngle: number;
   opacity: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
+  pSize: number;
+  life: number;
+  lifeSpeed: number;
 }
 
 const STATE_CFG: Record<OrbStateAnim, {
@@ -83,137 +89,210 @@ function OrbCanvas({
     if (!ctx) return;
 
     const W = size;
-    const H = size;
     const cx = W / 2;
-    const cy = H / 2;
-    const minR = W * 0.22;
-    const maxR = W * 0.42;
-    const N = Math.max(18, Math.round(size * 0.65));
-
-    const particles: Particle[] = Array.from({ length: N }, (_, i) => {
-      const angle = (i / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
-      const r = minR + Math.random() * (maxR - minR);
-      return {
-        angle,
-        orbitR: r,
-        orbitRBase: r,
-        speed: 0.003 + Math.random() * 0.007,
-        phase: Math.random() * Math.PI * 2,
-        pSize: 0.7 + Math.random() * 1.6,
-        opacity: 0.45 + Math.random() * 0.55,
-        x: cx + Math.cos(angle) * r,
-        y: cy + Math.sin(angle) * r,
-        vx: 0,
-        vy: 0,
-      };
-    });
-
-    let t = 0;
+    const cy = W / 2;
+    const BASE_RING_R = W * 0.36;
 
     const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
 
+    // Ring particles — orbit at ring radius, organic wobble
+    const NR = Math.max(28, Math.round(W * 1.1));
+    const ring: RingParticle[] = Array.from({ length: NR }, (_, i) => ({
+      angle: (i / NR) * Math.PI * 2 + (Math.random() - 0.5) * 0.4,
+      angSpeed: (0.004 + Math.random() * 0.006) * (Math.random() > 0.5 ? 1 : -1) * 0.5 + 0.005,
+      rOffset: (Math.random() - 0.5) * W * 0.07,
+      phase: Math.random() * Math.PI * 2,
+      pSize: 0.6 + Math.random() * 1.5,
+      bright: Math.random() > 0.72,
+    }));
+
+    // Flame particles — spawn at ring radius, drift outward and fade
+    const NF = Math.max(12, Math.round(W * 0.45));
+    const flames: FlameParticle[] = Array.from({ length: NF }, (_, i) => ({
+      angle: (i / NF) * Math.PI * 2 + Math.random(),
+      r: BASE_RING_R * (0.9 + Math.random() * 0.3),
+      vr: 0.04 + Math.random() * 0.1,
+      vAngle: (Math.random() - 0.5) * 0.025,
+      opacity: 0.5 + Math.random() * 0.5,
+      pSize: 0.5 + Math.random() * 1.2,
+      life: Math.random(),
+      lifeSpeed: 0.007 + Math.random() * 0.014,
+    }));
+
+    let t = 0;
+
     const draw = () => {
-      ctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0, 0, W, W);
       t++;
 
       const s = STATE_CFG[stateRef.current];
+      const col0 = s.colors[0];
+      const col1 = s.colors[1] ?? col0;
+      const ringR = BASE_RING_R * s.spreadMult;
 
-      // Ambient glow — soft radial, no solid fill
-      const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, W * 0.52);
-      grd.addColorStop(0, s.glow + hex2(s.glowAlpha * 80));
-      grd.addColorStop(0.5, s.glow + hex2(s.glowAlpha * 30));
-      grd.addColorStop(1, s.glow + "00");
-      ctx.fillStyle = grd;
+      // ── Layer 1: Interior soft fill glow ──────────────────────────────
+      const intG = ctx.createRadialGradient(cx, cy, 0, cx, cy, ringR * 0.92);
+      intG.addColorStop(0,   col0 + hex2(s.glowAlpha * 120));
+      intG.addColorStop(0.5, col0 + hex2(s.glowAlpha * 55));
+      intG.addColorStop(1,   col0 + "00");
+      ctx.fillStyle = intG;
       ctx.beginPath();
-      ctx.arc(cx, cy, W * 0.52, 0, Math.PI * 2);
+      ctx.arc(cx, cy, ringR * 0.92, 0, Math.PI * 2);
       ctx.fill();
 
-      // Connection lines — only thinking state
-      if (s.connectDist > 0) {
-        for (let i = 0; i < particles.length; i++) {
-          for (let j = i + 2; j < particles.length; j += 2) {
-            const dx = particles[i].x - particles[j].x;
-            const dy = particles[i].y - particles[j].y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const maxD = W * 0.55;
-            if (dist < maxD) {
-              const a = (1 - dist / maxD) * 0.38;
-              ctx.beginPath();
-              ctx.moveTo(particles[i].x, particles[i].y);
-              ctx.lineTo(particles[j].x, particles[j].y);
-              ctx.strokeStyle = s.colors[0] + hex2(a * 255);
-              ctx.lineWidth = 0.4;
-              ctx.stroke();
-            }
-          }
+      // ── Layer 2: Ring halo (donut glow) ───────────────────────────────
+      const ringG = ctx.createRadialGradient(cx, cy, ringR * 0.6, cx, cy, ringR * 1.45);
+      ringG.addColorStop(0,   col0 + "00");
+      ringG.addColorStop(0.35, col0 + hex2(s.glowAlpha * 210));
+      ringG.addColorStop(0.65, col1 + hex2(s.glowAlpha * 140));
+      ringG.addColorStop(1,   col0 + "00");
+      ctx.fillStyle = ringG;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ── Layer 3: Flame tendrils (outward drift) ───────────────────────
+      flames.forEach(fp => {
+        fp.life += fp.lifeSpeed * s.speedMult;
+        if (fp.life >= 1) {
+          fp.angle = Math.random() * Math.PI * 2;
+          fp.r = ringR * (0.88 + Math.random() * 0.24);
+          fp.life = 0;
+          fp.vr = 0.04 + Math.random() * 0.10;
+          fp.vAngle = (Math.random() - 0.5) * 0.025;
         }
-      }
+        fp.r += fp.vr * s.speedMult * 0.55;
+        fp.angle += fp.vAngle;
 
-      // Particles
-      particles.forEach((p, i) => {
-        p.angle += p.speed * s.speedMult * s.swirlDir;
+        const fx = cx + Math.cos(fp.angle) * fp.r;
+        const fy = cy + Math.sin(fp.angle) * fp.r;
+        const a = (1 - fp.life) * fp.opacity * 0.75;
+        if (a < 0.015) return;
 
-        // Breathing orbit radius
-        const breathe = Math.sin(t * 0.022 + p.phase) * (W * 0.05);
-        const targetR = p.orbitRBase * s.spreadMult + breathe;
-        p.orbitR += (targetR - p.orbitR) * 0.04;
-
-        const tx = cx + Math.cos(p.angle) * p.orbitR;
-        const ty = cy + Math.sin(p.angle) * p.orbitR;
-        p.x += (tx - p.x) * 0.08 + p.vx;
-        p.y += (ty - p.y) * 0.08 + p.vy;
-        p.vx *= 0.96;
-        p.vy *= 0.96;
-
-        const flicker = 0.6 + 0.4 * Math.sin(t * 0.055 + p.phase * 2.3);
-        const alpha = p.opacity * flicker;
-        const col = s.colors[i % s.colors.length];
-        const ps = p.pSize * (1 + 0.18 * Math.sin(t * 0.038 + p.phase));
-
-        // Soft glow halo
-        const pg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, ps * 3.5);
-        pg.addColorStop(0, col + hex2(alpha * 200));
-        pg.addColorStop(0.45, col + hex2(alpha * 80));
-        pg.addColorStop(1, col + "00");
-        ctx.globalAlpha = 1;
+        const col_f = s.colors[Math.floor(fp.life * s.colors.length) % s.colors.length];
+        const pg = ctx.createRadialGradient(fx, fy, 0, fx, fy, fp.pSize * 5);
+        pg.addColorStop(0,   col_f + hex2(a * 220));
+        pg.addColorStop(0.5, col_f + hex2(a * 70));
+        pg.addColorStop(1,   col_f + "00");
         ctx.fillStyle = pg;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, ps * 3.5, 0, Math.PI * 2);
+        ctx.arc(fx, fy, fp.pSize * 5, 0, Math.PI * 2);
         ctx.fill();
-
-        // Crisp core dot
-        ctx.globalAlpha = alpha * 0.9;
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, ps * 0.75, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
       });
 
-      // Speaking — outward rings
+      // ── Layer 4: Thinking — inner web lines ──────────────────────────
+      if (s.connectDist > 0 && t % 2 === 0) {
+        const i1 = Math.floor(Math.random() * NR);
+        const i2 = Math.floor(Math.random() * NR);
+        const p1 = ring[i1], p2 = ring[i2];
+        const x1 = cx + Math.cos(p1.angle) * ringR;
+        const y1 = cy + Math.sin(p1.angle) * ringR;
+        const x2 = cx + Math.cos(p2.angle) * ringR;
+        const y2 = cy + Math.sin(p2.angle) * ringR;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = col0 + "55";
+        ctx.lineWidth = 0.45;
+        ctx.stroke();
+      }
+
+      // ── Layer 5: Ring particles ───────────────────────────────────────
+      ring.forEach((rp, i) => {
+        rp.angle += rp.angSpeed * s.speedMult * s.swirlDir;
+        const wobble = Math.sin(t * 0.035 + rp.phase) * W * 0.045;
+        const r = ringR + rp.rOffset + wobble;
+        const x = cx + Math.cos(rp.angle) * r;
+        const y = cy + Math.sin(rp.angle) * r;
+        const flicker = 0.5 + 0.5 * Math.sin(t * 0.065 + rp.phase * 2.7);
+        const col_r = s.colors[i % s.colors.length];
+        const ps = rp.pSize * (1 + 0.2 * Math.sin(t * 0.042 + rp.phase));
+
+        if (rp.bright) {
+          // White-hot sparkle
+          const pg = ctx.createRadialGradient(x, y, 0, x, y, ps * 4.5);
+          pg.addColorStop(0,   "#ffffff" + hex2(flicker * 240));
+          pg.addColorStop(0.25, col_r + hex2(flicker * 160));
+          pg.addColorStop(1,   col_r + "00");
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(x, y, ps * 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const pg = ctx.createRadialGradient(x, y, 0, x, y, ps * 3.2);
+          pg.addColorStop(0,   col_r + hex2(flicker * 210));
+          pg.addColorStop(0.5, col_r + hex2(flicker * 80));
+          pg.addColorStop(1,   col_r + "00");
+          ctx.fillStyle = pg;
+          ctx.beginPath();
+          ctx.arc(x, y, ps * 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          // Core dot
+          ctx.globalAlpha = flicker * 0.85;
+          ctx.fillStyle = col_r;
+          ctx.beginPath();
+          ctx.arc(x, y, ps * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      });
+
+      // ── Layer 6: Central star glow ────────────────────────────────────
+      const pulse = 1 + 0.18 * Math.sin(t * 0.048);
+      const starR = W * 0.085 * pulse;
+      const starG = ctx.createRadialGradient(cx, cy, 0, cx, cy, starR);
+      starG.addColorStop(0,    "#ffffff");
+      starG.addColorStop(0.25, col0 + "ee");
+      starG.addColorStop(0.7,  col0 + "44");
+      starG.addColorStop(1,    col0 + "00");
+      ctx.fillStyle = starG;
+      ctx.beginPath();
+      ctx.arc(cx, cy, starR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // ── Layer 7: Cross lens flare arms ───────────────────────────────
+      const flareBright = (0.38 + 0.14 * Math.sin(t * 0.038)) * s.glowAlpha * 5.5;
+      const arms: [number, number, number][] = [
+        [1, 0, ringR * 0.92], [-1, 0, ringR * 0.92],
+        [0, 1, ringR * 0.72], [0, -1, ringR * 0.72],
+      ];
+      for (const [dx, dy, len] of arms) {
+        const lg = ctx.createLinearGradient(cx, cy, cx + dx * len, cy + dy * len);
+        lg.addColorStop(0,   "#ffffff" + hex2(flareBright * 200));
+        lg.addColorStop(0.3, col0    + hex2(flareBright * 120));
+        lg.addColorStop(1,   col0    + "00");
+        ctx.strokeStyle = lg;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + dx * len, cy + dy * len);
+        ctx.stroke();
+      }
+
+      // ── Layer 8: Speaking — outward pulse rings ───────────────────────
       if (s.ringOut) {
-        for (let ring = 0; ring < 3; ring++) {
-          const ph = ((t * 0.032) + ring * 0.333) % 1;
-          const r = ph * W * 0.50;
-          const a = (1 - ph) * 0.55;
+        for (let k = 0; k < 3; k++) {
+          const ph = ((t * 0.030) + k * 0.333) % 1;
+          const r = ringR * 0.85 + ph * W * 0.18;
+          const a = (1 - ph) * 0.60;
           ctx.beginPath();
           ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.strokeStyle = s.glow + hex2(a * 255);
-          ctx.lineWidth = 1.5 - ph * 1.2;
+          ctx.strokeStyle = col0 + hex2(a * 255);
+          ctx.lineWidth = 1.8 - ph * 1.5;
           ctx.stroke();
         }
       }
 
-      // Listening — inward rings
+      // ── Layer 9: Listening — inward convergence rings ─────────────────
       if (s.ringIn) {
-        for (let ring = 0; ring < 3; ring++) {
-          const ph = ((t * 0.028) + ring * 0.333) % 1;
-          const r = (1 - ph) * W * 0.50;
-          const a = ph * 0.50;
+        for (let k = 0; k < 3; k++) {
+          const ph = ((t * 0.026) + k * 0.333) % 1;
+          const r = W * 0.50 - ph * (W * 0.50 - ringR * 0.5);
+          const a = ph * 0.55;
           ctx.beginPath();
           ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.strokeStyle = s.glow + hex2(a * 255);
-          ctx.lineWidth = 1.2 - ph * 0.8;
+          ctx.strokeStyle = col0 + hex2(a * 255);
+          ctx.lineWidth = 1.2 - ph * 0.9;
           ctx.stroke();
         }
       }
