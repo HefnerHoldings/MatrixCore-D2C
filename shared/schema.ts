@@ -785,6 +785,7 @@ export const pipelineSettings = pgTable("pipeline_settings", {
   lastUsedImageStyleIndex: integer("last_used_image_style_index").default(0),
   contentPhase: text("content_phase").default("mofu"),
   imageStyleDirective: text("image_style_directive").default("Nordisk utseende: Personene i bildene skal ha typisk nordisk/skandinavisk utseende med lyst hår, lys hud og naturlige trekk. Miljøet skal reflektere skandinavisk estetikk — rent, minimalistisk, naturlig lys."),
+  autoApproveProposals: boolean("auto_approve_proposals").default(false),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
