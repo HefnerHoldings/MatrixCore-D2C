@@ -866,9 +866,40 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         }
 
         console.log(`[Scheduler] Auto-generated article "${article.title}" for content plan item (style: ${writingStyle.id})`);
-      } catch (err) {
-        console.error(`[Scheduler] Failed to auto-generate for item ${item.id}:`, err);
-        await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+      } catch (err: any) {
+        const isDuplicateSlug =
+          err?.code === "23505" ||
+          (typeof err?.message === "string" && err.message.includes("duplicate key")) ||
+          (typeof err?.detail === "string" && err.detail.includes("slug"));
+
+        if (isDuplicateSlug) {
+          const slugMatch =
+            (err?.detail && String(err.detail).match(/Key \(slug\)=\(([^)]+)\)/)) ||
+            (err?.message && String(err.message).match(/Key \(slug\)=\(([^)]+)\)/));
+          const conflictingSlug = slugMatch?.[1] ?? null;
+
+          if (conflictingSlug) {
+            const [existingArticle] = await db
+              .select({ id: articles.id, title: articles.title })
+              .from(articles)
+              .where(eq(articles.slug, conflictingSlug))
+              .limit(1);
+
+            if (existingArticle) {
+              await db.update(contentPlanItems)
+                .set({ status: "generated", articleId: existingArticle.id })
+                .where(eq(contentPlanItems.id, item.id));
+              console.warn(`[Scheduler] Duplicate slug "${conflictingSlug}" for item ${item.id} — linked to existing article ${existingArticle.id} ("${existingArticle.title}") and marked generated`);
+              continue;
+            }
+          }
+
+          console.error(`[Scheduler] Duplicate slug error for item ${item.id} but could not resolve conflict:`, err);
+          await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+        } else {
+          console.error(`[Scheduler] Failed to auto-generate for item ${item.id}:`, err);
+          await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+        }
       }
     }
   } catch (error) {
