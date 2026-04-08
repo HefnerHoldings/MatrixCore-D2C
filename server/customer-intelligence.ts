@@ -99,6 +99,8 @@ async function fetchAllWooOrders(since?: Date): Promise<WooOrder[]> {
   return allOrders;
 }
 
+let _subscriptions404Warned = false;
+
 async function fetchAllWooSubscriptions(): Promise<WooSubscription[]> {
   const allSubs: WooSubscription[] = [];
   let page = 1;
@@ -111,8 +113,16 @@ async function fetchAllWooSubscriptions(): Promise<WooSubscription[]> {
       allSubs.push(...subs);
       if (subs.length < perPage) break;
       page++;
-    } catch (err) {
-      console.error(`[CustomerIntelligence] Error fetching subscriptions page ${page}:`, err);
+    } catch (err: any) {
+      const is404 = typeof err?.message === "string" && err.message.includes("404");
+      if (is404) {
+        if (!_subscriptions404Warned) {
+          console.warn("[CustomerIntelligence] WooCommerce subscriptions endpoint not available (404) — subscriptions plugin may not be installed. Skipping.");
+          _subscriptions404Warned = true;
+        }
+      } else {
+        console.error(`[CustomerIntelligence] Error fetching subscriptions page ${page}:`, err);
+      }
       break;
     }
   }
