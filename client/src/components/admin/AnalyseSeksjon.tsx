@@ -1,19 +1,9 @@
 import { useState, useEffect } from "react";
-import { TrendingUp, BarChart3, Users, Wifi, Star } from "lucide-react";
-import { SubNav } from "@/components/admin/shared/SubNav";
 import { AnalyseTab } from "@/components/admin/AnalyseTab";
 import { InnholdsytelseTab } from "@/components/admin/InnholdsytelseTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
 
 type AnalyseSection = "trafikk" | "innholdsytelse" | "besokere" | "sporing" | "anmeldelser";
-
-const SUB_NAV_ITEMS = [
-  { key: "trafikk", label: "Trafikk", icon: <TrendingUp size={14} /> },
-  { key: "innholdsytelse", label: "Innholdsytelse", icon: <BarChart3 size={14} /> },
-  { key: "besokere", label: "Besøkere", icon: <Users size={14} /> },
-  { key: "sporing", label: "Sporing", icon: <Wifi size={14} /> },
-  { key: "anmeldelser", label: "Anmeldelser", icon: <Star size={14} /> },
-];
 
 const sectionMap: Record<string, AnalyseSection> = {
   trafikk: "trafikk",
@@ -52,14 +42,6 @@ export function AnalyseSeksjon({ initialSection, initialSearch }: AnalyseSeksjon
 
   return (
     <div data-testid="panel-analyse-seksjon">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as AnalyseSection)}
-        />
-      </div>
-
       {(activeSection === "trafikk" || activeSection === "besokere" || activeSection === "sporing") && (
         <AnalyseTab
           initialSearch={initialSearch}
