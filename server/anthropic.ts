@@ -756,7 +756,7 @@ Returner kun JSON (ingen markdown):
 
   const message = await anthropic.messages.create({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 8192,
+    max_tokens: 16000,
     messages: [{ role: 'user', content: prompt }],
   });
 
@@ -765,7 +765,51 @@ Returner kun JSON (ingen markdown):
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse generert artikkel fra AI");
   }
-  const parsed = JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+
+  let parsed: FullArticleGeneration;
+  try {
+    parsed = JSON.parse(jsonMatch[0]) as FullArticleGeneration;
+  } catch {
+    // Response may be truncated — attempt field-by-field extraction
+    const raw = jsonMatch[0];
+    const extractStr = (field: string): string => {
+      const m = raw.match(new RegExp(`"${field}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+      return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : '';
+    };
+    const extractArr = (field: string): any[] => {
+      try {
+        const m = raw.match(new RegExp(`"${field}"\\s*:\\s*(\\[[\\s\\S]*?\\])`));
+        if (m) return JSON.parse(m[1]);
+      } catch {}
+      return [];
+    };
+    const content = (() => {
+      // content field often contains HTML — extract up to the next top-level key
+      const m = raw.match(/"content"\s*:\s*"([\s\S]*?)(?="\s*,\s*"metaTitle"|"\s*,\s*"meta_title")/);
+      return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : extractStr('content');
+    })();
+    console.warn('[generateFullArticleFromOutline] JSON truncated — using field extraction fallback');
+    parsed = {
+      title: extractStr('title'),
+      slug: extractStr('slug'),
+      excerpt: extractStr('excerpt'),
+      content: content || extractStr('content'),
+      metaTitle: extractStr('metaTitle'),
+      metaDescription: extractStr('metaDescription'),
+      keywords: extractStr('keywords'),
+      faqSchema: extractArr('faqSchema'),
+      internalLinks: extractArr('internalLinks'),
+      externalLinks: extractArr('externalLinks'),
+      shortAnswer: extractStr('shortAnswer'),
+      definitions: extractArr('definitions'),
+      howToSteps: extractArr('howToSteps'),
+      citations: extractArr('citations'),
+    } as FullArticleGeneration;
+    if (!parsed.title || !parsed.content) {
+      throw new Error("Kunne ikke ekstrahere nok data fra AI-svaret (trunkert)");
+    }
+  }
+
   parsed.usage = {
     inputTokens: message.usage?.input_tokens || 0,
     outputTokens: message.usage?.output_tokens || 0,
