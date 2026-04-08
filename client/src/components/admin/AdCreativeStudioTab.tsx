@@ -1,4 +1,4 @@
-import { useState, useCallback, type Dispatch, type SetStateAction } from "react";
+import { useState, useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -1242,6 +1242,9 @@ function StudioOverview() {
   const [utmCampaign, setUtmCampaign] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveError, setSaveError] = useState("");
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "done" | "error">("idle");
+  const [syncMessage, setSyncMessage] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
 
   const { data: fullCampaigns = [] } = useQuery<FullCampaign[]>({
     queryKey: ["/api/admin/ads/campaigns"],
@@ -1276,6 +1279,35 @@ function StudioOverview() {
       setUpdatingVariant(null);
     }
   };
+
+  const runSync = async (silent = false) => {
+    if (!silent) setSyncStatus("syncing");
+    try {
+      const result = await apiRequest("/api/admin/ads/sync-performance", { method: "POST" });
+      setLastSyncedAt(new Date());
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
+      if (!silent) {
+        setSyncMessage(`Ferdig – ${result.synced ?? 0} kampanjer oppdatert`);
+        setSyncStatus("done");
+        setTimeout(() => setSyncStatus("idle"), 4000);
+      }
+    } catch {
+      if (!silent) {
+        setSyncMessage("Synk feilet");
+        setSyncStatus("error");
+        setTimeout(() => setSyncStatus("idle"), 4000);
+      }
+    }
+  };
+
+  const didAutoSync = useRef(false);
+  useEffect(() => {
+    if (!didAutoSync.current) {
+      didAutoSync.current = true;
+      runSync(true);
+    }
+  }, []);
 
   const toggleExpand = (id: string) => {
     setExpandedIds(prev => {
@@ -1433,13 +1465,31 @@ function StudioOverview() {
             })()}
           </div>
         </div>
-        <button
-          onClick={() => setShowNewCampaign(v => !v)}
-          className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors shrink-0"
-          data-testid="button-new-campaign-overview"
-        >
-          <Plus size={13} /> Ny kampanje
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => runSync(false)}
+            disabled={syncStatus === "syncing"}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-100 text-stone-700 hover:bg-stone-200 disabled:opacity-50 transition-colors border border-stone-200"
+            data-testid="button-sync-performance"
+          >
+            {syncStatus === "syncing" ? (
+              <><Loader2 size={12} className="animate-spin" /> Synkroniserer…</>
+            ) : syncStatus === "done" ? (
+              <><Check size={12} className="text-emerald-600" /> {syncMessage}</>
+            ) : syncStatus === "error" ? (
+              <><X size={12} className="text-red-500" /> {syncMessage}</>
+            ) : (
+              <><TrendingUp size={12} /> Synk salgsdata</>
+            )}
+          </button>
+          <button
+            onClick={() => setShowNewCampaign(v => !v)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors"
+            data-testid="button-new-campaign-overview"
+          >
+            <Plus size={13} /> Ny kampanje
+          </button>
+        </div>
       </div>
 
       {showNewCampaign && (
@@ -1595,6 +1645,12 @@ function StudioOverview() {
           </div>
         ))}
       </div>
+
+      {lastSyncedAt && (
+        <p className="text-[10px] text-stone-400 mb-4 -mt-3" data-testid="text-last-synced">
+          Siste synkronisert: kl. {lastSyncedAt.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}
+        </p>
+      )}
 
       {fullCampaigns.length === 0 ? (
         <div className="border border-stone-200 bg-white p-10 text-center">
