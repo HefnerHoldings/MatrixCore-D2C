@@ -5,36 +5,22 @@ import {
   LayoutDashboard, 
   ShoppingCart,
   FileText,
-  Zap,
   Target,
-  Megaphone,
-  Mail,
-  PieChart,
   TrendingUp,
-  Star,
-  Webhook,
-  Settings,
+  Cpu,
   LogOut,
   ChevronDown,
   Menu,
-  Search,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import AdminLogin from "./login";
 import { ArticleStudio } from "./ArticleStudio";
 import { DashboardTab } from "@/components/admin/DashboardTab";
-import { InnholdTab } from "@/components/admin/InnholdTab";
-import { ContentWorkspace } from "@/components/admin/ContentWorkspace";
-import { OrdreTab } from "@/components/admin/OrdreTab";
-import { MarketingTab } from "@/components/admin/MarketingTab";
-import { KampanjerTab } from "@/components/admin/KampanjerTab";
-import { NewsletterTab } from "@/components/NewsletterTab";
-import { InnholdsytelseTab } from "@/components/admin/InnholdsytelseTab";
-import { AnalyseTab } from "@/components/admin/AnalyseTab";
-import { ReviewsTab } from "@/components/ReviewsTab";
-import { DriftTab } from "@/components/admin/DriftTab";
-import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
-import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
+import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
+import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
+import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
+import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
+import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { CommandChat } from "@/components/admin/CommandChat";
 import { apiRequest } from "@/lib/admin-utils";
@@ -65,31 +51,134 @@ interface Article {
 
 type ActiveTab = 
   | "dashboard"
-  | "ordre"
+  | "salg"
   | "innhold"
-  | "produksjon"
   | "markedsforing"
-  | "kampanjer"
-  | "nyhetsbrev"
-  | "ytelse"
   | "analyse"
-  | "anmeldelser"
-  | "drift"
-  | "seo"
-  | "innstillinger"
+  | "system"
   | "content-review";
 
-
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "ordre", "innhold", "produksjon", "markedsforing",
-  "kampanjer", "nyhetsbrev", "ytelse", "analyse", "anmeldelser",
-  "drift", "seo", "innstillinger", "content-review"
+  "dashboard", "salg", "innhold", "markedsforing", "analyse", "system", "content-review"
 ];
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
   if (initialReviewArticleId) return "content-review";
-  if (initialTab && VALID_TABS.includes(initialTab as ActiveTab)) return initialTab as ActiveTab;
-  return "dashboard";
+  if (!initialTab) return "dashboard";
+
+  const legacyMap: Record<string, ActiveTab> = {
+    dashboard: "dashboard",
+    ordre: "salg",
+    orders: "salg",
+    salg: "salg",
+    kunder: "salg",
+    customers: "salg",
+    svindel: "salg",
+    fraud: "salg",
+    utm: "salg",
+    attribution: "salg",
+    innhold: "innhold",
+    articles: "innhold",
+    produksjon: "innhold",
+    pipeline: "innhold",
+    generate: "innhold",
+    seo: "innhold",
+    calendar: "innhold",
+    pages: "innhold",
+    markedsforing: "markedsforing",
+    marketing: "markedsforing",
+    kampanjer: "markedsforing",
+    kampanjebygger: "markedsforing",
+    "marketing-center": "markedsforing",
+    senter: "markedsforing",
+    "ads-manager": "markedsforing",
+    annonsestudio: "markedsforing",
+    "ab-testing": "markedsforing",
+    audiences: "markedsforing",
+    malgrupper: "markedsforing",
+    newsletter: "markedsforing",
+    nyhetsbrev: "markedsforing",
+    ytelse: "analyse",
+    "content-analytics": "analyse",
+    "content-budget": "analyse",
+    analyse: "analyse",
+    analytics: "analyse",
+    "advanced-analytics": "analyse",
+    avansert: "analyse",
+    besokere: "analyse",
+    visitors: "analyse",
+    sporing: "analyse",
+    tracking: "analyse",
+    anmeldelser: "analyse",
+    reviews: "analyse",
+    drift: "system",
+    woocommerce: "system",
+    innstillinger: "system",
+    settings: "system",
+    media: "system",
+    redirects: "system",
+    integrations: "system",
+    users: "system",
+    brukere: "system",
+    aktivitetslogg: "system",
+    system: "system",
+    "content-review": "content-review",
+  };
+
+  return legacyMap[initialTab] ?? "dashboard";
+}
+
+function resolveSubSection(initialTab?: string): string | null {
+  if (!initialTab) return null;
+  const subMap: Record<string, string> = {
+    ordre: "ordre",
+    orders: "ordre",
+    kunder: "kunder",
+    customers: "kunder",
+    svindel: "svindel",
+    fraud: "svindel",
+    utm: "utm",
+    attribution: "utm",
+    produksjon: "produksjon",
+    pipeline: "produksjon",
+    generate: "produksjon",
+    seo: "seo",
+    calendar: "kalender",
+    pages: "sider",
+    kampanjer: "kampanjer",
+    kampanjebygger: "kampanjer",
+    "marketing-center": "kampanjer",
+    senter: "kampanjer",
+    "ads-manager": "annonsestudio",
+    annonsestudio: "annonsestudio",
+    "ab-testing": "ab-testing",
+    audiences: "malgrupper",
+    malgrupper: "malgrupper",
+    nyhetsbrev: "nyhetsbrev",
+    newsletter: "nyhetsbrev",
+    ytelse: "innholdsytelse",
+    "content-analytics": "innholdsytelse",
+    "content-budget": "innholdsytelse",
+    anmeldelser: "anmeldelser",
+    reviews: "anmeldelser",
+    besokere: "besokere",
+    visitors: "besokere",
+    sporing: "sporing",
+    tracking: "sporing",
+    avansert: "trafikk",
+    "advanced-analytics": "trafikk",
+    drift: "drift",
+    woocommerce: "drift",
+    innstillinger: "innstillinger",
+    settings: "innstillinger",
+    media: "innstillinger",
+    redirects: "innstillinger",
+    integrations: "innstillinger",
+    users: "innstillinger",
+    brukere: "innstillinger",
+    aktivitetslogg: "innstillinger",
+  };
+  return subMap[initialTab] ?? null;
 }
 
 export default function AdminDashboard({ initialTab, initialReviewArticleId }: { initialTab?: string; initialReviewArticleId?: string } = {}) {
@@ -104,7 +193,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
-  const [subSection, setSubSection] = useState<string | null>(null);
+  const [subSection, setSubSection] = useState<string | null>(resolveSubSection(initialTab));
 
   const setActiveTab = useCallback((tab: ActiveTab) => {
     setActiveTabState(tab);
@@ -117,6 +206,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     if (resolved !== activeTab) {
       setActiveTabState(resolved);
     }
+    const sub = resolveSubSection(initialTab);
+    setSubSection(sub);
   }, [initialTab, initialReviewArticleId]);
   
   const queryClient = useQueryClient();
@@ -166,107 +257,127 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const handleNavigate = useCallback((tab: string, filter?: any) => {
     const tabMap: Record<string, ActiveTab> = {
       dashboard: "dashboard",
-      orders: "ordre",
-      ordre: "ordre",
-      customers: "ordre",
+      orders: "salg",
+      ordre: "salg",
+      customers: "salg",
+      kunder: "salg",
+      salg: "salg",
+      svindel: "salg",
+      fraud: "salg",
+      utm: "salg",
+      attribution: "salg",
       articles: "innhold",
       innhold: "innhold",
       calendar: "innhold",
       pages: "innhold",
-      pipeline: "produksjon",
-      produksjon: "produksjon",
-      generate: "produksjon",
+      pipeline: "innhold",
+      produksjon: "innhold",
+      generate: "innhold",
+      seo: "innhold",
       marketing: "markedsforing",
       markedsforing: "markedsforing",
-      "ads-manager": "kampanjer",
-      kampanjer: "kampanjer",
-      kampanjebygger: "kampanjer",
-      "marketing-center": "kampanjer",
-      senter: "kampanjer",
-      "ab-testing": "kampanjer",
-      audiences: "kampanjer",
-      malgrupper: "kampanjer",
-      newsletter: "nyhetsbrev",
-      nyhetsbrev: "nyhetsbrev",
-      "content-analytics": "ytelse",
-      "content-budget": "ytelse",
-      ytelse: "ytelse",
+      "ads-manager": "markedsforing",
+      kampanjer: "markedsforing",
+      kampanjebygger: "markedsforing",
+      "marketing-center": "markedsforing",
+      senter: "markedsforing",
+      "ab-testing": "markedsforing",
+      audiences: "markedsforing",
+      malgrupper: "markedsforing",
+      newsletter: "markedsforing",
+      nyhetsbrev: "markedsforing",
+      annonsestudio: "markedsforing",
+      "content-analytics": "analyse",
+      "content-budget": "analyse",
+      ytelse: "analyse",
       analytics: "analyse",
       "advanced-analytics": "analyse",
+      avansert: "analyse",
       tracking: "analyse",
+      sporing: "analyse",
       visitors: "analyse",
+      besokere: "analyse",
       analyse: "analyse",
-      reviews: "anmeldelser",
-      anmeldelser: "anmeldelser",
-      woocommerce: "drift",
-      fraud: "ordre",
-      utm: "ordre",
-      attribution: "ordre",
-      drift: "drift",
-      seo: "seo",
-      media: "innstillinger",
-      redirects: "innstillinger",
-      integrations: "innstillinger",
-      users: "innstillinger",
-      innstillinger: "innstillinger",
+      reviews: "analyse",
+      anmeldelser: "analyse",
+      woocommerce: "system",
+      drift: "system",
+      media: "system",
+      redirects: "system",
+      integrations: "system",
+      users: "system",
+      brukere: "system",
+      aktivitetslogg: "system",
+      innstillinger: "system",
+      settings: "system",
+      system: "system",
     };
 
     const subSectionMap: Record<string, string> = {
       customers: "kunder",
+      kunder: "kunder",
+      orders: "ordre",
+      ordre: "ordre",
       visitors: "besokere",
+      besokere: "besokere",
       tracking: "sporing",
+      sporing: "sporing",
+      avansert: "trafikk",
+      "advanced-analytics": "trafikk",
       fraud: "svindel",
+      svindel: "svindel",
       utm: "utm",
       attribution: "utm",
-      "content-budget": "budget",
-      "ads-manager": "kampanjebygger",
-      kampanjebygger: "kampanjebygger",
-      "marketing-center": "senter",
-      senter: "senter",
+      "content-budget": "innholdsytelse",
+      "content-analytics": "innholdsytelse",
+      ytelse: "innholdsytelse",
+      "ads-manager": "annonsestudio",
+      kampanjer: "kampanjer",
+      kampanjebygger: "kampanjer",
+      annonsestudio: "annonsestudio",
+      "marketing-center": "kampanjer",
+      senter: "kampanjer",
       "ab-testing": "ab-testing",
       audiences: "malgrupper",
       malgrupper: "malgrupper",
-      "content-analytics": "ytelse",
+      reviews: "anmeldelser",
+      anmeldelser: "anmeldelser",
+      nyhetsbrev: "nyhetsbrev",
+      newsletter: "nyhetsbrev",
+      pipeline: "produksjon",
+      produksjon: "produksjon",
+      generate: "produksjon",
+      seo: "seo",
+      calendar: "kalender",
+      pages: "sider",
+      drift: "drift",
+      woocommerce: "drift",
+      innstillinger: "innstillinger",
+      settings: "innstillinger",
+      media: "innstillinger",
+      redirects: "innstillinger",
+      integrations: "innstillinger",
+      users: "innstillinger",
+      brukere: "innstillinger",
+      aktivitetslogg: "innstillinger",
     };
 
     const mapped = tabMap[tab] || "dashboard";
     setActiveTab(mapped);
     setTabFilter(filter || null);
     setSubSection(subSectionMap[tab] || null);
-  }, []);
+  }, [setActiveTab]);
 
   const menuGroups: { label: string; items: { id: ActiveTab; label: string; icon: any; badge?: string }[] }[] = [
     {
-      label: "DAGLIG",
+      label: "NAVIGASJON",
       items: [
         { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-        { id: "ordre", label: "Ordre", icon: ShoppingCart, badge: "orders" },
+        { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders" },
         { id: "innhold", label: "Innhold", icon: FileText },
-        { id: "produksjon", label: "Produksjon", icon: Zap },
-      ]
-    },
-    {
-      label: "VEKST",
-      items: [
         { id: "markedsforing", label: "Markedsføring", icon: Target },
-        { id: "kampanjer", label: "Kampanjer", icon: Megaphone },
-        { id: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
-      ]
-    },
-    {
-      label: "INNSIKT",
-      items: [
-        { id: "ytelse", label: "Ytelse", icon: PieChart },
         { id: "analyse", label: "Analyse", icon: TrendingUp },
-        { id: "anmeldelser", label: "Anmeldelser", icon: Star },
-      ]
-    },
-    {
-      label: "SYSTEM",
-      items: [
-        { id: "drift", label: "Drift", icon: Webhook, badge: "fraud" },
-        { id: "seo", label: "SEO", icon: Search },
-        { id: "innstillinger", label: "Innstillinger", icon: Settings },
+        { id: "system", label: "System", icon: Cpu, badge: "fraud" },
       ]
     },
   ];
@@ -355,7 +466,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                         return (
                           <button
                             key={tab.id}
-                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false);  }}
+                            onClick={() => { setActiveTab(tab.id); setTabFilter(null); setSubSection(null); setMobileMenuOpen(false); }}
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left transition-all ${
                               activeTab === tab.id 
                                 ? "bg-[#D4AF37]/15 text-[#D4AF37] font-medium border-l-2 border-[#D4AF37]" 
@@ -397,12 +508,17 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
           )}
 
-          {activeTab === "ordre" && (
-            <OrdreTab initialSearch={tabFilter?.search} initialSection={subSection || undefined} onNavigate={(tab, filter) => handleNavigate(tab, filter)} />
+          {activeTab === "salg" && (
+            <SalgSeksjon
+              initialSection={subSection || undefined}
+              initialSearch={tabFilter?.search}
+              onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+            />
           )}
 
           {activeTab === "innhold" && (
-            <InnholdTab
+            <InnholdSeksjon
+              initialSection={subSection || undefined}
               articles={articles}
               selectedArticleIds={selectedArticleIds}
               setSelectedArticleIds={setSelectedArticleIds}
@@ -418,36 +534,30 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 setReviewArticleId(articleId);
                 setActiveTab("content-review");
               }}
-              onNavigateToPipeline={() => setActiveTab("produksjon")}
             />
           )}
 
-          {activeTab === "produksjon" && (
-            <ContentWorkspace
-              onEditArticle={(article) => {
-                setStudioArticle(article as Article);
-                setShowArticleStudio(true);
-              }}
-              onNewArticle={() => {
-                setStudioArticle(null);
-                setShowArticleStudio(true);
-              }}
-              onReviewArticle={(articleId) => {
-                setReviewArticleId(articleId);
-                setActiveTab("content-review");
-              }}
+          {activeTab === "markedsforing" && (
+            <MarkedsforingSeksjon
+              initialSection={subSection || undefined}
+              prefillSegment={tabFilter?.prefillSegment}
             />
           )}
 
-          {activeTab === "markedsforing" && <MarketingTab />}
-          {activeTab === "kampanjer" && <KampanjerTab initialSection={subSection ?? undefined} prefillSegment={tabFilter?.prefillSegment} />}
-          {activeTab === "nyhetsbrev" && <NewsletterTab />}
-          {activeTab === "ytelse" && <InnholdsytelseTab />}
-          {activeTab === "analyse" && <AnalyseTab initialSearch={tabFilter?.search} initialSection={subSection === "besokere" ? "besokere" : subSection === "sporing" ? "sporing" : undefined} />}
-          {activeTab === "anmeldelser" && <ReviewsTab />}
-          {activeTab === "drift" && <DriftTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} initialSection={subSection || undefined} />}
-          {activeTab === "seo" && <SEOAuditTab />}
-          {activeTab === "innstillinger" && <InnstillingerTab isSuperAdmin={isSuperAdmin} />}
+          {activeTab === "analyse" && (
+            <AnalyseSeksjon
+              initialSection={subSection || undefined}
+              initialSearch={tabFilter?.search}
+            />
+          )}
+
+          {activeTab === "system" && (
+            <SystemSeksjon
+              initialSection={subSection || undefined}
+              isSuperAdmin={isSuperAdmin}
+              onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+            />
+          )}
 
           {activeTab === "content-review" && reviewArticleId && (
             <ContentReviewPage

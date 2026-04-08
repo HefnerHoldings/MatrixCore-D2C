@@ -83,6 +83,8 @@ interface InnholdTabProps {
   onNewArticle: () => void;
   onReviewArticle: (articleId: string) => void;
   onNavigateToPipeline: () => void;
+  initialSubTab?: SubTabKey;
+  hideSubNav?: boolean;
 }
 
 type SubTabKey = "artikler" | "kalender" | "sider";
@@ -302,8 +304,10 @@ export function InnholdTab({
   onNewArticle,
   onReviewArticle,
   onNavigateToPipeline,
+  initialSubTab,
+  hideSubNav,
 }: InnholdTabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<SubTabKey>("artikler");
+  const [activeSubTab, setActiveSubTab] = useState<SubTabKey>(initialSubTab ?? "artikler");
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [filterStatus, setFilterStatus] = useState<string>("alle");
@@ -525,12 +529,14 @@ export function InnholdTab({
         </button>
       </div>
 
-      <SubNav
-        items={SUB_NAV_ITEMS}
-        activeKey={activeSubTab}
-        onSelect={(key) => setActiveSubTab(key as SubTabKey)}
-        className="mb-6"
-      />
+      {!hideSubNav && (
+        <SubNav
+          items={SUB_NAV_ITEMS}
+          activeKey={activeSubTab}
+          onSelect={(key) => setActiveSubTab(key as SubTabKey)}
+          className="mb-6"
+        />
+      )}
 
       {activeSubTab === "artikler" && (
         <div data-testid="panel-artikler-subtab">

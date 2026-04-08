@@ -24,9 +24,10 @@ interface OrdreTabProps {
   initialSearch?: string;
   initialSection?: string;
   onNavigate?: (tab: string, filter?: any) => void;
+  hideSubNav?: boolean;
 }
 
-export function OrdreTab({ initialSearch, initialSection, onNavigate }: OrdreTabProps) {
+export function OrdreTab({ initialSearch, initialSection, onNavigate, hideSubNav }: OrdreTabProps) {
   const resolveSection = (s?: string): Section => {
     if (s === "kunder" || s === "svindel" || s === "ordre" || s === "salg" || s === "utm") return s;
     return "salg";
@@ -41,13 +42,15 @@ export function OrdreTab({ initialSearch, initialSection, onNavigate }: OrdreTab
 
   return (
     <div data-testid="panel-ordre-tab">
-      <div className="mb-6">
-        <SubNav
-          items={SUB_NAV_ITEMS}
-          activeKey={activeSection}
-          onSelect={(key) => setActiveSection(key as Section)}
-        />
-      </div>
+      {!hideSubNav && (
+        <div className="mb-6">
+          <SubNav
+            items={SUB_NAV_ITEMS}
+            activeKey={activeSection}
+            onSelect={(key) => setActiveSection(key as Section)}
+          />
+        </div>
+      )}
 
       {activeSection === "salg" && (
         <div className="space-y-8">
