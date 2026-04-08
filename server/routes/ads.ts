@@ -282,7 +282,7 @@ export function registerAdsRoutes(app: Express) {
 
       const orderRows = await db.select({
         utmCampaign: orders.utmCampaign,
-        total: sql<number>`coalesce(sum(${orders.total}), 0)`.mapWith(Number),
+        total: sql<number>`coalesce(sum(${orders.total}::numeric), 0)`.mapWith(Number),
         cnt: count(),
       })
         .from(orders)

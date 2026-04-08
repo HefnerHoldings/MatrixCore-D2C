@@ -1370,37 +1370,68 @@ function StudioOverview() {
 
   return (
     <div data-testid="studio-overview">
-      <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <Calendar size={12} className="text-stone-400 shrink-0" />
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={e => setDateFrom(e.target.value)}
-            className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
-            data-testid="input-date-from"
-          />
-          <span className="text-[10px] text-stone-400">–</span>
-          <input
-            type="date"
-            value={dateTo}
-            onChange={e => setDateTo(e.target.value)}
-            className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
-            data-testid="input-date-to"
-          />
-          {(dateFrom || dateTo) && (
-            <button
-              onClick={() => { setDateFrom(""); setDateTo(""); }}
-              className="flex items-center gap-1 text-[10px] text-stone-400 hover:text-stone-700 border border-stone-200 px-2 py-1 transition-colors"
-              data-testid="button-clear-dates"
-              title="Fjern datofilter"
-            >
-              <X size={9} /> Alle datoer
-            </button>
-          )}
-          {(dateFrom || dateTo) && (
-            <span className="text-[9px] text-[#D4AF37] font-medium tracking-wide">FILTRERT</span>
-          )}
+      <div className="flex items-start justify-between mb-4 gap-3 flex-wrap">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Calendar size={12} className="text-stone-400 shrink-0" />
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={e => setDateFrom(e.target.value)}
+              className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+              data-testid="input-date-from"
+            />
+            <span className="text-[10px] text-stone-400">–</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={e => setDateTo(e.target.value)}
+              className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white"
+              data-testid="input-date-to"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                onClick={() => { setDateFrom(""); setDateTo(""); }}
+                className="flex items-center gap-1 text-[10px] text-stone-400 hover:text-stone-700 border border-stone-200 px-2 py-1 transition-colors"
+                data-testid="button-clear-dates"
+                title="Fjern datofilter"
+              >
+                <X size={9} /> Alle datoer
+              </button>
+            )}
+            {(dateFrom || dateTo) && (
+              <span className="text-[9px] text-[#D4AF37] font-medium tracking-wide">FILTRERT</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 flex-wrap pl-5">
+            {(() => {
+              const fmt = (d: Date) => d.toISOString().slice(0, 10);
+              const today = new Date();
+              const d = (n: number) => { const x = new Date(today); x.setDate(today.getDate() - n); return x; };
+              const presets = [
+                { label: "I dag", from: fmt(today), to: fmt(today) },
+                { label: "I går", from: fmt(d(1)), to: fmt(d(1)) },
+                { label: "Denne uken", from: fmt((() => { const x = new Date(today); x.setDate(today.getDate() - ((today.getDay() + 6) % 7)); return x; })()), to: fmt(today) },
+                { label: "Denne mnd.", from: fmt(new Date(today.getFullYear(), today.getMonth(), 1)), to: fmt(today) },
+                { label: "7 dager", from: fmt(d(6)), to: fmt(today) },
+                { label: "14 dager", from: fmt(d(13)), to: fmt(today) },
+                { label: "30 dager", from: fmt(d(29)), to: fmt(today) },
+              ];
+              return presets.map(p => {
+                const active = dateFrom === p.from && dateTo === p.to;
+                return (
+                  <button
+                    key={p.label}
+                    onClick={() => { setDateFrom(p.from); setDateTo(p.to); }}
+                    className={`text-[9px] px-2 py-0.5 border transition-colors ${active ? "bg-stone-800 text-white border-stone-800" : "border-stone-200 text-stone-500 hover:border-stone-400 hover:text-stone-700 bg-white"}`}
+                    data-testid={`button-preset-${p.label}`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              });
+            })()}
+          </div>
         </div>
         <button
           onClick={() => setShowNewCampaign(v => !v)}
