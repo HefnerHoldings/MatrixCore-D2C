@@ -2,6 +2,242 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, ChevronDown, ChevronUp, Check, XCircle, Loader2, Bell } from "lucide-react";
 
+type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
+
+interface Particle {
+  angle: number;
+  orbitR: number;
+  orbitRBase: number;
+  speed: number;
+  phase: number;
+  pSize: number;
+  opacity: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+const STATE_CFG: Record<OrbStateAnim, {
+  colors: string[];
+  speedMult: number;
+  spreadMult: number;
+  connectDist: number;
+  ringOut: boolean;
+  ringIn: boolean;
+  glow: string;
+  glowAlpha: number;
+  swirlDir: number;
+}> = {
+  idle: {
+    colors: ["#D4AF37", "#c8930a", "#f0d060", "#e8c030"],
+    speedMult: 0.55, spreadMult: 1.0, connectDist: 0,
+    ringOut: false, ringIn: false,
+    glow: "#D4AF37", glowAlpha: 0.14, swirlDir: 1,
+  },
+  listening: {
+    colors: ["#38bdf8", "#7dd3fc", "#0ea5e9", "#60a5fa"],
+    speedMult: 1.1, spreadMult: 0.70, connectDist: 0,
+    ringOut: false, ringIn: true,
+    glow: "#38bdf8", glowAlpha: 0.22, swirlDir: -1,
+  },
+  thinking: {
+    colors: ["#c084fc", "#a855f7", "#e879f9", "#d946ef"],
+    speedMult: 2.2, spreadMult: 1.28, connectDist: 999,
+    ringOut: false, ringIn: false,
+    glow: "#a855f7", glowAlpha: 0.30, swirlDir: 1,
+  },
+  speaking: {
+    colors: ["#34d399", "#6ee7b7", "#10b981", "#059669"],
+    speedMult: 1.3, spreadMult: 1.30, connectDist: 0,
+    ringOut: true, ringIn: false,
+    glow: "#34d399", glowAlpha: 0.28, swirlDir: -1,
+  },
+};
+
+function OrbCanvas({
+  state,
+  size,
+  onClick,
+  style,
+  title,
+  "data-testid": dataTestId,
+}: {
+  state: OrbStateAnim;
+  size: number;
+  onClick?: () => void;
+  style?: React.CSSProperties;
+  title?: string;
+  "data-testid"?: string;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef(state);
+  const animRef = useRef<number>(0);
+
+  useEffect(() => { stateRef.current = state; }, [state]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const W = size;
+    const H = size;
+    const cx = W / 2;
+    const cy = H / 2;
+    const minR = W * 0.22;
+    const maxR = W * 0.42;
+    const N = Math.max(18, Math.round(size * 0.65));
+
+    const particles: Particle[] = Array.from({ length: N }, (_, i) => {
+      const angle = (i / N) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const r = minR + Math.random() * (maxR - minR);
+      return {
+        angle,
+        orbitR: r,
+        orbitRBase: r,
+        speed: 0.003 + Math.random() * 0.007,
+        phase: Math.random() * Math.PI * 2,
+        pSize: 0.7 + Math.random() * 1.6,
+        opacity: 0.45 + Math.random() * 0.55,
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r,
+        vx: 0,
+        vy: 0,
+      };
+    });
+
+    let t = 0;
+
+    const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
+
+    const draw = () => {
+      ctx.clearRect(0, 0, W, H);
+      t++;
+
+      const s = STATE_CFG[stateRef.current];
+
+      // Ambient glow — soft radial, no solid fill
+      const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, W * 0.52);
+      grd.addColorStop(0, s.glow + hex2(s.glowAlpha * 80));
+      grd.addColorStop(0.5, s.glow + hex2(s.glowAlpha * 30));
+      grd.addColorStop(1, s.glow + "00");
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(cx, cy, W * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Connection lines — only thinking state
+      if (s.connectDist > 0) {
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 2; j < particles.length; j += 2) {
+            const dx = particles[i].x - particles[j].x;
+            const dy = particles[i].y - particles[j].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const maxD = W * 0.55;
+            if (dist < maxD) {
+              const a = (1 - dist / maxD) * 0.38;
+              ctx.beginPath();
+              ctx.moveTo(particles[i].x, particles[i].y);
+              ctx.lineTo(particles[j].x, particles[j].y);
+              ctx.strokeStyle = s.colors[0] + hex2(a * 255);
+              ctx.lineWidth = 0.4;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      // Particles
+      particles.forEach((p, i) => {
+        p.angle += p.speed * s.speedMult * s.swirlDir;
+
+        // Breathing orbit radius
+        const breathe = Math.sin(t * 0.022 + p.phase) * (W * 0.05);
+        const targetR = p.orbitRBase * s.spreadMult + breathe;
+        p.orbitR += (targetR - p.orbitR) * 0.04;
+
+        const tx = cx + Math.cos(p.angle) * p.orbitR;
+        const ty = cy + Math.sin(p.angle) * p.orbitR;
+        p.x += (tx - p.x) * 0.08 + p.vx;
+        p.y += (ty - p.y) * 0.08 + p.vy;
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+
+        const flicker = 0.6 + 0.4 * Math.sin(t * 0.055 + p.phase * 2.3);
+        const alpha = p.opacity * flicker;
+        const col = s.colors[i % s.colors.length];
+        const ps = p.pSize * (1 + 0.18 * Math.sin(t * 0.038 + p.phase));
+
+        // Soft glow halo
+        const pg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, ps * 3.5);
+        pg.addColorStop(0, col + hex2(alpha * 200));
+        pg.addColorStop(0.45, col + hex2(alpha * 80));
+        pg.addColorStop(1, col + "00");
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, ps * 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp core dot
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, ps * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+
+      // Speaking — outward rings
+      if (s.ringOut) {
+        for (let ring = 0; ring < 3; ring++) {
+          const ph = ((t * 0.032) + ring * 0.333) % 1;
+          const r = ph * W * 0.50;
+          const a = (1 - ph) * 0.55;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = s.glow + hex2(a * 255);
+          ctx.lineWidth = 1.5 - ph * 1.2;
+          ctx.stroke();
+        }
+      }
+
+      // Listening — inward rings
+      if (s.ringIn) {
+        for (let ring = 0; ring < 3; ring++) {
+          const ph = ((t * 0.028) + ring * 0.333) % 1;
+          const r = (1 - ph) * W * 0.50;
+          const a = ph * 0.50;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = s.glow + hex2(a * 255);
+          ctx.lineWidth = 1.2 - ph * 0.8;
+          ctx.stroke();
+        }
+      }
+
+      animRef.current = requestAnimationFrame(draw);
+    };
+
+    draw();
+    return () => cancelAnimationFrame(animRef.current);
+  }, [size]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={size}
+      height={size}
+      onClick={onClick}
+      title={title}
+      data-testid={dataTestId}
+      style={{ display: "block", cursor: onClick ? "pointer" : "default", ...style }}
+    />
+  );
+}
+
 type OrbState = "idle" | "listening" | "thinking" | "speaking";
 
 interface OrbApiConfirmAction {
@@ -407,66 +643,20 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     }
   };
 
-  const orbStateClass = {
-    idle: "orb-idle",
-    listening: "orb-listening",
-    thinking: "orb-thinking",
-    speaking: "orb-speaking",
-  }[orbState];
-
   return (
     <>
       <style>{`
         @keyframes orbPulse {
-          0%, 100% { transform: scale(1); opacity: 0.9; }
-          50% { transform: scale(1.08); opacity: 1; }
+          0%, 100% { opacity: 0.85; }
+          50% { opacity: 1; }
         }
         @keyframes orbListenPulse {
           0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.6); }
           50% { transform: scale(1.12); box-shadow: 0 0 0 12px rgba(59, 130, 246, 0); }
         }
-        @keyframes orbThinkRotate {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-        @keyframes orbSpeakWave {
-          0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6); }
-          50% { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(34, 197, 94, 0); }
-        }
-        @keyframes orbFloat {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-6px); }
-        }
 
         .orb-container { position: relative; display: flex; align-items: center; justify-content: center; }
 
-        .orb-sphere {
-          width: 56px; height: 56px; border-radius: 50%; cursor: pointer;
-          background: radial-gradient(circle at 35% 35%, #f5c842, #c8a200, #7a5e00);
-          box-shadow: 0 4px 20px rgba(200, 162, 0, 0.5), inset 0 1px 2px rgba(255,255,255,0.4);
-          transition: all 0.3s ease;
-          position: relative; overflow: hidden;
-        }
-        .orb-sphere::before {
-          content: ''; position: absolute; top: 12%; left: 18%; width: 30%; height: 20%;
-          background: rgba(255,255,255,0.35); border-radius: 50%; filter: blur(2px);
-        }
-        .orb-idle { animation: orbPulse 3s ease-in-out infinite, orbFloat 5s ease-in-out infinite; }
-        .orb-listening {
-          background: radial-gradient(circle at 35% 35%, #60a5fa, #2563eb, #1e3a8a);
-          box-shadow: 0 4px 20px rgba(37, 99, 235, 0.6), 0 0 0 4px rgba(59, 130, 246, 0.3), inset 0 1px 2px rgba(255,255,255,0.4);
-          animation: orbListenPulse 1s ease-in-out infinite;
-        }
-        .orb-thinking {
-          background: radial-gradient(circle at 35% 35%, #c084fc, #7c3aed, #4c1d95);
-          box-shadow: 0 4px 20px rgba(124, 58, 237, 0.6), inset 0 1px 2px rgba(255,255,255,0.4);
-          animation: orbThinkRotate 1.5s linear infinite;
-        }
-        .orb-speaking {
-          background: radial-gradient(circle at 35% 35%, #86efac, #16a34a, #14532d);
-          box-shadow: 0 4px 20px rgba(22, 163, 74, 0.6), inset 0 1px 2px rgba(255,255,255,0.4);
-          animation: orbSpeakWave 0.8s ease-in-out infinite;
-        }
         .orb-panel {
           background: rgba(15, 15, 20, 0.96); backdrop-filter: blur(20px);
           border: 1px solid rgba(245, 200, 66, 0.2); border-radius: 16px;
@@ -530,7 +720,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           >
             <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", gap: 10 }}>
               <div className="orb-container" style={{ position: "relative" }}>
-                <div className={`orb-sphere ${orbStateClass}`} style={{ width: 32, height: 32 }} />
+                <OrbCanvas state={orbState} size={32} />
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ color: "#f5c842", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
@@ -704,7 +894,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
             onClick={() => setIsMinimized(false)}
             data-testid="orb-minimized-bar"
           >
-            <div className={`orb-sphere ${orbStateClass}`} style={{ width: 24, height: 24 }} />
+            <OrbCanvas state={orbState} size={24} />
             <span style={{ color: "#f5c842", fontSize: 13, fontWeight: 600 }}>Orb AI</span>
             <Maximize2 size={13} style={{ color: "rgba(255,255,255,0.4)" }} />
           </div>
@@ -714,12 +904,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           {showNotificationDot && !isOpen && (
             <div className="notification-dot" />
           )}
-          <div
-            className={`orb-sphere ${orbStateClass}`}
+          <OrbCanvas
+            state={orbState}
+            size={56}
             onClick={handleOrbOpen}
             title="Orb AI — klikk for å åpne"
             data-testid="orb-sphere"
-            style={{ width: 56, height: 56 }}
           />
         </div>
       </div>
