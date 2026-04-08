@@ -9,7 +9,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Lock, Star,
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
+import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.webp";
 import heroVideo from "../assets/videos/beach-club-hero.mp4";
 import { fbTrackInitiateCheckout, fbTrackPurchase, generateEventId } from "@/lib/fbTracking";
 import { trackGoogleAdsConversion, trackGoogleAdsBeginCheckout, gadsTrackAddPaymentInfo, gadsSetUserData } from "@/lib/gadsTracking";

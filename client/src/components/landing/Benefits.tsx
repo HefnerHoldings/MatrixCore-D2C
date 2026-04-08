@@ -2,9 +2,9 @@ import { productConfig } from "@/lib/productConfig";
 import { Sun, Shield, Zap, ArrowRight, Droplets, Check } from "lucide-react";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
-import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
-import beautyImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.png";
-import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
+import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.webp";
+import beautyImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.webp";
+import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.webp";
 import routineImage from "@assets/_DSC8738_1768364342547.jpg";
 
 const icons: Record<string, any> = {

@@ -8,7 +8,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { fbTrackLead } from "@/lib/fbTracking";
 import { gadsTrackGenerateLead } from "@/lib/gadsTracking";
 import { CheckCircle, Loader2, ChevronDown, ChevronUp } from "lucide-react";
-import newsletterBg from "@/assets/images/newsletter-bg.png";
+import newsletterBg from "@/assets/images/newsletter-bg.webp";
 
 const INTEREST_OPTIONS = [
   { id: "solbrun", label: "Solbrun hud" },

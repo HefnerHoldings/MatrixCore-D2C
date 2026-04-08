@@ -10,7 +10,7 @@ import { Loader2, ShieldCheck, Truck, RotateCcw, CheckCircle, Check, Lock, Star,
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
-import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.png";
+import productImage from "@assets/HWO_RT_flaske_og_boks_PNG_1768779638853.webp";
 import { fbTrackInitiateCheckout, fbTrackPurchase } from "@/lib/fbTracking";
 import { getUtmData } from "@/hooks/useUtmCapture";
 import { apiRequest } from "@/lib/queryClient";

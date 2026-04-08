@@ -8,8 +8,8 @@ import { FlaskConical, ShieldCheck, Award, Microscope, ArrowRight, Beaker } from
 import { Button } from "@/components/ui/button";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { productConfig } from "@/lib/productConfig";
-import labImage from "@assets/generated_images/scientists_working_in_research_lab.png";
-import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
+import labImage from "@assets/generated_images/scientists_working_in_research_lab.webp";
+import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.webp";
 
 const fullIngredientsList = [
   { name: "Kollagen (bovint)", amount: "300 mg", category: "Hud & Struktur" },

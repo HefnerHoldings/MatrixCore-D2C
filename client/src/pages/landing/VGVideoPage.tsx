@@ -6,10 +6,10 @@ import { fbTrackViewContent, fbTrackInitiateCheckout } from "@/lib/fbTracking";
 import { VGCtaBox } from "@/components/landing/VGCtaBox";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { Quote, FlaskConical, Zap, ShieldCheck, Clock } from "lucide-react";
-import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
-import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
-import heroFallbackImage from "@assets/generated_images/happy_attractive_couple_sunbathing_on_a_luxury_beach.png";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
+import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.webp";
+import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.webp";
+import heroFallbackImage from "@assets/generated_images/happy_attractive_couple_sunbathing_on_a_luxury_beach.webp";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
 
 function VGVideoPage() {
   useUtmCapture();

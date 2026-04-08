@@ -6,16 +6,16 @@ import { fbTrackViewContent, fbTrackInitiateCheckout } from "@/lib/fbTracking";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { Play, Pause, SkipForward, Volume2, VolumeX, ChevronRight } from "lucide-react";
 
-import blackCarrotImg from "@assets/generated_images/luxury_black_carrot_betacarotene_texture.png";
-import copperImg from "@assets/generated_images/luxury_copper_mineral_texture.png";
-import scienceImg from "@assets/generated_images/golden_beta-carotene_science_visual.png";
-import productImg from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
-import skinImg from "@assets/generated_images/golden_tanned_skin_close_up.png";
-import skinImg2 from "@assets/generated_images/tanned_skin_with_water_droplets_golden_hour.png";
-import moleculeImg from "@assets/generated_images/abstract_golden_molecules_absorption.png";
-import goldSourceImg from "@assets/generated_images/golden_molecular_absorption_background.png";
-import piperinImg from "@assets/generated_images/abstract_black_carrot_and_beta_carotene_liquid_texture.png";
-import womanImg from "@assets/generated_images/happy_fit_woman_in_bikini_holding_royal_tan_bottle.png";
+import blackCarrotImg from "@assets/generated_images/luxury_black_carrot_betacarotene_texture.webp";
+import copperImg from "@assets/generated_images/luxury_copper_mineral_texture.webp";
+import scienceImg from "@assets/generated_images/golden_beta-carotene_science_visual.webp";
+import productImg from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
+import skinImg from "@assets/generated_images/golden_tanned_skin_close_up.webp";
+import skinImg2 from "@assets/generated_images/tanned_skin_with_water_droplets_golden_hour.webp";
+import moleculeImg from "@assets/generated_images/abstract_golden_molecules_absorption.webp";
+import goldSourceImg from "@assets/generated_images/golden_molecular_absorption_background.webp";
+import piperinImg from "@assets/generated_images/abstract_black_carrot_and_beta_carotene_liquid_texture.webp";
+import womanImg from "@assets/generated_images/happy_fit_woman_in_bikini_holding_royal_tan_bottle.webp";
 
 import videoHook from "@assets/generated_videos/blog_hero_golden_skin.mp4";
 import videoProblem from "@assets/generated_videos/long_beach_sunset_walk.mp4";

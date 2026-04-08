@@ -1,6 +1,6 @@
 import { productConfig } from "@/lib/productConfig";
 import { motion } from "framer-motion";
-import beachBg from "@assets/generated_images/happy_attractive_couple_sunbathing_on_a_luxury_beach.png";
+import beachBg from "@assets/generated_images/happy_attractive_couple_sunbathing_on_a_luxury_beach.webp";
 
 export function HowItWorks() {
   return (

@@ -5,8 +5,8 @@ import { SEOHead } from "@/components/SEOHead";
 import { motion } from "framer-motion";
 import { ArrowLeft, Zap, Check, ChevronDown, Beaker, Atom, Sparkles, Shield } from "lucide-react";
 import { Link } from "wouter";
-import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.png";
-import heroBgImage from "@assets/generated_images/subtle_golden_light_rays_luxury.png";
+import absorptionImage from "@assets/generated_images/golden_molecular_absorption_visualization.webp";
+import heroBgImage from "@assets/generated_images/subtle_golden_light_rays_luxury.webp";
 
 export default function MaksimalOpptakPage() {
   return (
