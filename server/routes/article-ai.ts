@@ -70,15 +70,19 @@ const SEO_FIX_TYPE_MAP: Record<string, string> = {
   "Tittel": "meta_title",
   "Meta-beskrivelse": "meta_description",
   "Overskriftsstruktur": "headings",
+  "Nøkkelord": "keyword_density",
   "Internlenker": "internal_links",
+  "Eksternlenker": "external_links",
+  "Bilder": "image_alt",
   "Strukturerte data": "faq",
 };
 
 const LLM_FIX_TYPE_MAP: Record<string, string> = {
   "Kort svar (Short Answer)": "short_answer",
+  "Faktatetthet": "fact_density",
   "Definisjoner": "definitions",
   "Kildehenvisninger": "citations",
-  "Faktatetthet": "fact_density",
+  "FAQ-seksjon": "faq",
 };
 
 function mapDetailToFixType(detailName: string, category: "seo" | "llm"): string | null {
@@ -743,6 +747,76 @@ Returner KUN JSON i dette formatet (ingen annen tekst):
               currentArticle.content || "",
               "Berik artikkelen med flere konkrete tall, statistikker, mengder og fakta. Legg til spesifikke prosenter, studieresultater, mg/µg-verdier, tidsrammer og andre målbare data der det er naturlig. Bruk <strong> rundt viktige tall. Behold eksisterende innhold."
             );
+            const cleaned = improved.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
+            const version = await storage.createArticleVersion({
+              articleId,
+              title: currentArticle.title,
+              content: currentArticle.content,
+              excerpt: currentArticle.excerpt || "",
+              versionNumber: latestVersion + 1,
+              createdBy: null,
+            });
+            await storage.updateArticle(articleId, { content: cleaned });
+            await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "external_links") {
+            const { enhanceWithExternalLinks } = await import("../anthropic");
+            const keyword = currentArticle.keywords?.split(",")[0]?.trim() || currentArticle.title;
+            const { content: enhancedContent } = await enhanceWithExternalLinks(currentArticle.content || "", keyword);
+            const cleaned = enhancedContent.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
+            const version = await storage.createArticleVersion({
+              articleId,
+              title: currentArticle.title,
+              content: currentArticle.content,
+              excerpt: currentArticle.excerpt || "",
+              versionNumber: latestVersion + 1,
+              createdBy: null,
+            });
+            await storage.updateArticle(articleId, { content: cleaned });
+            await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "image_alt") {
+            const altPrompt = `Artikkelen handler om: "${currentArticle.title}"
+${currentArticle.keywords ? `Nøkkelord: ${currentArticle.keywords}` : ""}
+
+Generer en beskrivende og SEO-optimert alt-tekst for artikkelens forsidebilde.
+Krav: 80-125 tegn, inkluder nøkkelord, beskriv hva bildet typisk ville vise for dette temaet.
+Returner KUN alt-teksten, ingen annen tekst eller anførsels­tegn.`;
+            const altMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 150,
+              messages: [{ role: "user", content: altPrompt }],
+            });
+            const newAlt = altMsg.content[0].type === "text" ? altMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            if (newAlt) {
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { featuredImageAlt: newAlt });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "keyword_density") {
+            const { improveArticle } = await import("../anthropic");
+            const primaryKeyword = currentArticle.keywords?.split(",")[0]?.trim() || "";
+            const kwInstruction = primaryKeyword
+              ? `Inkluder søkeordet "${primaryKeyword}" mer naturlig i artikkelen. Legg det til i innledningen, ett eller to avsnitt og avslutningen der det passer organisk. Ikke overdriv — maks 1-2 ganger per avsnitt. Behold alt eksisterende innhold.`
+              : "Optimaliser nøkkelordtetthet ved å inkludere artikkelens hovedtema mer naturlig og konsekvent gjennom teksten. Behold alt eksisterende innhold.";
+            const improved = await improveArticle(currentArticle.content || "", kwInstruction);
             const cleaned = improved.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
             const version = await storage.createArticleVersion({
               articleId,
