@@ -769,7 +769,7 @@ export function AdPerformanceSection() {
               <Sparkles className="w-4 h-4" /> AI-optimeringsrapport
             </h4>
             {(() => {
-              const report: OptimizationReport | undefined = aiOptimize.data?.report || reports[0]?.reportJson;
+              const report: OptimizationReport | undefined = (aiOptimize.data as any)?.report || reports[0]?.reportJson;
               if (!report) return null;
               return (
                 <>
@@ -948,9 +948,9 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
               <td className="px-3 py-2 cursor-help" title={tooltips[ev.event] || ev.description || ""}>
                 <div className="flex items-center gap-1.5">
                   {ev.type === "server" ? (
-                    <Server className="w-3 h-3 text-stone-400 flex-shrink-0" title="Server-side: Sendt direkte fra serveren via API (Facebook CAPI / Google Enhanced Conversions)" />
+                    <Server className="w-3 h-3 text-stone-400 flex-shrink-0" aria-label="Server-side" />
                   ) : (
-                    <Monitor className="w-3 h-3 text-stone-400 flex-shrink-0" title="Klient-side: Fyrt fra brukerens nettleser via gtag.js. Logges ikke server-side" />
+                    <Monitor className="w-3 h-3 text-stone-400 flex-shrink-0" aria-label="Klient-side" />
                   )}
                   <span className="font-medium text-stone-900">{ev.event}</span>
                 </div>

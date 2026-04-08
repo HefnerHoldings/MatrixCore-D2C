@@ -282,7 +282,7 @@ export function registerAdsRoutes(app: Express) {
 
       const orderRows = await db.select({
         utmCampaign: orders.utmCampaign,
-        total: sql<number>`coalesce(sum(${orders.total}::numeric), 0)`.mapWith(Number),
+        total: sql<number>`coalesce(sum(${orders.orderValue}::numeric), 0)`.mapWith(Number),
         cnt: count(),
       })
         .from(orders)
@@ -486,7 +486,7 @@ export function registerAdsRoutes(app: Express) {
       for (const variant of variants) {
         if (!variant.utmContent && !variant.utmId) continue;
 
-        const matchedOrderIds = new Set<number>();
+        const matchedOrderIds = new Set<string>();
         const variantOrders: typeof eligibleOrders = [];
 
         for (const o of eligibleOrders) {
@@ -1182,12 +1182,14 @@ export function registerAdsRoutes(app: Express) {
 
       const { generateAdCopy } = await import("../anthropic");
       const newVariants = await generateAdCopy({
-        productName: "Royal Tan",
-        productDescription: "Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
+        campaignObjective: "conversions",
+        productInfo: "Royal Tan – Premium selvbruner-kosttilskudd med beta-karoten for naturlig gylden hud fra innsiden.",
         targetAudience: "Kvinner 25-45, opptatt av sunn livsstil og naturlig skjønnhet",
         tone: "Premium, naturlig, vitenskapelig",
         platform: "facebook",
-        existingCopy: w.headline || "",
+        copyFramework: "AIDA",
+        numVariants: 3,
+        articleContext: w.headline || "",
       });
 
       res.json({

@@ -25,7 +25,7 @@ export async function getOrbMemory(category?: string, limit = 20): Promise<OrbMe
           SELECT key, value, category, confidence FROM orb_memory
           ORDER BY updated_at DESC LIMIT ${limit}
         `)).rows;
-    return (rows || []) as OrbMemoryEntry[];
+    return (rows || []) as unknown as OrbMemoryEntry[];
   } catch (err: unknown) {
     logger.error("OrbMemory", `getOrbMemory error: ${errMsg(err)}`);
     return [];
@@ -39,7 +39,7 @@ export async function searchOrbMemory(query: string, limit = 10): Promise<OrbMem
       WHERE key ILIKE ${"%" + query + "%"} OR value ILIKE ${"%" + query + "%"}
       ORDER BY confidence DESC, updated_at DESC LIMIT ${limit}
     `)).rows || [];
-    return rows as OrbMemoryEntry[];
+    return rows as unknown as OrbMemoryEntry[];
   } catch (err: unknown) {
     logger.error("OrbMemory", `searchOrbMemory error: ${errMsg(err)}`);
     return [];
@@ -81,7 +81,7 @@ export async function getTopMemories(limit = 10): Promise<OrbMemoryEntry[]> {
       SELECT key, value, category, confidence FROM orb_memory
       ORDER BY confidence DESC, updated_at DESC LIMIT ${limit}
     `)).rows || [];
-    return rows as OrbMemoryEntry[];
+    return rows as unknown as OrbMemoryEntry[];
   } catch {
     return [];
   }

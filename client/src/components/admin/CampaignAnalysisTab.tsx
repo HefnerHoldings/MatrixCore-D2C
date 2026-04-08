@@ -412,7 +412,7 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const campaign = await apiRequest("/api/admin/ads/campaigns", {
+      const campaign = await apiRequest<{ id: string; [key: string]: unknown }>("/api/admin/ads/campaigns", {
         method: "POST",
         body: JSON.stringify({
           name: form.name,
@@ -428,7 +428,7 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
         headers: { "Content-Type": "application/json" },
       });
 
-      const creative = await apiRequest("/api/admin/ads/creatives", {
+      const creative = await apiRequest<{ id: string }>("/api/admin/ads/creatives", {
         method: "POST",
         body: JSON.stringify({
           campaignId: campaign.id,
@@ -465,8 +465,8 @@ function CampaignWizard({ onBack, onSaved }: { onBack: () => void; onSaved: (id:
 
       return campaign;
     },
-    onSuccess: (campaign) => {
-      onSaved(campaign.id);
+    onSuccess: (campaign: { id: string; [key: string]: unknown }) => {
+      onSaved(campaign.id as string);
     },
     onError: (err: Error) => {
       setError(err?.message || "Noe gikk galt");
@@ -839,7 +839,7 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
   const generateShareToken = async () => {
     setGeneratingShare(true);
     try {
-      const res = await apiRequest(`/api/admin/ads/campaigns/${campaignId}/generate-share-token`, {
+      const res = await apiRequest<{ shareToken: string }>(`/api/admin/ads/campaigns/${campaignId}/generate-share-token`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
       });

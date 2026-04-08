@@ -107,7 +107,7 @@ function OrbCanvas({
     const cy = W / 2;
     const BASE_R = W * 0.385;
 
-    const hex2 = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
+    const hex2 = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
     const PI2 = Math.PI * 2;
 
     const NP = Math.max(50, Math.round(W * 1.6));
@@ -368,8 +368,8 @@ interface OrbWidgetProps {
 
 declare global {
   interface Window {
-    SpeechRecognition: typeof SpeechRecognition;
-    webkitSpeechRecognition: typeof SpeechRecognition;
+    SpeechRecognition: any;
+    webkitSpeechRecognition: any;
   }
 }
 
@@ -393,7 +393,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const lastTapTimeRef = useRef<number>(0);
@@ -542,7 +542,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
       setTranscript("");
     };
 
-    recognition.onresult = (event) => {
+    recognition.onresult = (event: any) => {
       let interim = "";
       let final = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {

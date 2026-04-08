@@ -222,7 +222,7 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
     if (!selectedCampaignId || !selectedVariant) return;
     setSaveStatus("saving");
     try {
-      const creative = await apiRequest("/api/admin/ads/creatives", {
+      const creative = await apiRequest<{ id: string; [key: string]: unknown }>("/api/admin/ads/creatives", {
         method: "POST",
         body: JSON.stringify({
           campaignId: selectedCampaignId,
@@ -1049,7 +1049,7 @@ function ImageUploader({ value, onChange, compact = false }: { value: string; on
     setUploading(true);
     setUploadError("");
     try {
-      const { uploadURL, imageUrl } = await apiRequest("/api/admin/ads/upload-image", { method: "POST" });
+      const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>("/api/admin/ads/upload-image", { method: "POST" });
       const resp = await fetch(uploadURL, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
       if (!resp.ok) throw new Error("PUT feilet");
       onChange(imageUrl);
@@ -1283,7 +1283,7 @@ function StudioOverview() {
   const runSync = async (silent = false) => {
     if (!silent) setSyncStatus("syncing");
     try {
-      const result = await apiRequest("/api/admin/ads/sync-performance", { method: "POST" });
+      const result = await apiRequest<{ synced?: number }>("/api/admin/ads/sync-performance", { method: "POST" });
       setLastSyncedAt(new Date());
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants"] });
@@ -1341,7 +1341,7 @@ function StudioOverview() {
     setSaveStatus("saving");
     setSaveError("");
     try {
-      const campaign = await apiRequest("/api/admin/ads/campaigns", {
+      const campaign = await apiRequest<{ id: string; [key: string]: unknown }>("/api/admin/ads/campaigns", {
         method: "POST",
         body: JSON.stringify({
           name: newCampaignName.trim(),

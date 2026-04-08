@@ -514,20 +514,20 @@ export function registerOrderRoutes(app: Express) {
       `);
 
       logger.info("FixOreTilKroner", "Migration completed", {
-        ordersFixed: fixedOrders.length,
-        conversionsFixed: fixedConversions.length,
-        pendingFixed: fixedPending.length,
-        customersRecalculated: recalcCustomers.length,
+        ordersFixed: fixedOrders.rows.length,
+        conversionsFixed: fixedConversions.rows.length,
+        pendingFixed: fixedPending.rows.length,
+        customersRecalculated: recalcCustomers.rows.length,
       });
 
       res.json({
         success: true,
-        ordersFixed: fixedOrders.length,
-        conversionsFixed: fixedConversions.length,
-        pendingConversionsFixed: fixedPending.length,
-        customersRecalculated: recalcCustomers.length,
-        fixedOrders: fixedOrders,
-        recalcCustomers: recalcCustomers,
+        ordersFixed: fixedOrders.rows.length,
+        conversionsFixed: fixedConversions.rows.length,
+        pendingConversionsFixed: fixedPending.rows.length,
+        customersRecalculated: recalcCustomers.rows.length,
+        fixedOrders: fixedOrders.rows,
+        recalcCustomers: recalcCustomers.rows,
       });
     } catch (error) {
       logger.error("FixOreTilKroner", "Fix error", { error: String(error) });

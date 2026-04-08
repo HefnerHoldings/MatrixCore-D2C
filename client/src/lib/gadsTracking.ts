@@ -22,7 +22,7 @@ async function getConversionLabel(): Promise<string> {
   } catch {
     cachedConversionLabel = '';
   }
-  return cachedConversionLabel;
+  return cachedConversionLabel!;
 }
 
 interface ConversionOptions {

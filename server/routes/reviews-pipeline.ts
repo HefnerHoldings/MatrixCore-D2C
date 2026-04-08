@@ -855,7 +855,6 @@ export function registerReviewsPipelineRoutes(app: Express) {
       if (proposal.status === "suggested") {
         await storage.updateContentProposal(proposalId, {
           status: "approved",
-          reviewedAt: new Date(),
         });
         proposal = (await storage.getContentProposalById(proposalId))!;
         completedSteps.push("approved");

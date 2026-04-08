@@ -207,7 +207,7 @@ function parseActions(text: string): { cleanText: string; actions: ActionCard[] 
       actions.push({ type, title, details });
       cleanText = cleanText.replace(match[0], "").trim();
     } catch (e) {
-      logger.warn("Failed to parse Driftsleder action", { raw: match[0] });
+      logger.warn("driftsleder", `Failed to parse action: ${match[0]}`);
     }
   }
 
@@ -272,7 +272,7 @@ router.post("/chat", async (req, res) => {
 
     res.json(response);
   } catch (error: any) {
-    logger.error("Driftsleder chat error", { error: error.message });
+    logger.error("Driftsleder chat error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved AI-kommunikasjon" });
   }
 });
@@ -318,7 +318,7 @@ router.post("/execute-action", async (req, res) => {
 
     res.status(400).json({ error: `Ukjent handlingstype: ${type}` });
   } catch (error: any) {
-    logger.error("Driftsleder execute-action error", { error: error.message });
+    logger.error("Driftsleder execute-action error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved utføring av handling" });
   }
 });

@@ -639,7 +639,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </main>
       </div>
 
-      <OrbWidget activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
+      <OrbWidget activeTab={activeTab} expandedView={subSection ?? undefined} onNavigate={handleNavigate} />
     </div>
     </AdminDataProvider>
   );

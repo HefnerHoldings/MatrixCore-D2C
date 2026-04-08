@@ -45,7 +45,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
           COUNT(*) FILTER (WHERE status = 'failed')::int as failed,
           COUNT(*) FILTER (WHERE status = 'processing' AND updated_at < NOW() - INTERVAL '2 hours')::int as stuck
         FROM job_queue
-      `)).rows as WatcherJobRow[];
+      `)).rows as unknown as WatcherJobRow[];
       if (row) jobStats = row;
     } catch {}
 
@@ -73,7 +73,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         SELECT MAX(updated_at) as last_activity
         FROM content_plan_items
         WHERE status IN ('completed', 'published', 'generating', 'approved')
-      `)).rows as WatcherPipelineRow[];
+      `)).rows as unknown as WatcherPipelineRow[];
       if (row) pipelineRow = row;
     } catch {}
 
@@ -96,7 +96,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         FROM orders
         WHERE fraud_score > 60
           AND created_at > NOW() - INTERVAL '1 hour'
-      `)).rows as WatcherFraudRow[];
+      `)).rows as unknown as WatcherFraudRow[];
       if (row) fraudRow = row;
     } catch {}
 
@@ -116,7 +116,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         FROM ad_platform_connections
         WHERE consecutive_errors >= 3
           AND status != 'disabled'
-      `)).rows as WatcherAdSyncRow[];
+      `)).rows as unknown as WatcherAdSyncRow[];
     } catch {}
 
     for (const conn of adSyncFailures) {
