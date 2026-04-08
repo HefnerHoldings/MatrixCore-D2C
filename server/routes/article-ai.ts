@@ -63,7 +63,123 @@ function getScoreStatus(score: number, max: number): "good" | "warning" | "bad" 
   return "bad";
 }
 
+// Maps ScoreDetail names to fix types for structured fix opportunities
+const SEO_FIX_TYPE_MAP: Record<string, string> = {
+  "Tittel": "meta_title",
+  "Meta-beskrivelse": "meta_description",
+  "Overskriftsstruktur": "headings",
+  "Internlenker": "internal_links",
+  "Strukturerte data": "faq",
+};
+
+const LLM_FIX_TYPE_MAP: Record<string, string> = {
+  "Kort svar (Short Answer)": "short_answer",
+  "Definisjoner": "definitions",
+  "Kildehenvisninger": "citations",
+  "Faktatetthet": "fact_density",
+};
+
+function mapDetailToFixType(detailName: string, category: "seo" | "llm"): string | null {
+  if (category === "seo") return SEO_FIX_TYPE_MAP[detailName] || null;
+  if (category === "llm") return LLM_FIX_TYPE_MAP[detailName] || null;
+  return null;
+}
+
 export function registerArticleAiRoutes(app: Express) {
+
+  app.get("/api/admin/articles/fix-opportunities", requireAdmin, async (req, res) => {
+    try {
+      const { scoreArticle } = await import("../seo-scorer");
+      const allArticles = await storage.getArticles();
+
+      const result = allArticles.map((article) => {
+        const scores = scoreArticle({
+          content: article.content || "",
+          title: article.title,
+          metaTitle: article.metaTitle,
+          metaDescription: article.metaDescription,
+          keywords: article.keywords,
+          featuredImageUrl: article.featuredImageUrl,
+          featuredImageAlt: article.featuredImageAlt,
+          faqSchema: article.faqSchema,
+          shortAnswer: article.shortAnswer,
+          definitions: article.definitions,
+          howToSteps: article.howToSteps,
+          citations: article.citations,
+        });
+
+        const fixes: Array<{
+          id: string;
+          fixType: string;
+          category: string;
+          description: string;
+          severity: "critical" | "warning";
+          detailName: string;
+        }> = [];
+
+        // Extract SEO fixes
+        (scores.seoDetails || [])
+          .filter((d: any) => d.status === "bad" || d.status === "warning")
+          .forEach((d: any) => {
+            const fixType = mapDetailToFixType(d.name, "seo");
+            if (!fixType) return;
+            fixes.push({
+              id: `${article.id}_seo_${fixType}`,
+              fixType,
+              category: "SEO",
+              description: d.suggestion || `Forbedre ${d.name} (${d.score}/${d.maxScore} poeng)`,
+              severity: d.status === "bad" ? "critical" : "warning",
+              detailName: d.name,
+            });
+          });
+
+        // Extract LLM fixes
+        (scores.llmDetails || [])
+          .filter((d: any) => d.status === "bad" || d.status === "warning")
+          .forEach((d: any) => {
+            const fixType = mapDetailToFixType(d.name, "llm");
+            if (!fixType) return;
+            fixes.push({
+              id: `${article.id}_llm_${fixType}`,
+              fixType,
+              category: "LLM",
+              description: d.suggestion || `Forbedre ${d.name} (${d.score}/${d.maxScore} poeng)`,
+              severity: d.status === "bad" ? "critical" : "warning",
+              detailName: d.name,
+            });
+          });
+
+        const improvementPotential = (
+          (100 - (scores.seoScore ?? 50)) * 0.5 +
+          (100 - (scores.llmScore ?? 50)) * 0.3 +
+          (fixes.filter(f => f.severity === "critical").length * 5)
+        );
+
+        return {
+          id: article.id,
+          title: article.title,
+          slug: article.slug,
+          status: article.status,
+          seoScore: scores.seoScore,
+          llmScore: scores.llmScore,
+          readabilityScore: scores.readabilityScore,
+          conversionScore: (scores as any).conversionScore ?? null,
+          fixes,
+          fixCount: fixes.length,
+          criticalCount: fixes.filter(f => f.severity === "critical").length,
+          improvementPotential,
+        };
+      });
+
+      // Sort by improvement potential (most fixable first)
+      result.sort((a, b) => b.improvementPotential - a.improvementPotential);
+
+      res.json(result);
+    } catch (error) {
+      console.error("Fix opportunities error:", error);
+      res.status(500).json({ error: "Could not calculate fix opportunities" });
+    }
+  });
 
   app.get("/api/ai/article-changes/:articleId", requireAdmin, async (req, res) => {
     try {
@@ -361,6 +477,265 @@ Returner KUN HTML-innholdet, ingen ekstra tekst eller markdown.`;
               instruction = description;
           }
 
+          // Handle fine-grained fix types from the Analyse & Fiks UI
+          if (actionType === "meta_title") {
+            const metaPrompt = `Generer en forbedret meta-tittel for artikkelen "${currentArticle.title}".
+Krav: 30-60 tegn, inkluder nøkkelord, engasjerende.
+Kontekst: ${description}
+Returner KUN den nye meta-tittelen, ingen annen tekst.`;
+            const metaMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 120,
+              messages: [{ role: "user", content: metaPrompt }],
+            });
+            const newMetaTitle = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            if (newMetaTitle) {
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { metaTitle: newMetaTitle });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "meta_description") {
+            const metaPrompt = `Generer en forbedret meta-beskrivelse for artikkelen "${currentArticle.title}".
+Krav: 120-160 tegn, inkluder nøkkelord, tydelig verdiforslag med gjerne spørsmål eller tall.
+Kontekst: ${description}
+Returner KUN den nye meta-beskrivelsen, ingen annen tekst.`;
+            const metaMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 200,
+              messages: [{ role: "user", content: metaPrompt }],
+            });
+            const newMetaDesc = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            if (newMetaDesc) {
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { metaDescription: newMetaDesc });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "internal_links") {
+            const { enhanceWithInternalLinks } = await import("../anthropic");
+            const otherArticles = await storage.getArticles({ status: "published" });
+            const linkSuggestions = otherArticles
+              .filter(a => a.id !== articleId)
+              .slice(0, 5)
+              .map(a => ({ slug: a.slug, title: a.title, anchor: a.title }));
+            if (linkSuggestions.length > 0) {
+              const { content: enhancedContent } = await enhanceWithInternalLinks(currentArticle.content || "", linkSuggestions);
+              const cleaned = enhancedContent.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { content: cleaned });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "headings") {
+            const { improveArticle } = await import("../anthropic");
+            const improved = await improveArticle(
+              currentArticle.content || "",
+              "Restruktur H2/H3-overskriftene for bedre SEO og lesbarhet. Bruk minst 3 H2-overskrifter, gjerne som spørsmål. Sørg for at nøkkelord er inkludert i overskriftene. Behold all tekst og innhold."
+            );
+            const cleaned = improved.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
+            const version = await storage.createArticleVersion({
+              articleId,
+              title: currentArticle.title,
+              content: currentArticle.content,
+              excerpt: currentArticle.excerpt || "",
+              versionNumber: latestVersion + 1,
+              createdBy: null,
+            });
+            await storage.updateArticle(articleId, { content: cleaned });
+            await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "faq") {
+            const faqPrompt = `Du er en ekspert på norsk innholdsproduksjon for kosttilskudd og helse.
+Artikkelen handler om: "${currentArticle.title}"
+
+Generer 5 vanlige spørsmål og svar (FAQ) for denne artikkelen. Svarene skal være 40-100 ord hver.
+Svarene skal være faktabaserte, konkrete og hjelpsomme.
+
+Returner KUN JSON i dette formatet (ingen annen tekst):
+[
+  {"question": "Spørsmål?", "answer": "Svar her..."},
+  {"question": "Spørsmål 2?", "answer": "Svar her..."}
+]`;
+            const faqMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 1500,
+              messages: [{ role: "user", content: faqPrompt }],
+            });
+            const faqText = faqMsg.content[0].type === "text" ? faqMsg.content[0].text.trim() : "";
+            const jsonMatch = faqText.match(/\[[\s\S]*\]/);
+            if (jsonMatch) {
+              const faqItems = JSON.parse(jsonMatch[0]);
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { faqSchema: faqItems });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "short_answer") {
+            const saPrompt = `Artikkelen handler om: "${currentArticle.title}"
+
+Innledning av artikkelen:
+${(currentArticle.content || "").substring(0, 1500)}
+
+Skriv et kortfattet, direkte svar (30-80 ord) på det viktigste spørsmålet artikkelen besvarer.
+Inkluder gjerne konkrete tall, tidsrammer eller mengder hvis relevant.
+Returner KUN det korte svaret, ingen annen tekst eller overskrift.`;
+            const saMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 200,
+              messages: [{ role: "user", content: saPrompt }],
+            });
+            const shortAnswer = saMsg.content[0].type === "text" ? saMsg.content[0].text.trim() : "";
+            if (shortAnswer) {
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { shortAnswer });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "definitions") {
+            const defPrompt = `Artikkelen handler om: "${currentArticle.title}"
+
+Generer 3-5 klare definisjoner av nøkkelbegreper som leserne av denne artikkelen bør kjenne til.
+Definisjoner skal være 20-50 ord hver og veldig konkrete.
+
+Returner KUN JSON i dette formatet (ingen annen tekst):
+[
+  {"term": "Begrep", "definition": "Definisjon her..."},
+  {"term": "Begrep 2", "definition": "Definisjon her..."}
+]`;
+            const defMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 800,
+              messages: [{ role: "user", content: defPrompt }],
+            });
+            const defText = defMsg.content[0].type === "text" ? defMsg.content[0].text.trim() : "";
+            const jsonMatch = defText.match(/\[[\s\S]*\]/);
+            if (jsonMatch) {
+              const defItems = JSON.parse(jsonMatch[0]);
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { definitions: defItems });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "citations") {
+            const citPrompt = `Artikkelen handler om: "${currentArticle.title}"
+
+Generer 3-5 relevante kildehenvisninger til autoritative norske eller internasjonale kilder (FHI, EFSA, WHO, PubMed, Helsedirektoratet, Mattilsynet).
+Kildene skal være relevante for temaet i artikkelen.
+
+Returner KUN JSON i dette formatet (ingen annen tekst):
+[
+  {"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver", "year": 2024},
+  {"title": "Kildetittel 2", "url": "https://...", "publisher": "Utgiver", "year": 2023}
+]`;
+            const citMsg = await anthropic.messages.create({
+              model: DEFAULT_MODEL,
+              max_tokens: 800,
+              messages: [{ role: "user", content: citPrompt }],
+            });
+            const citText = citMsg.content[0].type === "text" ? citMsg.content[0].text.trim() : "";
+            const jsonMatch = citText.match(/\[[\s\S]*\]/);
+            if (jsonMatch) {
+              const citItems = JSON.parse(jsonMatch[0]);
+              const version = await storage.createArticleVersion({
+                articleId,
+                title: currentArticle.title,
+                content: currentArticle.content,
+                excerpt: currentArticle.excerpt || "",
+                versionNumber: latestVersion + 1,
+                createdBy: null,
+              });
+              await storage.updateArticle(articleId, { citations: citItems });
+              await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            }
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
+          if (actionType === "fact_density") {
+            const { improveArticle } = await import("../anthropic");
+            const improved = await improveArticle(
+              currentArticle.content || "",
+              "Berik artikkelen med flere konkrete tall, statistikker, mengder og fakta. Legg til spesifikke prosenter, studieresultater, mg/µg-verdier, tidsrammer og andre målbare data der det er naturlig. Bruk <strong> rundt viktige tall. Behold eksisterende innhold."
+            );
+            const cleaned = improved.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
+            const version = await storage.createArticleVersion({
+              articleId,
+              title: currentArticle.title,
+              content: currentArticle.content,
+              excerpt: currentArticle.excerpt || "",
+              versionNumber: latestVersion + 1,
+              createdBy: null,
+            });
+            await storage.updateArticle(articleId, { content: cleaned });
+            await storage.createAiArticleChange({ articleId, versionId: version.id, description, actionType });
+            results.push({ suggestionId: suggestion.id, success: true });
+            continue;
+          }
+
           if (actionType === "improve_meta") {
             const field = payload.field as string;
             if (field === "metaTitle" || field === "title") {
@@ -463,6 +838,43 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
 
       const finalArticle = await storage.getArticleById(articleId);
 
+      // Recalculate scores after fixes
+      let updatedScores: { seoScore?: number; llmScore?: number; readabilityScore?: number } = {};
+      if (finalArticle && results.some(r => r.success)) {
+        try {
+          const { scoreArticle } = await import("../seo-scorer");
+          const scores = scoreArticle({
+            content: finalArticle.content || "",
+            title: finalArticle.title,
+            metaTitle: finalArticle.metaTitle,
+            metaDescription: finalArticle.metaDescription,
+            keywords: finalArticle.keywords,
+            featuredImageUrl: finalArticle.featuredImageUrl,
+            featuredImageAlt: finalArticle.featuredImageAlt,
+            faqSchema: finalArticle.faqSchema,
+            shortAnswer: finalArticle.shortAnswer,
+            definitions: finalArticle.definitions,
+            howToSteps: finalArticle.howToSteps,
+            citations: finalArticle.citations,
+          });
+          updatedScores = {
+            seoScore: scores.seoScore,
+            llmScore: scores.llmScore,
+            readabilityScore: scores.readabilityScore,
+          };
+          await storage.updateArticle(articleId, {
+            seoScore: scores.seoScore,
+            llmScore: scores.llmScore,
+            readabilityScore: scores.readabilityScore,
+            seoDetails: scores.seoDetails as any,
+            llmDetails: scores.llmDetails as any,
+            lastScoredAt: new Date(),
+          });
+        } catch (scoreErr) {
+          console.error("Score recalculation error:", scoreErr);
+        }
+      }
+
       res.json({
         results,
         article: finalArticle ? {
@@ -471,6 +883,7 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
           metaTitle: finalArticle.metaTitle,
           metaDescription: finalArticle.metaDescription,
         } : null,
+        updatedScores,
         applied: results.filter(r => r.success).length,
         failed: results.filter(r => !r.success).length,
       });
