@@ -29,9 +29,20 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
     yesterday.setDate(yesterday.getDate() - 1);
 
     for (const conn of connections) {
+      const consecutiveErrors = conn.consecutiveErrors || 0;
+
+      // Skip platforms with too many consecutive auth failures — avoids log spam
+      // while token is revoked. Re-enable by resetting consecutiveErrors in DB.
+      if (consecutiveErrors >= 5) {
+        if (consecutiveErrors === 5 || consecutiveErrors % 50 === 0) {
+          console.warn(`[AdSync] ${conn.platform}: skipping — ${consecutiveErrors} consecutive failures (token likely revoked). Reconnect in admin settings to re-enable.`);
+        }
+        continue;
+      }
+
       const syncStart = Date.now();
       try {
-        console.log(`[AdSync] ${conn.platform}: starting sync (accountId=${conn.accountId || "env"}, consecutiveErrors=${conn.consecutiveErrors || 0})`);
+        console.log(`[AdSync] ${conn.platform}: starting sync (accountId=${conn.accountId || "env"}, consecutiveErrors=${consecutiveErrors})`);
 
         if (conn.platform === "google") {
           const { syncGoogleAdsData } = await import("../google-ads");
