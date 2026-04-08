@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.png";
+import tanImage from "@assets/generated_images/golden_tanned_skin_close_up.webp";
 import { ArrowRight } from "lucide-react";
 import { Link } from "wouter";
 

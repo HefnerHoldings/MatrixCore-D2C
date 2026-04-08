@@ -7,8 +7,8 @@ import { motion } from "framer-motion";
 import { Sun, Droplets, Shield, Sparkles, X, Check, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
-import bottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
-import glowImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.png";
+import bottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.webp";
+import glowImage from "@assets/generated_images/natural_beauty_portrait_glowing_skin.webp";
 
 const comparisonData = [
   { feature: "Naturlig utseende", royalTan: true, solarium: false, selvbruning: false },

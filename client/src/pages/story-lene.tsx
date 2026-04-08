@@ -4,7 +4,7 @@ import { Footer } from "@/components/landing/Footer";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { SEOHead } from "@/components/SEOHead";
 import { Quote, ArrowRight, Sun, CheckCircle2, Sparkles, Droplets, Shield, ChevronDown } from "lucide-react";
-import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
+import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.webp";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 export default function StoryLenePage() {
@@ -109,7 +109,7 @@ export default function StoryLenePage() {
                  <div className="absolute top-0 right-0 w-64 h-64 bg-[#D4AF37] rounded-full blur-[100px] opacity-20" />
                  
                  <div className="relative z-10 flex flex-col md:flex-row gap-8 items-center">
-                   <img src={tabletImage} alt="Royal Tan Tabletter" className="w-48 h-auto rounded-xl shadow-lg rotate-3" />
+                   <img src={tabletImage} alt="Royal Tan Tabletter" className="w-48 h-auto rounded-xl shadow-lg rotate-3" loading="lazy" decoding="async" />
                    <div>
                      <span className="text-[#D4AF37] font-bold tracking-widest uppercase text-xs mb-2 block">Multiproduktet</span>
                      <h4 className="text-2xl font-serif mb-4">Derfor elsker Lene Angelica Royal Tan</h4>

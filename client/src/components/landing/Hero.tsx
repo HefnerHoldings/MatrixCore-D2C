@@ -4,8 +4,8 @@ import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { useABTest } from "@/hooks/useABTest";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
-import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.png";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
+import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.webp";
 import heroVideo1 from "@assets/generated_videos/long_nordic_poolside_relaxation.mp4";
 import heroVideo2 from "@assets/generated_videos/long_beach_sunset_walk_opt.mp4";
 import heroVideo3 from "@assets/generated_videos/long_yacht_celebration_clip.mp4";
@@ -129,6 +129,7 @@ export function Hero() {
           ref={videoARef}
           muted
           playsInline
+          preload="auto"
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleEnded}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isAVisible ? "opacity-100" : "opacity-0"}`}
@@ -137,6 +138,7 @@ export function Hero() {
           ref={videoBRef}
           muted
           playsInline
+          preload="metadata"
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleEnded}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1500ms] ease-in-out ${isBVisible ? "opacity-100" : "opacity-0"}`}

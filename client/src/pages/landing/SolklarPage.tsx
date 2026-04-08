@@ -7,8 +7,8 @@ import { motion } from "framer-motion";
 import { Sun, Calendar, Sparkles, CheckCircle, Star, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
-import beachImage from "@assets/generated_images/golden_summer_beach_sunset_scene.png";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
+import beachImage from "@assets/generated_images/golden_summer_beach_sunset_scene.webp";
 
 const timeline = [
   {

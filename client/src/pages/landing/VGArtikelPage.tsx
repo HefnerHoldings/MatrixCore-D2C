@@ -7,10 +7,10 @@ import { fbTrackViewContent, fbTrackInitiateCheckout } from "@/lib/fbTracking";
 import { VGCtaBox } from "@/components/landing/VGCtaBox";
 import { OrderSection } from "@/components/landing/OrderSection";
 import { Quote, Star, FlaskConical, Zap, ShieldCheck, Clock } from "lucide-react";
-import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
-import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
-import heroImage from "@assets/generated_images/golden_summer_beach_sunset_scene.png";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
+import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.webp";
+import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.webp";
+import heroImage from "@assets/generated_images/golden_summer_beach_sunset_scene.webp";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
 
 const HEADLINES: Record<string, string> = {
   a: "Derfor blir noen aldri brune — og hva du kan gjøre med det",

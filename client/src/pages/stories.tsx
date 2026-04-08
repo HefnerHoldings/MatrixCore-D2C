@@ -5,10 +5,10 @@ import { OrderSection } from "@/components/landing/OrderSection";
 import { SEOHead } from "@/components/SEOHead";
 import { Quote, ArrowRight, Sun, Calendar, CheckCircle2, MapPin, Star } from "lucide-react";
 import { Link } from "wouter";
-import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.png";
-import sofieImage from "@assets/generated_images/young_nordic_woman_outdoor_cafe_portrait.png";
-import lisaImage from "@assets/generated_images/professional_nordic_woman_city_portrait.png";
-import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.png";
+import marianneImage from "@assets/generated_images/tanned_scandinavian_woman_natural_portrait.webp";
+import sofieImage from "@assets/generated_images/young_nordic_woman_outdoor_cafe_portrait.webp";
+import lisaImage from "@assets/generated_images/professional_nordic_woman_city_portrait.webp";
+import leneImage from "@assets/generated_images/scandinavian_influencer_portrait_golden_tan.webp";
 import tabletImage from "@assets/_DSC4139_1768375786166.jpg";
 
 const stories = [

@@ -8,7 +8,7 @@ import { Star, Clock, ShieldCheck, Truck, Tag, Zap, CheckCircle } from "lucide-r
 import { Button } from "@/components/ui/button";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { useState, useEffect } from "react";
-import bottleBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
+import bottleBoxImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
 
 function CountdownTimer() {
   const [timeLeft, setTimeLeft] = useState({ hours: 23, minutes: 59, seconds: 59 });

@@ -17,12 +17,12 @@ const qualityVideos = [
   euLabSequence3,
   euLabSequence4
 ];
-import piperinImg from "@/assets/images/piperin.png";
-import lecithinImg from "@/assets/images/lecithin.png";
-import kolinbitartratImg from "@/assets/images/kolinbitartrat.png";
-import blackCarrotImg from "@/assets/images/black-carrot.png";
-import goldSourceImg from "@/assets/images/gold-source.png";
-import euQualityImg from "@/assets/images/eu-quality-lab.png";
+import piperinImg from "@/assets/images/piperin.webp";
+import lecithinImg from "@/assets/images/lecithin.webp";
+import kolinbitartratImg from "@/assets/images/kolinbitartrat.webp";
+import blackCarrotImg from "@/assets/images/black-carrot.webp";
+import goldSourceImg from "@/assets/images/gold-source.webp";
+import euQualityImg from "@/assets/images/eu-quality-lab.webp";
 import { OrderSection } from "@/components/landing/OrderSection";
 
 export default function Teknologi() {
@@ -264,7 +264,7 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="aspect-square md:aspect-auto min-h-[400px] md:min-h-0 overflow-hidden order-1 md:order-2"
             >
-              <img src={goldSourceImg} alt="Gold Source Betakaroten" className="w-full h-full object-cover" />
+              <img src={goldSourceImg} alt="Gold Source Betakaroten" className="w-full h-full object-cover" loading="lazy" decoding="async" />
             </motion.div>
           </div>
         </section>
@@ -278,7 +278,7 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="aspect-square md:aspect-auto min-h-[400px] md:min-h-0 overflow-hidden"
             >
-              <img src={blackCarrotImg} alt="Sort gulrot - Black Carrot" className="w-full h-full object-cover" />
+              <img src={blackCarrotImg} alt="Sort gulrot - Black Carrot" className="w-full h-full object-cover" loading="lazy" decoding="async" />
             </motion.div>
             <motion.div
               initial={{ opacity: 0, x: 20 }}
@@ -338,7 +338,7 @@ export default function Teknologi() {
               viewport={{ once: true }}
               className="aspect-square md:aspect-auto min-h-[400px] md:min-h-0 overflow-hidden"
             >
-              <img src={euQualityImg} alt="EU-godkjent laboratorie" className="w-full h-full object-cover" />
+              <img src={euQualityImg} alt="EU-godkjent laboratorie" className="w-full h-full object-cover" loading="lazy" decoding="async" />
             </motion.div>
             <motion.div
               initial={{ opacity: 0, x: 20 }}
@@ -425,7 +425,7 @@ export default function Teknologi() {
                 className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
                 <div className="aspect-square w-full overflow-hidden">
-                  <img src={piperinImg} alt="Piperin fra sort pepper" className="w-full h-full object-cover" />
+                  <img src={piperinImg} alt="Piperin fra sort pepper" className="w-full h-full object-cover" loading="lazy" decoding="async" />
                 </div>
                 <div className="p-6">
                   <h3 className="font-semibold text-white mb-2">Piperin</h3>
@@ -444,7 +444,7 @@ export default function Teknologi() {
                 className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
                 <div className="aspect-square w-full overflow-hidden">
-                  <img src={lecithinImg} alt="Lecithin fra solsikke" className="w-full h-full object-cover" />
+                  <img src={lecithinImg} alt="Lecithin fra solsikke" className="w-full h-full object-cover" loading="lazy" decoding="async" />
                 </div>
                 <div className="p-6">
                   <h3 className="font-semibold text-white mb-2">Lecithin</h3>
@@ -463,7 +463,7 @@ export default function Teknologi() {
                 className="bg-white/5 rounded-xl overflow-hidden border border-white/10"
               >
                 <div className="aspect-square w-full overflow-hidden">
-                  <img src={kolinbitartratImg} alt="Kolinbitartrat molekyl" className="w-full h-full object-cover" />
+                  <img src={kolinbitartratImg} alt="Kolinbitartrat molekyl" className="w-full h-full object-cover" loading="lazy" decoding="async" />
                 </div>
                 <div className="p-6">
                   <h3 className="font-semibold text-white mb-2">Kolinbitartrat</h3>

@@ -2,7 +2,7 @@ import { useABTest } from "@/hooks/useABTest";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
 import { fbTrackInitiateCheckout } from "@/lib/fbTracking";
 import { getUtmData } from "@/hooks/useUtmCapture";
-import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.png";
+import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
 
 interface VGCtaBoxProps {
   ctaId: string;

@@ -19,16 +19,16 @@ import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
 
-import optisleepImg from "@assets/OS_bottle_takk_for_kjøpet2_1769027630102.png";
-import novaDeaImg from "@assets/Nova_Dea_bottle_takk_for_kjøpet_1773271765407.png";
-import alphaManImg from "@assets/image_1768787548547.png";
-import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.png";
-import contactBgImg from "@assets/generated_images/golden_sunset_beach_paradise.png";
+import optisleepImg from "@assets/OS_bottle_takk_for_kjøpet2_1769027630102.webp";
+import novaDeaImg from "@assets/Nova_Dea_bottle_takk_for_kjøpet_1773271765407.webp";
+import alphaManImg from "@assets/image_1768787548547.webp";
+import beachBgImg from "@assets/generated_images/beach_sunbathing_summer_paradise.webp";
+import contactBgImg from "@assets/generated_images/golden_sunset_beach_paradise.webp";
 import rivertyLogo from "@assets/image_1769028584732.png";
 import postenLogo from "@assets/image_1769028605413.png";
 import bringLogo from "@assets/image_1769028616263.png";
 import postnordLogo from "@assets/image_1769028622192.png";
-import royalTanProduct from "@assets/RT_HWO_RT_flaske_og_boks_PNG_dark_shadow_1769075208534.png";
+import royalTanProduct from "@assets/RT_HWO_RT_flaske_og_boks_PNG_dark_shadow_1769075208534.webp";
 
 const nutritionData = [
   { name: "Kollagen", amount: "300mg", dv: "/" },

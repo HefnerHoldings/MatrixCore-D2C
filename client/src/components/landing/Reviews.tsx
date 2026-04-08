@@ -2,7 +2,7 @@ import { productConfig } from "@/lib/productConfig";
 import { Star, Quote } from "lucide-react";
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel";
 import { Card, CardContent } from "@/components/ui/card";
-import waterBg from "@assets/generated_images/dark_moody_ocean_water_with_gold_ripples.png";
+import waterBg from "@assets/generated_images/dark_moody_ocean_water_with_gold_ripples.webp";
 
 export function Reviews() {
   return (
