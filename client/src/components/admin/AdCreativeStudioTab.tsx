@@ -1687,7 +1687,8 @@ function StudioOverview() {
                           <table className="w-full text-xs">
                             <thead>
                               <tr className="bg-stone-50 border-b border-stone-100">
-                                <th className="text-left text-[9px] font-medium text-stone-500 px-4 py-2">Variant</th>
+                                <th className="text-left text-[9px] font-medium text-stone-500 px-4 py-2 w-16">Bilde</th>
+                                <th className="text-left text-[9px] font-medium text-stone-500 py-2">Variant</th>
                                 <th className="text-left text-[9px] font-medium text-stone-500 py-2">utm_id</th>
                                 <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Imp.</th>
                                 <th className="text-right text-[9px] font-medium text-stone-500 py-2 pr-3">Klikk</th>
@@ -1706,19 +1707,18 @@ function StudioOverview() {
                                 const isPreviewing = previewVariantId === v.id;
                                 const rows = [
                                   <tr key={v.id} className={`border-b border-stone-50 ${isWinner ? "bg-[#D4AF37]/5" : ""}`}>
-                                    <td className="px-4 py-2">
-                                      <div className="flex items-center gap-2">
-                                        {v.imageUrl && (
-                                          <img src={v.imageUrl} className="h-8 w-12 object-cover border border-stone-200 shrink-0" alt="" />
-                                        )}
-                                        <div>
-                                          <div className="flex items-center gap-1">
-                                            <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
-                                            {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
-                                          </div>
-                                          {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[120px]">{v.headline}</p>}
-                                        </div>
+                                    <td className="px-4 py-1.5 w-16">
+                                      {v.imageUrl
+                                        ? <img src={v.imageUrl} className="h-10 w-16 object-cover border border-stone-200" alt="" />
+                                        : <div className="h-10 w-16 bg-stone-100 border border-stone-200 flex items-center justify-center"><span className="text-[8px] text-stone-300">–</span></div>
+                                      }
+                                    </td>
+                                    <td className="py-2 pr-3">
+                                      <div className="flex items-center gap-1">
+                                        <span className="font-semibold text-stone-700">Var. {v.variantLabel}</span>
+                                        {isWinner && <Star size={9} fill="#D4AF37" className="text-[#D4AF37]" />}
                                       </div>
+                                      {v.headline && <p className="text-[9px] text-stone-400 truncate max-w-[130px]">{v.headline}</p>}
                                     </td>
                                     <td className="py-2 pr-3">
                                       <span className="font-mono text-[9px] text-stone-500">{v.utmId || "–"}</span>
@@ -1759,7 +1759,7 @@ function StudioOverview() {
                                 if (isPreviewing) {
                                   rows.push(
                                     <tr key={`${v.id}-preview`}>
-                                      <td colSpan={9} className="px-4 py-4 bg-stone-50 border-b border-stone-100">
+                                      <td colSpan={10} className="px-4 py-4 bg-stone-50 border-b border-stone-100">
                                         <div className="flex items-start gap-6">
                                           <VGNativePreview imageUrl={v.imageUrl} headline={v.headline} />
                                           <div className="flex-1 min-w-0 pt-1">
