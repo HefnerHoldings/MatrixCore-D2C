@@ -283,12 +283,53 @@
       ]
     }
     </script>
+    <style>
+      html, body { background: #0d0d0d; margin: 0; }
+      #root { opacity: 0; transition: opacity 0.4s ease; }
+      #root.ready { opacity: 1; }
+      #splash {
+        position: fixed; inset: 0; z-index: 9999;
+        background: #0d0d0d;
+        display: flex; align-items: center; justify-content: center;
+        flex-direction: column; gap: 20px;
+        transition: opacity 0.6s ease, visibility 0.6s ease;
+      }
+      #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      #splash-logo {
+        width: 64px; height: 64px; border-radius: 50%;
+        border: 2px solid rgba(212,175,55,0.3);
+        display: flex; align-items: center; justify-content: center;
+        animation: splash-pulse 1.8s ease-in-out infinite;
+      }
+      #splash-ring {
+        width: 48px; height: 48px; border-radius: 50%;
+        border: 2px solid transparent;
+        border-top-color: #D4AF37; border-right-color: rgba(212,175,55,0.4);
+        animation: splash-spin 1s linear infinite;
+      }
+      #splash-wordmark {
+        font-family: 'Playfair Display', Georgia, serif;
+        color: #D4AF37; font-size: 18px; letter-spacing: 0.15em;
+        opacity: 0.9; text-transform: uppercase;
+      }
+      @keyframes splash-spin { to { transform: rotate(360deg); } }
+      @keyframes splash-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(212,175,55,0.3); }
+        50% { box-shadow: 0 0 0 12px rgba(212,175,55,0); }
+      }
+    </style>
   </head>
   <body>
     <!-- Meta Pixel noscript (must be in body, not head) -->
     <noscript><img height="1" width="1" style="display:none"
     src="https://www.facebook.com/tr?id=1455176852611917&ev=PageView&noscript=1"
     /></noscript>
+    <div id="splash">
+      <div id="splash-logo">
+        <div id="splash-ring"></div>
+      </div>
+      <div id="splash-wordmark">Royal Tan</div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -15,6 +15,7 @@ import { TrustTransition } from "@/components/landing/TrustTransition";
 import { motion, useScroll, useSpring } from "framer-motion";
 import { SEOHead } from "@/components/SEOHead";
 import { ReviewSection } from "@/components/ReviewSection";
+import { RevealSection } from "@/components/RevealSection";
 
 import { Header } from "@/components/landing/Header";
 import { PageContentSection } from "@/components/PageContentSection";
@@ -28,7 +29,12 @@ export default function Home() {
   });
 
   return (
-    <div className="min-h-screen bg-background text-foreground font-sans selection:bg-primary/30 selection:text-primary-foreground">
+    <motion.div
+      className="min-h-screen bg-background text-foreground font-sans selection:bg-primary/30 selection:text-primary-foreground"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.5, ease: "easeOut" }}
+    >
       <SEOHead 
         title="Betakaroten - Norges beste kosttilskudd for naturlig solbrun hud"
         description="Oppdag Norges mest effektive betakaroten-tilskudd. Naturlig gylden brunfarge, styrket hud og hår. 21 aktive ingredienser inkludert Black Carrot. Gratis frakt og 40% velkomstrabatt."
@@ -113,31 +119,75 @@ export default function Home() {
       
       {/* Scroll Progress Bar */}
       <motion.div
-        className="fixed top-0 left-0 right-0 h-1 bg-primary z-[60] origin-left shadow-[0_0_10px_var(--color-primary)]"
-        style={{ scaleX }}
+        className="fixed top-0 left-0 right-0 h-[2px] bg-primary z-[60] origin-left"
+        style={{ scaleX, boxShadow: "0 0 8px rgba(212,175,55,0.6)" }}
       />
 
       <Header />
 
       <main>
+        {/* Hero — no reveal wrapper, loads immediately */}
         <Hero />
-        <TrustBar />
-        <div id="comparison"><ComparisonTable /></div>
-        <HowItWorks />
-        <FeatureSpotlight />
-        <Benefits />
-        <TrustTransition />
-        <OrderSection />
-        <LifestyleCTA />
-        <div id="reviews"><Reviews /></div>
-        <ReviewSection />
-        <FAQ />
-        <ImageCTA />
-        <PageContentSection path="/" />
+
+        <RevealSection delay={0.05}>
+          <TrustBar />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <div id="comparison">
+            <ComparisonTable />
+          </div>
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <HowItWorks />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <FeatureSpotlight />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <Benefits />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <TrustTransition />
+        </RevealSection>
+
+        <RevealSection delay={0.05} distance={20}>
+          <OrderSection />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <LifestyleCTA />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <div id="reviews">
+            <Reviews />
+          </div>
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <ReviewSection />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <FAQ />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <ImageCTA />
+        </RevealSection>
+
+        <RevealSection delay={0.05}>
+          <PageContentSection path="/" />
+        </RevealSection>
       </main>
 
       <Footer />
       <StickyCTA />
-    </div>
+    </motion.div>
   );
 }

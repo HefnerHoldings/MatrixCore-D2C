@@ -46,16 +46,24 @@ const RapportPage = lazy(() => import("@/pages/RapportPage"));
 
 function PageLoader() {
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="animate-pulse text-stone-500">Laster...</div>
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-5">
+      <div className="relative w-14 h-14">
+        <div className="absolute inset-0 rounded-full border-2 border-primary/20" />
+        <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-primary border-r-primary/40 animate-spin" />
+      </div>
+      <p className="font-serif text-primary/70 tracking-widest text-sm uppercase">Royal Tan</p>
     </div>
   );
 }
 
 function AdminLoader() {
   return (
-    <div className="min-h-screen bg-stone-100 flex items-center justify-center">
-      <div className="animate-pulse text-stone-400">Laster admin...</div>
+    <div className="min-h-screen bg-stone-100 flex flex-col items-center justify-center gap-4">
+      <div className="relative w-10 h-10">
+        <div className="absolute inset-0 rounded-full border-2 border-stone-200" />
+        <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-stone-500 animate-spin" />
+      </div>
+      <p className="text-stone-400 text-sm tracking-wider">Laster MatrixCORE...</p>
     </div>
   );
 }
@@ -152,6 +160,7 @@ const STATIC_ROUTES = [
   "/lp/film",
   "/rapport",
 ];
+
 
 function Router() {
   return (
