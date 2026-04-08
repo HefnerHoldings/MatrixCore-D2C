@@ -65,6 +65,8 @@ function OrbCanvas({
   state,
   size,
   onClick,
+  onPointerDown,
+  onPointerUp,
   style,
   title,
   "data-testid": dataTestId,
@@ -72,6 +74,8 @@ function OrbCanvas({
   state: OrbStateAnim;
   size: number;
   onClick?: () => void;
+  onPointerDown?: (e: React.PointerEvent<HTMLCanvasElement>) => void;
+  onPointerUp?: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   style?: React.CSSProperties;
   title?: string;
   "data-testid"?: string;
@@ -310,9 +314,11 @@ function OrbCanvas({
       width={size}
       height={size}
       onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
       title={title}
       data-testid={dataTestId}
-      style={{ display: "block", cursor: onClick ? "pointer" : "default", ...style }}
+      style={{ display: "block", cursor: (onClick || onPointerDown) ? "pointer" : "default", userSelect: "none", touchAction: "none", ...style }}
     />
   );
 }
@@ -361,7 +367,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
   const [sessionId, setSessionId] = useState<string | null>(() => {
     try { return localStorage.getItem("orb_session_id"); } catch { return null; }
   });
-  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [isHoldingSpace, setIsHoldingSpace] = useState(false);
@@ -375,6 +381,9 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const lastTapTimeRef = useRef<number>(0);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isHoldingRef = useRef(false);
 
   const queryClient = useQueryClient();
 
@@ -625,9 +634,64 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     }
   }, []);
 
+  const handleOrbPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    // If AI is speaking, tap interrupts it
+    if (orbState === "speaking") {
+      if (audioRef.current) { audioRef.current.pause(); }
+      setOrbState("idle");
+      return;
+    }
+    isHoldingRef.current = false;
+    holdTimerRef.current = setTimeout(() => {
+      isHoldingRef.current = true;
+      // Hold threshold reached — start Whisper recording (manual stop on release)
+      startWhisperRecording();
+    }, 380);
+  }, [orbState, startWhisperRecording]);
+
+  const handleOrbPointerUp = useCallback(() => {
+    const wasHold = isHoldingRef.current;
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    isHoldingRef.current = false;
+
+    if (wasHold) {
+      // Release hold → stop recording and send
+      handleVoiceStop();
+      return;
+    }
+
+    // Quick tap — detect double-tap
+    const now = Date.now();
+    const timeSinceLast = now - lastTapTimeRef.current;
+    if (timeSinceLast < 320 && timeSinceLast > 0) {
+      // Double tap → toggle chat panel
+      lastTapTimeRef.current = 0;
+      if (!isOpen) {
+        setIsOpen(true);
+        setIsMinimized(false);
+      } else if (isMinimized) {
+        setIsMinimized(false);
+      } else {
+        setIsOpen(false);
+      }
+      return;
+    }
+    lastTapTimeRef.current = now;
+
+    // Single tap → voice recording (auto-stop via WebSpeech)
+    if (orbState === "idle") {
+      const usedWeb = startWebSpeech();
+      if (!usedWeb) startWhisperRecording();
+    }
+  }, [orbState, isOpen, isMinimized, handleVoiceStop, startWebSpeech]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Space" && isOpen && !isMinimized && voiceMode && !isHoldingSpace && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
+      if (e.code === "Space" && !isHoldingSpace && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
         e.preventDefault();
         setIsHoldingSpace(true);
         handleVoiceStart();
@@ -646,7 +710,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [isOpen, isMinimized, voiceMode, isHoldingSpace, handleVoiceStart, handleVoiceStop]);
+  }, [isHoldingSpace, handleVoiceStart, handleVoiceStop]);
 
   const handleSend = () => {
     const text = input.trim();
@@ -979,17 +1043,48 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           </div>
         )}
 
-        <div style={{ position: "relative" }} className="orb-container">
-          {showNotificationDot && !isOpen && (
-            <div className="notification-dot" />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+          {orbState !== "idle" && (
+            <div style={{
+              background: "rgba(10,10,15,0.85)",
+              border: "1px solid rgba(255,255,255,0.1)",
+              borderRadius: 6,
+              padding: "3px 10px",
+              fontSize: 11,
+              color: orbState === "listening" ? "#60a5fa" : orbState === "thinking" ? "#c084fc" : "#34d399",
+              letterSpacing: 0.5,
+              whiteSpace: "nowrap",
+            }}>
+              {orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker..."}
+            </div>
           )}
-          <OrbCanvas
-            state={orbState}
-            size={56}
-            onClick={handleOrbOpen}
-            title="Orb AI — klikk for å åpne"
-            data-testid="orb-sphere"
-          />
+          {orbState === "idle" && !isOpen && (
+            <div style={{
+              background: "rgba(10,10,15,0.70)",
+              border: "1px solid rgba(255,255,255,0.07)",
+              borderRadius: 6,
+              padding: "2px 8px",
+              fontSize: 10,
+              color: "rgba(255,255,255,0.3)",
+              letterSpacing: 0.3,
+              whiteSpace: "nowrap",
+            }}>
+              trykk · hold · ×2 chat
+            </div>
+          )}
+          <div style={{ position: "relative" }} className="orb-container">
+            {showNotificationDot && !isOpen && (
+              <div className="notification-dot" />
+            )}
+            <OrbCanvas
+              state={orbState}
+              size={56}
+              onPointerDown={handleOrbPointerDown}
+              onPointerUp={handleOrbPointerUp}
+              title="Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat"
+              data-testid="orb-sphere"
+            />
+          </div>
         </div>
       </div>
     </>
