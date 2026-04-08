@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generatePerformanceInsights, generateArticleRefresh, enhanceWithInternalLinks, enhanceWithExternalLinks, WRITING_STYLES, IMAGE_STYLES, getWritingStyle } from "../anthropic";
+import { generateArticle, generateArticleCTA, generateFullArticleFromOutline, generateArticleOutline, generateArticleComplete, generatePerformanceInsights, generateArticleRefresh, enhanceWithInternalLinks, enhanceWithExternalLinks, WRITING_STYLES, IMAGE_STYLES, getWritingStyle } from "../anthropic";
 import type { TokenUsage } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
@@ -388,7 +388,7 @@ export async function processAutoPipeline(forceRun = false): Promise<void> {
         categoryId,
         publishDate: pubDate,
         dayOfWeek: dayNames[pubDate.getDay()],
-        status: "planned",
+        status: settings.autoApproveProposals ? "approved" : "planned",
         track,
         estimatedValue: kwScore?.estimatedValue ?? null,
         searchIntent: assignedIntent,
@@ -590,15 +590,6 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           item.notes || "",
         ].filter(Boolean).join("\n\n") || undefined;
 
-        const outline = await generateArticleOutline(
-          keyword,
-          title,
-          existingTitles,
-          targetAudience,
-          effectiveTone,
-          combinedEditorialNotes,
-        );
-
         let effectiveLength = articleLength;
         if (item.articleTemplate) {
           try {
@@ -608,10 +599,10 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           } catch {}
         }
 
-        const fullArticle = await generateFullArticleFromOutline(
+        const fullArticle = await generateArticleComplete(
           keyword,
           title,
-          outline,
+          existingTitles,
           effectiveLength,
           targetAudience,
           effectiveTone,
@@ -637,19 +628,14 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         });
 
         if (fullArticle.usage) {
-          await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Innholdsplan auto-generering (outline + artikkel)");
+          await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Innholdsplan auto-generering (kombinert artikkel + CTA)");
         }
 
-        try {
-          const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, currentContent, item.articleTemplate || undefined);
-          await storage.updateArticle(article.id, {
-            ctaHeadline: cta.headline,
-            ctaSubheadline: cta.subheadline,
-            ctaCallToAction: cta.callToAction,
-          });
-        } catch (ctaErr) {
-          console.error("[Scheduler] CTA generation failed:", ctaErr);
-        }
+        await storage.updateArticle(article.id, {
+          ctaHeadline: fullArticle.ctaHeadline,
+          ctaSubheadline: fullArticle.ctaSubheadline,
+          ctaCallToAction: fullArticle.ctaCallToAction,
+        });
 
         let featuredImageOk = false;
         let contextualImagesOk = true;
@@ -720,25 +706,6 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           }
         } catch (ilErr) {
           console.error("[Scheduler] Internal link enhancement failed:", ilErr);
-        }
-
-        try {
-          const externalLinkCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
-          if (externalLinkCount < 2) {
-            console.log(`[Scheduler] External links: ${externalLinkCount} found, enhancing...`);
-            const enhanced = await enhanceWithExternalLinks(currentContent, keyword);
-            if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
-              currentContent = enhanced.content;
-              await storage.updateArticle(article.id, { content: currentContent });
-              await recordContentCost(article.id, "ai_external_links", enhanced.usage, "Ekstern-linking post-processing");
-              const afterCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
-              console.log(`[Scheduler] External links after enhancement: ${afterCount}`);
-            }
-          } else {
-            console.log(`[Scheduler] External links: ${externalLinkCount} already present — OK`);
-          }
-        } catch (elErr) {
-          console.error("[Scheduler] External link enhancement failed:", elErr);
         }
 
         try {

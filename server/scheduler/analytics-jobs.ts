@@ -1,7 +1,7 @@
 import { storage } from "../storage";
 import { db } from "../db";
 import { eq, and, gte, sql, count } from "drizzle-orm";
-import { articles, keywordRankings } from "@shared/schema";
+import { articles, keywordRankings, trackedKeywords } from "@shared/schema";
 
 let rankTrackingLastRun: Date | null = null;
 let autoTuningLastRun: Date | null = null;
@@ -82,7 +82,33 @@ export async function processRankTracking(): Promise<void> {
           url: result.url,
           searchVolume: result.searchVolume,
           articleId,
+          serpSnapshot: result.serpSnapshot.length > 0 ? result.serpSnapshot : null,
         });
+
+        const existing = await db.select().from(trackedKeywords)
+          .where(eq(trackedKeywords.keyword, result.keyword.toLowerCase()))
+          .limit(1);
+        if (existing.length > 0) {
+          const kw = existing[0];
+          const history = (Array.isArray(kw.positionHistory) ? kw.positionHistory as { date: string; position: number }[] : []);
+          const todayStr = new Date().toISOString().split("T")[0];
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - 90);
+          const cutoffStr = cutoff.toISOString().split("T")[0];
+          const filtered = history.filter((h) => h.date >= cutoffStr);
+          if (result.position !== null && !filtered.some(h => h.date === todayStr)) {
+            filtered.push({ date: todayStr, position: result.position });
+          }
+          await db.update(trackedKeywords)
+            .set({
+              previousPosition: kw.position,
+              position: result.position ?? kw.position,
+              lastCheckedAt: new Date(),
+              positionHistory: filtered,
+              serpSnapshot: result.serpSnapshot.length > 0 ? result.serpSnapshot : kw.serpSnapshot,
+            })
+            .where(eq(trackedKeywords.id, kw.id));
+        }
         savedCount++;
       }
 

@@ -157,12 +157,20 @@ export async function getKeywordDifficulty(keywords: string[], location: number 
   }
 }
 
+export interface SerpItem {
+  position: number;
+  url: string;
+  title: string | null;
+  domain: string;
+}
+
 export interface RankingResult {
   keyword: string;
   position: number | null;
   url: string | null;
   searchVolume: number | null;
   checkedAt: Date;
+  serpSnapshot: SerpItem[];
 }
 
 export async function checkKeywordRankings(keywords: string[], domain: string = "betakaroten.plus"): Promise<RankingResult[]> {
@@ -199,7 +207,7 @@ export async function checkKeywordRankings(keywords: string[], domain: string = 
       if (!response.ok) {
         console.error("[DataForSEO] SERP API error:", response.status, await response.text());
         for (const kw of batch) {
-          results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+          results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date(), serpSnapshot: [] });
         }
         continue;
       }
@@ -211,15 +219,24 @@ export async function checkKeywordRankings(keywords: string[], domain: string = 
         const keyword = batch[t];
 
         if (!task?.result?.[0]?.items) {
-          results.push({ keyword, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+          results.push({ keyword, position: null, url: null, searchVolume: null, checkedAt: new Date(), serpSnapshot: [] });
           continue;
         }
 
         const searchVolume = task.result[0].search_volume ?? null;
-        const items = task.result[0].items as Array<{ type: string; domain?: string; url?: string; rank_absolute?: number }>;
+        const items = task.result[0].items as Array<{ type: string; domain?: string; url?: string; title?: string; rank_absolute?: number }>;
 
-        const match = items.find(
-          item => item.type === "organic" && item.domain && (item.domain === domain || item.domain.endsWith(`.${domain}`))
+        const organicItems = items.filter(item => item.type === "organic" && item.domain && item.url && item.rank_absolute);
+
+        const serpSnapshot: SerpItem[] = organicItems.map(item => ({
+          position: item.rank_absolute!,
+          url: item.url!,
+          title: item.title || null,
+          domain: item.domain!,
+        }));
+
+        const match = organicItems.find(
+          item => item.domain === domain || item.domain!.endsWith(`.${domain}`)
         );
 
         results.push({
@@ -228,6 +245,7 @@ export async function checkKeywordRankings(keywords: string[], domain: string = 
           url: match?.url ?? null,
           searchVolume,
           checkedAt: new Date(),
+          serpSnapshot,
         });
       }
 
@@ -237,7 +255,7 @@ export async function checkKeywordRankings(keywords: string[], domain: string = 
     } catch (error) {
       console.error("[DataForSEO] SERP request failed:", error);
       for (const kw of batch) {
-        results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date() });
+        results.push({ keyword: kw, position: null, url: null, searchVolume: null, checkedAt: new Date(), serpSnapshot: [] });
       }
     }
   }

@@ -46,6 +46,7 @@ interface PipelineSettings {
   pillarFrequency: number;
   lastResearchRunAt: string | null;
   contentPhase: string;
+  autoApproveProposals: boolean;
 }
 
 interface Category {
@@ -282,6 +283,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [researchFrequency, setResearchFrequency] = useState(1);
   const [pillarFrequency, setPillarFrequency] = useState(2);
+  const [autoApproveProposals, setAutoApproveProposals] = useState(false);
 
   const { data: settings, isLoading } = useQuery<PipelineSettings>({
     queryKey: ["pipeline-settings"],
@@ -326,6 +328,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       setResearchEnabled(settings.researchEnabled ?? false);
       setResearchFrequency(settings.researchFrequency ?? 1);
       setPillarFrequency(settings.pillarFrequency ?? 2);
+      setAutoApproveProposals(settings.autoApproveProposals ?? false);
     }
   }, [settings]);
 
@@ -431,6 +434,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
       researchEnabled,
       researchFrequency,
       pillarFrequency,
+      autoApproveProposals,
     });
   };
 
@@ -941,6 +945,35 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
                   </label>
                 ))}
               </div>
+            </div>
+
+            <div className="border-t border-stone-100 pt-6 mt-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-stone-700">Auto-godkjenn nye planforslag</p>
+                  <p className="text-xs text-stone-500 mt-0.5">Nye plan-elementer opprettes direkte som godkjent og går rett til generering</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoApproveProposals}
+                  onClick={() => setAutoApproveProposals(!autoApproveProposals)}
+                  data-testid="toggle-auto-approve-proposals"
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:ring-offset-2 ${autoApproveProposals ? "bg-amber-500" : "bg-stone-300"}`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoApproveProposals ? "translate-x-6" : "translate-x-1"}`}
+                  />
+                </button>
+              </div>
+              {autoApproveProposals && (
+                <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex gap-2" data-testid="warning-auto-approve">
+                  <span className="text-amber-500 text-sm">⚠</span>
+                  <p className="text-xs text-amber-800">
+                    <strong>Advarsel:</strong> Når denne toggle er på, publiseres AI-generert innhold uten manuell gjennomgang. Pass på at fokus-nøkkelord og innholdsinnstillinger er korrekt konfigurert.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}

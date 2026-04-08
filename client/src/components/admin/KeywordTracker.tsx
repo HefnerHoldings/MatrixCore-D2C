@@ -1,11 +1,21 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, Fragment } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  Search, Plus, RefreshCw, TrendingUp, TrendingDown, Minus, X,
+  Search, Plus, RefreshCw, TrendingUp, TrendingDown, Minus, X, ChevronDown, ChevronUp, ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/admin-utils";
+import {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+} from "recharts";
+
+interface SerpItem {
+  position: number;
+  url: string;
+  title: string | null;
+  domain: string;
+}
 
 interface TrackedKeyword {
   id: string;
@@ -22,6 +32,7 @@ interface TrackedKeyword {
   ctr: number | null;
   lastCheckedAt: string | null;
   positionHistory: { date: string; position: number }[] | null;
+  latestSerp: SerpItem[] | null;
   createdAt: string;
 }
 
@@ -30,6 +41,8 @@ interface AutocompleteSuggestion {
   articleId: string;
   articleTitle: string;
 }
+
+const OWN_DOMAIN = "betakaroten.plus";
 
 function getPositionColor(position: number | null): string {
   if (position === null) return "bg-stone-100 text-stone-500";
@@ -48,6 +61,13 @@ function getPositionChange(current: number | null, previous: number | null): { i
   if (diff > 0) return { icon: <TrendingUp size={14} />, text: `+${diff}`, color: "text-green-600" };
   if (diff < 0) return { icon: <TrendingDown size={14} />, text: `${diff}`, color: "text-red-600" };
   return { icon: <Minus size={14} />, text: "0", color: "text-stone-400" };
+}
+
+function getSourceLabel(source: string): { label: string; fullLabel: string; className: string } {
+  if (source === "gsc") return { label: "GSC", fullLabel: "Google Search Console", className: "bg-blue-50 text-blue-600" };
+  if (source === "article") return { label: "Art.", fullLabel: "Artikkel", className: "bg-purple-50 text-purple-600" };
+  if (source === "dataforseo") return { label: "DataForSEO", fullLabel: "DataForSEO", className: "bg-green-50 text-green-700" };
+  return { label: "Manuell", fullLabel: "Manuell", className: "bg-stone-50 text-stone-600" };
 }
 
 function SparkLine({ data }: { data: { date: string; position: number }[] }) {
@@ -72,6 +92,94 @@ function SparkLine({ data }: { data: { date: string; position: number }[] }) {
     <svg width={w} height={h} className="inline-block">
       <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" />
     </svg>
+  );
+}
+
+function PositionHistoryChart({ data }: { data: { date: string; position: number }[] }) {
+  if (!data || data.length === 0) {
+    return <div className="flex items-center justify-center h-32 text-stone-400 text-sm">Ingen historikkdata</div>;
+  }
+
+  const sorted = [...data].sort((a, b) => a.date.localeCompare(b.date));
+  const maxPos = Math.max(...sorted.map(d => d.position)) + 5;
+  const minPos = Math.max(1, Math.min(...sorted.map(d => d.position)) - 5);
+
+  return (
+    <ResponsiveContainer width="100%" height={160}>
+      <LineChart data={sorted} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#f0ece8" />
+        <XAxis
+          dataKey="date"
+          tick={{ fontSize: 10, fill: "#78716c" }}
+          tickFormatter={(v) => v.slice(5)}
+        />
+        <YAxis
+          reversed
+          domain={[minPos, maxPos]}
+          tick={{ fontSize: 10, fill: "#78716c" }}
+          width={28}
+          tickFormatter={(v) => `#${v}`}
+        />
+        <Tooltip
+          formatter={(value: number) => [`#${value}`, "Posisjon"]}
+          labelFormatter={(label) => `Dato: ${label}`}
+          contentStyle={{ fontSize: 11, border: "1px solid #e7e5e4", borderRadius: 0 }}
+        />
+        <Line
+          type="monotone"
+          dataKey="position"
+          stroke="#292524"
+          strokeWidth={2}
+          dot={{ r: 3, fill: "#292524" }}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function SerpList({ items, keyword }: { items: SerpItem[]; keyword: string }) {
+  if (!items || items.length === 0) {
+    return <div className="text-sm text-stone-400 py-4 text-center">Ingen SERP-data tilgjengelig for dette søkeordet ennå.</div>;
+  }
+
+  return (
+    <div className="max-h-64 overflow-y-auto border border-stone-100">
+      {items.map((item) => {
+        const isOwn = item.domain === OWN_DOMAIN || item.domain.endsWith(`.${OWN_DOMAIN}`);
+        return (
+          <div
+            key={item.position}
+            className={`flex items-start gap-2.5 px-3 py-2 border-b border-stone-100 last:border-0 ${isOwn ? "bg-green-50" : "hover:bg-stone-50"}`}
+            data-testid={`serp-item-${item.position}`}
+          >
+            <span className={`flex-shrink-0 w-7 text-right text-xs font-mono font-medium mt-0.5 ${isOwn ? "text-green-700" : "text-stone-400"}`}>
+              #{item.position}
+            </span>
+            <div className="flex-1 min-w-0">
+              {item.title && (
+                <p className={`text-xs font-medium truncate ${isOwn ? "text-green-800" : "text-stone-700"}`}>
+                  {item.title}
+                  {isOwn && <span className="ml-1.5 text-green-600 text-[10px] font-semibold uppercase tracking-wide">Din side</span>}
+                </p>
+              )}
+              <p className={`text-[10px] truncate ${isOwn ? "text-green-600" : "text-stone-400"}`}>
+                {item.domain}
+              </p>
+            </div>
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-shrink-0 text-stone-300 hover:text-stone-600 mt-0.5"
+              data-testid={`serp-link-${item.position}`}
+            >
+              <ExternalLink size={11} />
+            </a>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -142,6 +250,7 @@ export function KeywordTracker() {
   const queryClient = useQueryClient();
   const [newKeyword, setNewKeyword] = useState("");
   const [searchFilter, setSearchFilter] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const { data: keywords = [], isLoading, isError, error } = useQuery<TrackedKeyword[]>({
     queryKey: ["tracked-keywords"],
@@ -182,6 +291,10 @@ export function KeywordTracker() {
     }
   };
 
+  const toggleExpand = (id: string) => {
+    setExpandedId(prev => prev === id ? null : id);
+  };
+
   const filtered = keywords.filter(kw =>
     !searchFilter || kw.keyword.toLowerCase().includes(searchFilter.toLowerCase())
   );
@@ -197,7 +310,7 @@ export function KeywordTracker() {
       <div className="flex items-center justify-between">
         <div>
           <h3 className="font-medium text-stone-900">Søkeordssporing</h3>
-          <p className="text-xs text-stone-500 mt-0.5">Spor posisjoner i Norge (NOR) — data fra GSC og artikler</p>
+          <p className="text-xs text-stone-500 mt-0.5">Sjekker topp 100 Google-resultater (NO) — DataForSEO / Google Search Console / AI-estimat</p>
         </div>
         <Button
           onClick={() => syncMutation.mutate()}
@@ -295,6 +408,7 @@ export function KeywordTracker() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-200 bg-stone-50">
+                <th className="text-left p-2.5 font-medium text-stone-600 w-6"></th>
                 <th className="text-left p-2.5 font-medium text-stone-600">Søkeord</th>
                 <th className="text-left p-2.5 font-medium text-stone-600 w-32">Artikkel</th>
                 <th className="text-center p-2.5 font-medium text-stone-600 w-16">Pos.</th>
@@ -310,53 +424,98 @@ export function KeywordTracker() {
             <tbody>
               {filtered.map(kw => {
                 const change = getPositionChange(kw.position, kw.previousPosition);
+                const isExpanded = expandedId === kw.id;
+                const sourceBadge = getSourceLabel(kw.source);
+                const history = (kw.positionHistory || []) as { date: string; position: number }[];
+                const serp = (kw.latestSerp || []) as SerpItem[];
+
                 return (
-                  <tr key={kw.id} className="border-b border-stone-100 hover:bg-stone-50" data-testid={`row-tracked-${kw.id}`}>
-                    <td className="p-2.5 font-medium text-stone-900">{kw.keyword}</td>
-                    <td className="p-2.5">
-                      {kw.articleTitle ? (
-                        <span className="text-xs text-stone-500 truncate block max-w-[120px]" title={kw.articleTitle} data-testid={`text-article-${kw.id}`}>
-                          {kw.articleTitle}
+                  <Fragment key={kw.id}>
+                    <tr
+                      className={`border-b border-stone-100 cursor-pointer hover:bg-stone-50 ${isExpanded ? "bg-stone-50" : ""}`}
+                      onClick={() => toggleExpand(kw.id)}
+                      data-testid={`row-tracked-${kw.id}`}
+                    >
+                      <td className="p-2.5 text-center text-stone-400">
+                        {isExpanded
+                          ? <ChevronUp size={14} />
+                          : <ChevronDown size={14} />
+                        }
+                      </td>
+                      <td className="p-2.5 font-medium text-stone-900">{kw.keyword}</td>
+                      <td className="p-2.5">
+                        {kw.articleTitle ? (
+                          <span className="text-xs text-stone-500 truncate block max-w-[120px]" title={kw.articleTitle} data-testid={`text-article-${kw.id}`}>
+                            {kw.articleTitle}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-stone-300">—</span>
+                        )}
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span className={`inline-block px-1.5 py-0.5 text-xs font-medium ${getPositionColor(kw.position)}`} data-testid={`text-pos-${kw.id}`}>
+                          {kw.position !== null ? `#${kw.position}` : "—"}
                         </span>
-                      ) : (
-                        <span className="text-xs text-stone-300">—</span>
-                      )}
-                    </td>
-                    <td className="p-2.5 text-center">
-                      <span className={`inline-block px-1.5 py-0.5 text-xs font-medium ${getPositionColor(kw.position)}`} data-testid={`text-pos-${kw.id}`}>
-                        {kw.position !== null ? `#${kw.position}` : "—"}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-center">
-                      <span className={`inline-flex items-center gap-0.5 text-xs font-medium ${change.color}`}>
-                        {change.icon} {change.text}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-center text-xs text-stone-600">{kw.clicks || 0}</td>
-                    <td className="p-2.5 text-center text-xs text-stone-600">{kw.impressions?.toLocaleString("nb-NO") || 0}</td>
-                    <td className="p-2.5 text-center text-xs text-stone-600">{kw.ctr !== null ? `${kw.ctr}%` : "—"}</td>
-                    <td className="p-2.5 text-center">
-                      <SparkLine data={(kw.positionHistory || []) as { date: string; position: number }[]} />
-                    </td>
-                    <td className="p-2.5 text-center">
-                      <span className={`text-xs px-1.5 py-0.5 ${
-                        kw.source === "gsc" ? "bg-blue-50 text-blue-600" :
-                        kw.source === "article" ? "bg-purple-50 text-purple-600" :
-                        "bg-stone-50 text-stone-600"
-                      }`}>
-                        {kw.source === "gsc" ? "GSC" : kw.source === "article" ? "Art." : "Man."}
-                      </span>
-                    </td>
-                    <td className="p-2.5">
-                      <button
-                        onClick={() => deleteMutation.mutate(kw.id)}
-                        className="text-stone-300 hover:text-red-500 transition-colors"
-                        data-testid={`button-delete-${kw.id}`}
-                      >
-                        <X size={14} />
-                      </button>
-                    </td>
-                  </tr>
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span className={`inline-flex items-center gap-0.5 text-xs font-medium ${change.color}`}>
+                          {change.icon} {change.text}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-center text-xs text-stone-600">{kw.clicks || 0}</td>
+                      <td className="p-2.5 text-center text-xs text-stone-600">{kw.impressions?.toLocaleString("nb-NO") || 0}</td>
+                      <td className="p-2.5 text-center text-xs text-stone-600">{kw.ctr !== null ? `${kw.ctr}%` : "—"}</td>
+                      <td className="p-2.5 text-center">
+                        <SparkLine data={history} />
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span className={`text-xs px-1.5 py-0.5 ${sourceBadge.className}`} data-testid={`badge-source-${kw.id}`}>
+                          {sourceBadge.label}
+                        </span>
+                      </td>
+                      <td className="p-2.5">
+                        <button
+                          onClick={e => { e.stopPropagation(); deleteMutation.mutate(kw.id); }}
+                          className="text-stone-300 hover:text-red-500 transition-colors"
+                          data-testid={`button-delete-${kw.id}`}
+                        >
+                          <X size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr className="border-b border-stone-200 bg-stone-50">
+                        <td colSpan={11} className="px-4 pb-4 pt-2">
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <div className="flex items-center justify-between mb-2">
+                                <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">Posisjonshistorikk</h4>
+                                <span className="text-[10px] text-stone-400">
+                                  {history.length} datapunkt{history.length !== 1 ? "er" : ""}
+                                </span>
+                              </div>
+                              <PositionHistoryChart data={history} />
+                              <div className="mt-2 flex items-center gap-3 text-[10px] text-stone-500">
+                                <span className={`px-1.5 py-0.5 ${sourceBadge.className}`}>
+                                  Kilde: {sourceBadge.fullLabel}
+                                </span>
+                                <span>Sjekker topp 100 Google-resultater (NO)</span>
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex items-center justify-between mb-2">
+                                <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">SERP-oversikt (siste sjekk)</h4>
+                                <span className="text-[10px] text-stone-400">
+                                  {serp.length > 0 ? `${serp.length} resultater` : "Ingen data"}
+                                </span>
+                              </div>
+                              <SerpList items={serp} keyword={kw.keyword} />
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

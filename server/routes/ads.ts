@@ -475,14 +475,29 @@ export function registerAdsRoutes(app: Express) {
     try {
       const variants = await storage.getAdVariants();
       let synced = 0;
+      let totalConversions = 0;
+      let totalRevenue = 0;
+
+      const allOrders = await storage.getOrders({ limit: 10000 });
+      const eligibleOrders = allOrders.filter(
+        (o) => o.status === "completed" || o.status === "processing" || o.status === "pending"
+      );
 
       for (const variant of variants) {
-        if (!variant.utmContent) continue;
+        if (!variant.utmContent && !variant.utmId) continue;
 
-        const matchingOrders = await storage.getOrders({ limit: 10000 });
-        const variantOrders = matchingOrders.filter(
-          (o) => o.utmContent === variant.utmContent && (o.status === "completed" || o.status === "processing" || o.status === "pending")
-        );
+        const matchedOrderIds = new Set<number>();
+        const variantOrders: typeof eligibleOrders = [];
+
+        for (const o of eligibleOrders) {
+          if (matchedOrderIds.has(o.id)) continue;
+          const matchByContent = variant.utmContent && o.utmContent === variant.utmContent;
+          const matchById = variant.utmId && o.utmId === variant.utmId;
+          if (matchByContent || matchById) {
+            matchedOrderIds.add(o.id);
+            variantOrders.push(o);
+          }
+        }
 
         const orderConversions = variantOrders.length;
         const orderRevenue = variantOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
@@ -516,9 +531,11 @@ export function registerAdsRoutes(app: Express) {
         });
 
         synced++;
+        totalConversions += orderConversions;
+        totalRevenue += orderRevenue;
       }
 
-      res.json({ success: true, syncedVariants: synced });
+      res.json({ success: true, synced, totalConversions, totalRevenue });
     } catch (error) {
       console.error("Failed to sync ad performance:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere ytelsesdata" });

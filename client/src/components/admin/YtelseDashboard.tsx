@@ -7,6 +7,7 @@ import {
   TrendingUp,
   PieChart,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -101,6 +102,7 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
           {[
             { label: "Ytelse & SEO", icon: <PieChart size={12} />, view: "ytelse" },
             { label: "Budsjett & ROI", icon: <Wallet size={12} />, view: "budget" },
+            { label: "Analyse & Fiks", icon: <Wrench size={12} />, view: "analyse-fiks" },
           ].map(link => (
             <button
               key={link.view}

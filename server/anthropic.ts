@@ -829,6 +829,236 @@ Returner kun JSON (ingen markdown):
   return parsed;
 }
 
+export interface ArticleCompleteResult extends FullArticleGeneration {
+  ctaHeadline: string;
+  ctaSubheadline: string;
+  ctaCallToAction: string;
+  internalLinkSlugs: string[];
+}
+
+export async function generateArticleComplete(
+  keyword: string,
+  title: string,
+  existingArticles: { title: string; slug: string }[],
+  length: "short" | "medium" | "long",
+  targetAudience?: string,
+  tone?: string,
+  editorialNotes?: string,
+  contentGoals?: string[],
+  articleTemplate?: string
+): Promise<ArticleCompleteResult> {
+  const lengthGuide = { short: "500-800 ord", medium: "1000-1500 ord", long: "1800-2500 ord" };
+
+  const [memoryContext, styleGuide] = await Promise.all([getAiMemoryContext(), getStyleGuide()]);
+
+  const goalsText = contentGoals && contentGoals.length > 0
+    ? `\n**Innholdsmål:** ${contentGoals.join(", ")}`
+    : "";
+  const notesText = editorialNotes
+    ? `\n\n**VIKTIG — Redaksjonelle kommentarer fra redaktøren (følg disse instruksjonene):**\n${editorialNotes}`
+    : "";
+
+  let templateInstructions = "";
+  if (articleTemplate) {
+    try {
+      const { getTemplatePromptInstructions, getProductMentionRules, ARTICLE_TEMPLATES } = await import("./cold-start-strategy");
+      if (articleTemplate in ARTICLE_TEMPLATES) {
+        const validTemplate = articleTemplate as keyof typeof ARTICLE_TEMPLATES;
+        templateInstructions = getTemplatePromptInstructions(validTemplate);
+        const mentionRule = getProductMentionRules(validTemplate);
+        templateInstructions += `\n**PRODUKTNEVNELSE-REGEL:** ${mentionRule}\n`;
+      }
+    } catch {}
+  } else {
+    templateInstructions += `\n**PRODUKTNEVNELSE:** Nevn Royal Tan naturlig 2-3 ganger, ikke salgspreget.\n`;
+  }
+
+  let ctaStyleInstructions = "";
+  switch (articleTemplate) {
+    case "informational_deep_guide":
+      ctaStyleInstructions = `**CTA-STIL: SUBTIL (1 CTA etter 75% av innholdet)**\n- Koble til kunnskap, ikke pris\n- Tone: Varm, informativ, ikke-selgende`;
+      break;
+    case "eeat_trust":
+      ctaStyleInstructions = `**CTA-STIL: TILLITSBASERT (1 CTA etter 80% av innholdet)**\n- Referer forskning/kildene i artikkelen\n- Tone: Akademisk, troverdig`;
+      break;
+    case "commercial_comparison":
+      ctaStyleInstructions = `**CTA-STIL: DIREKTE (2 CTAs)**\n- CTA 1: Etter sammenligning. CTA 2: Pris og tilbud. Tone: Selvsikker, faktabasert`;
+      break;
+    case "problem_solution":
+      ctaStyleInstructions = `**CTA-STIL: EMPATISK (2-3 CTAs)**\n- CTA 1: Empatisk. CTA 2: Konkret løsning. Tone: Forstående, varm`;
+      break;
+    case "conversion_landing":
+      ctaStyleInstructions = `**CTA-STIL: URGENT (3-4 CTAs)**\n- Alltid nevn pris 179,-, rabatt og fordeler. Tone: Direkte, energisk`;
+      break;
+    case "seasonal_topical":
+      ctaStyleInstructions = `**CTA-STIL: TIDSRIKTIG (2 CTAs)**\n- Koble til sesongen, bruk sesong-urgency. Tone: Aktuell, hjelpsom`;
+      break;
+    case "geo_hub":
+      ctaStyleInstructions = `**CTA-STIL: AUTORITATIV (2 CTAs)**\n- Etter datatabell/sammenligningstabell. Tone: Autoritativ, datarik`;
+      break;
+    default:
+      ctaStyleInstructions = `**CTA-STIL: STANDARD**\n- Naturlig kobling mellom tema og Royal Tan. Inkluder 40% velkomstrabatt. Pris: 179,-/299,-`;
+  }
+
+  const prompt = `Du er en ekspert SEO-innholdsskribent for Royal Tan (norsk betakaroten-kosttilskudd).
+
+Skriv en komplett, høykvalitets artikkel OG returner alle tilhørende metadata i ett JSON-svar.
+
+**Søkeord:** ${keyword}
+**Tittel:** ${title}
+**Lengde:** ${lengthGuide[length]}
+**Målgruppe:** ${targetAudience || "Norske kvinner 25-55 år"}
+**Tone:** ${tone || "Informativ, profesjonell men vennlig"}${goalsText}${notesText}${templateInstructions}${styleGuide}${memoryContext}
+
+**Eksisterende artikler å lenke til internt:**
+${existingArticles.slice(0, 20).map(a => `- "${a.title}" (/${a.slug})`).join("\n")}
+
+**ÅPNINGSINSTRUKSJON (OBLIGATORISK):** Artikkelen MÅ starte med et direkte, faktabasert svar på hovedspørsmålet i de første 50-80 ordene. Inkluder minst ett tall eller statistikk. Ingen generell innledning — svar umiddelbart. ${tone && tone.includes("Start ") ? tone.split(". ").find(s => s.startsWith("Start ")) || "" : ""}
+
+**Retningslinjer for artikkelen:**
+- Skriv naturlig, engasjerende norsk (bokmål)
+- Bruk HTML-formatering: h2, h3, p, ul, li, strong, em, a (for lenker), table, thead, tbody, tr, th, td
+- Inkluder interne lenker naturlig i teksten som <a href="/slug">ankertekst</a>
+- Inkluder eksterne lenker som <a href="url" target="_blank" rel="noopener">ankertekst</a>
+- Legg FAQ som en egen H2-seksjon i slutten med H3 for hvert spørsmål
+- Følg EFSA-regler for helsepåstander
+- Optimaliser for featured snippets med korte, konsise svar i starten av seksjoner
+- OBLIGATORISK: Inkluder minst 1 datatabell (<table>) med fakta/sammenligninger
+- OBLIGATORISK: Inkluder 3-5 eksplisitte kildehenvisninger inline (EFSA, FHI, PubMed) som <a> lenker
+
+**LESERVENNLIGHET (LIX-mål: 30-40 for blogg):**
+- Bruk korte setninger (snitt 12-18 ord per setning)
+- Begrens lange ord (>6 bokstaver) til maks 30% av totale ord
+- Varier setningslengde for naturlig flyt
+- Bruk aktive verb og hverdagslig norsk
+
+**MENNESKELIG SKRIVESTIL — KRITISK VIKTIG:**
+- Skriv som en ekte norsk helsejournalist eller blogger, IKKE som en AI-assistent
+- BURSTINESS: Veksle mellom korte, kontante setninger og lengre, mer nyanserte setninger
+- Inkluder 1-2 personlige observasjoner: "Mange av de vi snakker med forteller at...", "En interessant tendens vi ser er..."
+- Bruk retoriske spørsmål for å engasjere
+- UNNGÅ AI-markørene: "Det er viktig å", "Det er verdt å merke seg", "Overordnet sett", "I tillegg til dette", "For å oppsummere"
+
+**GEO/LLM-OPTIMALISERING:**
+- Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
+- Inkluder minst ett konkret tall/statistikk per 150-200 ord
+- Bruk mønsteret "X er/betyr Y" for definisjoner
+- Lag minst én sammenligningstabell (<table>) per artikkel
+
+**EDITOR-WIDGETS:**
+1. Callout-boks: <div data-widget="callout" data-type="info|success|warning|error" data-title="Tittel her"><p>Innhold her</p></div>
+2. Accordion: <div data-widget="accordion"><details><summary>Tittel</summary><div><p>Svar</p></div></details></div>
+3. CTA-blokk: <div data-widget="cta" data-title="Overskrift" data-description="Kort tekst" data-button-text="Bestill nå" data-button-url="/bestill" data-style="primary"></div>
+4. Relatert innhold: <div data-widget="related-content" data-title="Les også"><div data-slug="/artikkel-slug" data-label="Tittel"></div></div>
+5. Kontekstuelt bilde: <div data-widget="contextual-image" data-query="english pexels search query" data-alt="Norsk alt-tekst" data-caption="Kort norsk bildetekst"></div>
+
+**WIDGET-REGLER:**
+- Bruk minst 1 callout (info eller success) per artikkel
+- Bruk accordion for FAQ-seksjonen
+- Plasser ${length === "short" ? "2" : length === "medium" ? "3" : "4-5"} kontekstuelle bilder i artikkelen
+
+**CTA-FELT (for sidebar/footer):**
+${ctaStyleInstructions}
+- ctaHeadline: Fengende overskrift (maks 50 tegn) relatert til artikkelen
+- ctaSubheadline: Oppfordring som kobler artikkelen til produktet (maks 150 tegn)
+- ctaCallToAction: Kort tekst for knapp (maks 60 tegn)
+
+**INTERNE LENKEFORSLAG (internalLinkSlugs):**
+- Foreslå 3-5 slugs fra eksisterende artikler listet over som passer som interne lenker i denne artikkelen
+- Prioriter de mest tematisk relevante
+
+Returner kun JSON (ingen markdown):
+{
+  "title": "Endelig tittel",
+  "slug": "seo-vennlig-url-slug",
+  "excerpt": "Sammendrag 150-200 tegn",
+  "content": "Full HTML-artikkel",
+  "metaTitle": "SEO-tittel maks 60 tegn",
+  "metaDescription": "Meta-beskrivelse maks 160 tegn",
+  "keywords": "kommaseparerte søkeord",
+  "faqSchema": [{"question": "...", "answer": "..."}],
+  "internalLinks": [{"slug": "/slug", "anchor": "tekst"}],
+  "externalLinks": [{"url": "https://...", "anchor": "tekst"}],
+  "shortAnswer": "Kort faktabasert svar på hovedspørsmålet (2-3 setninger)",
+  "definitions": [{"term": "Begrep", "definition": "Klar definisjon av begrepet"}],
+  "howToSteps": [{"name": "Steg 1", "text": "Beskrivelse"}],
+  "citations": [{"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver"}],
+  "ctaHeadline": "Fengende overskrift for CTA",
+  "ctaSubheadline": "Overbevisende undertekst for CTA",
+  "ctaCallToAction": "Tekst for CTA-knapp",
+  "internalLinkSlugs": ["/slug-1", "/slug-2", "/slug-3"]
+}`;
+
+  const message = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 16000,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
+  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error("Kunne ikke parse kombinert artikkel-respons fra AI");
+  }
+
+  let parsed: ArticleCompleteResult;
+  try {
+    parsed = JSON.parse(jsonMatch[0]) as ArticleCompleteResult;
+  } catch {
+    const raw = jsonMatch[0];
+    const extractStr = (field: string): string => {
+      const m = raw.match(new RegExp(`"${field}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+      return m ? m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\") : "";
+    };
+    const extractArr = (field: string): any[] => {
+      try {
+        const m = raw.match(new RegExp(`"${field}"\\s*:\\s*(\\[[\\s\\S]*?\\])`));
+        if (m) return JSON.parse(m[1]);
+      } catch {}
+      return [];
+    };
+    const content = (() => {
+      const m = raw.match(/"content"\s*:\s*"([\s\S]*?)(?="\s*,\s*"metaTitle"|"\s*,\s*"meta_title")/);
+      return m ? m[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\") : extractStr("content");
+    })();
+    console.warn("[generateArticleComplete] JSON truncated — using field extraction fallback");
+    parsed = {
+      title: extractStr("title"),
+      slug: extractStr("slug"),
+      excerpt: extractStr("excerpt"),
+      content: content || extractStr("content"),
+      metaTitle: extractStr("metaTitle"),
+      metaDescription: extractStr("metaDescription"),
+      keywords: extractStr("keywords"),
+      faqSchema: extractArr("faqSchema"),
+      internalLinks: extractArr("internalLinks"),
+      externalLinks: extractArr("externalLinks"),
+      shortAnswer: extractStr("shortAnswer"),
+      definitions: extractArr("definitions"),
+      howToSteps: extractArr("howToSteps"),
+      citations: extractArr("citations"),
+      ctaHeadline: extractStr("ctaHeadline") || "Klar for naturlig glød?",
+      ctaSubheadline: extractStr("ctaSubheadline") || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.",
+      ctaCallToAction: extractStr("ctaCallToAction") || "Bestill Royal Tan",
+      internalLinkSlugs: extractArr("internalLinkSlugs"),
+    } as ArticleCompleteResult;
+    if (!parsed.title || !parsed.content) {
+      throw new Error("Kunne ikke ekstrahere nok data fra AI-svaret (trunkert)");
+    }
+  }
+
+  parsed.ctaHeadline = parsed.ctaHeadline || "Klar for naturlig glød?";
+  parsed.ctaSubheadline = parsed.ctaSubheadline || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling.";
+  parsed.ctaCallToAction = parsed.ctaCallToAction || "Bestill Royal Tan";
+  parsed.internalLinkSlugs = parsed.internalLinkSlugs || [];
+
+  parsed.usage = {
+    inputTokens: message.usage?.input_tokens || 0,
+    outputTokens: message.usage?.output_tokens || 0,
+  };
+  return parsed;
+}
+
 export interface CopilotRequest {
   message: string;
   context: {

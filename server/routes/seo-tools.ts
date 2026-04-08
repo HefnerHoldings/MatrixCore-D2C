@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { trackedKeywords, articles } from "@shared/schema";
+import { trackedKeywords, articles, keywordRankings } from "@shared/schema";
 import { eq, desc, inArray } from "drizzle-orm";
 import { z } from "zod";
 
@@ -26,6 +26,7 @@ export function registerSeoToolsRoutes(app: Express) {
       const enriched = keywords.map(kw => ({
         ...kw,
         articleTitle: kw.articleId ? articleMap[kw.articleId] || null : null,
+        latestSerp: kw.serpSnapshot || null,
       }));
       res.json(enriched);
     } catch (error: any) {
@@ -391,11 +392,18 @@ export async function syncTrackedKeywords(): Promise<{
 
           if (existing.length > 0) {
             const kw = existing[0];
-            const history = (Array.isArray(kw.positionHistory) ? kw.positionHistory as { date: string; position: number }[] : []).slice(-29);
-            history.push({
-              date: new Date().toISOString().split("T")[0],
-              position: Math.round(row.position),
-            });
+            const todayStr = new Date().toISOString().split("T")[0];
+            const cutoff = new Date();
+            cutoff.setDate(cutoff.getDate() - 90);
+            const cutoffStr = cutoff.toISOString().split("T")[0];
+            const history = (Array.isArray(kw.positionHistory) ? kw.positionHistory as { date: string; position: number }[] : [])
+              .filter((h) => h.date >= cutoffStr);
+            if (!history.some(h => h.date === todayStr)) {
+              history.push({
+                date: todayStr,
+                position: Math.round(row.position),
+              });
+            }
 
             await db.update(trackedKeywords)
               .set({
@@ -428,6 +436,67 @@ export async function syncTrackedKeywords(): Promise<{
       }
     } catch (gscError: any) {
       result.errors.push(`GSC-synk: ${gscError.message}`);
+    }
+
+    try {
+      const { checkKeywordRankings, isDataForSEOConfigured } = await import("../dataforseo");
+      if (isDataForSEOConfigured()) {
+        const activeKeywords = await db.select().from(trackedKeywords)
+          .where(eq(trackedKeywords.isActive, true));
+
+        const kwStrings = activeKeywords.map(k => k.keyword);
+        if (kwStrings.length > 0) {
+          const BATCH_SIZE = 10;
+          for (let i = 0; i < kwStrings.length; i += BATCH_SIZE) {
+            const batch = kwStrings.slice(i, i + BATCH_SIZE);
+            const rankings = await checkKeywordRankings(batch);
+            for (const ranking of rankings) {
+              const tracked = activeKeywords.find(k => k.keyword === ranking.keyword);
+              if (!tracked) continue;
+
+              const todayStr = new Date().toISOString().split("T")[0];
+              const cutoff = new Date();
+              cutoff.setDate(cutoff.getDate() - 90);
+              const cutoffStr = cutoff.toISOString().split("T")[0];
+              const history = (Array.isArray(tracked.positionHistory) ? tracked.positionHistory as { date: string; position: number }[] : [])
+                .filter((h) => h.date >= cutoffStr);
+              if (ranking.position !== null && !history.some(h => h.date === todayStr)) {
+                history.push({
+                  date: todayStr,
+                  position: ranking.position,
+                });
+              }
+
+              await db.update(trackedKeywords)
+                .set({
+                  previousPosition: tracked.position,
+                  position: ranking.position ?? tracked.position,
+                  lastCheckedAt: new Date(),
+                  positionHistory: history,
+                  serpSnapshot: ranking.serpSnapshot.length > 0 ? ranking.serpSnapshot : tracked.serpSnapshot,
+                  source: tracked.source === "manual" ? "dataforseo" : tracked.source,
+                })
+                .where(eq(trackedKeywords.id, tracked.id));
+
+              await db.insert(keywordRankings).values({
+                keyword: ranking.keyword,
+                position: ranking.position,
+                previousPosition: tracked.position,
+                url: ranking.url,
+                searchVolume: ranking.searchVolume,
+                articleId: tracked.articleId,
+                serpSnapshot: ranking.serpSnapshot.length > 0 ? ranking.serpSnapshot : null,
+              });
+              result.updated++;
+            }
+            if (i + BATCH_SIZE < kwStrings.length) {
+              await new Promise(resolve => setTimeout(resolve, 1000));
+            }
+          }
+        }
+      }
+    } catch (dfsError: any) {
+      result.errors.push(`DataForSEO-synk: ${dfsError.message}`);
     }
   } catch (error: any) {
     result.errors.push(error.message);
