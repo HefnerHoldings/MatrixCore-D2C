@@ -208,7 +208,7 @@ export const KAPTEIN_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 ];
 
 export async function executeKapteinTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-  logger.info("Kaptein tool call", { name, args });
+  logger.info("kaptein-tools", "Kaptein tool call", { name });
 
   switch (name) {
     case "navigate_to":

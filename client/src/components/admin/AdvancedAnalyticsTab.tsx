@@ -425,7 +425,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                       <YAxis tick={{ fontSize: 10, fill: "#78716c" }} />
                       <RTooltip content={<CustomTooltip />} />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      {cohortSources.map((s: string, i: number) => (
+                      {(cohortSources as string[]).map((s: string, i: number) => (
                         <Bar key={s} dataKey={s} name={s} stackId="a" fill={CHART_COLORS[i % CHART_COLORS.length]} />
                       ))}
                     </BarChart>

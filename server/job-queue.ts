@@ -138,14 +138,14 @@ class JobQueue {
         timeoutHandle = setTimeout(() => reject(new Error("Jobben tok for lang tid (tidsavbrudd etter 5 minutter)")), JOB_TIMEOUT_MS);
       });
       const result = await Promise.race([handler(job, updateProgress), timeoutPromise]);
-      if (job.status === "cancelled") return;
+      if ((job.status as string) === "cancelled") return;
       job.status = "completed";
       job.progress = 100;
       job.progressMessage = "Fullført";
       job.result = result;
       job.completedAt = new Date();
     } catch (err: any) {
-      if (job.status === "cancelled") return;
+      if ((job.status as string) === "cancelled") return;
       const errorMsg = err?.message || String(err);
       job.retryCount++;
       if (job.retryCount <= job.maxRetries) {

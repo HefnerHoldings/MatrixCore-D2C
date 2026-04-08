@@ -41,7 +41,7 @@ export async function generateDailySummary(): Promise<DailySummary> {
     summary.orders = orderStats?.total || 0;
     summary.revenue = Math.round(Number(orderStats?.revenue || 0));
     summary.avgOrderValue = Math.round(Number(orderStats?.aov || 0));
-  } catch (e) { logger.warn("Daily summary: orders query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: orders query failed"); }
 
   try {
     const [visitors] = (await db.execute(sql`
@@ -49,7 +49,7 @@ export async function generateDailySummary(): Promise<DailySummary> {
       FROM page_views WHERE viewed_at > NOW() - INTERVAL '1 day'
     `)).rows as any[];
     summary.visitors = visitors?.unique_visitors || 0;
-  } catch (e) { logger.warn("Daily summary: visitors query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: visitors query failed"); }
 
   try {
     const [convs] = (await db.execute(sql`
@@ -59,7 +59,7 @@ export async function generateDailySummary(): Promise<DailySummary> {
     summary.conversionRate = summary.visitors > 0
       ? Math.round((summary.conversions / summary.visitors) * 10000) / 100
       : 0;
-  } catch (e) { logger.warn("Daily summary: conversions query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: conversions query failed"); }
 
   try {
     const sources = (await db.execute(sql`
@@ -68,7 +68,7 @@ export async function generateDailySummary(): Promise<DailySummary> {
       GROUP BY utm_source ORDER BY count DESC LIMIT 1
     `)).rows as any[];
     if (sources.length > 0) summary.topSource = sources[0].source;
-  } catch (e) { logger.warn("Daily summary: sources query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: sources query failed"); }
 
   try {
     const [articles] = (await db.execute(sql`
@@ -76,7 +76,7 @@ export async function generateDailySummary(): Promise<DailySummary> {
       WHERE status = 'published' AND published_at > NOW() - INTERVAL '1 day'
     `)).rows as any[];
     summary.articlesPublished = articles?.count || 0;
-  } catch (e) { logger.warn("Daily summary: articles query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: articles query failed"); }
 
   try {
     const [tracking] = (await db.execute(sql`
@@ -86,10 +86,10 @@ export async function generateDailySummary(): Promise<DailySummary> {
     const total = tracking?.total || 0;
     const succeeded = tracking?.succeeded || 0;
     summary.trackingSuccessRate = total > 0 ? Math.round((succeeded / total) * 1000) / 10 : 100;
-  } catch (e) { logger.warn("Daily summary: tracking query failed"); }
+  } catch (e) { logger.warn("kaptein-proactive", "Daily summary: tracking query failed"); }
 
   await storage.createAiContextSnapshot("daily_summary", summary as unknown as Record<string, unknown>);
-  logger.info("Daily summary generated", summary);
+  logger.info("kaptein-proactive", "Daily summary generated");
 
   return summary;
 }
@@ -139,7 +139,7 @@ export async function checkForAnomalies(): Promise<void> {
         actionPayload: { type: "orders", today: todayOrders, avg: avgOrders },
         createdBy: "ai",
       });
-      logger.info("Anomaly detected: orders", { todayOrders, avgOrders, stddevOrders });
+      logger.info("kaptein-proactive", "Anomaly detected: orders", { todayOrders, avgOrders, stddevOrders });
     }
 
     if (stddevRevenue > 0 && Math.abs(todayRevenue - avgRevenue) > 2 * stddevRevenue) {
@@ -176,7 +176,7 @@ export async function checkForAnomalies(): Promise<void> {
     }
 
   } catch (e: any) {
-    logger.warn("Anomaly check failed", { error: e.message });
+    logger.warn("kaptein-proactive", "Anomaly check failed", { error: e.message });
   }
 }
 
@@ -218,5 +218,5 @@ export async function createFollowUpReminder(
     createdBy: "ai",
   });
 
-  logger.info("Follow-up reminder created", { type, title: config.title });
+  logger.info("kaptein-proactive", "Follow-up reminder created", { type, title: config.title });
 }

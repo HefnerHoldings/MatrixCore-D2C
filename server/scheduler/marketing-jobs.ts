@@ -149,8 +149,7 @@ export async function processWeeklyAdOptimization(): Promise<void> {
     lastAdOptimizationRun = todayStr;
 
     try {
-      const { sendAdSyncErrorEmail } = await import("../email");
-      const { client, fromEmail } = await (await import("../email")).getResendClient?.() || { client: null, fromEmail: null };
+      // placeholder for future email notification
     } catch {}
 
     console.log("[Scheduler] Weekly ad optimization report generated");

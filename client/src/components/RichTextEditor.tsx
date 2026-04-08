@@ -425,7 +425,6 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     <BubbleMenu 
       editor={editor} 
       className="flex items-center gap-0.5 bg-[#1C1C1C] rounded-xl shadow-2xl border border-stone-700/50 p-1 backdrop-blur-sm"
-      tippyOptions={{ maxWidth: 500 }}
     >
       <div className="relative" ref={styleDropdownRef}>
         <button

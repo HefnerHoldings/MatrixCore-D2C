@@ -758,7 +758,7 @@ export function registerMarketingRoutes(app: Express) {
       const wastedThreshold = 500;
       const enriched = terms.map(t => ({
         ...t,
-        isWasted: t.spend >= wastedThreshold && (t.conversions || 0) === 0,
+        isWasted: (t.spend ?? 0) >= wastedThreshold && (t.conversions || 0) === 0,
         isOpportunity: (t.conversions || 0) > 0,
       }));
 
@@ -785,7 +785,7 @@ export function registerMarketingRoutes(app: Express) {
         .orderBy(desc(adLevelPerformance.spend))
         .limit(200);
 
-      const sorted = [...ads].sort((a, b) => (b.roas || 0) - (a.roas || 0));
+      const sorted = [...ads].sort((a, b) => Number(b.roas || 0) - Number(a.roas || 0));
       const top3 = sorted.slice(0, 3);
       const bottom3 = sorted.slice(-3).reverse();
 
@@ -809,7 +809,7 @@ export function registerMarketingRoutes(app: Express) {
         return res.status(400).json({ error: "Trenger minst 2 annonser for analyse" });
       }
 
-      const sorted = [...allAds].sort((a, b) => (b.roas || 0) - (a.roas || 0));
+      const sorted = [...allAds].sort((a, b) => Number(b.roas || 0) - Number(a.roas || 0));
       const topAds = sorted.slice(0, 5);
       const bottomAds = sorted.filter(a => (a.spend || 0) > 100).slice(-5);
 

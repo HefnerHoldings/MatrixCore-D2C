@@ -186,7 +186,6 @@ async function firePurchaseEvent(pending: {
         orderId: pending.wooOrderId || pending.orderId || undefined,
         contentName: 'Royal Tan Betakaroten',
         contentCategory: 'kosttilskudd',
-        predictedLtv: pending.orderValue * 12,
         utmSource: pending.utmSource || undefined,
         utmMedium: pending.utmMedium || undefined,
         utmCampaign: pending.utmCampaign || undefined,

@@ -94,10 +94,10 @@ router.post("/chat", async (req, res) => {
       currentMessages.push(assistantMessage);
 
       for (const toolCall of assistantMessage.tool_calls) {
-        const fnName = toolCall.function.name;
+        const fnName = (toolCall as any).function.name;
         let fnArgs: Record<string, unknown> = {};
         try {
-          fnArgs = JSON.parse(toolCall.function.arguments || "{}");
+          fnArgs = JSON.parse((toolCall as any).function.arguments || "{}");
         } catch {
           fnArgs = {};
         }
@@ -146,7 +146,7 @@ router.post("/chat", async (req, res) => {
       toolResults: toolResults.length > 0 ? toolResults : undefined,
     });
   } catch (error: any) {
-    logger.error("Kaptein chat error", { error: error.message });
+    logger.error("Kaptein chat error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved AI-kommunikasjon" });
   }
 });
@@ -187,7 +187,7 @@ router.post("/execute-action", async (req, res) => {
 
     res.status(400).json({ error: `Ukjent handlingstype: ${type}` });
   } catch (error: any) {
-    logger.error("Kaptein execute-action error", { error: error.message });
+    logger.error("Kaptein execute-action error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved utføring av handling" });
   }
 });
@@ -197,7 +197,7 @@ router.get("/reminders", async (_req, res) => {
     const reminders = await storage.getAiReminders("pending");
     res.json(reminders);
   } catch (error: any) {
-    logger.error("Kaptein reminders error", { error: error.message });
+    logger.error("Kaptein reminders error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved henting av påminnelser" });
   }
 });
@@ -209,7 +209,7 @@ router.post("/reminders/:id/complete", async (req, res) => {
     if (!reminder) return res.status(404).json({ error: "Påminnelse ikke funnet" });
     res.json(reminder);
   } catch (error: any) {
-    logger.error("Kaptein complete reminder error", { error: error.message });
+    logger.error("Kaptein complete reminder error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved fullføring av påminnelse" });
   }
 });
@@ -221,7 +221,7 @@ router.post("/reminders/:id/snooze", async (req, res) => {
     if (!reminder) return res.status(404).json({ error: "Påminnelse ikke funnet" });
     res.json(reminder);
   } catch (error: any) {
-    logger.error("Kaptein snooze reminder error", { error: error.message });
+    logger.error("Kaptein snooze reminder error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved utsettelse av påminnelse" });
   }
 });
@@ -233,7 +233,7 @@ router.post("/reminders/:id/dismiss", async (req, res) => {
     if (!reminder) return res.status(404).json({ error: "Påminnelse ikke funnet" });
     res.json(reminder);
   } catch (error: any) {
-    logger.error("Kaptein dismiss reminder error", { error: error.message });
+    logger.error("Kaptein dismiss reminder error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved avvisning av påminnelse" });
   }
 });
@@ -244,7 +244,7 @@ router.post("/daily-summary", async (_req, res) => {
     await checkForAnomalies();
     res.json({ success: true, summary });
   } catch (error: any) {
-    logger.error("Kaptein daily summary error", { error: error.message });
+    logger.error("Kaptein daily summary error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved generering av daglig sammendrag" });
   }
 });
@@ -255,7 +255,7 @@ router.get("/proactive-alerts", async (_req, res) => {
     const alerts = reminders.filter(r => r.actionType === "investigate_anomaly");
     res.json(alerts);
   } catch (error: any) {
-    logger.error("Kaptein proactive alerts error", { error: error.message });
+    logger.error("Kaptein proactive alerts error", error.message || "Unknown error");
     res.status(500).json({ error: "Feil ved henting av varsler" });
   }
 });

@@ -186,7 +186,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
       const t = campaign.targetAudience || {};
       let existingVariants: Array<{ variantLabel: string; primaryText: string; headline: string; description: string; callToAction: string }> = [];
       try {
-        const v = await apiRequest(`/api/admin/ads/variants?campaignId=${campaign.id}`);
+        const v = await apiRequest<any[]>(`/api/admin/ads/variants?campaignId=${campaign.id}`);
         existingVariants = (v || []).map((variant: any) => ({
           variantLabel: variant.variantLabel || "A",
           primaryText: variant.primaryText || "",
@@ -355,7 +355,7 @@ function CampaignListView({ campaigns, onSelect }: { campaigns: Campaign[]; onSe
 }
 
 function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCancel }: {
-  formState: FormState; setFormState: (s: FormState) => void;
+  formState: FormState; setFormState: React.Dispatch<React.SetStateAction<FormState>>;
   editingCampaignId: string | null;
   onSaved: (id: string) => void; onCancel: () => void;
 }) {
@@ -435,7 +435,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
     setIsAiLoading(true);
 
     try {
-      const result = await apiRequest("/api/admin/ads/chat", {
+      const result = await apiRequest<{ reply: string; updates?: any }>("/api/admin/ads/chat", {
         method: "POST",
         body: JSON.stringify({ messages: newMessages, formState }),
         headers: { "Content-Type": "application/json" },
@@ -476,7 +476,7 @@ function AdBuilder({ formState, setFormState, editingCampaignId, onSaved, onCanc
         copyFramework: formState.copyFramework,
         tone: formState.tone,
       };
-      return apiRequest("/api/admin/ads/builder/save", {
+      return apiRequest<{ campaign: { id: string } }>("/api/admin/ads/builder/save", {
         method: "POST",
         body: JSON.stringify(payload),
         headers: { "Content-Type": "application/json" },

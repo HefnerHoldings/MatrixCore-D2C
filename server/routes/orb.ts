@@ -331,8 +331,8 @@ router.post("/execute-action", async (req, res) => {
         const failed = checks.filter(c => c.status === "fail").length;
         return res.json({
           success: true,
-          message: `SEO-audit fullført: ${passed} bestått, ${failed} feil. Samlet score: ${result.score}/100. Se System → SEO-audit for detaljer.`,
-          score: result.score,
+          message: `SEO-audit fullført: ${passed} bestått, ${failed} feil. Samlet score: ${result.overallScore}/100. Se System → SEO-audit for detaljer.`,
+          score: result.overallScore,
           passed,
           failed,
         });

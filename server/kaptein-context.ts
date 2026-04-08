@@ -83,7 +83,7 @@ export async function buildKapteinContext(activeTab: string, expandedView?: stri
       ctx.sectionData = await tabQuery();
     }
   } catch (e: any) {
-    logger.warn("Kaptein context: tab query failed", { tab: activeTab, error: e.message });
+    logger.warn("kaptein-context", `tab query failed [${activeTab}]: ${e.message}`);
   }
 
   try {
@@ -95,7 +95,7 @@ export async function buildKapteinContext(activeTab: string, expandedView?: stri
       id: r.id, title: r.title, dueAt: r.due_at, status: r.status,
     }));
   } catch (e: any) {
-    logger.warn("Kaptein context: reminders failed", { error: e.message });
+    logger.warn("kaptein-context", `reminders failed: ${e.message}`);
   }
 
   try {
@@ -105,7 +105,7 @@ export async function buildKapteinContext(activeTab: string, expandedView?: stri
     `)).rows || [];
     ctx.recentInsights = insights.map((i: any) => ({ content: i.content, category: i.category }));
   } catch (e: any) {
-    logger.warn("Kaptein context: insights failed", { error: e.message });
+    logger.warn("kaptein-context", `insights failed: ${e.message}`);
   }
 
   return ctx;

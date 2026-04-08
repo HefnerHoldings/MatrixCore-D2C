@@ -40,7 +40,7 @@ function ContextualImageComponent({ node, updateAttributes, deleteNode, selected
   const [editingScene, setEditingScene] = useState(false);
 
   const getSectionContext = useCallback(() => {
-    const pos = typeof getPos === 'function' ? getPos() : 0;
+    const pos = (typeof getPos === 'function' ? getPos() : 0) ?? 0;
     return extractSectionContext(editor, pos);
   }, [editor, getPos]);
 

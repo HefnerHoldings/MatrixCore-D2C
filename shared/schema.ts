@@ -2415,7 +2415,6 @@ export const aiConversations = pgTable("ai_conversations", {
 });
 
 export const insertAiConversationSchema = createInsertSchema(aiConversations).omit({
-  id: true,
   createdAt: true,
 });
 export type InsertAiConversation = z.infer<typeof insertAiConversationSchema>;
@@ -2435,7 +2434,6 @@ export const aiReminders = pgTable("ai_reminders", {
 });
 
 export const insertAiReminderSchema = createInsertSchema(aiReminders).omit({
-  id: true,
   createdAt: true,
   completedAt: true,
 });

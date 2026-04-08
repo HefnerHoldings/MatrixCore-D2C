@@ -202,7 +202,7 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             COUNT(*) FILTER (WHERE status = 'failed')::int as failed,
             COUNT(*) FILTER (WHERE status = 'completed' AND updated_at > NOW() - INTERVAL '1 hour')::int as completed_last_hour
           FROM job_queue
-        `)).rows as JobQueueRow[];
+        `)).rows as unknown as JobQueueRow[];
 
         const [pipelineStats] = (await db.execute(sql`
           SELECT
@@ -210,14 +210,14 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             COUNT(*) FILTER (WHERE status = 'error')::int as errors,
             MAX(updated_at) as last_activity
           FROM content_plan_items
-        `)).rows as PipelineStatsRow[];
+        `)).rows as unknown as PipelineStatsRow[];
 
         const [articleStats] = (await db.execute(sql`
           SELECT
             COUNT(*) FILTER (WHERE status = 'draft')::int as drafts,
             COUNT(*) FILTER (WHERE status = 'published' AND published_at > NOW() - INTERVAL '24 hours')::int as published_today
           FROM articles
-        `)).rows as ArticleStatsRow[];
+        `)).rows as unknown as ArticleStatsRow[];
 
         const lastActivity = pipelineStats?.last_activity;
         const hoursSinceActivity = lastActivity
@@ -326,7 +326,7 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             COALESCE(SUM(CASE WHEN status='completed' THEN total::numeric ELSE 0 END), 0)::numeric as revenue,
             COUNT(*) FILTER (WHERE fraud_score > 60)::int as fraud_flags
           FROM orders WHERE DATE(created_at) = ${today}::date
-        `)).rows as OrdersDaySummaryRow[];
+        `)).rows as unknown as OrdersDaySummaryRow[];
 
         const [content] = (await db.execute(sql`
           SELECT
@@ -334,12 +334,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             COUNT(*) FILTER (WHERE status = 'generating')::int as generating,
             COUNT(*) FILTER (WHERE status = 'error')::int as errors
           FROM content_plan_items WHERE DATE(updated_at) = ${today}::date
-        `)).rows as ContentDaySummaryRow[];
+        `)).rows as unknown as ContentDaySummaryRow[];
 
         const [visitors] = (await db.execute(sql`
           SELECT COUNT(DISTINCT visitor_id)::int as unique_visitors, COUNT(*)::int as pageviews
           FROM page_views WHERE DATE(viewed_at) = ${today}::date
-        `)).rows as VisitorsDaySummaryRow[];
+        `)).rows as unknown as VisitorsDaySummaryRow[];
 
         return {
           date: today,

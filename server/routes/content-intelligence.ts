@@ -533,20 +533,20 @@ export function registerContentIntelligenceRoutes(app: Express) {
     const sevenDaysAgo = new Date(now.getTime() - 7 * 86400000);
 
     const [orderStats] = await db.select({
-      totalRevenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} ELSE 0 END), 0)`,
+      totalRevenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.orderValue} ELSE 0 END), 0)`,
       totalOrders: count(),
       completedOrders: sql<number>`COUNT(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN 1 END)`,
-      avgOrderValue: sql<number>`COALESCE(AVG(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} END), 0)`,
+      avgOrderValue: sql<number>`COALESCE(AVG(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.orderValue} END), 0)`,
     }).from(orders).where(gte(orders.createdAt, thirtyDaysAgo));
 
     const [trafficStats] = await db.select({
       uniqueVisitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
       totalPageViews: count(),
-    }).from(pageViews).where(gte(pageViews.timestamp, thirtyDaysAgo));
+    }).from(pageViews).where(gte(pageViews.createdAt, thirtyDaysAgo));
 
     const [conversionStats] = await db.select({
       totalConversions: count(),
-    }).from(conversions).where(gte(conversions.timestamp, thirtyDaysAgo));
+    }).from(conversions).where(gte(conversions.createdAt, thirtyDaysAgo));
 
     const conversionRate = trafficStats.uniqueVisitors > 0
       ? (conversionStats.totalConversions / trafficStats.uniqueVisitors) * 100
@@ -554,10 +554,10 @@ export function registerContentIntelligenceRoutes(app: Express) {
 
     const [weekTraffic] = await db.select({
       visitors: sql<number>`COUNT(DISTINCT ${pageViews.visitorId})`,
-    }).from(pageViews).where(gte(pageViews.timestamp, sevenDaysAgo));
+    }).from(pageViews).where(gte(pageViews.createdAt, sevenDaysAgo));
 
     const [weekOrders] = await db.select({
-      revenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.total} ELSE 0 END), 0)`,
+      revenue: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled','refunded','failed') THEN ${orders.orderValue} ELSE 0 END), 0)`,
       count: count(),
     }).from(orders).where(gte(orders.createdAt, sevenDaysAgo));
 
@@ -567,7 +567,7 @@ export function registerContentIntelligenceRoutes(app: Express) {
     const [organicSessions] = await db.select({
       count: count(),
     }).from(sessions).where(and(
-      gte(sessions.startedAt, thirtyDaysAgo),
+      gte(sessions.firstSeen, thirtyDaysAgo),
       sql`(${sessions.utmMedium} IS NULL OR ${sessions.utmMedium} = 'organic' OR ${sessions.utmMedium} = '(none)')`,
     ));
 
