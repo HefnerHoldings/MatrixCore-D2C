@@ -964,16 +964,6 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       item.notes || "",
     ].filter(Boolean).join("\n\n") || undefined;
 
-    await setStage("Genererer disposisjon...");
-    const outline = await generateArticleOutline(
-      keyword,
-      keyword,
-      existingTitles,
-      targetAudience,
-      effectiveTone,
-      onDemandNotes,
-    );
-
     let effectiveLength = articleLength;
     if (item.articleTemplate) {
       try {
@@ -984,10 +974,10 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     }
 
     await setStage("Skriver artikkel...");
-    const fullArticle = await generateFullArticleFromOutline(
+    const fullArticle = await generateArticleComplete(
       keyword,
       keyword,
-      outline,
+      existingTitles,
       effectiveLength,
       targetAudience,
       effectiveTone,
@@ -1012,17 +1002,14 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     });
 
     if (fullArticle.usage) {
-      await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Manuell generering fra innholdsplan");
+      await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Manuell generering fra innholdsplan (kombinert artikkel + CTA)");
     }
 
-    try {
-      const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, fullArticle.content, item.articleTemplate || undefined);
-      await storage.updateArticle(article.id, {
-        ctaHeadline: cta.headline,
-        ctaSubheadline: cta.subheadline,
-        ctaCallToAction: cta.callToAction,
-      });
-    } catch {}
+    await storage.updateArticle(article.id, {
+      ctaHeadline: fullArticle.ctaHeadline,
+      ctaSubheadline: fullArticle.ctaSubheadline,
+      ctaCallToAction: fullArticle.ctaCallToAction,
+    });
 
     let featuredImageOk = false;
     let contextualImagesOk = true;

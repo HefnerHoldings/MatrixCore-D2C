@@ -63,6 +63,17 @@ export async function ensureImageLogTable(): Promise<void> {
   }
 }
 
+export async function ensurePipelineSettingsColumns(): Promise<void> {
+  try {
+    await pool.query(`ALTER TABLE "pipeline_settings" ADD COLUMN IF NOT EXISTS "auto_approve_proposals" boolean DEFAULT false`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes("does not exist")) {
+      console.error('[Database] Failed to ensure pipeline_settings columns:', message);
+    }
+  }
+}
+
 export async function ensureTrackedKeywordsTable(): Promise<void> {
   try {
     await pool.query(`
