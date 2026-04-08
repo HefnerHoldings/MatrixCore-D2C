@@ -3,6 +3,8 @@ import { requireAdmin } from "../auth";
 import { storage } from "../storage";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { db } from "../db";
+import { articles } from "@shared/schema";
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -90,7 +92,27 @@ export function registerArticleAiRoutes(app: Express) {
   app.get("/api/admin/articles/fix-opportunities", requireAdmin, async (req, res) => {
     try {
       const { scoreArticle } = await import("../seo-scorer");
-      const allArticles = await storage.getArticles();
+
+      const allArticles = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        status: articles.status,
+        content: articles.content,
+        metaTitle: articles.metaTitle,
+        metaDescription: articles.metaDescription,
+        keywords: articles.keywords,
+        featuredImageUrl: articles.featuredImageUrl,
+        featuredImageAlt: articles.featuredImageAlt,
+        faqSchema: articles.faqSchema,
+        shortAnswer: articles.shortAnswer,
+        definitions: articles.definitions,
+        howToSteps: articles.howToSteps,
+        citations: articles.citations,
+        seoScore: articles.seoScore,
+        llmScore: articles.llmScore,
+        readabilityScore: articles.readabilityScore,
+      }).from(articles);
 
       const result = allArticles.map((article) => {
         const scores = scoreArticle({
