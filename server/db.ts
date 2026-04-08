@@ -80,6 +80,7 @@ export async function ensureTrackedKeywordsTable(): Promise<void> {
         "ctr" real,
         "last_checked_at" timestamp,
         "position_history" jsonb,
+        "serp_snapshot" jsonb,
         "created_at" timestamp DEFAULT NOW() NOT NULL
       );
     `);
@@ -87,6 +88,8 @@ export async function ensureTrackedKeywordsTable(): Promise<void> {
     await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS "tracked_keywords_keyword_country_active_idx" ON "tracked_keywords" ("keyword", "country") WHERE "is_active" = true;`);
     await pool.query(`CREATE INDEX IF NOT EXISTS "tracked_keywords_article_idx" ON "tracked_keywords" ("article_id");`);
     await pool.query(`CREATE INDEX IF NOT EXISTS "tracked_keywords_active_idx" ON "tracked_keywords" ("is_active");`);
+    await pool.query(`ALTER TABLE "tracked_keywords" ADD COLUMN IF NOT EXISTS "serp_snapshot" jsonb`);
+    await pool.query(`ALTER TABLE "keyword_rankings" ADD COLUMN IF NOT EXISTS "serp_snapshot" jsonb`);
     console.log('[Database] Tracked keywords table ready');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -461,6 +461,7 @@ export const keywordRankings = pgTable("keyword_rankings", {
   difficulty: integer("difficulty"),
   url: text("url"),
   articleId: varchar("article_id"),
+  serpSnapshot: jsonb("serp_snapshot"),
   checkedAt: timestamp("checked_at").defaultNow().notNull(),
 }, (table) => [
   index("keyword_rankings_article_idx").on(table.articleId),
@@ -2663,6 +2664,7 @@ export const trackedKeywords = pgTable("tracked_keywords", {
   ctr: real("ctr"),
   lastCheckedAt: timestamp("last_checked_at"),
   positionHistory: jsonb("position_history"),
+  serpSnapshot: jsonb("serp_snapshot"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("tracked_keywords_keyword_idx").on(table.keyword),
