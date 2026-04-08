@@ -42,7 +42,7 @@ interface PexelsVideo {
 
 interface PexelsPanelProps {
   onSelectImage?: (url: string, alt: string) => void;
-  onSelectVideo?: (url: string) => void;
+  onSelectVideo?: (url: string, posterUrl?: string) => void;
   mode?: "photo" | "video" | "both";
 }
 
@@ -186,7 +186,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
         throw new Error(errData.error || "Kunne ikke laste ned videoen");
       }
       const data = await res.json();
-      onSelectVideo(data.publicUrl);
+      onSelectVideo(data.publicUrl, video.image || undefined);
     } catch (err: any) {
       setError(err.message);
     } finally {

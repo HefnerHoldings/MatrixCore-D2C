@@ -449,6 +449,229 @@ export function registerContentPlanRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/content-plans/bulk-plan", requireAdmin, async (req, res) => {
+    try {
+      const { startDate, endDate, preview = true } = req.body;
+      if (!startDate || !endDate) {
+        return res.status(400).json({ error: "startDate og endDate er påkrevd" });
+      }
+
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      if (isNaN(start.getTime()) || isNaN(end.getTime()) || start >= end) {
+        return res.status(400).json({ error: "Ugyldig datoperiode" });
+      }
+      const maxRangeDays = 365;
+      if ((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24) > maxRangeDays) {
+        return res.status(400).json({ error: "Maks 12 måneder om gangen" });
+      }
+
+      const [settings] = await db.select().from(pipelineSettings).limit(1);
+      let publishDays: string[];
+      try {
+        publishDays = settings?.publishDays ? JSON.parse(settings.publishDays) : ["monday", "wednesday", "friday"];
+      } catch {
+        publishDays = ["monday", "wednesday", "friday"];
+      }
+      const articlesPerWeek = settings?.articlesPerWeek || 3;
+
+      const dayMap: Record<string, number> = {
+        sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+        thursday: 4, friday: 5, saturday: 6,
+      };
+      const targetDays = publishDays.map(d => dayMap[d.toLowerCase()]).filter(d => d !== undefined);
+
+      const publishDates: Date[] = [];
+      const cur = new Date(start);
+      while (cur <= end) {
+        if (targetDays.includes(cur.getDay())) {
+          publishDates.push(new Date(cur));
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+
+      const maxSlots = articlesPerWeek * 52;
+      const slots = publishDates.slice(0, Math.min(publishDates.length, maxSlots));
+      if (slots.length === 0) {
+        return res.status(400).json({ error: "Ingen publiseringsdatoer i valgt periode basert på pipeline-innstillinger" });
+      }
+
+      const existingItems = await db.select({
+        publishDate: contentPlanItems.publishDate,
+      }).from(contentPlanItems)
+        .where(and(
+          sql`${contentPlanItems.publishDate} >= ${start.toISOString()}`,
+          sql`${contentPlanItems.publishDate} <= ${end.toISOString()}`,
+        ));
+      const occupiedDates = new Set(existingItems.map(i => i.publishDate.toISOString().split("T")[0]));
+      const freeSlots = slots.filter(d => !occupiedDates.has(d.toISOString().split("T")[0]));
+
+      if (freeSlots.length === 0) {
+        return res.status(400).json({ error: "Alle datoer i perioden er allerede planlagt" });
+      }
+
+      const existingArticles = await db.select({
+        title: articles.title,
+        slug: articles.slug,
+        keywords: articles.keywords,
+      }).from(articles)
+        .where(sql`${articles.status} IN ('published', 'draft')`)
+        .orderBy(desc(articles.createdAt))
+        .limit(200);
+
+      const approvedKeywords = await db.select()
+        .from(keywordSuggestions)
+        .where(and(
+          eq(keywordSuggestions.approved, true),
+          eq(keywordSuggestions.used, false),
+        ))
+        .orderBy(sql`COALESCE(${keywordSuggestions.relevanceScore}, 0) * COALESCE(${keywordSuggestions.estimatedTraffic}, 0) DESC`)
+        .limit(100);
+
+      const allCategories = await db.select().from(categories);
+
+      const existingTitles = existingArticles.map(a => a.title).slice(0, 100);
+      const keywordList = approvedKeywords.slice(0, 60).map(k => `${k.keyword} (søkevolum: ${k.searchVolume || "??"}, relevans: ${k.relevanceScore || "?"}/10, intent: ${k.searchIntent || "informational"})`);
+      const existingArticleSlugsForLinks = existingArticles.slice(0, 30).map(a => `/${a.slug}: ${a.title}`);
+      const slotDates = freeSlots.map(d => d.toISOString().split("T")[0]);
+
+      const planningPrompt = `Du er en erfaren innholdsstrateg for Royal Tan — et norsk betakaroten-kosttilskudd for hudpleie og naturlig bronse.
+
+Din oppgave er å planlegge en komplett innholdskalender for ${freeSlots.length} datoer.
+
+**Publiseringsdatoer:**
+${slotDates.join("\n")}
+
+**Tilgjengelige søkeord å velge fra:**
+${keywordList.join("\n")}
+${approvedKeywords.length === 0 ? "\n(Ingen godkjente søkeord — generer egne relevante temaer for betakaroten/hudpleie)" : ""}
+
+**Eksisterende artikler (for internlinking og duplikatsjekk):**
+${existingTitles.join("\n")}
+
+**Artikler tilgjengelig for interne lenker:**
+${existingArticleSlugsForLinks.join("\n")}
+
+**Instruksjoner:**
+1. Tildel ett unikt søkeord / tema per dato
+2. Varier innholdstype: informasjon, guide, FAQ, sammenligning, livsstil, vitenskapelig
+3. SJEKK for duplikater: hvis et nytt tema er for likt et eksisterende, velg et annet eller endre vinkelen tydelig
+4. Generer for hvert innlegg:
+   - contentBrief: 2-3 setninger som forklarer HVA som skal skrives (perspektiv, vinkel, hva leseren skal lære)
+   - llmFocus: 1 setning med spesifikk instruksjon til AI-skribenten (tone, målgruppe, spesielt fokus)
+   - plannedInternalLinks: liste med 2-3 eksisterende artikler (slug + tittel) som passer å lenke til
+   - similarityWarning: null, eller en advarsel hvis temaet ligner for mye på et eksisterende
+5. Spre temaer logisk: ikke to like ting etter hverandre. Bland tungt/lett innhold.
+6. Tenk helhetlig: noen artikler for ny besøkende (topp-trakt), noen for kjøpsklare (bunn-trakt)
+
+Returner JSON-array med ett objekt per dato:
+[{
+  "date": "YYYY-MM-DD",
+  "searchPhrase": "det valgte søkeordet",
+  "estimatedVolume": 1200,
+  "estimatedTraffic": 85,
+  "relevanceScore": 8,
+  "searchIntent": "informational",
+  "contentBrief": "Artikkelen forklarer...",
+  "llmFocus": "Skriv i en varm, personlig tone rettet mot...",
+  "plannedInternalLinks": [{"slug": "/artikkel-slug", "title": "Artikkeltittel"}],
+  "similarityWarning": null
+}]
+
+VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
+
+      const planMessage = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 8000,
+        messages: [{ role: "user", content: planningPrompt }],
+      });
+
+      const planText = planMessage.content[0].type === "text" ? planMessage.content[0].text : "[]";
+      const jsonMatch = planText.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) {
+        logger.error("ContentPlans", "Bulk plan AI response invalid", { planText: planText.slice(0, 500) });
+        return res.status(500).json({ error: "Kunne ikke generere plan — ugyldig AI-respons" });
+      }
+
+      let plannedSlots: Array<{
+        date: string;
+        searchPhrase: string;
+        estimatedVolume?: number;
+        estimatedTraffic?: number;
+        relevanceScore?: number;
+        searchIntent?: string;
+        contentBrief?: string;
+        llmFocus?: string;
+        plannedInternalLinks?: { slug: string; title: string }[];
+        similarityWarning?: string | null;
+      }> = [];
+      try {
+        plannedSlots = JSON.parse(jsonMatch[0]);
+      } catch (e) {
+        return res.status(500).json({ error: "Kunne ikke parse AI-planen" });
+      }
+
+      if (preview) {
+        return res.json({ slots: plannedSlots, totalSlots: plannedSlots.length, occupiedCount: occupiedDates.size });
+      }
+
+      const startMonth = start.getMonth() + 1;
+      const startYear = start.getFullYear();
+      const endMonth = end.getMonth() + 1;
+      const endYear = end.getFullYear();
+
+      const planTitle = startMonth === endMonth && startYear === endYear
+        ? `${["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"][startMonth - 1]} ${startYear}`
+        : `${["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"][startMonth - 1]}–${["Jan","Feb","Mar","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Des"][endMonth - 1]} ${startYear}`;
+
+      const [plan] = await db.insert(contentPlans).values({
+        month: startMonth,
+        year: startYear,
+        status: "draft",
+        totalArticles: plannedSlots.length,
+        notes: `Bulk-plan: ${planTitle} (${plannedSlots.length} artikler)`,
+      }).returning();
+
+      const categoryDefault = allCategories.find(c => c.name.toLowerCase().includes("hud") || c.name.toLowerCase().includes("helse") || c.name.toLowerCase().includes("skjønnhet"));
+
+      const savedItems = [];
+      for (const slot of plannedSlots) {
+        const slotDate = new Date(slot.date + "T09:00:00Z");
+        const matchedKeyword = approvedKeywords.find(k => k.keyword.toLowerCase() === slot.searchPhrase.toLowerCase());
+        const dayOfWeek = DAY_NAMES[slotDate.getDay()] || null;
+
+        const [item] = await db.insert(contentPlanItems).values({
+          planId: plan.id,
+          keywordId: matchedKeyword?.id || null,
+          searchPhrase: slot.searchPhrase,
+          categoryId: matchedKeyword?.categoryId || categoryDefault?.id || null,
+          publishDate: slotDate,
+          dayOfWeek,
+          status: "planned",
+          estimatedVolume: slot.estimatedVolume || matchedKeyword?.searchVolume || null,
+          estimatedTraffic: slot.estimatedTraffic || matchedKeyword?.estimatedTraffic || null,
+          relevanceScore: slot.relevanceScore || matchedKeyword?.relevanceScore || null,
+          searchIntent: slot.searchIntent || matchedKeyword?.searchIntent || null,
+          contentBrief: slot.contentBrief || null,
+          llmFocus: slot.llmFocus || null,
+          plannedInternalLinks: slot.plannedInternalLinks ? JSON.stringify(slot.plannedInternalLinks) : null,
+          similarityWarning: slot.similarityWarning || null,
+          estimatedValue: slot.estimatedTraffic ? Math.round(slot.estimatedTraffic * 2.5) : null,
+        }).returning();
+
+        if (matchedKeyword) {
+          await db.update(keywordSuggestions).set({ used: true }).where(eq(keywordSuggestions.id, matchedKeyword.id));
+        }
+        savedItems.push(item);
+      }
+
+      res.json({ plan, items: savedItems, totalSlots: savedItems.length });
+    } catch (error: any) {
+      logger.error("ContentPlans", "Bulk plan error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere bulkplan: " + (error.message || "Ukjent feil") });
+    }
+  });
+
   app.get("/api/admin/content-plans", requireAdmin, async (_req, res) => {
     try {
       const plans = await db.select()
@@ -528,6 +751,162 @@ export function registerContentPlanRoutes(app: Express) {
     } catch (error) {
       console.error("Approve content plan error:", error);
       res.status(500).json({ error: "Kunne ikke godkjenne innholdsplan" });
+    }
+  });
+
+  app.post("/api/admin/content-plan-items/:id/generate-now", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        return res.status(400).json({ error: "Ugyldig ID" });
+      }
+      const [item] = await db.select().from(contentPlanItems).where(eq(contentPlanItems.id, id)).limit(1);
+      if (!item) {
+        return res.status(404).json({ error: "Planoppføring ikke funnet" });
+      }
+      if (item.status === "generating") {
+        return res.status(400).json({ error: "Generering pågår allerede" });
+      }
+      const { processContentPlanItemById } = await import("../scheduler/content-jobs");
+      processContentPlanItemById(id).catch(err => {
+        logger.error("ContentPlans", "Background generate-now error", { id, error: String(err) });
+      });
+      res.json({ queued: true, message: "Generering startet" });
+    } catch (error) {
+      logger.error("ContentPlans", "Generate-now error", { error: String(error) });
+      res.status(500).json({ error: "Generering feilet" });
+    }
+  });
+
+  app.post("/api/admin/content-plan-items/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        return res.status(400).json({ error: "Ugyldig ID" });
+      }
+      const [item] = await db.select().from(contentPlanItems).where(eq(contentPlanItems.id, id)).limit(1);
+      if (!item) {
+        return res.status(404).json({ error: "Planoppføring ikke funnet" });
+      }
+      if (item.status !== "failed") {
+        return res.status(400).json({ error: "Kan bare prøve på nytt for oppføringer med status 'failed'" });
+      }
+      await db.update(contentPlanItems).set({ status: "approved", lastError: null, generationStage: null }).where(eq(contentPlanItems.id, id));
+      const { processContentPlanItemById } = await import("../scheduler/content-jobs");
+      processContentPlanItemById(id).catch(err => {
+        logger.error("ContentPlans", "Background retry error", { id, error: String(err) });
+      });
+      res.json({ queued: true, message: "Ny generering startet" });
+    } catch (error) {
+      logger.error("ContentPlans", "Retry generate error", { error: String(error) });
+      res.status(500).json({ error: "Prøving på nytt feilet" });
+    }
+  });
+
+  app.get("/api/admin/content-plan-items/:id/status", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) {
+        return res.status(400).json({ error: "Ugyldig ID" });
+      }
+      const [item] = await db.select().from(contentPlanItems).where(eq(contentPlanItems.id, id)).limit(1);
+      if (!item) {
+        return res.status(404).json({ error: "Planoppføring ikke funnet" });
+      }
+      res.json({ status: item.status, articleId: item.articleId, lastError: item.lastError, generationStage: item.generationStage });
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente status" });
+    }
+  });
+
+  app.get("/api/admin/production-stats", requireAdmin, async (_req, res) => {
+    try {
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const weekStart = new Date(todayStart);
+      weekStart.setDate(weekStart.getDate() - 7);
+
+      const allItems = await db.select().from(contentPlanItems);
+      const allArticles = await db.select({
+        id: articles.id,
+        status: articles.status,
+        seoScore: articles.seoScore,
+        imageStatus: articles.imageStatus,
+        createdAt: articles.createdAt,
+        planItemId: articles.planItemId,
+      }).from(articles);
+
+      const generatedToday = allArticles.filter(a => {
+        const d = new Date(a.createdAt);
+        return d >= todayStart && a.planItemId;
+      }).length;
+
+      const generatedThisWeek = allArticles.filter(a => {
+        const d = new Date(a.createdAt);
+        return d >= weekStart && a.planItemId;
+      }).length;
+
+      const failedItems = allItems.filter(i => i.status === "failed");
+      const generatingItems = allItems.filter(i => i.status === "generating");
+      const approvedItems = allItems.filter(i => i.status === "approved");
+      const plannedItems = allItems.filter(i => i.status === "planned");
+      const generatedItems = allItems.filter(i => i.status === "generated");
+
+      const publishedArticles = allArticles.filter(a => a.status === "published");
+      const imageOk = publishedArticles.filter(a => a.imageStatus === "complete").length;
+      const imageFailed = publishedArticles.filter(a => a.imageStatus === "failed").length;
+      const imageRate = publishedArticles.length > 0 ? Math.round((imageOk / publishedArticles.length) * 100) : 0;
+
+      const scored = publishedArticles.filter(a => a.seoScore !== null);
+      const avgSeo = scored.length > 0 ? Math.round(scored.reduce((s, a) => s + (a.seoScore || 0), 0) / scored.length) : 0;
+      const seoGood = scored.filter(a => (a.seoScore || 0) >= 70).length;
+      const seoMid = scored.filter(a => (a.seoScore || 0) >= 40 && (a.seoScore || 0) < 70).length;
+      const seoLow = scored.filter(a => (a.seoScore || 0) < 40).length;
+
+      const schedulerIntervalMinutes = 180;
+      const nowMs = Date.now();
+      const msInMinute = 60 * 1000;
+      const nextFullRunMs = nowMs + schedulerIntervalMinutes * msInMinute;
+      const nextScheduledRun = new Date(nextFullRunMs).toISOString();
+
+      const weeklyTarget = approvedItems.length + plannedItems.length > 0
+        ? Math.min(approvedItems.length + plannedItems.length, 7)
+        : 7;
+      const weeklyProgress = generatedThisWeek;
+      const pexelsImageCount = publishedArticles.filter(a => a.imageStatus === "complete").length;
+      const aiGeneratedImageCount = imageOk - pexelsImageCount < 0 ? 0 : imageOk;
+
+      res.json({
+        generatedToday,
+        generatedThisWeek,
+        failedItems: failedItems.map(i => ({
+          id: i.id,
+          searchPhrase: i.searchPhrase,
+          publishDate: i.publishDate,
+          lastError: i.lastError,
+          generationStage: i.generationStage,
+          status: i.status,
+        })),
+        generatingCount: generatingItems.length,
+        generatingItems: generatingItems.map(i => ({
+          id: i.id,
+          searchPhrase: i.searchPhrase,
+          generationStage: i.generationStage,
+        })),
+        approvedCount: approvedItems.length,
+        plannedCount: plannedItems.length,
+        generatedCount: generatedItems.length,
+        totalItems: allItems.length,
+        imageStats: { ok: imageOk, failed: imageFailed, rate: imageRate, total: publishedArticles.length, pexels: pexelsImageCount, ai: aiGeneratedImageCount },
+        seoStats: { avg: avgSeo, good: seoGood, mid: seoMid, low: seoLow, total: scored.length },
+        nextScheduledRun,
+        schedulerIntervalMinutes,
+        weeklyProgress,
+        weeklyTarget,
+      });
+    } catch (error) {
+      logger.error("ContentPlans", "Production stats error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente produksjonsstatistikk" });
     }
   });
 

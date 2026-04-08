@@ -162,6 +162,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [isAutoGeneratingImages, setIsAutoGeneratingImages] = useState(false);
   
   const [showImageModal, setShowImageModal] = useState(false);
+  const [showVideoModal, setShowVideoModal] = useState(false);
   const [imageModalTab, setImageModalTab] = useState<"library" | "pexels">("library");
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
@@ -706,7 +707,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     { icon: ListOrdered, label: "Nummerert", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
     { icon: Minus, label: "Skillelinje", action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
     { icon: Table2, label: "Tabell", action: () => { editorRef.current?.getEditor()?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
-    { icon: Play, label: "Video", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src: null, provider: null, originalUrl: null } }).run(); } },
+    { icon: Play, label: "Video", action: () => setShowVideoModal(true) },
     { icon: Columns2, label: "2 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(2)).run(); } },
     { icon: Columns3, label: "3 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(3)).run(); } },
     { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
@@ -1790,6 +1791,81 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowImageModal(false)}>Avbryt</Button>
             <Button onClick={() => setShowImageModal(false)} className="bg-[#D4AF37] hover:bg-[#C4A030] text-black">Velg</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Video Modal */}
+      <Dialog open={showVideoModal} onOpenChange={setShowVideoModal}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Play size={18} />
+              Sett inn video
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <Label className="text-xs font-medium text-stone-600 mb-2 block">Lim inn URL (YouTube, Vimeo eller direkte MP4)</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="url"
+                  placeholder="https://youtube.com/watch?v=... eller https://…/video.mp4"
+                  id="video-url-input"
+                  className="flex-1"
+                  data-testid="input-video-url"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const input = document.getElementById("video-url-input") as HTMLInputElement;
+                      const url = input?.value?.trim();
+                      if (!url) return;
+                      const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+                      const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+                      let src = url, provider = "video";
+                      if (ytMatch) { src = `https://www.youtube-nocookie.com/embed/${ytMatch[1]}`; provider = "youtube"; }
+                      else if (vimeoMatch) { src = `https://player.vimeo.com/video/${vimeoMatch[1]}`; provider = "vimeo"; }
+                      editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src, provider, originalUrl: url } }).run();
+                      setShowVideoModal(false);
+                    }
+                  }}
+                />
+                <Button
+                  variant="default"
+                  className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                  data-testid="button-insert-video-url"
+                  onClick={() => {
+                    const input = document.getElementById("video-url-input") as HTMLInputElement;
+                    const url = input?.value?.trim();
+                    if (!url) return;
+                    const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+                    const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+                    let src = url, provider = "video";
+                    if (ytMatch) { src = `https://www.youtube-nocookie.com/embed/${ytMatch[1]}`; provider = "youtube"; }
+                    else if (vimeoMatch) { src = `https://player.vimeo.com/video/${vimeoMatch[1]}`; provider = "vimeo"; }
+                    editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src, provider, originalUrl: url } }).run();
+                    setShowVideoModal(false);
+                  }}
+                >
+                  Sett inn
+                </Button>
+              </div>
+            </div>
+            <div className="border-t border-stone-200 pt-4">
+              <Label className="text-xs font-medium text-stone-600 mb-2 block">Eller velg fra Pexels</Label>
+              <PexelsPanel
+                mode="video"
+                onSelectVideo={(url, posterUrl) => {
+                  editorRef.current?.getEditor()?.chain().focus().insertContent({
+                    type: "embedWidget",
+                    attrs: { src: url, provider: "video", originalUrl: url, poster: posterUrl || null },
+                  }).run();
+                  setShowVideoModal(false);
+                }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowVideoModal(false)}>Avbryt</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

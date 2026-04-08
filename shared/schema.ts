@@ -1651,6 +1651,12 @@ export const contentPlanItems = pgTable("content_plan_items", {
   notes: text("notes"),
   searchIntent: text("search_intent"),
   articleTemplate: text("article_template"),
+  lastError: text("last_error"),
+  generationStage: text("generation_stage"),
+  llmFocus: text("llm_focus"),
+  contentBrief: text("content_brief"),
+  plannedInternalLinks: text("planned_internal_links"),
+  similarityWarning: text("similarity_warning"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
