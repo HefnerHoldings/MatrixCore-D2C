@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
@@ -35,6 +35,7 @@ import {
   BarChart3,
   Users,
   Calendar,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
@@ -657,6 +658,9 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
   const [highRiskPage, setHighRiskPage] = useState(1);
   const [profilesPage, setProfilesPage] = useState(1);
   const [filterView, setFilterView] = useState<"all" | "pending" | "reviewed">(initialExpandOrder ? "pending" : "all");
+  const [csvImportResult, setCsvImportResult] = useState<{ added: number; duplicates: number; invalidLines: number; emails: number; phones: number } | null>(null);
+  const [csvImportError, setCsvImportError] = useState<string | null>(null);
+  const csvFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (initialExpandOrder) {
@@ -705,6 +709,33 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
       apiRequest(`/api/admin/fraud/deactivate/${id}`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-fraud-profiles"] });
+    },
+  });
+
+  const csvImportMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/admin/fraud/import-csv", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Import feilet");
+      }
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setCsvImportResult(data);
+      setCsvImportError(null);
+      queryClient.invalidateQueries({ queryKey: ["admin-fraud-profiles"] });
+      if (csvFileRef.current) csvFileRef.current.value = "";
+    },
+    onError: (err: Error) => {
+      setCsvImportError(err.message);
+      setCsvImportResult(null);
     },
   });
 
@@ -1300,6 +1331,75 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
       </div>
 
       <CustomerIntelligencePanel />
+
+      <div className="border border-stone-200 bg-white" data-testid="panel-fraud-csv-import">
+        <div className="px-5 py-3 border-b border-stone-200">
+          <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
+            <Upload size={15} className="text-stone-500" />
+            Bulk-importer svarteliste (CSV)
+          </h3>
+        </div>
+        <div className="px-5 py-4">
+          <p className="text-xs text-stone-500 mb-3">
+            Last opp en CSV-fil med e-postadresser eller telefonnumre (én per rad, eller separert med komma/semikolon). Alle oppføringer settes til «manuell blokkering» med høy alvorlighetsgrad.
+          </p>
+          <div className="flex items-center gap-3">
+            <input
+              ref={csvFileRef}
+              type="file"
+              accept=".csv,text/csv,text/plain"
+              className="hidden"
+              data-testid="input-fraud-csv"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setCsvImportResult(null);
+                  setCsvImportError(null);
+                  csvImportMutation.mutate(file);
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-none h-8 text-xs px-4 border-stone-300"
+              onClick={() => csvFileRef.current?.click()}
+              disabled={csvImportMutation.isPending}
+              data-testid="button-fraud-csv-upload"
+            >
+              <Upload size={12} className="mr-1.5" />
+              {csvImportMutation.isPending ? "Importerer..." : "Velg CSV-fil"}
+            </Button>
+            {csvImportMutation.isPending && (
+              <div className="flex items-center gap-2 text-xs text-stone-500">
+                <div className="w-3 h-3 border-2 border-stone-300 border-t-stone-600 rounded-full animate-spin" />
+                Behandler fil...
+              </div>
+            )}
+          </div>
+
+          {csvImportResult && (
+            <div className="mt-3 p-3 border border-green-200 bg-green-50 text-xs text-green-800" data-testid="panel-csv-import-result">
+              <p className="font-semibold mb-1 flex items-center gap-1"><CheckCircle size={12} /> Import fullført</p>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 text-green-700">
+                <span>Lagt til: <strong>{csvImportResult.added}</strong></span>
+                <span>Duplikater: <strong>{csvImportResult.duplicates}</strong></span>
+                <span>E-poster: <strong>{csvImportResult.emails}</strong></span>
+                <span>Telefonnumre: <strong>{csvImportResult.phones}</strong></span>
+                {csvImportResult.invalidLines > 0 && (
+                  <span className="col-span-2 text-amber-700">Ugyldige linjer: <strong>{csvImportResult.invalidLines}</strong></span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {csvImportError && (
+            <div className="mt-3 p-3 border border-red-200 bg-red-50 text-xs text-red-800" data-testid="panel-csv-import-error">
+              <p className="font-semibold flex items-center gap-1"><XCircle size={12} /> {csvImportError}</p>
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="border border-stone-200 bg-white" data-testid="panel-fraud-profiles">
         <div className="px-5 py-3 border-b border-stone-200">

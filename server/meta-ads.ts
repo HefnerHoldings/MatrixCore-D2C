@@ -555,6 +555,17 @@ function hashSha256(value: string | undefined | null): string | undefined {
   return crypto.createHash("sha256").update(value.toLowerCase().trim()).digest("hex");
 }
 
+function normalizePhoneForMeta(phone: string | undefined | null): string | undefined {
+  if (!phone) return undefined;
+  let p = phone.replace(/[\s\-().]/g, "");
+  if (p.startsWith("00")) p = "+" + p.slice(2);
+  if (!p.startsWith("+")) {
+    if (/^\d{8}$/.test(p)) p = "+47" + p;
+    else if (p.startsWith("47") && p.length === 10) p = "+" + p;
+  }
+  return p;
+}
+
 export interface HashedUser {
   email?: string;
   phone?: string;
@@ -649,7 +660,7 @@ export async function uploadCustomAudienceUsers(
   const data: (string | number | undefined)[][] = users.map(u => {
     const row: (string | number | undefined)[] = [
       hashSha256(u.email),
-      hashSha256(u.phone?.replace(/\D/g, "")),
+      hashSha256(normalizePhoneForMeta(u.phone)),
       hashSha256(u.firstName),
       hashSha256(u.lastName),
       hashSha256(u.zipCode),
