@@ -47,7 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor, RichTextEditorHandle } from "@/components/RichTextEditor";
-import { CommandChat } from "@/components/admin/CommandChat";
+import { OrbWidget } from "@/components/admin/OrbWidget";
 import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
 import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
@@ -151,7 +151,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [showLeftPanel, setShowLeftPanel] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [rightTab, setRightTab] = useState<RightTab>("seo");
-  const [showCopilot, setShowCopilot] = useState(false);
   
   const [editingField, setEditingField] = useState<string | null>(null);
   
@@ -908,16 +907,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             <Keyboard size={14} />
           </Button>
 
-          <Button 
-            variant="outline" 
-            size="sm"
-            onClick={() => setShowCopilot(!showCopilot)}
-            className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
-            data-testid="button-toggle-copilot"
-            title="AI Copilot"
-          >
-            <Sparkles size={14} />
-          </Button>
           
           <Button 
             size="sm"
@@ -1897,44 +1886,16 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         </DialogContent>
       </Dialog>
 
-      {/* AI Kommandosentral Panel */}
-      <AnimatePresence>
-        {showCopilot && (
-          <motion.div
-            initial={{ opacity: 0, x: 400 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 400 }}
-            transition={{ duration: 0.3 }}
-            className="fixed right-4 top-16 bottom-4 w-96 z-50"
-          >
-            <CommandChat
-              mode="article"
-              articleContext={{
-                articleId: article?.id,
-                title,
-                content,
-                excerpt,
-              }}
-              onApplySuggestion={(type, suggestion) => {
-                if (type === "content") {
-                  setContent((prev) => prev + "\n\n" + suggestion);
-                  toast({ title: "Forslag brukt", description: "Innholdet er lagt til." });
-                } else if (type === "title") {
-                  setTitle(suggestion);
-                  toast({ title: "Tittel oppdatert", description: "Ny tittel er satt." });
-                } else if (type === "seo") {
-                  setMetaDescription(suggestion);
-                  toast({ title: "SEO oppdatert", description: "Meta-beskrivelse er oppdatert." });
-                } else {
-                  setContent(suggestion);
-                  toast({ title: "Innhold erstattet", description: "Artikkelen er oppdatert med forbedringen." });
-                }
-              }}
-              onClose={() => setShowCopilot(false)}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <OrbWidget
+        activeTab="innhold"
+        expandedView="article-studio"
+        articleContext={{
+          id: article?.id,
+          title: title || article?.title,
+          excerpt: excerpt || article?.excerpt,
+          status: article?.status,
+        }}
+      />
 
       {/* Keyboard Shortcuts Dialog */}
       <Dialog open={showKeyboardHelp} onOpenChange={setShowKeyboardHelp}>

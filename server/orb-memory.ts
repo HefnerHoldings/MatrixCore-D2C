@@ -1,0 +1,192 @@
+import { db } from "./db";
+import { sql } from "drizzle-orm";
+import { logger } from "./logger";
+
+export interface OrbMemoryEntry {
+  key: string;
+  value: string;
+  category: string;
+  confidence?: number;
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export async function getOrbMemory(category?: string, limit = 20): Promise<OrbMemoryEntry[]> {
+  try {
+    const rows = category
+      ? (await db.execute(sql`
+          SELECT key, value, category, confidence FROM orb_memory
+          WHERE category = ${category}
+          ORDER BY updated_at DESC LIMIT ${limit}
+        `)).rows
+      : (await db.execute(sql`
+          SELECT key, value, category, confidence FROM orb_memory
+          ORDER BY updated_at DESC LIMIT ${limit}
+        `)).rows;
+    return (rows || []) as OrbMemoryEntry[];
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `getOrbMemory error: ${errMsg(err)}`);
+    return [];
+  }
+}
+
+export async function searchOrbMemory(query: string, limit = 10): Promise<OrbMemoryEntry[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT key, value, category, confidence FROM orb_memory
+      WHERE key ILIKE ${"%" + query + "%"} OR value ILIKE ${"%" + query + "%"}
+      ORDER BY confidence DESC, updated_at DESC LIMIT ${limit}
+    `)).rows || [];
+    return rows as OrbMemoryEntry[];
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `searchOrbMemory error: ${errMsg(err)}`);
+    return [];
+  }
+}
+
+export async function upsertOrbMemory(entry: OrbMemoryEntry): Promise<void> {
+  try {
+    await db.execute(sql`
+      INSERT INTO orb_memory (key, value, category, confidence, updated_at)
+      VALUES (${entry.key}, ${entry.value}, ${entry.category}, ${entry.confidence ?? 1.0}, NOW())
+      ON CONFLICT (key) DO UPDATE
+      SET value = EXCLUDED.value, category = EXCLUDED.category,
+          confidence = EXCLUDED.confidence, updated_at = NOW()
+    `);
+  } catch (err: unknown) {
+    const msg = errMsg(err);
+    if (msg.includes("orb_memory")) {
+      await ensureOrbTables();
+      try {
+        await db.execute(sql`
+          INSERT INTO orb_memory (key, value, category, confidence, updated_at)
+          VALUES (${entry.key}, ${entry.value}, ${entry.category}, ${entry.confidence ?? 1.0}, NOW())
+          ON CONFLICT (key) DO UPDATE
+          SET value = EXCLUDED.value, category = EXCLUDED.category,
+              confidence = EXCLUDED.confidence, updated_at = NOW()
+        `);
+      } catch (retryErr: unknown) {
+        logger.warn("OrbMemory", `upsertOrbMemory retry failed: ${errMsg(retryErr)}`);
+      }
+    }
+    logger.error("OrbMemory", `upsertOrbMemory error: ${msg}`);
+  }
+}
+
+export async function getTopMemories(limit = 10): Promise<OrbMemoryEntry[]> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT key, value, category, confidence FROM orb_memory
+      ORDER BY confidence DESC, updated_at DESC LIMIT ${limit}
+    `)).rows || [];
+    return rows as OrbMemoryEntry[];
+  } catch {
+    return [];
+  }
+}
+
+export async function getOrbNotifications(unreadOnly = true): Promise<Array<Record<string, unknown>>> {
+  try {
+    const rows = unreadOnly
+      ? (await db.execute(sql`
+          SELECT id, type, title, message, severity, created_at FROM orb_notifications
+          WHERE read = false ORDER BY created_at DESC LIMIT 10
+        `)).rows
+      : (await db.execute(sql`
+          SELECT id, type, title, message, severity, created_at FROM orb_notifications
+          ORDER BY created_at DESC LIMIT 20
+        `)).rows;
+    return (rows || []) as Record<string, unknown>[];
+  } catch {
+    return [];
+  }
+}
+
+export async function markNotificationsRead(): Promise<void> {
+  try {
+    await db.execute(sql`UPDATE orb_notifications SET read = true WHERE read = false`);
+  } catch (err: unknown) {
+    logger.warn("OrbMemory", `markNotificationsRead failed: ${errMsg(err)}`);
+  }
+}
+
+export async function createOrbNotification(type: string, title: string, message: string, severity = "info", metadata?: Record<string, unknown>): Promise<void> {
+  try {
+    await db.execute(sql`
+      INSERT INTO orb_notifications (type, title, message, severity, metadata)
+      VALUES (${type}, ${title}, ${message}, ${severity}, ${metadata ? JSON.stringify(metadata) : null}::jsonb)
+    `);
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `createOrbNotification error: ${errMsg(err)}`);
+  }
+}
+
+export async function getOrbHistory(sessionId: string, limit = 30): Promise<Array<{ role: string; content: string }>> {
+  try {
+    const rows = (await db.execute(sql`
+      SELECT role, content FROM orb_conversations
+      WHERE session_id = ${sessionId}
+      ORDER BY created_at DESC LIMIT ${limit}
+    `)).rows || [];
+    return (rows as Array<{ role: string; content: string }>).reverse();
+  } catch {
+    return [];
+  }
+}
+
+export async function saveOrbMessage(sessionId: string, role: string, content: string, toolCalls?: unknown, metadata?: unknown): Promise<void> {
+  try {
+    await db.execute(sql`
+      INSERT INTO orb_conversations (session_id, role, content, tool_calls, metadata)
+      VALUES (${sessionId}, ${role}, ${content}, ${toolCalls ? JSON.stringify(toolCalls) : null}::jsonb, ${metadata ? JSON.stringify(metadata) : null}::jsonb)
+    `);
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `saveOrbMessage error: ${errMsg(err)}`);
+  }
+}
+
+export async function ensureOrbTables(): Promise<void> {
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS orb_memory (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        key TEXT NOT NULL UNIQUE,
+        value TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'general',
+        confidence REAL DEFAULT 1.0,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+        updated_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS orb_conversations (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tool_calls JSONB,
+        metadata JSONB,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS orb_notifications (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        read BOOLEAN NOT NULL DEFAULT false,
+        metadata JSONB,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_memory_key_idx ON orb_memory(key)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_conversations_session_idx ON orb_conversations(session_id)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS orb_notifications_read_idx ON orb_notifications(read)`);
+  } catch (err: unknown) {
+    logger.error("OrbMemory", `ensureOrbTables error: ${errMsg(err)}`);
+  }
+}

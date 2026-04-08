@@ -38,7 +38,7 @@ import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
-import { CommandChat } from "@/components/admin/CommandChat";
+import { OrbWidget } from "@/components/admin/OrbWidget";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
@@ -639,7 +639,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </main>
       </div>
 
-      <CommandChat activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
+      <OrbWidget activeTab={activeTab} expandedView={subSection} onNavigate={handleNavigate} />
     </div>
     </AdminDataProvider>
   );

@@ -1,11 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
 import {
   Sparkles,
-  Brain,
-  MessageSquare,
   Search,
   AlertTriangle,
   Clock,
@@ -15,20 +13,15 @@ import {
   XCircle,
   ChevronDown,
   ChevronRight,
-  Send,
-  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { AIProposal, ResearchLogEntry, ChatMessage } from "./types";
+import type { AIProposal, ResearchLogEntry } from "./types";
 import { proposalStatusConfig, priorityConfig, proposalTypeLabels } from "./utils";
 
 export function AIStrategistSection() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"proposals" | "chat" | "research">("proposals");
+  const [activeTab, setActiveTab] = useState<"proposals" | "research">("proposals");
   const [expandedProposal, setExpandedProposal] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState("");
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const { data: proposals, isLoading: proposalsLoading } = useQuery<AIProposal[]>({
     queryKey: ["ai-proposals"],
@@ -57,37 +50,11 @@ export function AIStrategistSection() {
     },
   });
 
-  const chatMutation = useMutation({
-    mutationFn: (payload: { message: string; history: ChatMessage[] }) =>
-      apiRequest<{ reply: string }>("/api/admin/marketing/ai/chat", {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: { "Content-Type": "application/json" },
-      }),
-    onSuccess: (data) => {
-      setChatHistory((prev) => [...prev, { role: "assistant", content: data.reply }]);
-    },
-  });
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatHistory]);
-
-  const handleSendChat = () => {
-    if (!chatInput.trim()) return;
-    const userMsg: ChatMessage = { role: "user", content: chatInput.trim() };
-    const newHistory = [...chatHistory, userMsg];
-    setChatHistory(newHistory);
-    setChatInput("");
-    chatMutation.mutate({ message: userMsg.content, history: newHistory.slice(0, -1) });
-  };
-
   const pendingCount = proposals?.filter((p) => p.status === "proposed").length || 0;
   const lastAnalysis = researchLogs?.[0]?.createdAt;
 
   const tabs = [
     { id: "proposals" as const, label: "AI-forslag", icon: Sparkles, badge: pendingCount > 0 ? pendingCount : undefined },
-    { id: "chat" as const, label: "Chat", icon: MessageSquare },
     { id: "research" as const, label: "Research-logg", icon: Search },
   ];
 
@@ -293,107 +260,6 @@ export function AIStrategistSection() {
         </div>
       )}
 
-      {activeTab === "chat" && (
-        <div className="space-y-0" data-testid="panel-ai-chat">
-          <div className="border border-stone-200 rounded bg-white overflow-hidden">
-            <div className="h-[400px] overflow-y-auto p-4 space-y-3" data-testid="panel-chat-messages">
-              {chatHistory.length === 0 && (
-                <div className="text-center py-16">
-                  <Brain size={28} className="text-stone-300 mx-auto mb-3" />
-                  <p className="text-sm text-stone-500 font-medium">Diskuter strategi med AI-en</p>
-                  <p className="text-xs text-stone-400 mt-1 max-w-sm mx-auto">
-                    AI-strategen har tilgang til all data og hele kunnskapsbasen. Still spørsmål, be om analyser, eller diskuter strategiske valg.
-                  </p>
-                  <div className="flex flex-wrap gap-2 justify-center mt-4">
-                    {["Hva er våre beste landingssider?", "Foreslå neste eksperiment", "Analyser CPA-trenden siste 30 dager"].map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        onClick={() => {
-                          setChatInput(suggestion);
-                        }}
-                        className="text-[10px] px-2.5 py-1.5 bg-stone-100 text-stone-600 rounded hover:bg-stone-200 transition-colors"
-                        data-testid={`button-chat-suggestion-${suggestion.slice(0, 20).replace(/\s/g, "-")}`}
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {chatHistory.map((msg, i) => (
-                <div
-                  key={i}
-                  className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-                  data-testid={`chat-msg-${msg.role}-${i}`}
-                >
-                  {msg.role === "assistant" && (
-                    <div className="w-6 h-6 rounded bg-[#D4AF37]/10 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <Brain size={12} className="text-[#D4AF37]" />
-                    </div>
-                  )}
-                  <div
-                    className={`max-w-[80%] px-3 py-2 rounded text-xs leading-relaxed ${
-                      msg.role === "user"
-                        ? "bg-stone-800 text-white"
-                        : "bg-stone-100 text-stone-700"
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
-                  </div>
-                  {msg.role === "user" && (
-                    <div className="w-6 h-6 rounded bg-stone-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <User size={12} className="text-stone-600" />
-                    </div>
-                  )}
-                </div>
-              ))}
-
-              {chatMutation.isPending && (
-                <div className="flex gap-2 justify-start">
-                  <div className="w-6 h-6 rounded bg-[#D4AF37]/10 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <Brain size={12} className="text-[#D4AF37]" />
-                  </div>
-                  <div className="px-3 py-2 bg-stone-100 rounded">
-                    <Loader2 size={14} className="animate-spin text-stone-400" />
-                  </div>
-                </div>
-              )}
-
-              <div ref={chatEndRef} />
-            </div>
-
-            <div className="border-t border-stone-200 p-3 flex items-center gap-2">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSendChat()}
-                placeholder="Still et spørsmål til AI-strategen..."
-                className="flex-1 text-xs px-3 py-2 border border-stone-200 rounded bg-white focus:outline-none focus:ring-1 focus:ring-[#D4AF37]/50 focus:border-[#D4AF37]"
-                disabled={chatMutation.isPending}
-                data-testid="input-ai-chat"
-              />
-              <Button
-                size="sm"
-                className="h-8 px-3 bg-stone-800 hover:bg-stone-700 text-white"
-                onClick={handleSendChat}
-                disabled={!chatInput.trim() || chatMutation.isPending}
-                data-testid="button-send-chat"
-              >
-                <Send size={12} />
-              </Button>
-            </div>
-          </div>
-
-          {chatMutation.isError && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded mt-2" data-testid="alert-chat-error">
-              <XCircle size={12} />
-              Chat feilet: {(chatMutation.error as any)?.message || "Noe gikk galt"}
-            </div>
-          )}
-        </div>
-      )}
 
       {activeTab === "research" && (
         <div className="space-y-3" data-testid="panel-research-log">
