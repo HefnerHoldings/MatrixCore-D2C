@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   FileText,
   CalendarDays,
@@ -25,6 +25,8 @@ import {
   Wand2,
   X,
   Zap,
+  Plus,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -316,6 +318,13 @@ export function InnholdTab({
   const [filterImage, setFilterImage] = useState<string>("alle");
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
+  const [showAiNewDialog, setShowAiNewDialog] = useState(false);
+  const [aiNewKeyword, setAiNewKeyword] = useState("");
+  const [aiNewNotes, setAiNewNotes] = useState("");
+  const [aiPreview, setAiPreview] = useState<{ title: string; excerpt: string; outline: string[] } | null>(null);
+  const [aiPreviewLoading, setAiPreviewLoading] = useState(false);
+  const [aiFullPreview, setAiFullPreview] = useState<{ title: string; excerpt: string; seoScore: number; keyword: string } | null>(null);
+  const [aiFullPreviewLoading, setAiFullPreviewLoading] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -512,6 +521,70 @@ export function InnholdTab({
     },
   });
 
+  const handleAiPreview = async () => {
+    if (!aiNewKeyword.trim()) return;
+    setAiPreviewLoading(true);
+    setAiPreview(null);
+    setAiFullPreview(null);
+    try {
+      const res = await fetch("/api/content/preview-outline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ keyword: aiNewKeyword.trim() }),
+      });
+      if (!res.ok) throw new Error("Kunne ikke generere forhåndsvisning");
+      const data = await res.json();
+      setAiPreview(data);
+    } catch (err: any) {
+      toast({ title: "Feil ved forhåndsvisning", description: err.message, variant: "destructive" });
+    } finally {
+      setAiPreviewLoading(false);
+    }
+  };
+
+  const [aiDraftArticleId, setAiDraftArticleId] = useState<string | null>(null);
+
+  const handleAiGenerateFullPreview = async () => {
+    if (!aiPreview) return;
+    setAiFullPreviewLoading(true);
+    setAiFullPreview(null);
+    setAiDraftArticleId(null);
+    try {
+      const res = await fetch("/api/content/generate-from-outline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ keyword: aiNewKeyword.trim(), outline: aiPreview.outline, title: aiPreview.title, notes: aiNewNotes.trim() }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiDraftArticleId(data.articleId);
+        setAiFullPreview({
+          title: data.title || aiPreview.title,
+          excerpt: data.excerpt || aiPreview.excerpt,
+          seoScore: data.seoScore ?? 0,
+          keyword: aiNewKeyword.trim(),
+        });
+        queryClient.invalidateQueries({ queryKey: ["articles"] });
+      } else {
+        throw new Error("Generering feilet");
+      }
+    } catch (err: any) {
+      toast({ title: "Feil ved generering", description: err.message, variant: "destructive" });
+    } finally {
+      setAiFullPreviewLoading(false);
+    }
+  };
+
+  const handleAiNewArticle = async () => {
+    setShowAiNewDialog(false);
+    if (aiDraftArticleId) {
+      toast({ title: "Utkast opprettet", description: `"${aiFullPreview?.title || aiPreview?.title}" er lagret som utkast.` });
+    }
+    onNewArticle();
+  };
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="min-h-full" data-testid="panel-innhold-tab">
       <div className="flex items-center justify-between mb-6">
@@ -519,15 +592,230 @@ export function InnholdTab({
           <h2 className="text-2xl font-serif text-[#1C1C1C]" data-testid="text-innhold-title">Publisert innhold</h2>
           <p className="text-sm text-stone-500 mt-1">Artikler, sider og kalender for publisert og planlagt innhold</p>
         </div>
-        <button
-          onClick={onNavigateToPipeline}
-          className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 hover:bg-[#D4AF37]/5 transition-colors"
-          data-testid="button-goto-produksjon"
-        >
-          <Zap size={13} />
-          Gå til Produksjon
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => { setShowAiNewDialog(true); setAiPreview(null); setAiNewKeyword(""); }}
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
+            data-testid="button-new-article-ai"
+          >
+            <Sparkles size={13} />
+            Ny artikkel med AI
+          </button>
+          <button
+            onClick={onNavigateToPipeline}
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 hover:bg-[#D4AF37]/5 transition-colors"
+            data-testid="button-goto-produksjon"
+          >
+            <Zap size={13} />
+            Gå til Produksjon
+          </button>
+        </div>
       </div>
+
+      <AnimatePresence>
+        {showAiNewDialog && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+            data-testid="dialog-ai-new-article"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white border border-stone-200 w-full max-w-xl shadow-xl"
+            >
+              <div className="flex items-center justify-between p-5 border-b border-stone-100">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={18} className="text-[#D4AF37]" />
+                  <h3 className="text-lg font-serif text-[#1C1C1C]">Ny artikkel med AI</h3>
+                </div>
+                <button
+                  onClick={() => setShowAiNewDialog(false)}
+                  className="text-stone-400 hover:text-stone-600"
+                  data-testid="button-close-ai-dialog"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-stone-700 block mb-1.5">Søkefrase / emne</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={aiNewKeyword}
+                      onChange={(e) => setAiNewKeyword(e.target.value)}
+                      placeholder="f.eks. 'betakaroten og hud'"
+                      className="flex-1 px-3 py-2 text-sm border border-stone-200 focus:outline-none focus:border-[#D4AF37]"
+                      onKeyDown={(e) => { if (e.key === "Enter") handleAiPreview(); }}
+                      data-testid="input-ai-keyword"
+                    />
+                    <button
+                      onClick={handleAiPreview}
+                      disabled={aiPreviewLoading || !aiNewKeyword.trim()}
+                      className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium border border-stone-300 text-stone-700 hover:bg-stone-50 disabled:opacity-50 transition-colors"
+                      data-testid="button-ai-preview"
+                    >
+                      {aiPreviewLoading ? <RefreshCw size={14} className="animate-spin" /> : <Eye size={14} />}
+                      Forhåndsvis
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-stone-700 block mb-1.5">Spesielle instruksjoner (valgfritt)</label>
+                  <input
+                    type="text"
+                    value={aiNewNotes}
+                    onChange={(e) => setAiNewNotes(e.target.value)}
+                    placeholder="f.eks. 'fokuser på eldre kvinner' eller 'inkluder studier'"
+                    className="w-full px-3 py-2 text-sm border border-stone-200 focus:outline-none focus:border-[#D4AF37]"
+                    data-testid="input-ai-notes"
+                  />
+                </div>
+
+                {aiPreviewLoading && (
+                  <div className="bg-stone-50 border border-stone-200 p-6 text-center" data-testid="panel-ai-preview-loading">
+                    <RefreshCw size={20} className="animate-spin mx-auto text-[#D4AF37] mb-2" />
+                    <p className="text-sm text-stone-600">Genererer artikkelskisse...</p>
+                  </div>
+                )}
+
+                {aiPreview && !aiPreviewLoading && !aiFullPreview && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-stone-50 border border-stone-200 p-4 space-y-3"
+                    data-testid="panel-ai-preview"
+                  >
+                    <div>
+                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Foreslått tittel</p>
+                      <p className="text-sm font-medium text-stone-900" data-testid="text-ai-preview-title">{aiPreview.title}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Ingress</p>
+                      <p className="text-sm text-stone-700" data-testid="text-ai-preview-excerpt">{aiPreview.excerpt}</p>
+                    </div>
+                    {aiPreview.outline.length > 0 && (
+                      <div>
+                        <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Disposisjon</p>
+                        <ul className="space-y-1" data-testid="list-ai-preview-outline">
+                          {aiPreview.outline.map((section, i) => (
+                            <li key={i} className="text-sm text-stone-600 flex items-center gap-1.5">
+                              <span className="w-4 h-4 text-[10px] bg-stone-200 text-stone-600 flex items-center justify-center flex-shrink-0">{i + 1}</span>
+                              {section}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+
+                {aiFullPreviewLoading && (
+                  <div className="bg-stone-50 border border-stone-200 p-6 text-center" data-testid="panel-ai-full-preview-loading">
+                    <RefreshCw size={20} className="animate-spin mx-auto text-[#D4AF37] mb-2" />
+                    <p className="text-sm text-stone-600">Genererer fullstendig utkast...</p>
+                    <p className="text-xs text-stone-400 mt-1">Dette kan ta 30–60 sekunder</p>
+                  </div>
+                )}
+
+                {aiFullPreview && !aiFullPreviewLoading && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="bg-green-50 border border-green-200 p-4 space-y-3"
+                    data-testid="panel-ai-full-preview"
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <Sparkles size={14} className="text-green-600" />
+                      <p className="text-[10px] font-semibold text-green-700 uppercase tracking-wide">Generert utkast</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Tittel</p>
+                      <p className="text-sm font-medium text-stone-900" data-testid="text-ai-full-title">{aiFullPreview.title}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Ingress</p>
+                      <p className="text-sm text-stone-700 line-clamp-3" data-testid="text-ai-full-excerpt">{aiFullPreview.excerpt}</p>
+                    </div>
+                    {aiFullPreview.seoScore > 0 && (
+                      <div className="flex items-center gap-2 pt-1 border-t border-green-100">
+                        <div className={`w-2 h-2 rounded-full ${aiFullPreview.seoScore >= 70 ? "bg-green-500" : aiFullPreview.seoScore >= 40 ? "bg-amber-500" : "bg-red-500"}`} />
+                        <span className="text-xs text-stone-600">
+                          SEO-score: <span className="font-medium" data-testid="text-ai-seo-score">{aiFullPreview.seoScore}</span>/100
+                        </span>
+                      </div>
+                    )}
+                    <p className="text-xs text-green-600">Utkastet er lagret og klart for redigering i ArticleStudio.</p>
+                  </motion.div>
+                )}
+              </div>
+              <div className="flex gap-2 p-5 border-t border-stone-100">
+                {aiFullPreview ? (
+                  <>
+                    <button
+                      onClick={handleAiNewArticle}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium bg-[#D4AF37] text-white hover:bg-[#C4A030] transition-colors"
+                      data-testid="button-ai-open-studio"
+                    >
+                      <Edit size={14} />
+                      Rediger i ArticleStudio
+                    </button>
+                    <button
+                      onClick={() => { setAiFullPreview(null); setAiDraftArticleId(null); }}
+                      className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors"
+                      data-testid="button-ai-back-to-outline"
+                    >
+                      Tilbake
+                    </button>
+                  </>
+                ) : aiPreview ? (
+                  <>
+                    <button
+                      onClick={handleAiGenerateFullPreview}
+                      disabled={aiFullPreviewLoading}
+                      className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium bg-[#D4AF37] text-white hover:bg-[#C4A030] transition-colors disabled:opacity-60"
+                      data-testid="button-ai-generate-full"
+                    >
+                      {aiFullPreviewLoading ? (
+                        <>
+                          <RefreshCw size={14} className="animate-spin" />
+                          Genererer fullt utkast...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={14} />
+                          Generer fullt utkast
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => { setAiPreview(null); setAiNewKeyword(""); setAiNewNotes(""); }}
+                      disabled={aiFullPreviewLoading}
+                      className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors disabled:opacity-50"
+                      data-testid="button-ai-new-preview"
+                    >
+                      Ny forhåndsvisning
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={() => setShowAiNewDialog(false)}
+                    className="px-4 py-2.5 text-sm font-medium text-stone-600 border border-stone-300 hover:bg-stone-50 transition-colors"
+                    data-testid="button-ai-cancel"
+                  >
+                    Avbryt
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {!hideSubNav && (
         <SubNav

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { ShoppingCart, Users, BarChart3, ShieldAlert, Link2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -9,6 +9,132 @@ import { FraudTab } from "@/components/admin/FraudTab";
 import { apiRequest } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { fmtCurrency } from "@/components/admin/shared/formatters";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
+
+const CHANNEL_COLORS: Record<string, string> = {
+  "Google Ads": "#4285F4",
+  "Meta / Instagram": "#1877F2",
+  "E-post": "#10B981",
+  "Direkte": "#6B7280",
+  "Organisk": "#8B5CF6",
+  "Annet": "#F59E0B",
+};
+
+function ChannelAttributionChart({ period }: { period: PeriodSelection }) {
+  const { data: dashboard } = useQuery<SalesDashboardData>({
+    queryKey: [
+      "sales-dashboard-channel-chart",
+      period.from.toISOString(),
+      period.to.toISOString(),
+    ],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        from: period.from.toISOString(),
+        to: period.to.toISOString(),
+        compareFrom: period.compareFrom.toISOString(),
+        compareTo: period.compareTo.toISOString(),
+      });
+      return apiRequest<SalesDashboardData>(`/api/orders/sales-dashboard?${params}`);
+    },
+  });
+
+  const channelData = useMemo(() => {
+    if (!dashboard?.channelQuality) return [];
+    const buckets: Record<string, { orders: number; revenue: number }> = {};
+
+    const mapSource = (source: string): string => {
+      const s = source.toLowerCase().trim();
+      if (!s || s === "direct" || s === "(direct)" || s === "none" || s === "(none)" || s === "typein") return "Direkte";
+      if (s.includes("google") || s.includes("cpc") || s.includes("adwords") || s.includes("gclid")) return "Google Ads";
+      if (s.includes("facebook") || s.includes("meta") || s.includes("instagram") || s.includes("fb")) return "Meta / Instagram";
+      if (s.includes("email") || s.includes("e-post") || s.includes("newsletter") || s.includes("klaviyo")) return "E-post";
+      if (s.includes("organic") || s.includes("seo") || s.includes("search")) return "Organisk";
+      return "Annet";
+    };
+
+    for (const ch of dashboard.channelQuality) {
+      const label = mapSource(ch.source);
+      if (!buckets[label]) buckets[label] = { orders: 0, revenue: 0 };
+      buckets[label].orders += ch.orders;
+      buckets[label].revenue += ch.revenue;
+    }
+
+    const trackedOrders = dashboard.channelQuality.reduce((s, c) => s + c.orders, 0);
+    const trackedRevenue = dashboard.channelQuality.reduce((s, c) => s + c.revenue, 0);
+    const dirCount = dashboard.current.totalSales - trackedOrders;
+    const dirRevenue = Math.max(0, dashboard.current.grossRevenue - trackedRevenue);
+    if (dirCount > 0 || dirRevenue > 0) {
+      buckets["Direkte"] = { orders: Math.max(0, dirCount), revenue: dirRevenue };
+    }
+
+    return Object.entries(buckets)
+      .map(([channel, d]) => ({ channel, ...d }))
+      .filter(d => d.orders > 0)
+      .sort((a, b) => b.orders - a.orders);
+  }, [dashboard]);
+
+  if (!dashboard || channelData.length === 0) return null;
+
+  const totalRevenue = channelData.reduce((s, c) => s + c.revenue, 0);
+  const totalOrders = channelData.reduce((s, c) => s + c.orders, 0);
+
+  return (
+    <DashboardSection
+      title="Kanalattribusjon (UTM-kilde)"
+      icon={<BarChart3 size={18} />}
+      description="Omsetning per trafikkkanal i perioden"
+      badge={channelData.length}
+      testId="section-channel-attribution"
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 px-1">
+        <div style={{ width: "100%", height: 220 }} data-testid="chart-channel-attribution">
+          <ResponsiveContainer>
+            <BarChart data={channelData} layout="vertical" margin={{ left: 8, right: 48, top: 4, bottom: 4 }}>
+              <XAxis
+                type="number"
+                tick={{ fontSize: 10, fill: "#78716C" }}
+                tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                allowDecimals={false}
+              />
+              <YAxis type="category" dataKey="channel" tick={{ fontSize: 11, fill: "#44403C" }} width={110} />
+              <Tooltip
+                formatter={(val: number) => [fmtCurrency(val), "Omsetning"]}
+                contentStyle={{ fontSize: 11, border: "1px solid #e7e5e4", borderRadius: 0 }}
+              />
+              <Bar dataKey="revenue" radius={0} maxBarSize={24} name="revenue">
+                {channelData.map((entry) => (
+                  <Cell key={entry.channel} fill={CHANNEL_COLORS[entry.channel] || "#D4AF37"} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="space-y-2">
+          {channelData.sort((a, b) => b.revenue - a.revenue).map((c) => {
+            const revPct = totalRevenue > 0 ? Math.round((c.revenue / totalRevenue) * 100) : 0;
+            const orderPct = totalOrders > 0 ? Math.round((c.orders / totalOrders) * 100) : 0;
+            return (
+              <div key={c.channel} className="flex items-center gap-3" data-testid={`row-attribution-${c.channel.replace(/[\s/]/g, "-").toLowerCase()}`}>
+                <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: CHANNEL_COLORS[c.channel] || "#D4AF37" }} />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between mb-0.5">
+                    <span className="text-xs font-medium text-stone-800 truncate">{c.channel}</span>
+                    <span className="text-xs text-stone-500 ml-2">{revPct}% omsetning · {c.orders} ordrer ({orderPct}%)</span>
+                  </div>
+                  <div className="h-1.5 bg-stone-100 overflow-hidden">
+                    <div className="h-full transition-all" style={{ width: `${revPct}%`, backgroundColor: CHANNEL_COLORS[c.channel] || "#D4AF37" }} />
+                  </div>
+                </div>
+                <span className="text-xs text-stone-800 font-semibold w-20 text-right">{fmtCurrency(c.revenue)}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </DashboardSection>
+  );
+}
 
 type Section = "salg" | "ordre" | "utm" | "svindel" | "kunder";
 
@@ -70,6 +196,7 @@ export function OrdreTab({ initialSearch, initialSection, onNavigate, hideSubNav
             <>
               <SalesKPISection period={period} />
               <DailySalesTrend period={period} />
+              <ChannelAttributionChart period={period} />
               <UserPatternsSection period={period} />
             </>
           )}

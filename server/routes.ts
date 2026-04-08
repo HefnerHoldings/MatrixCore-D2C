@@ -45,6 +45,9 @@ import { registerKapteinRoutes } from "./routes/kaptein";
 import { registerArticleAiRoutes } from "./routes/article-ai";
 import { registerCommandChatRoutes } from "./routes/command-chat";
 import { registerSeoToolsRoutes } from "./routes/seo-tools";
+import { registerOrbRoutes } from "./routes/orb";
+import { registerOrbTtsRoutes } from "./routes/orb-tts";
+import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -492,8 +495,16 @@ export async function registerRoutes(
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
   registerArticleAiRoutes(app);
-  registerCommandChatRoutes(app);
+  registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
   registerSeoToolsRoutes(app);
+  registerOrbRoutes(app);
+  registerOrbTtsRoutes(app);
+  registerOrbTranscribeRoutes(app);
+
+  try {
+    const { ensureOrbTables } = await import("./orb-memory");
+    await ensureOrbTables();
+  } catch {}
 
   const { startScheduler } = await import("./scheduler/index");
   startScheduler(180);

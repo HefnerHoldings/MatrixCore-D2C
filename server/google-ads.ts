@@ -279,40 +279,69 @@ async function refreshAccessToken(credentials: GoogleAdsCredentials): Promise<st
     return cachedAccessToken.token;
   }
 
-  const response = await fetch(OAUTH_TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: credentials.clientId,
-      client_secret: credentials.clientSecret,
-      refresh_token: credentials.refreshToken,
-      grant_type: "refresh_token",
-    }),
-  });
+  const OAUTH_RETRY_DELAYS = [500, 2000, 5000];
+  let lastError: Error | null = null;
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`OAuth2 token refresh failed (${response.status}): ${errorText}`);
+  for (let attempt = 0; attempt <= OAUTH_RETRY_DELAYS.length; attempt++) {
+    try {
+      if (attempt > 0) {
+        console.log(`[Google OAuth] Token refresh attempt ${attempt + 1}/${OAUTH_RETRY_DELAYS.length + 1} after delay`);
+        await new Promise(r => setTimeout(r, OAUTH_RETRY_DELAYS[attempt - 1]));
+      }
+
+      const response = await fetch(OAUTH_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: credentials.clientId,
+          client_secret: credentials.clientSecret,
+          refresh_token: credentials.refreshToken,
+          grant_type: "refresh_token",
+        }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        const err = new Error(`OAuth2 token refresh failed (${response.status}): ${errorText}`);
+        if (response.status === 400 || response.status === 401) {
+          cachedAccessToken = null;
+          console.error("[Google OAuth] Token refresh rejected by Google — refresh token may be invalid or revoked:", errorText);
+          throw err;
+        }
+        lastError = err;
+        continue;
+      }
+
+      const data = (await response.json()) as TokenResponse;
+      cachedAccessToken = {
+        token: data.access_token,
+        expiresAt: Date.now() + data.expires_in * 1000,
+      };
+      console.log(`[Google OAuth] Access token refreshed, expires in ${data.expires_in}s`);
+
+      try {
+        await db
+          .update(adPlatformConnections)
+          .set({
+            tokenExpiresAt: new Date(cachedAccessToken.expiresAt),
+            updatedAt: new Date(),
+          })
+          .where(eq(adPlatformConnections.platform, "google"));
+      } catch (dbErr) {
+        console.warn("[Google OAuth] Could not persist token expiry to DB (non-critical):", dbErr);
+      }
+
+      return data.access_token;
+    } catch (err) {
+      if (err instanceof Error && (err.message.includes("(400)") || err.message.includes("(401)"))) {
+        throw err;
+      }
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
   }
 
-  const data = (await response.json()) as TokenResponse;
-
-  cachedAccessToken = {
-    token: data.access_token,
-    expiresAt: Date.now() + data.expires_in * 1000,
-  };
-
-  try {
-    await db
-      .update(adPlatformConnections)
-      .set({
-        tokenExpiresAt: new Date(cachedAccessToken.expiresAt),
-        updatedAt: new Date(),
-      })
-      .where(eq(adPlatformConnections.platform, "google"));
-  } catch {}
-
-  return data.access_token;
+  console.error("[Google OAuth] All token refresh attempts failed:", lastError?.message);
+  throw lastError || new Error("OAuth2 token refresh failed after retries");
 }
 
 async function executeGaqlQuery(
@@ -337,6 +366,12 @@ async function executeGaqlQuery(
 
   if (!response.ok) {
     const errorText = await response.text();
+
+    if (response.status === 401 && retryCount === 0) {
+      console.warn("[Google Ads] API returned 401 — clearing token cache and retrying once");
+      cachedAccessToken = null;
+      return executeGaqlQuery(credentials, query, retryCount + 1);
+    }
 
     if (RETRYABLE_STATUS_CODES.includes(response.status) && retryCount < MAX_RETRIES) {
       const delay = RETRY_DELAYS[retryCount] || 8000;

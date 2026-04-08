@@ -47,7 +47,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { RichTextEditor, RichTextEditorHandle } from "@/components/RichTextEditor";
-import { CommandChat } from "@/components/admin/CommandChat";
+import { OrbWidget } from "@/components/admin/OrbWidget";
 import { blockPatterns } from "@/components/editor-widgets/BlockPatterns";
 import { createColumnsContent } from "@/components/editor-widgets/ColumnsWidget";
 import type { Category, ArticleVersion } from "@shared/schema";
@@ -151,7 +151,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [showLeftPanel, setShowLeftPanel] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(true);
   const [rightTab, setRightTab] = useState<RightTab>("seo");
-  const [showCopilot, setShowCopilot] = useState(false);
   
   const [editingField, setEditingField] = useState<string | null>(null);
   
@@ -162,6 +161,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
   const [isAutoGeneratingImages, setIsAutoGeneratingImages] = useState(false);
   
   const [showImageModal, setShowImageModal] = useState(false);
+  const [showVideoModal, setShowVideoModal] = useState(false);
   const [imageModalTab, setImageModalTab] = useState<"library" | "pexels">("library");
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showScheduleDialog, setShowScheduleDialog] = useState(false);
@@ -706,7 +706,7 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
     { icon: ListOrdered, label: "Nummerert", action: () => { editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run(); } },
     { icon: Minus, label: "Skillelinje", action: () => { editorRef.current?.getEditor()?.chain().focus().setHorizontalRule().run(); } },
     { icon: Table2, label: "Tabell", action: () => { editorRef.current?.getEditor()?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); } },
-    { icon: Play, label: "Video", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src: null, provider: null, originalUrl: null } }).run(); } },
+    { icon: Play, label: "Video", action: () => setShowVideoModal(true) },
     { icon: Columns2, label: "2 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(2)).run(); } },
     { icon: Columns3, label: "3 kolonner", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent(createColumnsContent(3)).run(); } },
     { icon: MessageSquare, label: "Callout", action: () => { editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "callout", attrs: { type: "info", title: "", content: "" } }).run(); } },
@@ -907,16 +907,6 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
             <Keyboard size={14} />
           </Button>
 
-          <Button 
-            variant="outline" 
-            size="sm"
-            onClick={() => setShowCopilot(!showCopilot)}
-            className={`border-white/20 text-white hover:bg-white/10 h-8 w-8 p-0 ${showCopilot ? "bg-[#D4AF37]/20 border-[#D4AF37]" : ""}`}
-            data-testid="button-toggle-copilot"
-            title="AI Copilot"
-          >
-            <Sparkles size={14} />
-          </Button>
           
           <Button 
             size="sm"
@@ -1794,6 +1784,81 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         </DialogContent>
       </Dialog>
 
+      {/* Video Modal */}
+      <Dialog open={showVideoModal} onOpenChange={setShowVideoModal}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Play size={18} />
+              Sett inn video
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <Label className="text-xs font-medium text-stone-600 mb-2 block">Lim inn URL (YouTube, Vimeo eller direkte MP4)</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="url"
+                  placeholder="https://youtube.com/watch?v=... eller https://…/video.mp4"
+                  id="video-url-input"
+                  className="flex-1"
+                  data-testid="input-video-url"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const input = document.getElementById("video-url-input") as HTMLInputElement;
+                      const url = input?.value?.trim();
+                      if (!url) return;
+                      const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+                      const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+                      let src = url, provider = "video";
+                      if (ytMatch) { src = `https://www.youtube-nocookie.com/embed/${ytMatch[1]}`; provider = "youtube"; }
+                      else if (vimeoMatch) { src = `https://player.vimeo.com/video/${vimeoMatch[1]}`; provider = "vimeo"; }
+                      editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src, provider, originalUrl: url } }).run();
+                      setShowVideoModal(false);
+                    }
+                  }}
+                />
+                <Button
+                  variant="default"
+                  className="bg-[#D4AF37] hover:bg-[#C4A030] text-black"
+                  data-testid="button-insert-video-url"
+                  onClick={() => {
+                    const input = document.getElementById("video-url-input") as HTMLInputElement;
+                    const url = input?.value?.trim();
+                    if (!url) return;
+                    const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+                    const vimeoMatch = url.match(/vimeo\.com\/(\d+)/);
+                    let src = url, provider = "video";
+                    if (ytMatch) { src = `https://www.youtube-nocookie.com/embed/${ytMatch[1]}`; provider = "youtube"; }
+                    else if (vimeoMatch) { src = `https://player.vimeo.com/video/${vimeoMatch[1]}`; provider = "vimeo"; }
+                    editorRef.current?.getEditor()?.chain().focus().insertContent({ type: "embedWidget", attrs: { src, provider, originalUrl: url } }).run();
+                    setShowVideoModal(false);
+                  }}
+                >
+                  Sett inn
+                </Button>
+              </div>
+            </div>
+            <div className="border-t border-stone-200 pt-4">
+              <Label className="text-xs font-medium text-stone-600 mb-2 block">Eller velg fra Pexels</Label>
+              <PexelsPanel
+                mode="video"
+                onSelectVideo={(url, posterUrl) => {
+                  editorRef.current?.getEditor()?.chain().focus().insertContent({
+                    type: "embedWidget",
+                    attrs: { src: url, provider: "video", originalUrl: url, poster: posterUrl || null },
+                  }).run();
+                  setShowVideoModal(false);
+                }}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowVideoModal(false)}>Avbryt</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Schedule Dialog */}
       <Dialog open={showScheduleDialog} onOpenChange={setShowScheduleDialog}>
         <DialogContent>
@@ -1821,44 +1886,16 @@ export function ArticleStudio({ article, onClose, onSave }: ArticleStudioProps) 
         </DialogContent>
       </Dialog>
 
-      {/* AI Kommandosentral Panel */}
-      <AnimatePresence>
-        {showCopilot && (
-          <motion.div
-            initial={{ opacity: 0, x: 400 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 400 }}
-            transition={{ duration: 0.3 }}
-            className="fixed right-4 top-16 bottom-4 w-96 z-50"
-          >
-            <CommandChat
-              mode="article"
-              articleContext={{
-                articleId: article?.id,
-                title,
-                content,
-                excerpt,
-              }}
-              onApplySuggestion={(type, suggestion) => {
-                if (type === "content") {
-                  setContent((prev) => prev + "\n\n" + suggestion);
-                  toast({ title: "Forslag brukt", description: "Innholdet er lagt til." });
-                } else if (type === "title") {
-                  setTitle(suggestion);
-                  toast({ title: "Tittel oppdatert", description: "Ny tittel er satt." });
-                } else if (type === "seo") {
-                  setMetaDescription(suggestion);
-                  toast({ title: "SEO oppdatert", description: "Meta-beskrivelse er oppdatert." });
-                } else {
-                  setContent(suggestion);
-                  toast({ title: "Innhold erstattet", description: "Artikkelen er oppdatert med forbedringen." });
-                }
-              }}
-              onClose={() => setShowCopilot(false)}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <OrbWidget
+        activeTab="innhold"
+        expandedView="article-studio"
+        articleContext={{
+          id: article?.id,
+          title: title || article?.title,
+          excerpt: excerpt || article?.excerpt,
+          status: article?.status,
+        }}
+      />
 
       {/* Keyboard Shortcuts Dialog */}
       <Dialog open={showKeyboardHelp} onOpenChange={setShowKeyboardHelp}>

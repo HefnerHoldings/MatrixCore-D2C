@@ -479,4 +479,104 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
       res.status(500).json({ error: "Could not batch optimize" });
     }
   });
+
+  app.post("/api/content/generate-from-outline", requireAdmin, async (req, res) => {
+    const { keyword, outline, title } = req.body;
+    if (!keyword || typeof keyword !== "string") {
+      return res.status(400).json({ error: "keyword required" });
+    }
+    try {
+      const { generateArticleOutline, generateFullArticleFromOutline } = await import("../anthropic");
+      const existingArticles = await storage.getArticles();
+      const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+      const effectiveOutline = outline && Array.isArray(outline) && outline.length > 0
+        ? {
+            title: title || keyword,
+            metaTitle: title || keyword,
+            metaDescription: "",
+            outline: outline.map((s: string) => ({ heading: s, type: "h2" as const, description: "" })),
+            internalLinkSuggestions: [],
+            externalLinkSuggestions: [],
+            faqItems: [],
+            estimatedWordCount: 1200,
+          }
+        : await generateArticleOutline(keyword, keyword, existingTitles);
+      const fullArticle = await generateFullArticleFromOutline(
+        keyword, keyword, effectiveOutline, "medium", undefined, undefined, undefined, undefined, undefined,
+      );
+      const article = await storage.createArticle({
+        title: fullArticle.title,
+        slug: fullArticle.slug,
+        excerpt: fullArticle.excerpt,
+        content: fullArticle.content,
+        metaTitle: fullArticle.metaTitle,
+        metaDescription: fullArticle.metaDescription,
+        keywords: fullArticle.keywords,
+        categoryId: null,
+        status: "draft",
+        reviewStatus: "pending_review",
+      });
+      let seoScore = 0;
+      try {
+        const { scoreArticle } = await import("../seo-scorer");
+        const scores = scoreArticle({
+          content: fullArticle.content,
+          title: fullArticle.title,
+          metaTitle: fullArticle.metaTitle,
+          metaDescription: fullArticle.metaDescription,
+          keywords: fullArticle.keywords,
+          featuredImageUrl: null,
+          featuredImageAlt: null,
+          faqSchema: fullArticle.faqSchema,
+          shortAnswer: fullArticle.shortAnswer,
+        });
+        seoScore = scores.seoScore;
+        const { db } = await import("../db");
+        const { articles } = await import("../../shared/schema");
+        const { eq } = await import("drizzle-orm");
+        await db.update(articles).set({ seoScore: scores.seoScore }).where(eq(articles.id, article.id));
+      } catch {}
+      res.json({ articleId: article.id, title: article.title, excerpt: article.excerpt, seoScore });
+    } catch (error: any) {
+      console.error("Generate from outline error:", error);
+      res.status(500).json({ error: "Kunne ikke generere artikkel" });
+    }
+  });
+
+  app.post("/api/content/preview-outline", requireAdmin, async (req, res) => {
+    const { keyword } = req.body;
+    if (!keyword || typeof keyword !== "string") {
+      return res.status(400).json({ error: "keyword required" });
+    }
+    try {
+      const msg = await anthropic.messages.create({
+        model: DEFAULT_MODEL,
+        max_tokens: 600,
+        messages: [{
+          role: "user",
+          content: `Du er en ekspert på norsk innholdsproduksjon for kosttilskudd og helse. Generer en kortfattet artikkelskisse for søkefrasen: "${keyword}".
+
+Svar KUN med JSON i dette formatet (ingen annen tekst):
+{
+  "title": "SEO-optimalisert tittel på norsk",
+  "excerpt": "1-2 setninger som beskriver artikkelen på norsk",
+  "outline": ["Seksjon 1 tittel", "Seksjon 2 tittel", "Seksjon 3 tittel", "Seksjon 4 tittel", "Seksjon 5 tittel"]
+}`,
+        }],
+      });
+
+      const text = (msg.content[0] as any).text?.trim() || "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error("Ingen JSON i svar");
+      const parsed = JSON.parse(jsonMatch[0]);
+      res.json({
+        title: parsed.title || keyword,
+        excerpt: parsed.excerpt || "",
+        outline: Array.isArray(parsed.outline) ? parsed.outline.slice(0, 8) : [],
+      });
+    } catch (error: any) {
+      console.error("Preview outline error:", error);
+      res.status(500).json({ error: "Kunne ikke generere forhåndsvisning" });
+    }
+  });
 }

@@ -26,6 +26,118 @@ async function processTrackedKeywordSync(): Promise<void> {
   }
 }
 
+interface WatcherJobRow { failed: number; stuck: number }
+interface WatcherPipelineRow { last_activity: Date | null }
+interface WatcherFraudRow { new_fraud: number }
+interface WatcherAdSyncRow { platform: string; consecutive_errors: number; sync_error: string | null }
+
+async function runOrbProactiveWatcher(): Promise<void> {
+  try {
+    const { db } = await import("../db");
+    const { sql } = await import("drizzle-orm");
+    const { createOrbNotification, ensureOrbTables } = await import("../orb-memory");
+    await ensureOrbTables();
+
+    let jobStats: WatcherJobRow = { failed: 0, stuck: 0 };
+    try {
+      const [row] = (await db.execute(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'failed')::int as failed,
+          COUNT(*) FILTER (WHERE status = 'processing' AND updated_at < NOW() - INTERVAL '2 hours')::int as stuck
+        FROM job_queue
+      `)).rows as WatcherJobRow[];
+      if (row) jobStats = row;
+    } catch {}
+
+    if ((jobStats.failed || 0) > 5) {
+      const existing = (await db.execute(sql`
+        SELECT id FROM orb_notifications WHERE type = 'job_failures' AND read = false AND created_at > NOW() - INTERVAL '1 hour'
+      `)).rows;
+      if (!existing.length) {
+        await createOrbNotification("job_failures", "Mange mislykkede jobber", `${jobStats.failed} jobber har feilet i jobbkøen`, "error");
+      }
+    }
+
+    if ((jobStats.stuck || 0) > 0) {
+      const existing = (await db.execute(sql`
+        SELECT id FROM orb_notifications WHERE type = 'stuck_jobs' AND read = false AND created_at > NOW() - INTERVAL '1 hour'
+      `)).rows;
+      if (!existing.length) {
+        await createOrbNotification("stuck_jobs", "Stranded jobber oppdaget", `${jobStats.stuck} jobb(er) har vært under prosessering i over 2 timer`, "warning");
+      }
+    }
+
+    let pipelineRow: WatcherPipelineRow | null = null;
+    try {
+      const [row] = (await db.execute(sql`
+        SELECT MAX(updated_at) as last_activity
+        FROM content_plan_items
+        WHERE status IN ('completed', 'published', 'generating', 'approved')
+      `)).rows as WatcherPipelineRow[];
+      if (row) pipelineRow = row;
+    } catch {}
+
+    if (pipelineRow?.last_activity) {
+      const hoursSince = Math.round((Date.now() - new Date(pipelineRow.last_activity).getTime()) / 3600000);
+      if (hoursSince > 12) {
+        const existing = (await db.execute(sql`
+          SELECT id FROM orb_notifications WHERE type = 'pipeline_stall' AND read = false AND created_at > NOW() - INTERVAL '4 hours'
+        `)).rows;
+        if (!existing.length) {
+          await createOrbNotification("pipeline_stall", "Innholdspipeline stoppet", `Pipeline har vært inaktiv i ${hoursSince} timer — siste aktivitet: ${new Date(pipelineRow.last_activity).toLocaleString("nb-NO")}`, "warning");
+        }
+      }
+    }
+
+    let fraudRow: WatcherFraudRow = { new_fraud: 0 };
+    try {
+      const [row] = (await db.execute(sql`
+        SELECT COUNT(*)::int as new_fraud
+        FROM orders
+        WHERE fraud_score > 60
+          AND created_at > NOW() - INTERVAL '1 hour'
+      `)).rows as WatcherFraudRow[];
+      if (row) fraudRow = row;
+    } catch {}
+
+    if ((fraudRow.new_fraud || 0) >= 3) {
+      const existing = (await db.execute(sql`
+        SELECT id FROM orb_notifications WHERE type = 'fraud_spike' AND read = false AND created_at > NOW() - INTERVAL '2 hours'
+      `)).rows;
+      if (!existing.length) {
+        await createOrbNotification("fraud_spike", "Svindelspike oppdaget", `${fraudRow.new_fraud} nye ordrer med høy svindelrisiko siste time`, "error");
+      }
+    }
+
+    let adSyncFailures: WatcherAdSyncRow[] = [];
+    try {
+      adSyncFailures = (await db.execute(sql`
+        SELECT platform, consecutive_errors, sync_error
+        FROM ad_platform_connections
+        WHERE consecutive_errors >= 3
+          AND status != 'disabled'
+      `)).rows as WatcherAdSyncRow[];
+    } catch {}
+
+    for (const conn of adSyncFailures) {
+      const notifType = `ad_sync_failure_${conn.platform}`;
+      const existing = (await db.execute(sql`
+        SELECT id FROM orb_notifications WHERE type = ${notifType} AND read = false AND created_at > NOW() - INTERVAL '4 hours'
+      `)).rows;
+      if (!existing.length) {
+        await createOrbNotification(
+          notifType,
+          `Ad-synk feilet: ${conn.platform}`,
+          `${conn.consecutive_errors} påfølgende feil for ${conn.platform}-tilkobling. Siste feil: ${conn.sync_error || "ukjent"}`,
+          "error"
+        );
+      }
+    }
+  } catch (error) {
+    console.error("[OrbWatcher] Error:", error);
+  }
+}
+
 async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
@@ -38,6 +150,7 @@ async function runQuickTasks(): Promise<void> {
       console.log(`[Scheduler] Unpublished ${unpublishedCount} article(s)`);
     }
 
+    await runOrbProactiveWatcher();
     await processScheduledPublishing();
     await processAbandonedCartsJob();
     await processAdSync();

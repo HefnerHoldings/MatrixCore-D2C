@@ -1,16 +1,17 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { clampInt } from "./shared";
 import { db } from "../db";
-import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, contentPlans } from "@shared/schema";
-import { eq, sql, count, gte, and, desc, ne, isNull, or } from "drizzle-orm";
+import { orders, articles, audienceSegments, audienceSyncRuns, insertAudienceSegmentSchema, subscriptions, customers, customerHistory, contentPlans, fraudProfiles } from "@shared/schema";
+import { eq, sql, count, gte, and, desc, ne, isNull, or, inArray } from "drizzle-orm";
 import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
 import { unblockFraudOrder } from "./orders";
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "crypto";
+import multer from "multer";
 
 export function registerIntelligenceRoutes(app: Express) {
   // === E-Commerce Intelligence API Routes ===
@@ -719,18 +720,20 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
 
       if (platform === "meta" || platform === "both") {
         try {
+          console.log(`[sync] Meta: uploading ${userDataList.length} users to audience "${audienceName}"`);
           const { createCustomAudience, uploadCustomAudienceUsers, createLookalikeAudience } = await import("../meta-ads");
           let metaAudienceId = segment.remoteMetaAudienceId;
           if (!metaAudienceId) {
             const audience = await createCustomAudience(audienceName, segment.description || "");
             metaAudienceId = audience.id;
             await db.update(audienceSegments).set({ remoteMetaAudienceId: metaAudienceId }).where(eq(audienceSegments.id, segment.id));
+            console.log(`[sync] Meta: created new Custom Audience ${metaAudienceId}`);
           }
           if (metaAudienceId) {
             remoteAudienceId = metaAudienceId;
             const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList, includeValue);
             exported += result.numReceived || 0;
-            console.log(`[sync] Meta audience ${metaAudienceId}: ${result.numReceived} users uploaded`);
+            console.log(`[sync] Meta audience ${metaAudienceId}: ${result.numReceived}/${userDataList.length} users uploaded, invalidEntries=${result.numInvalidEntries || 0}`);
 
             if (isLookalike && !segment.remoteLookalikeAudienceId) {
               try {
@@ -752,19 +755,26 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
             }
           }
         } catch (err: any) {
-          console.error("[sync] Meta upload error:", err.message);
-          errors.push(`Meta: ${err.message}`);
+          const isAuthError = /token|auth|permission|oauth/i.test(err.message);
+          console.error(`[sync] Meta upload ${isAuthError ? "AUTH " : ""}error:`, err.message);
+          if (isAuthError) {
+            errors.push(`Meta auth error (token may be expired/invalid): ${err.message}`);
+          } else {
+            errors.push(`Meta: ${err.message}`);
+          }
         }
       }
 
       if (platform === "google" || platform === "both") {
         try {
+          console.log(`[sync] Google: uploading ${userDataList.length} users to audience "${audienceName}"`);
           const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("../google-ads");
           let googleResourceName = segment.remoteGoogleAudienceId;
           if (!googleResourceName) {
             const audience = await createCustomerMatchAudience(audienceName);
             googleResourceName = audience.userListResourceName;
             await db.update(audienceSegments).set({ remoteGoogleAudienceId: googleResourceName }).where(eq(audienceSegments.id, segment.id));
+            console.log(`[sync] Google: created new Customer Match List ${googleResourceName}`);
           }
           if (googleResourceName) {
             const hashedUsers = userDataList.map(u => hashUserDataForCustomerMatch({
@@ -776,11 +786,16 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
             const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers, clvValues);
             googleJobResourceName = uploadResult.jobResourceName;
             exported += userDataList.length;
-            console.log(`[sync] Google audience ${googleResourceName}: ${userDataList.length} users uploaded`);
+            console.log(`[sync] Google audience ${googleResourceName}: ${userDataList.length} users queued, jobResourceName=${googleJobResourceName}`);
           }
         } catch (err: any) {
-          console.error("[sync] Google upload error:", err.message);
-          errors.push(`Google: ${err.message}`);
+          const isAuthError = /oauth|token|auth|permission|credentials/i.test(err.message);
+          console.error(`[sync] Google upload ${isAuthError ? "AUTH " : ""}error:`, err.message);
+          if (isAuthError) {
+            errors.push(`Google auth error (OAuth token may need refresh): ${err.message}`);
+          } else {
+            errors.push(`Google: ${err.message}`);
+          }
         }
       }
 
@@ -818,18 +833,172 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
         }
       } catch {}
 
+      console.log(`[Segment Sync] ${segment.name}: status=${syncStatus}, exported=${exported}/${customers.length}, platform=${platform}`);
+
       res.json({
         runId: run.id,
         matched: customers.length,
         exported,
         platform,
-        status,
+        status: syncStatus,
         errors: errors.length > 0 ? errors : undefined,
         remoteAudienceId,
       });
     } catch (error) {
       console.error("Segment sync error:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere segment" });
+    }
+  });
+
+  app.get("/api/admin/segments/:id/export-csv", requireAdmin, async (req, res) => {
+    try {
+      const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, req.params.id)).limit(1);
+      if (!segment) return res.status(404).json({ error: "Segment ikke funnet" });
+
+      const customerRows = await querySegmentCustomers(segment.rules as any, segment.includeCustomerValue ?? false);
+
+      const sha256 = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
+      const normalizePhone = (phone: string) => {
+        let p = phone.replace(/[\s\-().]/g, "");
+        if (p.startsWith("00")) p = "+" + p.slice(2);
+        if (!p.startsWith("+")) {
+          if (/^\d{8}$/.test(p)) p = "+47" + p;
+          else if (p.startsWith("47") && p.length === 10) p = "+" + p;
+        }
+        return p;
+      };
+
+      const headers = ["hashed_email", "hashed_phone"];
+      if (segment.includeCustomerValue) headers.push("ltv");
+
+      const csvLines = [headers.join(",")];
+      for (const c of customerRows) {
+        const hashedEmail = c.email ? sha256(c.email) : "";
+        const hashedPhone = c.phone ? sha256(normalizePhone(c.phone)) : "";
+        const row = [hashedEmail, hashedPhone];
+        if (segment.includeCustomerValue) row.push(String(c.clv || 0));
+        csvLines.push(row.join(","));
+      }
+
+      const csvContent = csvLines.join("\n");
+      const filename = `segment_${segment.name.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${new Date().toISOString().split("T")[0]}.csv`;
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+      res.send(csvContent);
+
+      console.log(`[CSV Export] Segment "${segment.name}": ${customerRows.length} rows exported`);
+    } catch (error) {
+      console.error("Segment CSV export error:", error);
+      res.status(500).json({ error: "Kunne ikke eksportere segment som CSV" });
+    }
+  });
+
+  const uploadMiddleware = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+  app.post("/api/admin/fraud/import-csv", requireAdmin, uploadMiddleware.single("file"), async (req: Request, res: Response) => {
+    try {
+      if (!req.file) return res.status(400).json({ error: "Ingen fil lastet opp" });
+
+      const content = req.file.buffer.toString("utf-8");
+      const lines = content.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+      if (lines.length === 0) return res.status(400).json({ error: "Filen er tom" });
+
+      const isEmail = (val: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
+      const isPhone = (val: string) => /^[\+\d\s\-().]{7,20}$/.test(val);
+      const normalizePhone = (phone: string) => {
+        let p = phone.replace(/[\s\-().]/g, "");
+        if (p.startsWith("00")) p = "+" + p.slice(2);
+        if (!p.startsWith("+")) {
+          if (/^\d{8}$/.test(p)) p = "+47" + p;
+          else if (p.startsWith("47") && p.length === 10) p = "+" + p;
+        }
+        return p;
+      };
+
+      let headerSkipped = false;
+      const emails: string[] = [];
+      const phones: string[] = [];
+      let invalidLineCount = 0;
+
+      for (const line of lines) {
+        const parts = line.split(/[,;\t]/);
+        const values = parts.map(p => p.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+
+        if (!headerSkipped) {
+          const isHeaderRow = values.some(v =>
+            v.toLowerCase().includes("email") ||
+            v.toLowerCase().includes("phone") ||
+            v.toLowerCase().includes("telefon") ||
+            v.toLowerCase().includes("epost")
+          );
+          if (isHeaderRow) { headerSkipped = true; continue; }
+        }
+
+        let foundAny = false;
+        for (const val of values) {
+          if (!val) continue;
+          if (isEmail(val)) { emails.push(val.toLowerCase()); foundAny = true; }
+          else if (isPhone(val)) { phones.push(normalizePhone(val)); foundAny = true; }
+        }
+        if (!foundAny) invalidLineCount++;
+      }
+
+      const uniqueEmails = [...new Set(emails)];
+      const uniquePhones = [...new Set(phones)];
+
+      let added = 0;
+      let duplicates = 0;
+
+      for (const email of uniqueEmails) {
+        const existing = await db.select({ id: fraudProfiles.id })
+          .from(fraudProfiles)
+          .where(and(eq(fraudProfiles.email, email), eq(fraudProfiles.isActive, true)))
+          .limit(1);
+        if (existing.length > 0) { duplicates++; continue; }
+        await db.insert(fraudProfiles).values({
+          email,
+          source: "manual_csv_import",
+          riskType: "blacklist",
+          severity: "high",
+          details: "Importert via CSV-bulk-import",
+          isActive: true,
+        });
+        added++;
+      }
+
+      for (const phone of uniquePhones) {
+        const existing = await db.select({ id: fraudProfiles.id })
+          .from(fraudProfiles)
+          .where(and(eq(fraudProfiles.phone, phone), eq(fraudProfiles.isActive, true)))
+          .limit(1);
+        if (existing.length > 0) { duplicates++; continue; }
+        await db.insert(fraudProfiles).values({
+          phone,
+          source: "manual_csv_import",
+          riskType: "blacklist",
+          severity: "high",
+          details: "Importert via CSV-bulk-import",
+          isActive: true,
+        });
+        added++;
+      }
+
+      console.log(`[Fraud Import] CSV import: ${added} added, ${duplicates} duplicates, ${invalidLineCount} invalid lines`);
+
+      res.json({
+        success: true,
+        added,
+        duplicates,
+        invalidLines: invalidLineCount,
+        totalParsed: uniqueEmails.length + uniquePhones.length,
+        emails: uniqueEmails.length,
+        phones: uniquePhones.length,
+      });
+    } catch (error) {
+      console.error("Fraud CSV import error:", error);
+      res.status(500).json({ error: "Kunne ikke importere CSV-fil" });
     }
   });
 

@@ -29,17 +29,24 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
     yesterday.setDate(yesterday.getDate() - 1);
 
     for (const conn of connections) {
+      const syncStart = Date.now();
       try {
+        console.log(`[AdSync] ${conn.platform}: starting sync (accountId=${conn.accountId || "env"}, consecutiveErrors=${conn.consecutiveErrors || 0})`);
+
         if (conn.platform === "google") {
           const { syncGoogleAdsData } = await import("../google-ads");
           await syncGoogleAdsData(yesterday, today);
           synced.push("google");
         } else if (conn.platform === "meta") {
+          if (!conn.accessToken) {
+            throw new Error("Meta access token is missing from DB connection. Re-connect Meta Ads in admin settings.");
+          }
           const { syncMetaAdsData } = await import("../meta-ads");
-          await syncMetaAdsData(conn.accountId || "", conn.accessToken || "", yesterday, today);
+          await syncMetaAdsData(conn.accountId || "", conn.accessToken, yesterday, today);
           synced.push("meta");
         }
 
+        const elapsed = Date.now() - syncStart;
         await db.update(adPlatformConnections)
           .set({
             lastSyncAt: now,
@@ -50,11 +57,12 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
           })
           .where(eq(adPlatformConnections.id, conn.id));
 
-        console.log(`[AdSync] ${conn.platform} sync complete`);
+        console.log(`[AdSync] ${conn.platform} sync complete in ${elapsed}ms`);
       } catch (err: any) {
         const errorMsg = err?.message || "Unknown error";
+        const elapsed = Date.now() - syncStart;
         errors.push(`${conn.platform}: ${errorMsg}`);
-        console.error(`[AdSync] ${conn.platform} sync error:`, errorMsg);
+        console.error(`[AdSync] ${conn.platform} sync FAILED after ${elapsed}ms:`, errorMsg);
 
         const newErrors = (conn.consecutiveErrors || 0) + 1;
         await db.update(adPlatformConnections)
@@ -67,10 +75,13 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
           .where(eq(adPlatformConnections.id, conn.id));
 
         if (newErrors >= 3) {
+          console.error(`[AdSync] ${conn.platform}: ${newErrors} consecutive failures — triggering alert`);
           try {
             const { sendAdSyncErrorEmail } = await import("../email");
             await sendAdSyncErrorEmail(conn.platform, errorMsg, newErrors);
-          } catch {}
+          } catch (emailErr) {
+            console.error(`[AdSync] Failed to send error email:`, emailErr);
+          }
         }
       }
     }

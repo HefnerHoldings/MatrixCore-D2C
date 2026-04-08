@@ -675,6 +675,18 @@ ${outline.faqItems.map(f => `- ${f.question}`).join("\n")}
 - Bruk aktive verb og hverdagslig norsk
 - Unngå fagsjargong uten forklaring
 
+**MENNESKELIG SKRIVESTIL — KRITISK VIKTIG:**
+- Skriv som en ekte norsk helsejournalist eller blogger, IKKE som en AI-assistent
+- BURSTINESS (variasjon i rytme): Veksle mellom korte, kontante setninger og lengre, mer nyanserte setninger. Eksempel: "Det finnes ingen snarvei. Men det finnes smarte valg — og betakaroten er ett av dem."
+- Innhold skal leses som om en person med ekspertise deler sine egne erfaringer og innsikter
+- Inkluder 1-2 personlige observasjoner per artikkel: "Mange av de vi snakker med forteller at...", "En interessant tendens vi ser er...", "Noe som overrasker mange er..."
+- Bruk av retoriske spørsmål for å engasjere: "Hva skjer egentlig i kroppen når...?", "Har du noen gang lurt på...?"
+- Naturlige overganger mellom avsnitt — ikke "I tillegg", "Videre", "For det andre" men heller "Men det stopper ikke der.", "Her blir det interessant.", "Og så er det noe de fleste overser:"
+- UNNGÅ disse AI-markørene: "Det er viktig å", "Det er verdt å merke seg", "Overordnet sett", "I tillegg til dette", "For å oppsummere", "Det er ingen tvil om at", "Som nevnt tidligere", "Det er avgjørende å"
+- Varier avsnittslengde: noen avsnitt er 1-2 setninger, andre er 4-5. Ingen ensformig rytme.
+- Bruk ellipser (...) og tankestrek (—) naturlig for å skape menneskelig rytme
+- Inkluder tidvis et konkret eksempel fra "virkeligheten": "En 45-åring fra Stavanger forteller at...", "Mange som bruker Royal Tan daglig merker at..."
+
 **GEO/LLM-OPTIMALISERING (for AI-søkemotorer som ChatGPT, Perplexity, Gemini):**
 - Start HVER H2-seksjon med 1-2 setninger som direkte besvarer spørsmålet i overskriften
 - Inkluder minst ett konkret tall/statistikk per 150-200 ord

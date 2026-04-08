@@ -1651,6 +1651,12 @@ export const contentPlanItems = pgTable("content_plan_items", {
   notes: text("notes"),
   searchIntent: text("search_intent"),
   articleTemplate: text("article_template"),
+  lastError: text("last_error"),
+  generationStage: text("generation_stage"),
+  llmFocus: text("llm_focus"),
+  contentBrief: text("content_brief"),
+  plannedInternalLinks: text("planned_internal_links"),
+  similarityWarning: text("similarity_warning"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
@@ -2671,6 +2677,71 @@ export const insertTrackedKeywordSchema = createInsertSchema(trackedKeywords).om
 });
 export type InsertTrackedKeyword = z.infer<typeof insertTrackedKeywordSchema>;
 export type TrackedKeyword = typeof trackedKeywords.$inferSelect;
+
+// Orb AI Memory — persistent preferences, patterns, brand knowledge
+export const orbMemory = pgTable("orb_memory", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: text("value").notNull(),
+  category: text("category").notNull().default("general"),
+  confidence: real("confidence").default(1.0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("orb_memory_key_unique_idx").on(table.key),
+  index("orb_memory_category_idx").on(table.category),
+]);
+
+export const insertOrbMemorySchema = createInsertSchema(orbMemory).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertOrbMemory = z.infer<typeof insertOrbMemorySchema>;
+export type OrbMemory = typeof orbMemory.$inferSelect;
+
+// Orb AI Conversations — persistent cross-session chat history
+export const orbConversations = pgTable("orb_conversations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: text("session_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  toolCalls: jsonb("tool_calls"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("orb_conversations_session_idx").on(table.sessionId),
+  index("orb_conversations_created_idx").on(table.createdAt),
+]);
+
+export const insertOrbConversationSchema = createInsertSchema(orbConversations).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrbConversation = z.infer<typeof insertOrbConversationSchema>;
+export type OrbConversation = typeof orbConversations.$inferSelect;
+
+// Orb AI Notifications — proactive alerts waiting to be delivered
+export const orbNotifications = pgTable("orb_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  severity: text("severity").notNull().default("info"),
+  read: boolean("read").notNull().default(false),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("orb_notifications_read_idx").on(table.read),
+  index("orb_notifications_created_idx").on(table.createdAt),
+]);
+
+export const insertOrbNotificationSchema = createInsertSchema(orbNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrbNotification = z.infer<typeof insertOrbNotificationSchema>;
+export type OrbNotification = typeof orbNotifications.$inferSelect;
 
 // Impression Events: raw pixel tracking data per variant
 export const impressionEvents = pgTable("impression_events", {

@@ -152,9 +152,12 @@ export async function recoverStuckItems(): Promise<void> {
       .where(eq(contentPlanItems.status, "generating"));
     if (stuckItems.length > 0) {
       for (const item of stuckItems) {
-        await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+        await db.update(contentPlanItems).set({
+          status: "failed",
+          lastError: "Generering ble avbrutt (serveren ble restartet under generering)",
+        }).where(eq(contentPlanItems.id, item.id));
       }
-      console.log(`[Scheduler] Recovered ${stuckItems.length} stuck item(s): ${stuckItems.map(i => i.searchPhrase).join(", ")}`);
+      console.log(`[Scheduler] Recovered ${stuckItems.length} stuck item(s) as failed: ${stuckItems.map(i => i.searchPhrase).join(", ")}`);
     }
   } catch (err) {
     console.error("[Scheduler] Stuck item recovery error:", err);
@@ -569,13 +572,31 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
         console.log(`[Scheduler] Article style: "${writingStyle.name}", images: "${imageStyle}"`);
 
+        let plannedLinksText = "";
+        if (item.plannedInternalLinks) {
+          try {
+            const linkArr = JSON.parse(item.plannedInternalLinks);
+            if (Array.isArray(linkArr) && linkArr.length > 0) {
+              const linkLines = linkArr.map((l: any) => `- ${l.title || l.slug || l} (${l.slug || ""})`).join("\n");
+              plannedLinksText = `\nPLANLAGTE INTERNE LENKER (prioriter disse i artikkelen):\n${linkLines}`;
+            }
+          } catch {}
+        }
+
+        const combinedEditorialNotes = [
+          item.contentBrief ? `INNHOLDSBRIEF: ${item.contentBrief}` : "",
+          item.llmFocus ? `FOKUS-INSTRUKSJON: ${item.llmFocus}` : "",
+          plannedLinksText,
+          item.notes || "",
+        ].filter(Boolean).join("\n\n") || undefined;
+
         const outline = await generateArticleOutline(
           keyword,
           title,
           existingTitles,
           targetAudience,
           effectiveTone,
-          item.notes || undefined,
+          combinedEditorialNotes,
         );
 
         let effectiveLength = articleLength;
@@ -594,7 +615,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           effectiveLength,
           targetAudience,
           effectiveTone,
-          item.notes || undefined,
+          combinedEditorialNotes,
           undefined,
           item.articleTemplate || undefined,
         );
@@ -887,23 +908,215 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
 
             if (existingArticle) {
               await db.update(contentPlanItems)
-                .set({ status: "generated", articleId: existingArticle.id })
+                .set({ status: "generated", articleId: existingArticle.id, lastError: null })
                 .where(eq(contentPlanItems.id, item.id));
               console.warn(`[Scheduler] Duplicate slug "${conflictingSlug}" for item ${item.id} — linked to existing article ${existingArticle.id} ("${existingArticle.title}") and marked generated`);
               continue;
             }
           }
 
+          const errMsg = `Duplikat slug-konflikt: ${String(err?.detail || err?.message || err).slice(0, 300)}`;
           console.error(`[Scheduler] Duplicate slug error for item ${item.id} but could not resolve conflict:`, err);
-          await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+          await db.update(contentPlanItems).set({ status: "failed", lastError: errMsg }).where(eq(contentPlanItems.id, item.id));
         } else {
+          const errMsg = String(err?.message || err).slice(0, 500);
           console.error(`[Scheduler] Failed to auto-generate for item ${item.id}:`, err);
-          await db.update(contentPlanItems).set({ status: "approved" }).where(eq(contentPlanItems.id, item.id));
+          await db.update(contentPlanItems).set({ status: "failed", lastError: errMsg }).where(eq(contentPlanItems.id, item.id));
         }
       }
     }
   } catch (error) {
     console.error("[Scheduler] Content plan auto-generation error:", error);
+  }
+}
+
+export async function processContentPlanItemById(itemId: string): Promise<{ success: boolean; articleId?: string; error?: string }> {
+  const [item] = await db.select().from(contentPlanItems).where(eq(contentPlanItems.id, itemId)).limit(1);
+  if (!item) return { success: false, error: "Planoppføring ikke funnet" };
+
+  const allowedStatuses = ["approved", "planned", "failed"];
+  if (!allowedStatuses.includes(item.status)) {
+    return { success: false, error: `Kan ikke generere for status: ${item.status}` };
+  }
+
+  const updateResult = await db.update(contentPlanItems)
+    .set({ status: "generating", lastError: null, generationStage: "Starter..." })
+    .where(and(eq(contentPlanItems.id, itemId), inArray(contentPlanItems.status, allowedStatuses)))
+    .returning({ id: contentPlanItems.id });
+
+  if (updateResult.length === 0) {
+    return { success: false, error: "Oppføringen er allerede under generering" };
+  }
+
+  const setStage = async (stage: string) => {
+    await db.update(contentPlanItems).set({ generationStage: stage }).where(eq(contentPlanItems.id, itemId));
+  };
+
+  try {
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    const targetAudience = settings?.defaultAudience || undefined;
+    const tone = settings?.defaultTone || undefined;
+    const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
+
+    let styleIndex = settings?.lastUsedStyleIndex ?? 0;
+    let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
+
+    const existingArticles = await storage.getArticles();
+    const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
+
+    const { style: writingStyle, nextIndex: nextStyleIdx } = selectNextWritingStyle(styleIndex);
+    const { style: imageStyle, nextIndex: nextImageIdx } = selectNextImageStyle(imageStyleIndex);
+    styleIndex = nextStyleIdx;
+    imageStyleIndex = nextImageIdx;
+
+    if (settings?.id) {
+      await db.update(pipelineSettings).set({
+        lastUsedStyleIndex: styleIndex,
+        lastUsedImageStyleIndex: imageStyleIndex,
+      }).where(eq(pipelineSettings.id, settings.id));
+    }
+
+    const keyword = item.searchPhrase;
+    const effectiveTone = `${writingStyle.tone} ${writingStyle.openingStyle}`;
+
+    let onDemandLinksText = "";
+    if (item.plannedInternalLinks) {
+      try {
+        const linkArr = JSON.parse(item.plannedInternalLinks);
+        if (Array.isArray(linkArr) && linkArr.length > 0) {
+          const linkLines = linkArr.map((l: any) => `- ${l.title || l.slug || l} (${l.slug || ""})`).join("\n");
+          onDemandLinksText = `\nPLANLAGTE INTERNE LENKER (prioriter disse i artikkelen):\n${linkLines}`;
+        }
+      } catch {}
+    }
+
+    const onDemandNotes = [
+      item.contentBrief ? `INNHOLDSBRIEF: ${item.contentBrief}` : "",
+      item.llmFocus ? `FOKUS-INSTRUKSJON: ${item.llmFocus}` : "",
+      onDemandLinksText,
+      item.notes || "",
+    ].filter(Boolean).join("\n\n") || undefined;
+
+    await setStage("Genererer disposisjon...");
+    const outline = await generateArticleOutline(
+      keyword,
+      keyword,
+      existingTitles,
+      targetAudience,
+      effectiveTone,
+      onDemandNotes,
+    );
+
+    let effectiveLength = articleLength;
+    if (item.articleTemplate) {
+      try {
+        const { getTemplateConfig } = await import("../cold-start-strategy");
+        const tmplConfig = getTemplateConfig(item.articleTemplate as any);
+        effectiveLength = tmplConfig.lengthSetting;
+      } catch {}
+    }
+
+    await setStage("Skriver artikkel...");
+    const fullArticle = await generateFullArticleFromOutline(
+      keyword,
+      keyword,
+      outline,
+      effectiveLength,
+      targetAudience,
+      effectiveTone,
+      onDemandNotes,
+      undefined,
+      item.articleTemplate || undefined,
+    );
+
+    await setStage("Lagrer utkast...");
+    const article = await storage.createArticle({
+      title: fullArticle.title,
+      slug: fullArticle.slug,
+      excerpt: fullArticle.excerpt,
+      content: fullArticle.content,
+      metaTitle: fullArticle.metaTitle,
+      metaDescription: fullArticle.metaDescription,
+      keywords: fullArticle.keywords,
+      categoryId: item.categoryId || null,
+      status: "draft",
+      publishedAt: item.publishDate,
+      reviewStatus: "pending_review",
+    });
+
+    if (fullArticle.usage) {
+      await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Manuell generering fra innholdsplan");
+    }
+
+    try {
+      const cta = await generateArticleCTA(fullArticle.title, fullArticle.excerpt, fullArticle.content, item.articleTemplate || undefined);
+      await storage.updateArticle(article.id, {
+        ctaHeadline: cta.headline,
+        ctaSubheadline: cta.subheadline,
+        ctaCallToAction: cta.callToAction,
+      });
+    } catch {}
+
+    let featuredImageOk = false;
+    let contextualImagesOk = true;
+    let currentContent = fullArticle.content;
+
+    await setStage("Genererer forsidebilde...");
+    try {
+      const imgResult = await generateArticleFeaturedImage(article.id, fullArticle.title, fullArticle.excerpt, fullArticle.slug, fullArticle.keywords);
+      featuredImageOk = !!imgResult;
+    } catch {}
+
+    await setStage("Genererer innholdsbilder...");
+    try {
+      const enrichedContent = await processArticleImages(article.id, currentContent, fullArticle.slug, fullArticle.title);
+      if (enrichedContent !== currentContent) {
+        currentContent = enrichedContent;
+        await storage.updateArticle(article.id, { content: currentContent });
+      }
+      const remainingWidgets = (currentContent.match(/data-widget="contextual-image"/g) || []).length;
+      if (remainingWidgets > 0) contextualImagesOk = false;
+    } catch {
+      contextualImagesOk = false;
+    }
+
+    const imageStatus = featuredImageOk && contextualImagesOk ? "complete"
+      : featuredImageOk || contextualImagesOk ? "partial"
+      : "failed";
+    await storage.updateArticle(article.id, { imageStatus });
+
+    await setStage("Beregner SEO-score...");
+    try {
+      const { scoreArticle } = await import("../seo-scorer");
+      const scores = scoreArticle({
+        content: currentContent,
+        title: fullArticle.title,
+        metaTitle: fullArticle.metaTitle,
+        metaDescription: fullArticle.metaDescription,
+        keywords: fullArticle.keywords,
+        featuredImageUrl: null,
+        featuredImageAlt: null,
+        faqSchema: fullArticle.faqSchema,
+        shortAnswer: fullArticle.shortAnswer,
+      });
+      await db.update(articles).set({
+        seoScore: scores.seoScore,
+        readabilityScore: scores.readabilityScore,
+        llmScore: scores.llmScore,
+      }).where(eq(articles.id, article.id));
+    } catch {}
+
+    await db.update(contentPlanItems).set({
+      status: "generated",
+      articleId: article.id,
+      lastError: null,
+    }).where(eq(contentPlanItems.id, itemId));
+
+    return { success: true, articleId: article.id };
+  } catch (err: any) {
+    const errMsg = String(err?.message || err).slice(0, 500);
+    await db.update(contentPlanItems).set({ status: "failed", lastError: errMsg }).where(eq(contentPlanItems.id, itemId));
+    return { success: false, error: errMsg };
   }
 }
 

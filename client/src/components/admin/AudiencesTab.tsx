@@ -25,6 +25,7 @@ import {
   ChevronRight,
   AlertTriangle,
   Sparkles,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1284,7 +1285,32 @@ function AudienceSegmentsSection({
                     <span>~{seg.estimatedSize} kunder</span>
                     <span>{seg.platforms?.join(", ") || "Ingen plattform"}</span>
                     <span>Frekvens: {seg.syncFrequency}</span>
-                    {seg.lastSyncAt && <span>Siste sync: {new Date(seg.lastSyncAt).toLocaleDateString("nb-NO")}</span>}
+                    {seg.lastSyncAt && (
+                      <span title={new Date(seg.lastSyncAt).toLocaleString("nb-NO")} data-testid={`text-last-sync-${seg.id}`}>
+                        Siste sync: {new Date(seg.lastSyncAt).toLocaleDateString("nb-NO")}
+                      </span>
+                    )}
+                    {(() => {
+                      const latestRun = (syncRuns ?? []).filter((r: SyncRun) => r.segmentId === seg.id)
+                        .sort((a: SyncRun, b: SyncRun) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())[0] as SyncRun | undefined;
+                      if (!latestRun) return null;
+                      const isOk = latestRun.status === "completed" || latestRun.status === "success";
+                      const isFailed = latestRun.status === "failed";
+                      const isPartial = latestRun.status === "partial";
+                      const isRunning = latestRun.status === "running";
+                      const statusColor = isOk ? "text-emerald-600" : isFailed ? "text-red-500" : isPartial ? "text-amber-500" : "text-stone-400";
+                      return (
+                        <span className={`flex items-center gap-1 ${statusColor}`} data-testid={`text-sync-status-${seg.id}`} title={latestRun.errorMessage || undefined}>
+                          {isOk ? <CheckCircle size={10} /> : isFailed ? <XCircle size={10} /> : isRunning ? <RefreshCw size={10} className="animate-spin" /> : <Clock size={10} />}
+                          {latestRun.exportedUsers != null
+                            ? `${latestRun.exportedUsers} eksportert${isPartial ? " (delvis)" : isFailed ? " (feilet)" : ""}`
+                            : latestRun.status}
+                          {isFailed && latestRun.errorMessage && (
+                            <span className="text-red-400 text-[9px] max-w-[120px] truncate" title={latestRun.errorMessage}> – {latestRun.errorMessage.slice(0, 40)}</span>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {(seg.rules as SegmentRules)?.conditions?.map((c: Rule, i: number) => (
@@ -1297,6 +1323,23 @@ function AudienceSegmentsSection({
                 <div className="flex items-center gap-1.5 ml-3 flex-shrink-0">
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setPreviewSegmentId(seg.id)} data-testid={`button-preview-${seg.id}`}>
                     <Eye size={13} className="text-stone-500" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    title="Last ned CSV (SHA-256-hashet)"
+                    onClick={() => {
+                      const link = document.createElement("a");
+                      link.href = `/api/admin/segments/${seg.id}/export-csv`;
+                      link.download = "";
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                    }}
+                    data-testid={`button-download-csv-${seg.id}`}
+                  >
+                    <Download size={13} className="text-stone-500" />
                   </Button>
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setSyncSegmentId(seg.id)} data-testid={`button-sync-${seg.id}`}>
                     <Play size={13} className="text-stone-500" />
