@@ -278,6 +278,14 @@ Preferred communication style: Simple, everyday language.
 - **Nye API-ruter**: `POST /api/admin/ads/generate-angles`, `POST /api/admin/ads/generate-image`, `POST /api/admin/ads/generate-copy-platform` (multi-platform kopi med angle-kontekst).
 - **Schema-tillegg**: `adCampaigns` fikk platform/shareToken/utmSource/utmMedium/goalType/goalValue. `adCreativeVariants` fikk utmId/utmSource/utmMedium. `orders` og `sessions` fikk utmId.
 
+### Admarket.no VG Native Data Agent (Task #34)
+- **Scraper module**: `server/admarket-scraper.ts` — Puppeteer-basert modul som logger inn på admarket.no med credentials fra miljøvariabler (ADMARKET_USERNAME, ADMARKET_PASSWORD), navigerer til kampanjeoversikten, og parser tabelldata (kampanjenavn, visninger, klikk, CTR, forbruk).
+- **API-endepunkter**: `POST /api/admin/ads/sync-admarket` (trigger synk), `GET /api/admin/ads/admarket-sync-status` (siste synk-status), `GET /api/admin/ads/vg-performance` (VG-ytelsesdata aggregert).
+- **Schema**: `admarket_sync_log` tabell for synk-historikk. `ad_performance_snapshots` fikk `platform` kolonne (default 'internal', VG-data bruker 'vg').
+- **Scheduler**: `processAdmarketSync()` i `server/scheduler/marketing-jobs.ts` — daglig kl. 08:00 (norsk tid), idempotent (kun én snapshot per variant per dag).
+- **UI**: VG Native-seksjon i `KampanjerDashboard.tsx` med «Hent VG-data»-knapp, siste synk-tidspunkt, og KPI-stripe (visninger, klikk, CTR, forbruk). VG-spesifikk synk-seksjon i `CampaignAnalysisTab.tsx` for kampanjer med plattform='vg'.
+- **Matching**: Kampanjenavn fra admarket.no matches mot interne VG-kampanjer via normalisert navnematching.
+
 ### Admin Dashboard Architecture (Del A)
 - **Pattern**: Vertical dashboard sections (HubSpot/Shopify/Meta style). Max 1 level deep.
 - **Shared components**: `client/src/components/admin/shared/` — `DashboardSection.tsx` (flat card with expand button), `FullScreenHeader.tsx` (← Tilbake + title), `MiniKPIStripe.tsx` (horizontal KPI bar).

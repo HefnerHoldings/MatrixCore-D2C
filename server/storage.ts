@@ -47,6 +47,7 @@ import {
   type AdCreative, type InsertAdCreative, adCreatives,
   type AdCreativeVariant, type InsertAdCreativeVariant, adCreativeVariants,
   type AdPerformanceSnapshot, type InsertAdPerformanceSnapshot, adPerformanceSnapshots,
+  type AdmarketSyncLog, type InsertAdmarketSyncLog, admarketSyncLog,
   type AiConversation, type InsertAiConversation, aiConversations,
   type AiReminder, type InsertAiReminder, aiReminders,
   aiContextSnapshots,
@@ -395,6 +396,12 @@ export interface IStorage {
   createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot>;
   getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]>;
   getVariantPerformanceHistory(variantId: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+  getPerformanceSnapshotsByPlatform(platform: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+
+  // Admarket Sync Log
+  createAdmarketSyncLog(data: InsertAdmarketSyncLog): Promise<AdmarketSyncLog>;
+  getLatestAdmarketSync(): Promise<AdmarketSyncLog | undefined>;
+  getAdmarketSyncHistory(limit?: number): Promise<AdmarketSyncLog[]>;
 
   // Impression Events (pixel tracking)
   createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent>;
@@ -2707,6 +2714,35 @@ export class DatabaseStorage implements IStorage {
         gte(adPerformanceSnapshots.date, startDate)
       ))
       .orderBy(adPerformanceSnapshots.date);
+  }
+
+  async getPerformanceSnapshotsByPlatform(platform: string, days: number = 30): Promise<AdPerformanceSnapshot[]> {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    return db.select().from(adPerformanceSnapshots)
+      .where(and(
+        eq(adPerformanceSnapshots.platform, platform),
+        gte(adPerformanceSnapshots.date, startDate)
+      ))
+      .orderBy(desc(adPerformanceSnapshots.date));
+  }
+
+  async createAdmarketSyncLog(data: InsertAdmarketSyncLog): Promise<AdmarketSyncLog> {
+    const [log] = await db.insert(admarketSyncLog).values(data).returning();
+    return log;
+  }
+
+  async getLatestAdmarketSync(): Promise<AdmarketSyncLog | undefined> {
+    const [log] = await db.select().from(admarketSyncLog)
+      .orderBy(desc(admarketSyncLog.createdAt))
+      .limit(1);
+    return log;
+  }
+
+  async getAdmarketSyncHistory(limit: number = 10): Promise<AdmarketSyncLog[]> {
+    return db.select().from(admarketSyncLog)
+      .orderBy(desc(admarketSyncLog.createdAt))
+      .limit(limit);
   }
 
   async createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent> {

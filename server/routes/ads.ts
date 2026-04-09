@@ -1432,4 +1432,161 @@ export function registerAdsRoutes(app: Express) {
       res.status(500).json({ error: error.message });
     }
   });
+
+  app.post("/api/admin/ads/sync-admarket", requireAdmin, async (_req, res) => {
+    try {
+      const { scrapeAdmarketData } = await import("../admarket-scraper");
+      const result = await scrapeAdmarketData();
+
+      if (!result.success) {
+        await storage.createAdmarketSyncLog({
+          status: "failed",
+          errorMessage: result.error || "Ukjent feil",
+          campaignsFound: 0,
+          campaignsMatched: 0,
+          snapshotsCreated: 0,
+        });
+        return res.status(500).json({
+          success: false,
+          error: result.error,
+        });
+      }
+
+      const campaigns = await storage.getAdCampaigns();
+      const vgCampaigns = campaigns.filter(c => c.platform === "vg");
+      let matched = 0;
+      let snapshotsCreated = 0;
+      const todayStr = new Date().toISOString().split("T")[0];
+
+      for (const scraped of result.campaigns) {
+        const normalizedScrapedName = scraped.campaignName.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+
+        const matchedCampaign = vgCampaigns.find(c => {
+          const normalizedName = c.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+          return normalizedName === normalizedScrapedName ||
+                 normalizedName.includes(normalizedScrapedName) ||
+                 normalizedScrapedName.includes(normalizedName);
+        });
+
+        if (matchedCampaign) {
+          matched++;
+
+          const variants = await storage.getAdVariantsByCampaign(matchedCampaign.id);
+          const targetVariant = variants[0];
+
+          if (targetVariant) {
+            const existingSnapshots = await storage.getPerformanceSnapshotsByPlatform("vg", 1);
+            const alreadySynced = existingSnapshots.some(s =>
+              s.variantId === targetVariant.id &&
+              s.date.toISOString().split("T")[0] === todayStr
+            );
+
+            if (!alreadySynced) {
+              const ctr = scraped.impressions > 0
+                ? ((scraped.clicks / scraped.impressions) * 100).toFixed(2)
+                : "0";
+
+              await storage.createPerformanceSnapshot({
+                variantId: targetVariant.id,
+                platform: "vg",
+                date: new Date(),
+                impressions: scraped.impressions,
+                clicks: scraped.clicks,
+                spend: scraped.spend,
+                ctr,
+                conversions: 0,
+                revenue: 0,
+                cpa: 0,
+                roas: "0",
+              });
+              snapshotsCreated++;
+
+              await storage.updateAdVariant(targetVariant.id, {
+                impressions: scraped.impressions,
+                clicks: scraped.clicks,
+                spend: scraped.spend,
+                ctr,
+              });
+
+              await storage.updateAdCampaign(matchedCampaign.id, {
+                totalSpend: scraped.spend,
+              });
+            }
+          }
+        }
+      }
+
+      await storage.createAdmarketSyncLog({
+        status: "completed",
+        campaignsFound: result.campaigns.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        syncData: {
+          scrapedAt: result.scrapedAt,
+          campaigns: result.campaigns.map(c => ({
+            campaignName: c.campaignName,
+            impressions: c.impressions,
+            clicks: c.clicks,
+            ctr: c.ctr,
+            spend: c.spend,
+            periodStart: c.periodStart,
+            periodEnd: c.periodEnd,
+          })),
+        },
+      });
+
+      res.json({
+        success: true,
+        campaignsFound: result.campaigns.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        scrapedAt: result.scrapedAt,
+        campaigns: result.campaigns,
+      });
+    } catch (error: any) {
+      console.error("Failed to sync admarket data:", error);
+      await storage.createAdmarketSyncLog({
+        status: "failed",
+        errorMessage: error.message,
+      }).catch(() => {});
+      res.status(500).json({ error: "Kunne ikke synkronisere admarket-data: " + error.message });
+    }
+  });
+
+  app.get("/api/admin/ads/admarket-sync-status", requireAdmin, async (_req, res) => {
+    try {
+      const latest = await storage.getLatestAdmarketSync();
+      const history = await storage.getAdmarketSyncHistory(5);
+      res.json({ latest, history });
+    } catch (error) {
+      console.error("Failed to get admarket sync status:", error);
+      res.status(500).json({ error: "Kunne ikke hente synk-status" });
+    }
+  });
+
+  app.get("/api/admin/ads/vg-performance", requireAdmin, async (req, res) => {
+    try {
+      const days = req.query.days ? parseInt(req.query.days as string) : 30;
+      const snapshots = await storage.getPerformanceSnapshotsByPlatform("vg", days);
+
+      const totalImpressions = snapshots.reduce((s, snap) => s + (snap.impressions || 0), 0);
+      const totalClicks = snapshots.reduce((s, snap) => s + (snap.clicks || 0), 0);
+      const totalSpend = snapshots.reduce((s, snap) => s + (snap.spend || 0), 0);
+      const avgCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : "0";
+
+      res.json({
+        snapshots,
+        summary: {
+          totalImpressions,
+          totalClicks,
+          totalSpend,
+          avgCtr,
+          snapshotCount: snapshots.length,
+        },
+      });
+    } catch (error) {
+      console.error("Failed to get VG performance:", error);
+      res.status(500).json({ error: "Kunne ikke hente VG-ytelsesdata" });
+    }
+  });
 }

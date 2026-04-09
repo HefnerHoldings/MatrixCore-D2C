@@ -158,6 +158,130 @@ export async function processWeeklyAdOptimization(): Promise<void> {
   }
 }
 
+export async function processAdmarketSync(): Promise<void> {
+  try {
+    const now = new Date();
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+
+    if (norwayHour < 7 || norwayHour > 10) return;
+
+    const todayStr = now.toISOString().split("T")[0];
+
+    const { storage } = await import("../storage");
+    const latestSync = await storage.getLatestAdmarketSync();
+    if (latestSync && latestSync.syncedAt) {
+      const lastSyncDate = new Date(latestSync.syncedAt).toISOString().split("T")[0];
+      if (lastSyncDate === todayStr) return;
+    }
+
+    const hasCredentials = process.env.ADMARKET_USERNAME && process.env.ADMARKET_PASSWORD;
+    if (!hasCredentials) return;
+
+    console.log("[AdmarketSync] Starting daily admarket.no data sync...");
+
+    const { scrapeAdmarketData } = await import("../admarket-scraper");
+    const result = await scrapeAdmarketData();
+
+    if (!result.success) {
+      console.error("[AdmarketSync] Scraping failed:", result.error);
+      await storage.createAdmarketSyncLog({
+        status: "failed",
+        errorMessage: result.error || "Ukjent feil",
+        campaignsFound: 0,
+        campaignsMatched: 0,
+        snapshotsCreated: 0,
+      });
+
+      try {
+        const { sendAdSyncErrorEmail } = await import("../email");
+        await sendAdSyncErrorEmail("admarket/vg", result.error || "Ukjent feil", 1);
+      } catch {}
+
+      return;
+    }
+
+    const campaigns = await storage.getAdCampaigns();
+    const vgCampaigns = campaigns.filter(c => c.platform === "vg");
+    let matched = 0;
+    let snapshotsCreated = 0;
+
+    for (const scraped of result.campaigns) {
+      const normalizedScrapedName = scraped.campaignName.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+
+      const matchedCampaign = vgCampaigns.find(c => {
+        const normalizedName = c.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+        return normalizedName.includes(normalizedScrapedName) ||
+               normalizedScrapedName.includes(normalizedName) ||
+               normalizedName === normalizedScrapedName;
+      });
+
+      if (matchedCampaign) {
+        matched++;
+        const variants = await storage.getAdVariantsByCampaign(matchedCampaign.id);
+        const targetVariant = variants[0];
+        if (targetVariant) {
+          const existingSnapshots = await storage.getPerformanceSnapshotsByPlatform("vg", 1);
+          const alreadySynced = existingSnapshots.some(s =>
+            s.variantId === targetVariant.id &&
+            s.date.toISOString().split("T")[0] === todayStr
+          );
+
+          if (!alreadySynced) {
+            const ctr = scraped.impressions > 0
+              ? ((scraped.clicks / scraped.impressions) * 100).toFixed(2)
+              : "0";
+
+            await storage.createPerformanceSnapshot({
+              variantId: targetVariant.id,
+              platform: "vg",
+              date: new Date(),
+              impressions: scraped.impressions,
+              clicks: scraped.clicks,
+              spend: scraped.spend,
+              ctr,
+              conversions: 0,
+              revenue: 0,
+              cpa: 0,
+              roas: "0",
+            });
+            snapshotsCreated++;
+
+            await storage.updateAdVariant(targetVariant.id, {
+              impressions: scraped.impressions,
+              clicks: scraped.clicks,
+              spend: scraped.spend,
+              ctr,
+            });
+          }
+        }
+      }
+    }
+
+    await storage.createAdmarketSyncLog({
+      status: "completed",
+      campaignsFound: result.campaigns.length,
+      campaignsMatched: matched,
+      snapshotsCreated,
+      syncData: {
+        scrapedAt: result.scrapedAt,
+        campaigns: result.campaigns.map(c => ({
+          campaignName: c.campaignName,
+          impressions: c.impressions,
+          clicks: c.clicks,
+          ctr: c.ctr,
+          spend: c.spend,
+          periodStart: c.periodStart,
+          periodEnd: c.periodEnd,
+        })),
+      },
+    });
+
+    console.log(`[AdmarketSync] Done. Found ${result.campaigns.length} campaigns, matched ${matched}, created ${snapshotsCreated} snapshots`);
+  } catch (error) {
+    console.error("[AdmarketSync] Fatal error:", error);
+  }
+}
+
 export async function processMarketingAiScheduledJobs(): Promise<void> {
   try {
     const now = new Date();

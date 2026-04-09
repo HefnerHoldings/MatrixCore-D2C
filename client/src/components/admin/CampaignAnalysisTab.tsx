@@ -6,7 +6,8 @@ import {
   Plus, BarChart3, Target, TrendingUp, Eye, MousePointerClick,
   ShoppingCart, Copy, Check, ChevronRight, ChevronLeft,
   Link2, ArrowLeft, Globe, ExternalLink, Star, ImageIcon,
-  DollarSign, Percent, Clipboard, PenLine, AlertCircle
+  DollarSign, Percent, Clipboard, PenLine, AlertCircle,
+  RefreshCw, CheckCircle2, Newspaper,
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 
@@ -824,6 +825,23 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
   const [generatingShare, setGeneratingShare] = useState(false);
   const [updatingVariant, setUpdatingVariant] = useState<string | null>(null);
 
+  const isVgCampaign = campaign?.platform === "vg";
+
+  const { data: vgSyncStatus } = useQuery<{ latest?: { createdAt: string; status: string; errorMessage: string | null; campaignsMatched: number } }>({
+    queryKey: ["/api/admin/ads/admarket-sync-status"],
+    queryFn: () => apiRequest("/api/admin/ads/admarket-sync-status"),
+    enabled: isVgCampaign,
+  });
+
+  const syncVgMutation = useMutation({
+    mutationFn: () => apiRequest("/api/admin/ads/sync-admarket", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/admarket-sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/variants", campaignId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+    },
+  });
+
   const updateVariantStatus = async (variantId: string, status: string) => {
     setUpdatingVariant(variantId);
     try {
@@ -932,6 +950,50 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
           </div>
         ))}
       </div>
+
+      {isVgCampaign && (
+        <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="vg-sync-section">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Newspaper size={14} className="text-[#D4AF37]" />
+              <span className="text-xs font-medium text-stone-700">VG Native — Admarket-data</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => syncVgMutation.mutate()}
+                disabled={syncVgMutation.isPending}
+                className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
+                data-testid="button-detail-sync-vg"
+              >
+                <RefreshCw size={10} className={syncVgMutation.isPending ? "animate-spin" : ""} />
+                {syncVgMutation.isPending ? "Henter..." : "Hent VG-data"}
+              </button>
+              {syncVgMutation.isSuccess && (
+                <span className="flex items-center gap-1 text-[10px] text-emerald-600">
+                  <CheckCircle2 size={10} /> OK
+                </span>
+              )}
+              {syncVgMutation.isError && (
+                <span className="flex items-center gap-1 text-[10px] text-red-500">
+                  <AlertCircle size={10} /> Feilet
+                </span>
+              )}
+            </div>
+          </div>
+          {vgSyncStatus?.latest && (
+            <p className="text-[10px] text-stone-400">
+              Siste synk: {new Date(vgSyncStatus.latest.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+              {vgSyncStatus.latest.status === "completed" && ` — ${vgSyncStatus.latest.campaignsMatched} kampanje(r) matchet`}
+              {vgSyncStatus.latest.status === "failed" && (
+                <span className="text-red-400"> — {vgSyncStatus.latest.errorMessage || "ukjent feil"}</span>
+              )}
+            </p>
+          )}
+          <p className="text-[10px] text-stone-400 mt-1">
+            Automatisk synk kjøres daglig kl. 08:00. Data hentes fra admarket.no via Puppeteer.
+          </p>
+        </div>
+      )}
 
       {goalProgress !== null && campaign.goalValue && (
         <div className="bg-white border border-stone-200 p-4 mb-4" data-testid="campaign-goal-progress">

@@ -1,12 +1,12 @@
 import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
-import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs } from "./marketing-jobs";
+import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
-export { processAdSync } from "./marketing-jobs";
+export { processAdSync, processAdmarketSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
 
 let lastKeywordSync = 0;
@@ -200,6 +200,7 @@ export async function runScheduler(): Promise<void> {
     await processPerformanceMemory();
     await processContentRefresh();
     await processWeeklyAdOptimization();
+    await processAdmarketSync();
     await processMarketingAiScheduledJobs();
     await processAiCitationCheck();
     await processCannibalizationAnalysis();

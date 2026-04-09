@@ -21,6 +21,11 @@ import {
   Info,
   ArrowUpRight,
   Sparkles,
+  Newspaper,
+  RefreshCw,
+  CheckCircle2,
+  Eye,
+  MousePointerClick,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -144,6 +149,33 @@ const ALERT_COLORS: Record<string, string> = {
   info: "border-blue-200 bg-blue-50",
 };
 
+interface VgSyncStatus {
+  latest?: {
+    id: string;
+    status: string;
+    campaignsFound: number;
+    campaignsMatched: number;
+    snapshotsCreated: number;
+    errorMessage: string | null;
+    createdAt: string;
+  };
+  history: Array<{
+    id: string;
+    status: string;
+    createdAt: string;
+  }>;
+}
+
+interface VgPerformance {
+  summary: {
+    totalImpressions: number;
+    totalClicks: number;
+    totalSpend: number;
+    avgCtr: string;
+    snapshotCount: number;
+  };
+}
+
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
   const queryClient = useQueryClient();
   const [showQuickLaunch, setShowQuickLaunch] = useState(false);
@@ -177,6 +209,19 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
     staleTime: 5 * 60 * 1000,
   });
 
+  const { data: vgSyncStatus } = useQuery<VgSyncStatus>({
+    queryKey: ["/api/admin/ads/admarket-sync-status"],
+    queryFn: () => apiRequest<VgSyncStatus>("/api/admin/ads/admarket-sync-status"),
+    retry: 1,
+    refetchInterval: 30000,
+  });
+
+  const { data: vgPerformance } = useQuery<VgPerformance>({
+    queryKey: ["/api/admin/ads/vg-performance"],
+    queryFn: () => apiRequest<VgPerformance>("/api/admin/ads/vg-performance"),
+    retry: 1,
+  });
+
   const quickLaunchMutation = useMutation({
     mutationFn: async () => {
       return apiRequest<QuickLaunchResult>("/api/admin/ads/quick-launch", {
@@ -187,6 +232,15 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
     },
     onSuccess: (data) => {
       setQlResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+    },
+  });
+
+  const syncAdmarketMutation = useMutation({
+    mutationFn: () => apiRequest("/api/admin/ads/sync-admarket", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/admarket-sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/vg-performance"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
     },
   });
@@ -403,6 +457,76 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
             ))}
           </div>
         )}
+      </DashboardSection>
+
+      <DashboardSection
+        title="VG Native"
+        description="Annonsedata fra admarket.no (Schibsted) — visninger, klikk, CTR og forbruk"
+        icon={<Newspaper size={16} />}
+        badge={vgPerformance?.summary?.snapshotCount || 0}
+        delay={0.18}
+        testId="section-vg-native"
+      >
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => syncAdmarketMutation.mutate()}
+                disabled={syncAdmarketMutation.isPending}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
+                data-testid="button-sync-vg-data"
+              >
+                <RefreshCw size={12} className={syncAdmarketMutation.isPending ? "animate-spin" : ""} />
+                {syncAdmarketMutation.isPending ? "Henter data..." : "Hent VG-data"}
+              </button>
+              {syncAdmarketMutation.isSuccess && (
+                <span className="flex items-center gap-1 text-[10px] text-emerald-600" data-testid="text-sync-success">
+                  <CheckCircle2 size={10} /> Synkronisert
+                </span>
+              )}
+              {syncAdmarketMutation.isError && (
+                <span className="flex items-center gap-1 text-[10px] text-red-500" data-testid="text-sync-error">
+                  <AlertCircle size={10} /> Synk feilet
+                </span>
+              )}
+            </div>
+            {vgSyncStatus?.latest && (
+              <span className="text-[10px] text-stone-400" data-testid="text-last-sync">
+                Siste synk: {new Date(vgSyncStatus.latest.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                {vgSyncStatus.latest.status === "failed" && (
+                  <span className="ml-1 text-red-400">(feilet)</span>
+                )}
+              </span>
+            )}
+          </div>
+
+          {vgPerformance?.summary && vgPerformance.summary.snapshotCount > 0 ? (
+            <div className="grid grid-cols-4 gap-px bg-stone-200 border border-stone-200">
+              {[
+                { label: "Visninger", value: fmtCompact(vgPerformance.summary.totalImpressions), icon: <Eye size={11} /> },
+                { label: "Klikk", value: fmtCompact(vgPerformance.summary.totalClicks), icon: <MousePointerClick size={11} /> },
+                { label: "CTR", value: `${vgPerformance.summary.avgCtr}%`, icon: <Target size={11} /> },
+                { label: "Forbruk", value: fmtCurrency(vgPerformance.summary.totalSpend), icon: <DollarSign size={11} /> },
+              ].map((kpi) => (
+                <div key={kpi.label} className="bg-white p-2.5" data-testid={`kpi-vg-${kpi.label}`}>
+                  <div className="flex items-center gap-1 text-stone-400 mb-0.5">{kpi.icon}<span className="text-[9px]">{kpi.label}</span></div>
+                  <p className="text-sm font-bold text-stone-900">{kpi.value}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-stone-400" data-testid="text-no-vg-data">
+              Ingen VG-data hentet ennå. Trykk «Hent VG-data» for å synkronisere fra admarket.no.
+            </p>
+          )}
+
+          {vgSyncStatus?.latest?.status === "failed" && vgSyncStatus.latest.errorMessage && (
+            <div className="flex items-start gap-2 text-[11px] text-red-600 bg-red-50 border border-red-200 p-2.5" data-testid="text-vg-sync-error-detail">
+              <AlertCircle size={12} className="shrink-0 mt-0.5" />
+              <span>{vgSyncStatus.latest.errorMessage}</span>
+            </div>
+          )}
+        </div>
       </DashboardSection>
 
       <DashboardSection

@@ -1890,17 +1890,18 @@ export type AdCreativeVariant = typeof adCreativeVariants.$inferSelect;
 export const adPerformanceSnapshots = pgTable("ad_performance_snapshots", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   variantId: varchar("variant_id").notNull(),
+  platform: text("platform").default("internal"),
   date: timestamp("date").notNull(),
   impressions: integer("impressions").default(0),
   clicks: integer("clicks").default(0),
-  spend: integer("spend").default(0), // Forbruk i kroner
+  spend: integer("spend").default(0),
   conversions: integer("conversions").default(0),
-  revenue: integer("revenue").default(0), // Inntekt i kroner
-  cpa: integer("cpa").default(0), // Kostnad per konvertering i kroner
+  revenue: integer("revenue").default(0),
+  cpa: integer("cpa").default(0),
   roas: text("roas").default("0"),
   ctr: text("ctr").default("0"),
   frequency: text("frequency").default("0"),
-  cpm: integer("cpm").default(0), // Kostnad per tusen visninger i kroner
+  cpm: integer("cpm").default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_perf_variant_date_idx").on(table.variantId, table.date),
@@ -1913,6 +1914,25 @@ export const insertAdPerformanceSnapshotSchema = createInsertSchema(adPerformanc
 
 export type InsertAdPerformanceSnapshot = z.infer<typeof insertAdPerformanceSnapshotSchema>;
 export type AdPerformanceSnapshot = typeof adPerformanceSnapshots.$inferSelect;
+
+export const admarketSyncLog = pgTable("admarket_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"),
+  campaignsFound: integer("campaigns_found").default(0),
+  campaignsMatched: integer("campaigns_matched").default(0),
+  snapshotsCreated: integer("snapshots_created").default(0),
+  errorMessage: text("error_message"),
+  syncData: jsonb("sync_data"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAdmarketSyncLogSchema = createInsertSchema(admarketSyncLog).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdmarketSyncLog = z.infer<typeof insertAdmarketSyncLogSchema>;
+export type AdmarketSyncLog = typeof admarketSyncLog.$inferSelect;
 
 export const adSearchTerms = pgTable("ad_search_terms", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
