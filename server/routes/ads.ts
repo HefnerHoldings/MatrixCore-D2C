@@ -2,7 +2,8 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin } from "../auth";
 import { isValidId } from "./shared";
-import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder } from "../anthropic";
+import { generateAdCopy, generateAdAngles, generateTargetingSuggestions, analyzeAdPerformance, chatWithAdBuilder, generateQuickLaunchVariants } from "../anthropic";
+import type { AdVariantPerformanceData } from "../anthropic";
 import { insertAdCampaignSchema, insertAdCreativeSchema, insertAdCreativeVariantSchema, adCreativeVariants, adLevelPerformance, funnelEvents, orders } from "@shared/schema";
 import { z } from "zod";
 import crypto from "crypto";
@@ -535,7 +536,11 @@ export function registerAdsRoutes(app: Express) {
         totalRevenue += orderRevenue;
       }
 
-      res.json({ success: true, synced, totalConversions, totalRevenue });
+      const updatedVariants = await storage.getAdVariants();
+      const campaigns = await storage.getAdCampaigns();
+      const alerts = computeAlerts(updatedVariants, campaigns);
+
+      res.json({ success: true, synced, totalConversions, totalRevenue, alerts });
     } catch (error) {
       console.error("Failed to sync ad performance:", error);
       res.status(500).json({ error: "Kunne ikke synkronisere ytelsesdata" });
@@ -1170,6 +1175,225 @@ export function registerAdsRoutes(app: Express) {
     }
   });
 
+  // === Quick Launch — AI generates campaign with variants in one step ===
+  app.post("/api/admin/ads/quick-launch", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        description: z.string().min(3),
+        platform: z.string().default("facebook"),
+      });
+      const { description, platform } = schema.parse(req.body);
+
+      const aiVariants = await generateQuickLaunchVariants(description, platform);
+
+      const campaignName = `Hurtigtest — ${description.substring(0, 40)}`;
+      const campaign = await storage.createAdCampaign({
+        name: campaignName,
+        objective: "conversions",
+        status: "draft",
+        platform,
+      });
+
+      const creative = await storage.createAdCreative({
+        campaignId: campaign.id,
+        name: `${campaignName} — Varianter`,
+        headline: aiVariants[0]?.headline || "",
+        primaryText: aiVariants[0]?.primaryText || "",
+        callToAction: aiVariants[0]?.callToAction || "SHOP_NOW",
+        aiGenerated: true,
+        generationContext: { quickLaunch: true, description, platform },
+        status: "active",
+      });
+
+      const campaignSlug = campaignName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+      const labels = "ABCDEFGHIJ";
+      const savedVariants = [];
+
+      for (let i = 0; i < aiVariants.length; i++) {
+        const v = aiVariants[i];
+        const label = labels[i] || String(i + 1);
+        const utmContent = `rt-${label.toLowerCase()}-${crypto.randomBytes(4).toString("hex")}`;
+        const trackingUrl = buildUtmUrl("https://betakaroten.plus", platform, "", utmContent, campaignSlug);
+
+        const variant = await storage.createAdVariant({
+          creativeId: creative.id,
+          campaignId: campaign.id,
+          variantLabel: label,
+          headline: v.headline,
+          primaryText: v.primaryText,
+          callToAction: v.callToAction,
+          utmContent,
+          trackingUrl,
+          status: "active",
+        });
+        savedVariants.push({ ...variant, angle: v.angle });
+      }
+
+      res.status(201).json({ campaign, variants: savedVariants });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed quick launch:", error);
+      res.status(500).json({ error: "Kunne ikke opprette hurtigtest" });
+    }
+  });
+
+  // === AI Performance Panel — uses existing analyzeAdPerformance with 7-day snapshot data ===
+  const aiPanelCache = new Map<string, { data: any; cachedAt: number }>();
+  const AI_PANEL_CACHE_TTL = 15 * 60 * 1000;
+
+  app.get("/api/admin/ads/ai-performance-panel", requireAdmin, async (_req, res) => {
+    try {
+      const cacheKey = "ai-panel";
+      const cached = aiPanelCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAt < AI_PANEL_CACHE_TTL) {
+        return res.json(cached.data);
+      }
+
+      const variants = await storage.getAdVariants();
+      const activeVariants = variants.filter(v => v.status === "active" || v.status === "scaling");
+
+      if (activeVariants.length === 0) {
+        const emptyResult = {
+          summary: "Ingen aktive varianter å analysere.",
+          winners: [],
+          losers: [],
+          recommendations: ["Opprett varianter og start annonsering for å få AI-innsikt."],
+          nextSteps: [],
+          patternInsights: [],
+        };
+        return res.json(emptyResult);
+      }
+
+      const variantsData: AdVariantPerformanceData[] = [];
+      for (const v of activeVariants) {
+        const snapshots = await storage.getVariantPerformanceHistory(v.id, 7);
+
+        let impressions = 0, clicks = 0, spend = 0, conversions = 0, revenue = 0;
+        if (snapshots.length > 0) {
+          for (const s of snapshots) {
+            impressions += s.impressions || 0;
+            clicks += s.clicks || 0;
+            spend += s.spend || 0;
+            conversions += s.conversions || 0;
+            revenue += s.revenue || 0;
+          }
+        } else {
+          impressions = v.impressions || 0;
+          clicks = v.clicks || 0;
+          spend = v.spend || 0;
+          conversions = v.conversions || 0;
+          revenue = v.revenue || 0;
+        }
+
+        const cpa = conversions > 0 ? Math.round(spend / conversions) : 0;
+        const roas = spend > 0 ? revenue / spend : 0;
+        const ctr = impressions > 0 ? (clicks / impressions) * 100 : 0;
+
+        const creative = v.creativeId ? await storage.getAdCreative(v.creativeId) : null;
+
+        variantsData.push({
+          variantId: v.id,
+          variantLabel: v.variantLabel,
+          copyFramework: creative?.copyFramework || undefined,
+          primaryText: v.primaryText || "",
+          headline: v.headline || "",
+          description: v.description || "",
+          callToAction: v.callToAction || "SHOP_NOW",
+          impressions,
+          clicks,
+          spend,
+          conversions,
+          revenue,
+          cpa,
+          roas,
+          ctr,
+        });
+      }
+
+      const analysis = await analyzeAdPerformance(variantsData);
+      aiPanelCache.set(cacheKey, { data: analysis, cachedAt: Date.now() });
+      res.json(analysis);
+    } catch (error) {
+      console.error("Failed to get AI performance panel:", error);
+      res.status(500).json({ error: "Kunne ikke generere AI-sammendrag" });
+    }
+  });
+
+  // === Proactive Alerts — computed from variant/campaign data, also attached to sync-performance ===
+  function computeAlerts(
+    variants: Array<{ id: string; variantLabel: string; headline: string | null; status: string; spend: number | null; conversions: number | null; roas: string | null; ctr: string | null; impressions: number | null; campaignId: string }>,
+    campaigns: Array<{ id: string; name: string; status: string; budget: number | null; totalSpend: number | null }>
+  ) {
+    const alerts: Array<{ type: string; severity: "warning" | "danger" | "info"; message: string; variantId?: string; campaignId?: string }> = [];
+
+    const SPEND_THRESHOLD = 500;
+    const ROAS_THRESHOLD = 1.0;
+    const CTR_THRESHOLD = 0.5;
+
+    for (const v of variants) {
+      if (v.status !== "active" && v.status !== "scaling") continue;
+
+      if ((v.spend || 0) > SPEND_THRESHOLD && (v.conversions || 0) === 0) {
+        alerts.push({
+          type: "spend_no_conversion",
+          severity: "danger",
+          message: `Variant ${v.variantLabel} («${v.headline || "Uten tittel"}») har brukt ${v.spend} kr uten konverteringer.`,
+          variantId: v.id,
+          campaignId: v.campaignId,
+        });
+      }
+
+      const roas = parseFloat(v.roas || "0");
+      if ((v.spend || 0) > 200 && roas > 0 && roas < ROAS_THRESHOLD) {
+        alerts.push({
+          type: "low_roas",
+          severity: "warning",
+          message: `Variant ${v.variantLabel} har ROAS ${roas.toFixed(1)}x — under terskel (${ROAS_THRESHOLD}x).`,
+          variantId: v.id,
+          campaignId: v.campaignId,
+        });
+      }
+
+      const ctr = parseFloat(v.ctr || "0");
+      if ((v.impressions || 0) > 1000 && ctr < CTR_THRESHOLD) {
+        alerts.push({
+          type: "low_ctr",
+          severity: "warning",
+          message: `Variant ${v.variantLabel} har CTR ${ctr.toFixed(2)}% — under terskel (${CTR_THRESHOLD}%).`,
+          variantId: v.id,
+          campaignId: v.campaignId,
+        });
+      }
+    }
+
+    for (const c of campaigns) {
+      if (c.status !== "active" && c.status !== "running") continue;
+      if (c.budget && (c.totalSpend || 0) > c.budget * 0.9) {
+        alerts.push({
+          type: "budget_near_limit",
+          severity: "info",
+          message: `Kampanje «${c.name}» har brukt ${c.totalSpend} av ${c.budget} kr budsjett (${Math.round(((c.totalSpend || 0) / c.budget) * 100)}%).`,
+          campaignId: c.id,
+        });
+      }
+    }
+
+    return alerts;
+  }
+
+  app.get("/api/admin/ads/alerts", requireAdmin, async (_req, res) => {
+    try {
+      const variants = await storage.getAdVariants();
+      const campaigns = await storage.getAdCampaigns();
+      res.json(computeAlerts(variants, campaigns));
+    } catch (error) {
+      console.error("Failed to get alerts:", error);
+      res.status(500).json({ error: "Kunne ikke hente varsler" });
+    }
+  });
+
   app.post("/api/admin/ads/ab-test/next-iteration", requireAdmin, async (req, res) => {
     try {
       const { winnerVariantId } = req.body;
@@ -1206,6 +1430,163 @@ export function registerAdsRoutes(app: Express) {
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/ads/sync-admarket", requireAdmin, async (_req, res) => {
+    try {
+      const { scrapeAdmarketData } = await import("../admarket-scraper");
+      const result = await scrapeAdmarketData();
+
+      if (!result.success) {
+        await storage.createAdmarketSyncLog({
+          status: "failed",
+          errorMessage: result.error || "Ukjent feil",
+          campaignsFound: 0,
+          campaignsMatched: 0,
+          snapshotsCreated: 0,
+        });
+        return res.status(500).json({
+          success: false,
+          error: result.error,
+        });
+      }
+
+      const campaigns = await storage.getAdCampaigns();
+      const vgCampaigns = campaigns.filter(c => c.platform === "vg");
+      let matched = 0;
+      let snapshotsCreated = 0;
+      const todayStr = new Date().toISOString().split("T")[0];
+
+      for (const scraped of result.campaigns) {
+        const normalizedScrapedName = scraped.campaignName.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+
+        const matchedCampaign = vgCampaigns.find(c => {
+          const normalizedName = c.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+          return normalizedName === normalizedScrapedName ||
+                 normalizedName.includes(normalizedScrapedName) ||
+                 normalizedScrapedName.includes(normalizedName);
+        });
+
+        if (matchedCampaign) {
+          matched++;
+
+          const variants = await storage.getAdVariantsByCampaign(matchedCampaign.id);
+          const targetVariant = variants[0];
+
+          if (targetVariant) {
+            const existingSnapshots = await storage.getPerformanceSnapshotsByPlatform("vg", 1);
+            const alreadySynced = existingSnapshots.some(s =>
+              s.variantId === targetVariant.id &&
+              s.date.toISOString().split("T")[0] === todayStr
+            );
+
+            if (!alreadySynced) {
+              const ctr = scraped.impressions > 0
+                ? ((scraped.clicks / scraped.impressions) * 100).toFixed(2)
+                : "0";
+
+              await storage.createPerformanceSnapshot({
+                variantId: targetVariant.id,
+                platform: "vg",
+                date: new Date(),
+                impressions: scraped.impressions,
+                clicks: scraped.clicks,
+                spend: scraped.spend,
+                ctr,
+                conversions: 0,
+                revenue: 0,
+                cpa: 0,
+                roas: "0",
+              });
+              snapshotsCreated++;
+
+              await storage.updateAdVariant(targetVariant.id, {
+                impressions: scraped.impressions,
+                clicks: scraped.clicks,
+                spend: scraped.spend,
+                ctr,
+              });
+
+              await storage.updateAdCampaign(matchedCampaign.id, {
+                totalSpend: scraped.spend,
+              });
+            }
+          }
+        }
+      }
+
+      await storage.createAdmarketSyncLog({
+        status: "completed",
+        campaignsFound: result.campaigns.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        syncData: {
+          scrapedAt: result.scrapedAt,
+          campaigns: result.campaigns.map(c => ({
+            campaignName: c.campaignName,
+            impressions: c.impressions,
+            clicks: c.clicks,
+            ctr: c.ctr,
+            spend: c.spend,
+            periodStart: c.periodStart,
+            periodEnd: c.periodEnd,
+          })),
+        },
+      });
+
+      res.json({
+        success: true,
+        campaignsFound: result.campaigns.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        scrapedAt: result.scrapedAt,
+        campaigns: result.campaigns,
+      });
+    } catch (error: any) {
+      console.error("Failed to sync admarket data:", error);
+      await storage.createAdmarketSyncLog({
+        status: "failed",
+        errorMessage: error.message,
+      }).catch(() => {});
+      res.status(500).json({ error: "Kunne ikke synkronisere admarket-data: " + error.message });
+    }
+  });
+
+  app.get("/api/admin/ads/admarket-sync-status", requireAdmin, async (_req, res) => {
+    try {
+      const latest = await storage.getLatestAdmarketSync();
+      const history = await storage.getAdmarketSyncHistory(5);
+      res.json({ latest, history });
+    } catch (error) {
+      console.error("Failed to get admarket sync status:", error);
+      res.status(500).json({ error: "Kunne ikke hente synk-status" });
+    }
+  });
+
+  app.get("/api/admin/ads/vg-performance", requireAdmin, async (req, res) => {
+    try {
+      const days = req.query.days ? parseInt(req.query.days as string) : 30;
+      const snapshots = await storage.getPerformanceSnapshotsByPlatform("vg", days);
+
+      const totalImpressions = snapshots.reduce((s, snap) => s + (snap.impressions || 0), 0);
+      const totalClicks = snapshots.reduce((s, snap) => s + (snap.clicks || 0), 0);
+      const totalSpend = snapshots.reduce((s, snap) => s + (snap.spend || 0), 0);
+      const avgCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : "0";
+
+      res.json({
+        snapshots,
+        summary: {
+          totalImpressions,
+          totalClicks,
+          totalSpend,
+          avgCtr,
+          snapshotCount: snapshots.length,
+        },
+      });
+    } catch (error) {
+      console.error("Failed to get VG performance:", error);
+      res.status(500).json({ error: "Kunne ikke hente VG-ytelsesdata" });
     }
   });
 }

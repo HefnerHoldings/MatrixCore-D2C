@@ -260,6 +260,12 @@ Preferred communication style: Simple, everyday language.
 - **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase.
 - **Note**: `.replit` [userenv.shared] still contains some duplicated credentials (ADMIN_PASSWORD, INTOUCH_USERNAME, INTOUCH_PASSWORD) that should be manually removed by the user — agent cannot edit `.replit` directly.
 
+### Annonsestudio v2 — Quick Launch + AI Dashboard (Task #33)
+- **Quick Launch (Hurtigtest)**: "Hurtigtest"-knapp i KampanjerDashboard åpner dialog: ett tekstfelt + plattformvalg → `POST /api/admin/ads/quick-launch` → AI (Claude) genererer 3 varianter med ulike vinklinger → kampanje opprettes med varianter, UTM-tagger og tracking-URLer → kopierbar direkte fra dialogen. AI-funksjon: `generateQuickLaunchVariants()` i `server/anthropic.ts`.
+- **AI Performance Panel**: Panel i KampanjerDashboard viser AI-generert sammendrag av aktive varianter: toppvariant, bunnvariant, anbefalt handling, trend. `GET /api/admin/ads/ai-performance-panel` med 15 min cache. AI-funksjon: `generateAiPerformanceSummary()`.
+- **Proaktive varsler**: `GET /api/admin/ads/alerts` returnerer regelbaserte varsler: spend uten konvertering (>500 kr), lav ROAS (<1.0x), lav CTR (<0.5%), budsjett nær grense (>90%). Vises i KampanjerDashboard med fargekodede varsler.
+- **Kopier alt-knapp**: Hver variant i CampaignDetail (CampaignAnalysisTab.tsx) har "Kopier alt"-knapp som kopierer headline, tekst, CTA og tracking-URL til utklippstavlen.
+
 ### Kampanjeanalyseverktøy og Annonsestudio (Task #20 + #21)
 - **CampaignAnalysisTab.tsx**: Fullstendig kampanjestyring under Kampanjer → Kampanjeanalyse. Wizard for opprettelse av kampanjer med plattformvalg (VG Native/Facebook/Google/TikTok/Custom), kampanjemål (måltype + verdi), variant-oppsett med utm_id og utm_content. Kreativt galleri med bildethumbs, kopiérbar UTM-URL og impression-pikselkode per variant. A/B-resultattabell (utm_id × utm_content → impressions/klikk/CTR/konv./CPA) med vinnende variant fremhevet. Fremdriftsbar mot kampanjemål. Delelenke-generator.
 - **Impression-piksel**: `GET /api/pixel/:variantId.gif` — public, returnerer 1×1 transparent GIF, logger til `impression_events`-tabell. Kan settes inn i VG Native "Impression tracking pixel"-felt, Adform, Google Tag Manager.
@@ -271,6 +277,14 @@ Preferred communication style: Simple, everyday language.
 - **AdPreviewMockup.tsx**: CSS-baserte mockup-rammer for VG.no (beige redaksjonell), Facebook feed (hvit kortbakgrunn), Instagram Stories (mørk 9:16, swipe-up), TikTok. Eksporter til PNG via html2canvas.
 - **Nye API-ruter**: `POST /api/admin/ads/generate-angles`, `POST /api/admin/ads/generate-image`, `POST /api/admin/ads/generate-copy-platform` (multi-platform kopi med angle-kontekst).
 - **Schema-tillegg**: `adCampaigns` fikk platform/shareToken/utmSource/utmMedium/goalType/goalValue. `adCreativeVariants` fikk utmId/utmSource/utmMedium. `orders` og `sessions` fikk utmId.
+
+### Admarket.no VG Native Data Agent (Task #34)
+- **Scraper module**: `server/admarket-scraper.ts` — Puppeteer-basert modul som logger inn på admarket.no med credentials fra miljøvariabler (ADMARKET_USERNAME, ADMARKET_PASSWORD), navigerer til kampanjeoversikten, og parser tabelldata (kampanjenavn, visninger, klikk, CTR, forbruk).
+- **API-endepunkter**: `POST /api/admin/ads/sync-admarket` (trigger synk), `GET /api/admin/ads/admarket-sync-status` (siste synk-status), `GET /api/admin/ads/vg-performance` (VG-ytelsesdata aggregert).
+- **Schema**: `admarket_sync_log` tabell for synk-historikk. `ad_performance_snapshots` fikk `platform` kolonne (default 'internal', VG-data bruker 'vg').
+- **Scheduler**: `processAdmarketSync()` i `server/scheduler/marketing-jobs.ts` — daglig kl. 08:00 (norsk tid), idempotent (kun én snapshot per variant per dag).
+- **UI**: VG Native-seksjon i `KampanjerDashboard.tsx` med «Hent VG-data»-knapp, siste synk-tidspunkt, og KPI-stripe (visninger, klikk, CTR, forbruk). VG-spesifikk synk-seksjon i `CampaignAnalysisTab.tsx` for kampanjer med plattform='vg'.
+- **Matching**: Kampanjenavn fra admarket.no matches mot interne VG-kampanjer via normalisert navnematching.
 
 ### Admin Dashboard Architecture (Del A)
 - **Pattern**: Vertical dashboard sections (HubSpot/Shopify/Meta style). Max 1 level deep.
