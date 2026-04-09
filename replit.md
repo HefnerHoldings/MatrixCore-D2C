@@ -260,6 +260,12 @@ Preferred communication style: Simple, everyday language.
 - **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase.
 - **Note**: `.replit` [userenv.shared] still contains some duplicated credentials (ADMIN_PASSWORD, INTOUCH_USERNAME, INTOUCH_PASSWORD) that should be manually removed by the user — agent cannot edit `.replit` directly.
 
+### Annonsestudio v2 — Quick Launch + AI Dashboard (Task #33)
+- **Quick Launch (Hurtigtest)**: "Hurtigtest"-knapp i KampanjerDashboard åpner dialog: ett tekstfelt + plattformvalg → `POST /api/admin/ads/quick-launch` → AI (Claude) genererer 3 varianter med ulike vinklinger → kampanje opprettes med varianter, UTM-tagger og tracking-URLer → kopierbar direkte fra dialogen. AI-funksjon: `generateQuickLaunchVariants()` i `server/anthropic.ts`.
+- **AI Performance Panel**: Panel i KampanjerDashboard viser AI-generert sammendrag av aktive varianter: toppvariant, bunnvariant, anbefalt handling, trend. `GET /api/admin/ads/ai-performance-panel` med 15 min cache. AI-funksjon: `generateAiPerformanceSummary()`.
+- **Proaktive varsler**: `GET /api/admin/ads/alerts` returnerer regelbaserte varsler: spend uten konvertering (>500 kr), lav ROAS (<1.0x), lav CTR (<0.5%), budsjett nær grense (>90%). Vises i KampanjerDashboard med fargekodede varsler.
+- **Kopier alt-knapp**: Hver variant i CampaignDetail (CampaignAnalysisTab.tsx) har "Kopier alt"-knapp som kopierer headline, tekst, CTA og tracking-URL til utklippstavlen.
+
 ### Kampanjeanalyseverktøy og Annonsestudio (Task #20 + #21)
 - **CampaignAnalysisTab.tsx**: Fullstendig kampanjestyring under Kampanjer → Kampanjeanalyse. Wizard for opprettelse av kampanjer med plattformvalg (VG Native/Facebook/Google/TikTok/Custom), kampanjemål (måltype + verdi), variant-oppsett med utm_id og utm_content. Kreativt galleri med bildethumbs, kopiérbar UTM-URL og impression-pikselkode per variant. A/B-resultattabell (utm_id × utm_content → impressions/klikk/CTR/konv./CPA) med vinnende variant fremhevet. Fremdriftsbar mot kampanjemål. Delelenke-generator.
 - **Impression-piksel**: `GET /api/pixel/:variantId.gif` — public, returnerer 1×1 transparent GIF, logger til `impression_events`-tabell. Kan settes inn i VG Native "Impression tracking pixel"-felt, Adform, Google Tag Manager.

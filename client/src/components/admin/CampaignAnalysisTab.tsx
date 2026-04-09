@@ -36,6 +36,8 @@ interface Variant {
   utmContent: string;
   headline: string | null;
   primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
   imageUrl: string | null;
   trackingUrl: string | null;
   impressions: number;
@@ -1137,6 +1139,18 @@ function CampaignDetail({ campaignId, campaigns, onBack }: {
                     <div className="flex items-center justify-between">
                       <p className="text-[10px] text-stone-500 font-mono truncate flex-1 mr-2">{pixelTag.substring(0, 50)}...</p>
                       <CopyButton text={pixelTag} label="piksel" />
+                    </div>
+                    <div className="pt-1.5 border-t border-stone-100">
+                      <CopyButton
+                        text={[
+                          `Variant ${v.variantLabel}`,
+                          `Overskrift: ${v.headline || "–"}`,
+                          `Tekst: ${v.primaryText || "–"}`,
+                          `CTA: ${v.callToAction || "SHOP_NOW"}`,
+                          `Tracking-URL: ${utmUrl}`,
+                        ].join("\n")}
+                        label={`kopier-alt-${v.variantLabel}`}
+                      />
                     </div>
                   </div>
                 </div>

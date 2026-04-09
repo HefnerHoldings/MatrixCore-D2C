@@ -1550,6 +1550,61 @@ Vær hjelpsom, konkret og effektiv. Snakk norsk.`;
   return { reply: responseText };
 }
 
+export interface QuickLaunchVariant {
+  headline: string;
+  primaryText: string;
+  callToAction: string;
+  angle: string;
+}
+
+export async function generateQuickLaunchVariants(description: string, platform: string): Promise<QuickLaunchVariant[]> {
+  const platformLabels: Record<string, string> = {
+    vg: "VG Native",
+    facebook: "Facebook",
+    google: "Google",
+    tiktok: "TikTok",
+    instagram: "Instagram",
+    custom: "Egendefinert",
+  };
+
+  const platformLimits: Record<string, string> = {
+    vg: "Overskrift: maks 50 tegn, Tekst: maks 90 tegn, CTA: maks 20 tegn",
+    facebook: "Headline: maks 40 tegn, Primary text: maks 125 tegn, CTA: SHOP_NOW/LEARN_MORE/ORDER_NOW",
+    google: "Overskrift: maks 30 tegn, Beskrivelse: maks 90 tegn",
+    tiktok: "Hook-script: 1-2 setninger, Tekst-overlay: maks 100 tegn",
+    instagram: "Primærtekst: maks 125 tegn, CTA: SHOP_NOW/LEARN_MORE",
+  };
+
+  const prompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+Produktinfo: Royal Tan gir naturlig gylden glød innenfra. Betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin. Pris: 299,- (intro 179,-).
+
+Brukerens beskrivelse av kampanjen: "${description}"
+Plattform: ${platformLabels[platform] || platform}
+${platformLimits[platform] ? `Tekstgrenser: ${platformLimits[platform]}` : ""}
+
+Generer nøyaktig 3 annonse-varianter med ulike vinklinger (f.eks. vitenskapelig, sosial bevis, emosjonell).
+Hver variant skal ha unik vinkling og hook.
+
+Returner kun JSON (ingen markdown):
+[{
+  "headline": "Overskrift for annonsen",
+  "primaryText": "Primærtekst/brødtekst",
+  "callToAction": "CTA-tekst",
+  "angle": "Kort beskrivelse av vinklingen (f.eks. Vitenskapelig, Sosial bevis, Emosjonell)"
+}]`;
+
+  const msg = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 1500,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+  const json = text.match(/\[[\s\S]*\]/);
+  if (!json) throw new Error("Kunne ikke generere hurtigtest-varianter");
+  return JSON.parse(json[0]) as QuickLaunchVariant[];
+}
+
 export async function analyzeAdPerformance(
   variants: AdVariantPerformanceData[]
 ): Promise<AdPerformanceAnalysis> {

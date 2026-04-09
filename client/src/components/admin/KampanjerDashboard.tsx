@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState, useCallback } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   DollarSign,
   ShoppingCart,
@@ -10,6 +11,16 @@ import {
   Brain,
   Wand2,
   BarChart3,
+  Zap,
+  Loader2,
+  Copy,
+  Check,
+  X,
+  AlertTriangle,
+  AlertCircle,
+  Info,
+  ArrowUpRight,
+  Sparkles,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -48,6 +59,36 @@ interface Segment {
   segmentType: string;
 }
 
+interface AiPerformanceAnalysis {
+  summary: string;
+  winners: string[];
+  losers: string[];
+  recommendations: string[];
+  nextSteps: string[];
+  patternInsights: string[];
+}
+
+interface Alert {
+  type: string;
+  severity: "warning" | "danger" | "info";
+  message: string;
+  variantId?: string;
+  campaignId?: string;
+}
+
+interface QuickLaunchResult {
+  campaign: { id: string; name: string };
+  variants: Array<{
+    id: string;
+    variantLabel: string;
+    headline: string;
+    primaryText: string;
+    callToAction: string;
+    trackingUrl: string;
+    angle: string;
+  }>;
+}
+
 const STATUS_LABELS: Record<string, string> = {
   draft: "Utkast",
   active: "Aktiv",
@@ -64,7 +105,52 @@ const STATUS_COLORS: Record<string, string> = {
   running: "bg-emerald-50 text-emerald-700",
 };
 
+const PLATFORM_OPTIONS = [
+  { value: "vg", label: "VG Native" },
+  { value: "facebook", label: "Facebook" },
+  { value: "google", label: "Google" },
+  { value: "tiktok", label: "TikTok" },
+  { value: "custom", label: "Egendefinert" },
+];
+
+function CopyButton({ text, label }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [text]);
+  return (
+    <button
+      onClick={handleCopy}
+      className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
+      data-testid={`button-copy-${label || "text"}`}
+    >
+      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? "Kopiert!" : (label || "Kopier")}
+    </button>
+  );
+}
+
+const ALERT_ICONS: Record<string, React.ReactNode> = {
+  danger: <AlertCircle size={14} className="text-red-500 shrink-0" />,
+  warning: <AlertTriangle size={14} className="text-amber-500 shrink-0" />,
+  info: <Info size={14} className="text-blue-500 shrink-0" />,
+};
+
+const ALERT_COLORS: Record<string, string> = {
+  danger: "border-red-200 bg-red-50",
+  warning: "border-amber-200 bg-amber-50",
+  info: "border-blue-200 bg-blue-50",
+};
+
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
+  const queryClient = useQueryClient();
+  const [showQuickLaunch, setShowQuickLaunch] = useState(false);
+  const [qlDescription, setQlDescription] = useState("");
+  const [qlPlatform, setQlPlatform] = useState("facebook");
+  const [qlResult, setQlResult] = useState<QuickLaunchResult | null>(null);
+
   const { data: campaigns = [] } = useQuery<Campaign[]>({
     queryKey: ["/api/admin/ads/campaigns"],
   });
@@ -79,6 +165,32 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
     retry: 1,
   });
 
+  const { data: aiPanel, isLoading: aiPanelLoading } = useQuery<AiPerformanceAnalysis>({
+    queryKey: ["/api/admin/ads/ai-performance-panel"],
+    retry: 1,
+    staleTime: 15 * 60 * 1000,
+  });
+
+  const { data: alerts = [] } = useQuery<Alert[]>({
+    queryKey: ["/api/admin/ads/alerts"],
+    retry: 1,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const quickLaunchMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest<QuickLaunchResult>("/api/admin/ads/quick-launch", {
+        method: "POST",
+        body: JSON.stringify({ description: qlDescription, platform: qlPlatform }),
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+    onSuccess: (data) => {
+      setQlResult(data);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+    },
+  });
+
   const totalSpend = campaigns.reduce((s, c) => s + (c.totalSpend || 0), 0);
   const totalConv = campaigns.reduce((s, c) => s + (c.totalConversions || 0), 0);
   const totalRev = campaigns.reduce((s, c) => s + (c.totalRevenue || 0), 0);
@@ -89,6 +201,14 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
   const runningTests = tests.filter(t => t.status === "running");
   const activeSegments = segments.filter(s => s.isActive);
 
+  const closeQuickLaunch = () => {
+    setShowQuickLaunch(false);
+    setQlDescription("");
+    setQlPlatform("facebook");
+    setQlResult(null);
+    quickLaunchMutation.reset();
+  };
+
   return (
     <div data-testid="panel-kampanjer-dashboard">
       <div className="mb-5">
@@ -98,6 +218,14 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         </div>
         <p className="text-xs text-stone-500 mb-4">Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.</p>
         <div className="flex items-center gap-1 flex-wrap">
+          <button
+            onClick={() => setShowQuickLaunch(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#1C1C1C] bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
+            data-testid="button-quick-launch"
+          >
+            <Zap size={12} />
+            Hurtigtest
+          </button>
           {[
             { label: "Annonsestudio", icon: <Wand2 size={12} />, view: "annonsestudio" as ExpandedView },
             { label: "Kampanjebygger", icon: <Megaphone size={12} />, view: "kampanjebygger" as ExpandedView },
@@ -118,6 +246,64 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           ))}
         </div>
       </div>
+
+      {alerts.length > 0 && (
+        <div className="mb-4 space-y-1.5" data-testid="alerts-panel">
+          {alerts.slice(0, 3).map((alert, i) => (
+            <div
+              key={i}
+              className={`flex items-start gap-2 px-3 py-2 border text-xs ${ALERT_COLORS[alert.severity] || "border-stone-200 bg-stone-50"}`}
+              data-testid={`alert-${alert.type}-${i}`}
+            >
+              {ALERT_ICONS[alert.severity]}
+              <span className="text-stone-700 leading-relaxed">{alert.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aiPanel && (
+        <div className="mb-4 border border-stone-200 bg-white p-4" data-testid="ai-performance-panel">
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles size={14} className="text-[#D4AF37]" />
+            <h3 className="text-xs font-bold text-stone-700">AI-innsikt — siste 7 dager</h3>
+            {aiPanelLoading && <Loader2 size={12} className="animate-spin text-stone-400" />}
+          </div>
+          <p className="text-xs text-stone-600 mb-3 leading-relaxed">{aiPanel.summary}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+            {aiPanel.winners.length > 0 && (
+              <div className="flex items-start gap-2 p-2 bg-emerald-50 border border-emerald-100" data-testid="ai-top-variant">
+                <ArrowUpRight size={12} className="text-emerald-600 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-medium text-emerald-700">Toppvarianter</p>
+                  {aiPanel.winners.map((w, i) => (
+                    <p key={i} className="text-[10px] text-emerald-600">{w}</p>
+                  ))}
+                </div>
+              </div>
+            )}
+            {aiPanel.losers.length > 0 && (
+              <div className="flex items-start gap-2 p-2 bg-red-50 border border-red-100" data-testid="ai-bottom-variant">
+                <AlertTriangle size={12} className="text-red-500 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-medium text-red-700">Svakeste</p>
+                  {aiPanel.losers.map((l, i) => (
+                    <p key={i} className="text-[10px] text-red-600">{l}</p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          {aiPanel.recommendations.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[10px] font-medium text-stone-700">Anbefalinger:</p>
+              {aiPanel.recommendations.map((r, i) => (
+                <p key={i} className="text-[10px] text-stone-500 pl-2">• {r}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <MiniKPIStripe
         items={[
@@ -232,6 +418,134 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           Strategireviews, landingssider, eksperimenter og kunnskapsbase samlet i MarkedsføringsSenter.
         </p>
       </DashboardSection>
+
+      {showQuickLaunch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="quick-launch-overlay">
+          <div className="bg-white border border-stone-200 shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" data-testid="quick-launch-dialog">
+            <div className="flex items-center justify-between p-4 border-b border-stone-200">
+              <div className="flex items-center gap-2">
+                <Zap size={16} className="text-[#D4AF37]" />
+                <h3 className="text-sm font-bold text-stone-900">Hurtigtest</h3>
+              </div>
+              <button onClick={closeQuickLaunch} className="p-1 hover:bg-stone-100 transition-colors" data-testid="button-close-quick-launch">
+                <X size={16} className="text-stone-400" />
+              </button>
+            </div>
+
+            {!qlResult ? (
+              <div className="p-4 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">Beskriv kampanjen eller ideen</label>
+                  <textarea
+                    value={qlDescription}
+                    onChange={e => setQlDescription(e.target.value)}
+                    placeholder="F.eks. Sommerkampanje med fokus på naturlig brunfarge uten sol, målgruppe kvinner 25-45"
+                    rows={3}
+                    className="w-full border border-stone-200 px-3 py-2 text-sm resize-none focus:outline-none focus:border-[#D4AF37]"
+                    data-testid="input-quick-description"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">Plattform</label>
+                  <div className="flex flex-wrap gap-2">
+                    {PLATFORM_OPTIONS.map(p => (
+                      <button
+                        key={p.value}
+                        type="button"
+                        onClick={() => setQlPlatform(p.value)}
+                        className={`px-3 py-1.5 text-xs border transition-colors ${qlPlatform === p.value ? "border-[#D4AF37] bg-[#D4AF37]/10 text-[#C4A030] font-medium" : "border-stone-200 text-stone-600 hover:border-stone-300"}`}
+                        data-testid={`button-ql-platform-${p.value}`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {quickLaunchMutation.isError && (
+                  <p className="text-xs text-red-500" data-testid="text-ql-error">
+                    {(quickLaunchMutation.error as Error)?.message || "Noe gikk galt"}
+                  </p>
+                )}
+                <button
+                  onClick={() => quickLaunchMutation.mutate()}
+                  disabled={!qlDescription.trim() || quickLaunchMutation.isPending}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
+                  data-testid="button-generate-quick-launch"
+                >
+                  {quickLaunchMutation.isPending ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      AI genererer varianter...
+                    </>
+                  ) : (
+                    <>
+                      <Zap size={14} />
+                      Generer kampanje
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="p-4 space-y-4">
+                <div className="flex items-center gap-2 p-2 bg-emerald-50 border border-emerald-200">
+                  <Check size={14} className="text-emerald-600" />
+                  <p className="text-xs font-medium text-emerald-700">Kampanje opprettet: {qlResult.campaign.name}</p>
+                </div>
+
+                <div className="space-y-3">
+                  {qlResult.variants.map((v, i) => (
+                    <div key={v.id} className="border border-stone-200 p-3 bg-stone-50" data-testid={`ql-variant-${i}`}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <span className="text-xs font-bold text-stone-700">Variant {v.variantLabel}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 bg-stone-200 text-stone-600">{v.angle}</span>
+                      </div>
+                      <p className="text-xs font-medium text-stone-800 mb-1">{v.headline}</p>
+                      <p className="text-[11px] text-stone-600 mb-2">{v.primaryText}</p>
+                      <p className="text-[10px] text-stone-500 mb-2">CTA: {v.callToAction}</p>
+                      <div className="flex items-center justify-between gap-2 p-2 bg-white border border-stone-200">
+                        <p className="text-[10px] text-stone-500 font-mono truncate flex-1">{v.trackingUrl}</p>
+                        <CopyButton text={v.trackingUrl} label={`url-${v.variantLabel}`} />
+                      </div>
+                      <div className="mt-1.5">
+                        <CopyButton
+                          text={[
+                            `Variant ${v.variantLabel} (${v.angle})`,
+                            `Overskrift: ${v.headline}`,
+                            `Tekst: ${v.primaryText}`,
+                            `CTA: ${v.callToAction}`,
+                            `Tracking-URL: ${v.trackingUrl}`,
+                          ].join("\n")}
+                          label={`Kopier alt ${v.variantLabel}`}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      closeQuickLaunch();
+                      onExpand("kampanjeanalyse");
+                    }}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-900 text-white hover:bg-stone-700 transition-colors"
+                    data-testid="button-ql-go-to-analysis"
+                  >
+                    <BarChart3 size={12} /> Gå til kampanjeanalyse
+                  </button>
+                  <button
+                    onClick={closeQuickLaunch}
+                    className="px-3 py-2 text-xs text-stone-500 border border-stone-200 hover:bg-stone-50 transition-colors"
+                    data-testid="button-ql-close"
+                  >
+                    Lukk
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
