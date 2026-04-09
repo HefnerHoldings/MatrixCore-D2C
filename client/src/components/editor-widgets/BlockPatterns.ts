@@ -19,7 +19,7 @@ export const blockPatterns: BlockPattern[] = [
         type: "ctaWidget",
         attrs: {
           title: "Klar til å starte?",
-          description: "Prøv gratis i 14 dager — ingen forpliktelser.",
+          description: "Bestill Royal Tan med 40% velkomstrabatt.",
           buttonText: "Kom i gang",
           buttonUrl: "/bestill",
           style: "primary",
@@ -140,7 +140,7 @@ export const blockPatterns: BlockPattern[] = [
     content: {
       type: "ctaWidget",
       attrs: {
-        title: "Prøv Royal Tan risikofritt",
+        title: "Bestill Royal Tan",
         description: "Første måned kun 179 kr. Fri frakt, ingen bindingstid.",
         buttonText: "Bestill nå",
         buttonUrl: "/bestill",

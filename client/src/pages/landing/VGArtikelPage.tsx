@@ -346,7 +346,7 @@ function VGArtikelPage() {
               ctaId="vg_artikel_top"
               position="top"
               scrollTargetId="order"
-              heading="Gjør som Marianne — prøv Royal Tan"
+              heading="Gjør som Marianne — bestill Royal Tan"
             />
           </div>
         )}

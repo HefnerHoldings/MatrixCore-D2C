@@ -235,7 +235,7 @@ export default function MaksimalOpptakPage() {
             <p className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4">Over 50 000 nordmenn har allerede valgt Royal Tan</p>
             <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">Klar til å oppleve forskjellen?</h2>
             <p className="text-stone-600 mb-4 max-w-xl mx-auto">
-              Prøv Royal Tan og kjenn hvordan maksimal absorpsjon gir deg synlige resultater raskere.
+              Bestill Royal Tan og kjenn hvordan maksimal absorpsjon gir deg synlige resultater raskere.
             </p>
             <p className="text-stone-500 max-w-xl mx-auto mb-6">
               Fyll inn mobilnummeret ditt under for å bestille

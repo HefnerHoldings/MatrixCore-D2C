@@ -396,7 +396,7 @@ export default function SlikFungererDetPage() {
             
             <div className="mt-12 text-center">
               <p className="text-stone-600 mb-4">
-                Mange starter med en prøvepakke av <a href="https://royaltan.no" className="text-[#D4AF37] font-semibold hover:underline">betakaroten fra Royal Tan</a> for å teste effekten selv.
+                Mange starter med velkomsttilbudet fra <a href="https://royaltan.no" className="text-[#D4AF37] font-semibold hover:underline">Royal Tan</a> for å kjenne effekten selv.
               </p>
             </div>
           </div>

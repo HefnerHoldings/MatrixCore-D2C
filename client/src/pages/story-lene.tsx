@@ -135,7 +135,7 @@ export default function StoryLenePage() {
                         onClick={() => document.getElementById('order-form')?.scrollIntoView({ behavior: 'smooth' })}
                         className="bg-[#D4AF37] text-black px-6 py-2 rounded-full font-bold text-sm hover:bg-white transition-colors"
                       >
-                        Prøv selv - 40% rabatt
+                        Oppdag Royal Tan - 40% rabatt
                       </button>
                    </div>
                  </div>
@@ -200,7 +200,7 @@ export default function StoryLenePage() {
         <section className="bg-stone-50 py-20">
           <div className="container mx-auto px-4 text-center">
             <p className="text-[#D4AF37] font-bold tracking-widest uppercase text-sm mb-4">Over 50 000 nordmenn har allerede valgt Royal Tan</p>
-            <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">Klar til å prøve selv?</h2>
+            <h2 className="text-3xl md:text-4xl font-serif text-[#1C1C1C] mb-6">Opplev det selv</h2>
             <p className="text-stone-600 mb-4 max-w-xl mx-auto">
               Gjør som Lene Angelica – bestill din første pakke i dag og få 40% velkomstrabatt.
             </p>

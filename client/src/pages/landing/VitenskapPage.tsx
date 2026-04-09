@@ -120,7 +120,7 @@ function VitenskapPage() {
               className="bg-[#D4AF37] hover:bg-[#C4A030] text-black font-bold px-10 py-4 text-lg rounded-full shadow-lg"
               data-testid="button-hero-cta"
             >
-              Prøv formelen — kr 179,-
+              Bestill Royal Tan — kr 179,-
               <ArrowRight className="w-5 h-5 ml-2" />
             </Button>
           </motion.div>
