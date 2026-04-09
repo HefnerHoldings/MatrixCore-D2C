@@ -169,8 +169,8 @@ export async function processAdmarketSync(): Promise<void> {
 
     const { storage } = await import("../storage");
     const latestSync = await storage.getLatestAdmarketSync();
-    if (latestSync && latestSync.syncedAt) {
-      const lastSyncDate = new Date(latestSync.syncedAt).toISOString().split("T")[0];
+    if (latestSync && latestSync.createdAt) {
+      const lastSyncDate = new Date(latestSync.createdAt).toISOString().split("T")[0];
       if (lastSyncDate === todayStr) return;
     }
 
