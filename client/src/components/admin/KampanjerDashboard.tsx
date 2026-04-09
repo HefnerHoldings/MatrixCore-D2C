@@ -26,6 +26,8 @@ import {
   CheckCircle2,
   Eye,
   MousePointerClick,
+  Upload,
+  FileSpreadsheet,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -244,6 +246,43 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
     },
   });
+
+  const [csvImportResult, setCsvImportResult] = useState<{ rowsParsed: number; campaignsMatched: number; snapshotsCreated: number } | null>(null);
+
+  const importCsvMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/admin/ads/import-vg-csv", {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ error: "Ukjent feil" }));
+        throw new Error(err.error || "Import feilet");
+      }
+      return response.json();
+    },
+    onSuccess: (data) => {
+      setCsvImportResult({ rowsParsed: data.rowsParsed, campaignsMatched: data.campaignsMatched, snapshotsCreated: data.snapshotsCreated });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/admarket-sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/vg-performance"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      setTimeout(() => setCsvImportResult(null), 8000);
+    },
+  });
+
+  const handleCsvUpload = useCallback(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".csv,.tsv,.txt";
+    input.onchange = (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (file) importCsvMutation.mutate(file);
+    };
+    input.click();
+  }, [importCsvMutation]);
 
   const totalSpend = campaigns.reduce((s, c) => s + (c.totalSpend || 0), 0);
   const totalConv = campaigns.reduce((s, c) => s + (c.totalConversions || 0), 0);
@@ -471,22 +510,22 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <button
-                onClick={() => syncAdmarketMutation.mutate()}
-                disabled={syncAdmarketMutation.isPending}
+                onClick={handleCsvUpload}
+                disabled={importCsvMutation.isPending}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
-                data-testid="button-sync-vg-data"
+                data-testid="button-import-vg-csv"
               >
-                <RefreshCw size={12} className={syncAdmarketMutation.isPending ? "animate-spin" : ""} />
-                {syncAdmarketMutation.isPending ? "Henter data..." : "Hent VG-data"}
+                <Upload size={12} />
+                {importCsvMutation.isPending ? "Importerer..." : "Last opp rapport"}
               </button>
-              {syncAdmarketMutation.isSuccess && (
-                <span className="flex items-center gap-1 text-[10px] text-emerald-600" data-testid="text-sync-success">
-                  <CheckCircle2 size={10} /> Synkronisert
+              {csvImportResult && (
+                <span className="flex items-center gap-1 text-[10px] text-emerald-600" data-testid="text-csv-import-success">
+                  <CheckCircle2 size={10} /> {csvImportResult.rowsParsed} rader — {csvImportResult.campaignsMatched} matchet
                 </span>
               )}
-              {syncAdmarketMutation.isError && (
-                <span className="flex items-center gap-1 text-[10px] text-red-500" data-testid="text-sync-error">
-                  <AlertCircle size={10} /> Synk feilet
+              {importCsvMutation.isError && (
+                <span className="flex items-center gap-1 text-[10px] text-red-500" data-testid="text-csv-import-error">
+                  <AlertCircle size={10} /> {(importCsvMutation.error as Error)?.message || "Import feilet"}
                 </span>
               )}
             </div>
@@ -515,9 +554,15 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-stone-400" data-testid="text-no-vg-data">
-              Ingen VG-data hentet ennå. Trykk «Hent VG-data» for å synkronisere fra admarket.no.
-            </p>
+            <div className="space-y-1.5" data-testid="text-no-vg-data">
+              <p className="text-[11px] text-stone-400">
+                Ingen VG-data ennå. Last opp en rapport (CSV) fra admarket.no for å importere kampanjedata.
+              </p>
+              <div className="flex items-start gap-1.5 text-[10px] text-stone-400 bg-stone-50 border border-stone-200 p-2">
+                <FileSpreadsheet size={12} className="text-stone-400 shrink-0 mt-0.5" />
+                <span>CSV-format: Kampanje, Visninger, Klikk, CTR, Forbruk — separert med komma, semikolon eller tab. Norske tall (1.000 / 1 234,50) støttes.</span>
+              </div>
+            </div>
           )}
 
           {vgSyncStatus?.latest?.status === "failed" && vgSyncStatus.latest.errorMessage && (
