@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
 import { 
@@ -134,6 +134,25 @@ export default function TakkPage() {
   })();
 
   const displayOrderId = orderId || orderData?.orderId || null;
+
+  useEffect(() => {
+    if (!displayOrderId) return;
+    if (!window.gtag) return;
+    window.gtag("event", "purchase", {
+      send_to: "G-H46Z4LCQT5",
+      transaction_id: displayOrderId,
+      value: 228,
+      currency: "NOK",
+      items: [
+        {
+          item_id: "royal-tan-betakaroten",
+          item_name: "Royal Tan Betakaroten",
+          price: 179,
+          quantity: 1,
+        },
+      ],
+    });
+  }, [displayOrderId]);
 
   const buildCrossSellUrl = (baseUrl: string, productId: string) => {
     const url = new URL(baseUrl);
