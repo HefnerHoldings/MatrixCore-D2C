@@ -9,6 +9,7 @@ import { z } from "zod";
 import crypto from "crypto";
 import { db } from "../db";
 import { eq, and, gte, lte, sql, desc, count, isNotNull } from "drizzle-orm";
+import multer from "multer";
 
 function generateUtmContent(variantId: string): string {
   const shortHash = crypto.randomBytes(3).toString("hex");
@@ -1430,6 +1431,271 @@ export function registerAdsRoutes(app: Express) {
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
+    }
+  });
+
+  const csvUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      const allowed = [".csv", ".tsv", ".txt"];
+      const ext = (file.originalname || "").toLowerCase().slice(file.originalname.lastIndexOf("."));
+      if (allowed.includes(ext) || file.mimetype === "text/csv" || file.mimetype === "text/plain" || file.mimetype === "text/tab-separated-values") {
+        cb(null, true);
+      } else {
+        cb(new Error("Ugyldig filtype. Kun CSV, TSV eller TXT er tillatt."));
+      }
+    },
+  });
+
+  function parseCsvLine(line: string): string[] {
+    const fields: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQuotes) {
+        if (ch === '"' && line[i + 1] === '"') { current += '"'; i++; }
+        else if (ch === '"') { inQuotes = false; }
+        else { current += ch; }
+      } else {
+        if (ch === '"') { inQuotes = true; }
+        else if (ch === ',' || ch === ';' || ch === '\t') { fields.push(current.trim()); current = ""; }
+        else { current += ch; }
+      }
+    }
+    fields.push(current.trim());
+    return fields;
+  }
+
+  function parseNorwegianNumber(val: string): number {
+    if (!val) return 0;
+    const cleaned = val.replace(/\s/g, "").replace(/[^\d.,\-]/g, "");
+    const hasCommaDecimal = /\d+,\d{1,2}$/.test(cleaned);
+    let normalized: string;
+    if (hasCommaDecimal) {
+      normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      normalized = cleaned.replace(/,/g, "");
+    }
+    const num = parseFloat(normalized);
+    return isNaN(num) ? 0 : Math.round(num);
+  }
+
+  function detectColumns(headers: string[]): Record<string, number> {
+    const map: Record<string, number> = {};
+    const lower = headers.map(h => h.toLowerCase().replace(/[^a-zæøå0-9]/g, ""));
+    const patterns: Record<string, string[]> = {
+      campaign: ["kampanje", "campaign", "kampanjenavn", "campaignname", "navn", "name", "annonse"],
+      impressions: ["visninger", "impressions", "imp", "views", "impr"],
+      clicks: ["klikk", "clicks", "click", "clk"],
+      ctr: ["ctr", "klikkrate", "clickthrough", "clickrate"],
+      spend: ["forbruk", "spend", "cost", "kostnad", "budget", "brukt", "beløp"],
+      periodStart: ["startdato", "start", "fra", "from", "periodstart"],
+      periodEnd: ["sluttdato", "slutt", "til", "to", "periodend", "end"],
+      period: ["periode", "period", "dato", "date", "tidsrom", "daterange"],
+    };
+    for (const [field, keys] of Object.entries(patterns)) {
+      for (let i = 0; i < lower.length; i++) {
+        if (keys.some(k => lower[i].includes(k))) {
+          map[field] = i;
+          break;
+        }
+      }
+    }
+    if (map.campaign === undefined && lower.length > 0) map.campaign = 0;
+    if (map.impressions === undefined && lower.length > 1) map.impressions = 1;
+    if (map.clicks === undefined && lower.length > 2) map.clicks = 2;
+    return map;
+  }
+
+  app.post("/api/admin/ads/import-vg-csv", requireAdmin, (req, res, next) => {
+    csvUpload.single("file")(req, res, (err: any) => {
+      if (err) {
+        if (err.code === "LIMIT_FILE_SIZE") {
+          return res.status(400).json({ error: "Filen er for stor — maks 5 MB" });
+        }
+        return res.status(400).json({ error: err.message || "Feil ved opplasting" });
+      }
+      next();
+    });
+  }, async (req, res) => {
+    try {
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ error: "Ingen fil lastet opp" });
+      }
+
+      let content = file.buffer.toString("utf-8").replace(/^\uFEFF/, "");
+      if (content.includes("\ufffd")) {
+        content = file.buffer.toString("latin1");
+      }
+      const lines = content.split(/\r?\n/).filter(l => l.trim().length > 0);
+
+      if (lines.length < 2) {
+        return res.status(400).json({ error: "Filen må ha minst en overskriftsrad og en datarad" });
+      }
+
+      const headers = parseCsvLine(lines[0]);
+      const colMap = detectColumns(headers);
+
+      if (colMap.campaign === undefined) {
+        return res.status(400).json({ error: "Kunne ikke finne kampanjekolonne i filen. Forventede kolonner: Kampanje, Visninger, Klikk, CTR, Forbruk" });
+      }
+
+      interface CsvCampaign {
+        campaignName: string;
+        impressions: number;
+        clicks: number;
+        ctr: string;
+        spend: number;
+        periodStart: string;
+        periodEnd: string;
+      }
+
+      const todayStr = new Date().toISOString().split("T")[0];
+      const parsed: CsvCampaign[] = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const fields = parseCsvLine(lines[i]);
+        const name = colMap.campaign !== undefined ? fields[colMap.campaign] : "";
+        if (!name) continue;
+
+        const impressions = colMap.impressions !== undefined ? parseNorwegianNumber(fields[colMap.impressions]) : 0;
+        const clicks = colMap.clicks !== undefined ? parseNorwegianNumber(fields[colMap.clicks]) : 0;
+        const spend = colMap.spend !== undefined ? parseNorwegianNumber(fields[colMap.spend]) : 0;
+        let ctr: string;
+        if (colMap.ctr !== undefined && fields[colMap.ctr]) {
+          const raw = fields[colMap.ctr].replace(/%/g, "").replace(",", ".").trim();
+          const parsed = parseFloat(raw);
+          ctr = isNaN(parsed) ? (impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0") : parsed.toFixed(2);
+        } else {
+          ctr = impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0";
+        }
+
+        let periodStart = todayStr;
+        let periodEnd = todayStr;
+        if (colMap.period !== undefined && fields[colMap.period]) {
+          const datePattern = /(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/g;
+          const dates: string[] = [];
+          let m;
+          while ((m = datePattern.exec(fields[colMap.period])) !== null) {
+            const d = m[1].padStart(2, "0");
+            const mo = m[2].padStart(2, "0");
+            const y = m[3].length === 2 ? `20${m[3]}` : m[3];
+            dates.push(`${y}-${mo}-${d}`);
+          }
+          if (dates.length >= 2) { periodStart = dates[0]; periodEnd = dates[1]; }
+          else if (dates.length === 1) { periodStart = dates[0]; periodEnd = dates[0]; }
+        }
+        if (colMap.periodStart !== undefined && fields[colMap.periodStart]) {
+          periodStart = fields[colMap.periodStart].trim();
+        }
+        if (colMap.periodEnd !== undefined && fields[colMap.periodEnd]) {
+          periodEnd = fields[colMap.periodEnd].trim();
+        }
+
+        parsed.push({ campaignName: name, impressions, clicks, ctr, spend, periodStart, periodEnd });
+      }
+
+      if (parsed.length === 0) {
+        return res.status(400).json({ error: "Ingen gyldige kampanjerader funnet i filen" });
+      }
+
+      const campaigns = await storage.getAdCampaigns();
+      const vgCampaigns = campaigns.filter(c => c.platform === "vg");
+      let matched = 0;
+      let snapshotsCreated = 0;
+
+      for (const row of parsed) {
+        const normalizedRowName = row.campaignName.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+
+        const matchedCampaign = vgCampaigns.find(c => {
+          const normalizedName = c.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim();
+          return normalizedName === normalizedRowName ||
+                 normalizedName.includes(normalizedRowName) ||
+                 normalizedRowName.includes(normalizedName);
+        });
+
+        if (matchedCampaign) {
+          matched++;
+          const variants = await storage.getAdVariantsByCampaign(matchedCampaign.id);
+          const targetVariant = variants[0];
+
+          if (targetVariant) {
+            const existingSnapshots = await storage.getPerformanceSnapshotsByPlatform("vg", 1);
+            const alreadySynced = existingSnapshots.some(s =>
+              s.variantId === targetVariant.id &&
+              s.date.toISOString().split("T")[0] === todayStr
+            );
+
+            if (!alreadySynced) {
+              await storage.createPerformanceSnapshot({
+                variantId: targetVariant.id,
+                platform: "vg",
+                date: new Date(),
+                impressions: row.impressions,
+                clicks: row.clicks,
+                spend: row.spend,
+                ctr: row.ctr,
+                conversions: 0,
+                revenue: 0,
+                cpa: 0,
+                roas: "0",
+              });
+              snapshotsCreated++;
+
+              await storage.updateAdVariant(targetVariant.id, {
+                impressions: row.impressions,
+                clicks: row.clicks,
+                spend: row.spend,
+                ctr: row.ctr,
+              });
+
+              await storage.updateAdCampaign(matchedCampaign.id, {
+                totalSpend: row.spend,
+              });
+            }
+          }
+        }
+      }
+
+      await storage.createAdmarketSyncLog({
+        status: "completed",
+        campaignsFound: parsed.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        syncData: {
+          source: "csv-import",
+          fileName: file.originalname,
+          importedAt: new Date().toISOString(),
+          campaigns: parsed.map(c => ({
+            campaignName: c.campaignName,
+            impressions: c.impressions,
+            clicks: c.clicks,
+            ctr: c.ctr,
+            spend: c.spend,
+            periodStart: c.periodStart,
+            periodEnd: c.periodEnd,
+          })),
+        },
+      });
+
+      res.json({
+        success: true,
+        rowsParsed: parsed.length,
+        campaignsMatched: matched,
+        snapshotsCreated,
+        detectedColumns: Object.keys(colMap),
+        campaigns: parsed,
+      });
+    } catch (error: any) {
+      console.error("Failed to import VG CSV:", error);
+      await storage.createAdmarketSyncLog({
+        status: "failed",
+        errorMessage: `CSV-import feilet: ${error.message}`,
+      }).catch(() => {});
+      res.status(500).json({ error: "Kunne ikke importere CSV: " + error.message });
     }
   });
 
