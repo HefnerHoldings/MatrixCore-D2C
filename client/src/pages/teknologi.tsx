@@ -521,7 +521,7 @@ export default function Teknologi() {
                 </Link>
                 <Link href="/#bestill">
                   <span data-testid="link-bestill-cta" className="inline-flex items-center justify-center gap-2 bg-[#D4AF37] text-black font-semibold px-8 py-3 rounded-full hover:bg-[#C4A035] transition-colors cursor-pointer">
-                    Prøv Royal Tan
+                    Bestill Royal Tan
                     <Sparkles className="w-4 h-4" />
                   </span>
                 </Link>

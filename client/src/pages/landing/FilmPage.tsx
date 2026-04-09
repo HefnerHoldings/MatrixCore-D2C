@@ -185,7 +185,7 @@ const SCENES: SceneConfig[] = [
     fallbackPoster: womanImg,
     storyboardDuration: 5,
     voiceOver:
-      "Prøv Royal Tan i dag — med 40 prosent velkomstrabatt, fri frakt og 14 dagers angrerett. Ingen bindingstid. Gå til betakaroten.plus.",
+      "Bestill Royal Tan i dag — med 40 prosent velkomstrabatt, fri frakt og 14 dagers angrerett. Ingen bindingstid. Gå til betakaroten.plus.",
     ctaItems: [
       "40% VELKOMSTRABATT",
       "Fri frakt · Ingen bindingstid",
@@ -962,7 +962,7 @@ export default function FilmPage() {
       {/* Mid CTA */}
       <section className="bg-[#1a1205] py-12 px-4 text-center border-t border-[#D4AF37]/20" data-testid="section-cta-mid">
         <div className="max-w-xl mx-auto">
-          <p className="text-[#D4AF37] text-xs uppercase tracking-widest font-bold mb-4">Klar for å prøve?</p>
+          <p className="text-[#D4AF37] text-xs uppercase tracking-widest font-bold mb-4">Klar til å bestille?</p>
           <h2 className="text-2xl md:text-3xl font-serif text-white font-bold mb-3">
             Start 6 uker før ferien.
           </h2>

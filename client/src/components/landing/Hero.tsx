@@ -272,7 +272,7 @@ export function Hero() {
             <span className="absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
             <span className="flex items-center gap-4 relative z-10">
               <span className="flex flex-col items-start leading-tight">
-                <span className="text-lg font-bold tracking-wide">{heroCta.content || 'Prøv Royal Tan nå'}</span>
+                <span className="text-lg font-bold tracking-wide">{heroCta.content || 'Bestill Royal Tan nå'}</span>
                 <span className="flex items-center gap-2 text-sm font-medium">
                   <span className="line-through opacity-60">299,-</span>
                   <span className="bg-black/20 px-2 py-0.5 rounded-full text-xs font-bold">-40%</span>

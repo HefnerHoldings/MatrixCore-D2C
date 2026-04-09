@@ -66,7 +66,7 @@ export default function VilkarPage() {
               Kjøper må være over 18 år for å kunne bestille Produktet.
             </p>
             <p className="mb-4">
-              Første ordinære forsendelse sendes ut fra 25-30 dager etter prøvepakken og innen 80-90 dager for påfølgende leveranser. 
+              Første ordinære forsendelse sendes ut fra 25-30 dager etter velkomsttilbudet og innen 80-90 dager for påfølgende leveranser. 
               Forventet levering er normalt innen 3-10 dager fra forsendelse.
             </p>
 
