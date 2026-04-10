@@ -1,0 +1,17 @@
+{
+  "name": "Royal Tan Portal",
+  "short_name": "RT Portal",
+  "description": "Royal Tan mobilportal for kampanjer, salg og varsler",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0d0d",
+  "theme_color": "#D4AF37",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

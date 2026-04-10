@@ -1,0 +1,606 @@
+import type { Express, Request, Response, NextFunction } from "express";
+import { db } from "./db.js";
+import {
+  portalUsers, portalUserModules, portalAlerts, alertEvents,
+  adCampaigns, adCreativeVariants, articles, orders,
+  PORTAL_MODULES,
+} from "../shared/schema.js";
+import { eq, and, desc, inArray, gte, sql, count } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+import { z } from "zod";
+
+const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_portal", 12);
+
+function requirePortalAuth(req: Request, res: Response, next: NextFunction) {
+  if (req.session.portalUserId) {
+    return next();
+  }
+  return res.status(401).json({ error: "Ikke autentisert" });
+}
+
+function requirePortalModule(module: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.session.portalUserId) {
+      return res.status(401).json({ error: "Ikke autentisert" });
+    }
+    if (req.session.portalModules?.includes(module)) {
+      return next();
+    }
+    return res.status(403).json({ error: "Ingen tilgang til denne modulen" });
+  };
+}
+
+export function registerRoutes(app: Express) {
+  // --- Auth ---
+  app.post("/api/portal/login", async (req, res) => {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ error: "E-post og passord er påkrevd" });
+    }
+    try {
+      const [user] = await db.select().from(portalUsers)
+        .where(and(eq(portalUsers.email, email), eq(portalUsers.active, true)))
+        .limit(1);
+
+      if (!user) {
+        await bcrypt.compare(password, TIMING_SAFE_DUMMY_HASH);
+        return res.status(401).json({ error: "Feil e-post eller passord" });
+      }
+
+      const valid = await bcrypt.compare(password, user.passwordHash);
+      if (!valid) {
+        return res.status(401).json({ error: "Feil e-post eller passord" });
+      }
+
+      const modules = await db.select().from(portalUserModules)
+        .where(eq(portalUserModules.userId, user.id));
+
+      const moduleNames = [...new Set(modules.map(m => m.module))];
+
+      req.session.regenerate((err) => {
+        if (err) return res.status(500).json({ error: "Innloggingsfeil" });
+        req.session.portalUserId = user.id;
+        req.session.portalModules = moduleNames;
+        db.update(portalUsers).set({ lastLoginAt: new Date() }).where(eq(portalUsers.id, user.id)).catch(() => {});
+        return res.json({
+          success: true,
+          user: { id: user.id, name: user.name, email: user.email },
+          modules: moduleNames,
+        });
+      });
+    } catch (error) {
+      console.error("[Portal] Login error:", error);
+      return res.status(500).json({ error: "Innloggingsfeil" });
+    }
+  });
+
+  app.post("/api/portal/logout", (req, res) => {
+    req.session.destroy((err) => {
+      if (err) return res.status(500).json({ error: "Kunne ikke logge ut" });
+      res.json({ success: true });
+    });
+  });
+
+  app.get("/api/portal/session", (req, res) => {
+    if (req.session.portalUserId) {
+      return res.json({
+        authenticated: true,
+        userId: req.session.portalUserId,
+        modules: req.session.portalModules || [],
+      });
+    }
+    return res.json({ authenticated: false });
+  });
+
+  // --- Kampanjer ---
+  app.get("/api/portal/campaigns", requirePortalModule("kampanjer"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const userModules = await db.select().from(portalUserModules)
+        .where(and(eq(portalUserModules.userId, userId), eq(portalUserModules.module, "kampanjer")));
+
+      const campaignIds = userModules.filter(m => m.campaignId).map(m => m.campaignId!);
+      const hasFullAccess = userModules.some(m => !m.campaignId);
+
+      let campaigns: (typeof adCampaigns.$inferSelect)[] = [];
+      if (hasFullAccess) {
+        campaigns = await db.select().from(adCampaigns).orderBy(desc(adCampaigns.createdAt));
+      } else if (campaignIds.length > 0) {
+        campaigns = await db.select().from(adCampaigns)
+          .where(inArray(adCampaigns.id, campaignIds))
+          .orderBy(desc(adCampaigns.createdAt));
+      }
+
+      const campaignsWithVariants = await Promise.all(campaigns.map(async (c) => {
+        const variants = await db.select().from(adCreativeVariants)
+          .where(eq(adCreativeVariants.campaignId, c.id));
+        const totalImpressions = variants.reduce((s, v) => s + (v.impressions || 0), 0);
+        const totalClicks = variants.reduce((s, v) => s + (v.clicks || 0), 0);
+        const totalSpend = variants.reduce((s, v) => s + (v.spend || 0), 0);
+        const totalConversions = variants.reduce((s, v) => s + (v.conversions || 0), 0);
+        const totalRevenue = variants.reduce((s, v) => s + (v.revenue || 0), 0);
+        const ctr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : "0";
+        const roas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(1) : "0";
+        return { ...c, totalImpressions, totalClicks, totalSpend, totalConversions, totalRevenue, ctr, roas, variantCount: variants.length };
+      }));
+
+      res.json(campaignsWithVariants);
+    } catch (error) {
+      console.error("[Portal] Campaigns error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanjer" });
+    }
+  });
+
+  app.get("/api/portal/campaigns/:id", requirePortalModule("kampanjer"), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const userId = req.session.portalUserId!;
+
+      const userModules = await db.select().from(portalUserModules)
+        .where(and(eq(portalUserModules.userId, userId), eq(portalUserModules.module, "kampanjer")));
+      const hasFullAccess = userModules.some(m => !m.campaignId);
+      if (!hasFullAccess) {
+        const allowedIds = userModules.map(m => m.campaignId).filter(Boolean);
+        if (!allowedIds.includes(id)) {
+          return res.status(403).json({ error: "Ikke tilgang til denne kampanjen" });
+        }
+      }
+
+      const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, id)).limit(1);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      const variants = await db.select().from(adCreativeVariants)
+        .where(eq(adCreativeVariants.campaignId, id));
+
+      res.json({ ...campaign, variants });
+    } catch (error) {
+      console.error("[Portal] Campaign detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanje" });
+    }
+  });
+
+  app.post("/api/portal/campaigns", requirePortalModule("kampanjer"), async (req, res) => {
+    try {
+      const schema = z.object({
+        name: z.string().min(1, "Kampanjenavn er påkrevd"),
+        platform: z.string().default("facebook"),
+        objective: z.string().default("conversions"),
+        status: z.string().default("draft"),
+      });
+      const parsed = schema.parse(req.body);
+      const [campaign] = await db.insert(adCampaigns).values({
+        name: parsed.name,
+        platform: parsed.platform,
+        objective: parsed.objective,
+        status: parsed.status,
+      }).returning();
+      res.status(201).json(campaign);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Portal] Create campaign error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette kampanje" });
+    }
+  });
+
+  // --- Artikler ---
+  app.get("/api/portal/articles", requirePortalModule("artikler"), async (_req, res) => {
+    try {
+      const allArticles = await db.select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        status: articles.status,
+        publishedAt: articles.publishedAt,
+        scheduledAt: articles.scheduledAt,
+        views: articles.views,
+        reviewStatus: articles.reviewStatus,
+        createdAt: articles.createdAt,
+      }).from(articles).orderBy(desc(articles.createdAt)).limit(100);
+      res.json(allArticles);
+    } catch (error) {
+      console.error("[Portal] Articles error:", error);
+      res.status(500).json({ error: "Kunne ikke hente artikler" });
+    }
+  });
+
+  app.post("/api/portal/articles/:id/approve", requirePortalModule("artikler"), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [updated] = await db.update(articles)
+        .set({ reviewStatus: "approved", status: "published", publishedAt: new Date() })
+        .where(eq(articles.id, id))
+        .returning({ id: articles.id, title: articles.title, status: articles.status });
+      if (!updated) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("[Portal] Approve article error:", error);
+      res.status(500).json({ error: "Kunne ikke godkjenne artikkel" });
+    }
+  });
+
+  app.post("/api/portal/articles/:id/reject", requirePortalModule("artikler"), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [updated] = await db.update(articles)
+        .set({ reviewStatus: "rejected" })
+        .where(eq(articles.id, id))
+        .returning({ id: articles.id, title: articles.title, status: articles.status });
+      if (!updated) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("[Portal] Reject article error:", error);
+      res.status(500).json({ error: "Kunne ikke avvise artikkel" });
+    }
+  });
+
+  app.get("/api/portal/articles/:id", requirePortalModule("artikler"), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [article] = await db.select().from(articles).where(eq(articles.id, id)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+      res.json(article);
+    } catch (error) {
+      console.error("[Portal] Article detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente artikkel" });
+    }
+  });
+
+  // --- Salg ---
+  app.get("/api/portal/sales", requirePortalModule("salg"), async (_req, res) => {
+    try {
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+      const recentOrders = await db.select({
+        id: orders.id,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        orderValue: orders.orderValue,
+        status: orders.status,
+        createdAt: orders.createdAt,
+      }).from(orders)
+        .where(gte(orders.createdAt, thirtyDaysAgo))
+        .orderBy(desc(orders.createdAt))
+        .limit(100);
+
+      const totalOrders = recentOrders.length;
+      const totalRevenue = recentOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
+      const completedOrders = recentOrders.filter(o => o.status === "completed" || o.status === "processing");
+      const conversionRate = totalOrders > 0
+        ? ((completedOrders.length / totalOrders) * 100).toFixed(1)
+        : "0";
+
+      res.json({
+        totalOrders,
+        totalRevenue,
+        completedCount: completedOrders.length,
+        conversionRate,
+        orders: recentOrders,
+      });
+    } catch (error) {
+      console.error("[Portal] Sales error:", error);
+      res.status(500).json({ error: "Kunne ikke hente salgsdata" });
+    }
+  });
+
+  // --- Svindel ---
+  app.get("/api/portal/fraud", requirePortalModule("svindel"), async (_req, res) => {
+    try {
+      const highRiskOrders = await db.select({
+        id: orders.id,
+        firstName: orders.firstName,
+        lastName: orders.lastName,
+        email: orders.email,
+        phone: orders.phone,
+        orderValue: orders.orderValue,
+        fraudScore: orders.fraudScore,
+        fraudFlags: orders.fraudFlags,
+        fraudReviewed: orders.fraudReviewed,
+        status: orders.status,
+        createdAt: orders.createdAt,
+      }).from(orders)
+        .where(gte(orders.fraudScore, 30))
+        .orderBy(desc(orders.fraudScore))
+        .limit(50);
+
+      res.json(highRiskOrders);
+    } catch (error) {
+      console.error("[Portal] Fraud error:", error);
+      res.status(500).json({ error: "Kunne ikke hente svindeldata" });
+    }
+  });
+
+  app.post("/api/portal/fraud/:id/reviewed", requirePortalModule("svindel"), async (req, res) => {
+    try {
+      const { id } = req.params;
+      const [updated] = await db.update(orders)
+        .set({ fraudReviewed: true, fraudReviewedAt: new Date() })
+        .where(eq(orders.id, id))
+        .returning({ id: orders.id });
+      if (!updated) return res.status(404).json({ error: "Ordre ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("[Portal] Mark reviewed error:", error);
+      res.status(500).json({ error: "Kunne ikke markere som gjennomgått" });
+    }
+  });
+
+  // --- Varsler ---
+  app.get("/api/portal/alerts/config", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const configs = await db.select().from(portalAlerts)
+        .where(eq(portalAlerts.userId, userId))
+        .orderBy(desc(portalAlerts.createdAt));
+      res.json(configs);
+    } catch (error) {
+      console.error("[Portal] Alert config error:", error);
+      res.status(500).json({ error: "Kunne ikke hente varselkonfigurasjon" });
+    }
+  });
+
+  app.post("/api/portal/alerts/config", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const alertSchema = z.object({
+        campaignId: z.string().min(1),
+        kpiType: z.enum(["ctr", "cpa", "roas", "spend", "clicks", "sales"]),
+        operator: z.enum(["over", "under"]),
+        threshold: z.number(),
+        alertLevel: z.enum(["info", "advarsel", "kritisk"]),
+      });
+      const parsed = alertSchema.parse(req.body);
+
+      const campaignModules = await db.select().from(portalUserModules)
+        .where(and(eq(portalUserModules.userId, userId), eq(portalUserModules.module, "kampanjer")));
+      const hasFullAccess = campaignModules.some(m => !m.campaignId);
+      if (!hasFullAccess) {
+        const allowedIds = campaignModules.map(m => m.campaignId).filter(Boolean);
+        if (!allowedIds.includes(parsed.campaignId)) {
+          return res.status(403).json({ error: "Ikke tilgang til denne kampanjen" });
+        }
+      }
+
+      const [created] = await db.insert(portalAlerts).values({
+        userId,
+        campaignId: parsed.campaignId,
+        kpiType: parsed.kpiType,
+        operator: parsed.operator,
+        threshold: parsed.threshold,
+        alertLevel: parsed.alertLevel,
+      }).returning();
+      res.json(created);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("[Portal] Create alert error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette varsel" });
+    }
+  });
+
+  app.put("/api/portal/alerts/config/:id", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { id } = req.params;
+      const updateSchema = z.object({
+        kpiType: z.enum(["ctr", "cpa", "roas", "spend", "clicks", "sales"]).optional(),
+        operator: z.enum(["over", "under"]).optional(),
+        threshold: z.number().optional(),
+        alertLevel: z.enum(["info", "advarsel", "kritisk"]).optional(),
+        active: z.boolean().optional(),
+      });
+      const parsed = updateSchema.parse(req.body);
+      const [updated] = await db.update(portalAlerts)
+        .set(parsed)
+        .where(and(eq(portalAlerts.id, id), eq(portalAlerts.userId, userId)))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Varsel ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data" });
+      }
+      console.error("[Portal] Update alert error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere varsel" });
+    }
+  });
+
+  app.delete("/api/portal/alerts/config/:id", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      await db.delete(portalAlerts)
+        .where(and(eq(portalAlerts.id, req.params.id), eq(portalAlerts.userId, userId)));
+      res.json({ success: true });
+    } catch (error) {
+      console.error("[Portal] Delete alert error:", error);
+      res.status(500).json({ error: "Kunne ikke slette varsel" });
+    }
+  });
+
+  app.get("/api/portal/alerts/history", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const events = await db.select().from(alertEvents)
+        .where(eq(alertEvents.userId, userId))
+        .orderBy(desc(alertEvents.createdAt))
+        .limit(50);
+      res.json(events);
+    } catch (error) {
+      console.error("[Portal] Alert history error:", error);
+      res.status(500).json({ error: "Kunne ikke hente varselhistorikk" });
+    }
+  });
+
+  app.post("/api/portal/alerts/events/:id/read", requirePortalModule("varsler"), async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      await db.update(alertEvents)
+        .set({ read: true })
+        .where(and(eq(alertEvents.id, req.params.id), eq(alertEvents.userId, userId)));
+      res.json({ success: true });
+    } catch (error) {
+      console.error("[Portal] Mark read error:", error);
+      res.status(500).json({ error: "Kunne ikke markere som lest" });
+    }
+  });
+
+  app.get("/api/portal/alerts/unread-count", requirePortalAuth, async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const [result] = await db.select({ count: count() }).from(alertEvents)
+        .where(and(eq(alertEvents.userId, userId), eq(alertEvents.read, false)));
+      res.json({ count: result?.count || 0 });
+    } catch (error) {
+      res.json({ count: 0 });
+    }
+  });
+
+  // --- Admin: Portal user management ---
+  app.get("/api/admin/portal-users", async (_req, res) => {
+    try {
+      const users = await db.select({
+        id: portalUsers.id,
+        email: portalUsers.email,
+        name: portalUsers.name,
+        active: portalUsers.active,
+        lastLoginAt: portalUsers.lastLoginAt,
+        createdAt: portalUsers.createdAt,
+      }).from(portalUsers).orderBy(desc(portalUsers.createdAt));
+
+      const usersWithModules = await Promise.all(users.map(async (u) => {
+        const modules = await db.select().from(portalUserModules)
+          .where(eq(portalUserModules.userId, u.id));
+        return { ...u, modules };
+      }));
+
+      res.json(usersWithModules);
+    } catch (error) {
+      console.error("[Portal] List users error:", error);
+      res.status(500).json({ error: "Kunne ikke hente portalbrukere" });
+    }
+  });
+
+  app.post("/api/admin/portal-users", async (req, res) => {
+    try {
+      const createSchema = z.object({
+        email: z.string().email("Ugyldig e-post"),
+        password: z.string().min(6, "Passord må være minst 6 tegn"),
+        name: z.string().min(1, "Navn er påkrevd"),
+        modules: z.array(z.object({
+          module: z.enum(["kampanjer", "artikler", "salg", "svindel", "varsler"]),
+          campaignId: z.string().nullable().optional(),
+        })),
+      });
+      const parsed = createSchema.parse(req.body);
+
+      const existing = await db.select().from(portalUsers)
+        .where(eq(portalUsers.email, parsed.email)).limit(1);
+      if (existing.length > 0) {
+        return res.status(409).json({ error: "E-postadressen er allerede i bruk" });
+      }
+
+      const passwordHash = await bcrypt.hash(parsed.password, 12);
+      const [user] = await db.insert(portalUsers).values({
+        email: parsed.email,
+        passwordHash,
+        name: parsed.name,
+      }).returning();
+
+      if (parsed.modules.length > 0) {
+        await db.insert(portalUserModules).values(
+          parsed.modules.map(m => ({
+            userId: user.id,
+            module: m.module,
+            campaignId: m.campaignId || null,
+          }))
+        );
+      }
+
+      const modules = await db.select().from(portalUserModules)
+        .where(eq(portalUserModules.userId, user.id));
+
+      res.json({ id: user.id, email: user.email, name: user.name, active: user.active, createdAt: user.createdAt, modules });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Portal] Create user error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette portalbruker" });
+    }
+  });
+
+  app.put("/api/admin/portal-users/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const updateSchema = z.object({
+        name: z.string().min(1).optional(),
+        active: z.boolean().optional(),
+        password: z.string().min(6).optional(),
+        modules: z.array(z.object({
+          module: z.enum(["kampanjer", "artikler", "salg", "svindel", "varsler"]),
+          campaignId: z.string().nullable().optional(),
+        })).optional(),
+      });
+      const parsed = updateSchema.parse(req.body);
+
+      const updates: Partial<{ name: string; active: boolean; passwordHash: string }> = {};
+      if (parsed.name !== undefined) updates.name = parsed.name;
+      if (parsed.active !== undefined) updates.active = parsed.active;
+      if (parsed.password) updates.passwordHash = await bcrypt.hash(parsed.password, 12);
+
+      if (Object.keys(updates).length > 0) {
+        await db.update(portalUsers).set(updates).where(eq(portalUsers.id, id));
+      }
+
+      if (parsed.modules !== undefined) {
+        await db.delete(portalUserModules).where(eq(portalUserModules.userId, id));
+        if (parsed.modules.length > 0) {
+          await db.insert(portalUserModules).values(
+            parsed.modules.map(m => ({
+              userId: id,
+              module: m.module,
+              campaignId: m.campaignId || null,
+            }))
+          );
+        }
+      }
+
+      const [user] = await db.select({
+        id: portalUsers.id,
+        email: portalUsers.email,
+        name: portalUsers.name,
+        active: portalUsers.active,
+        createdAt: portalUsers.createdAt,
+      }).from(portalUsers).where(eq(portalUsers.id, id)).limit(1);
+
+      const modules = await db.select().from(portalUserModules)
+        .where(eq(portalUserModules.userId, id));
+
+      res.json({ ...user, modules });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Portal] Update user error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere portalbruker" });
+    }
+  });
+
+  app.delete("/api/admin/portal-users/:id", async (req, res) => {
+    try {
+      await db.delete(portalUsers).where(eq(portalUsers.id, req.params.id));
+      res.json({ success: true });
+    } catch (error) {
+      console.error("[Portal] Delete user error:", error);
+      res.status(500).json({ error: "Kunne ikke slette portalbruker" });
+    }
+  });
+
+  // --- SPA fallback ---
+  app.get("*", (_req, res) => {
+    res.sendFile("index.html", { root: "dist" });
+  });
+}
