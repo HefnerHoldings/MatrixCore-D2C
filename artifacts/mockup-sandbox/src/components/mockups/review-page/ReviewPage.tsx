@@ -108,8 +108,11 @@ export function ReviewPage() {
       <div className="container mx-auto px-4 max-w-7xl py-10">
 
         {showForm && (
-          <div className="mb-16 max-w-2xl mx-auto">
-            <div className="bg-white rounded-2xl border border-stone-200 shadow-lg shadow-stone-200/50 overflow-hidden">
+          <div className="mb-16 max-w-5xl mx-auto relative">
+            <div className="absolute -right-4 top-16 w-[280px] h-[380px] z-10 hidden lg:block">
+              <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" className="w-full h-full object-contain drop-shadow-[0_12px_40px_rgba(0,0,0,0.2)]" />
+            </div>
+            <div className="bg-white rounded-2xl border border-stone-200 shadow-lg shadow-stone-200/50 overflow-hidden max-w-2xl">
               <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2a2a2a] px-8 py-5">
                 <h2 className="text-xl font-['Playfair_Display'] text-white mb-1">Din anmeldelse</h2>
                 <p className="text-stone-400 text-sm">Del din ærlige erfaring — positiv eller negativ</p>
