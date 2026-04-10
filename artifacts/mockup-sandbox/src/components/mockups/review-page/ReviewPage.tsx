@@ -38,7 +38,7 @@ export function ReviewPage() {
   const [hudkvalitet, setHudkvalitet] = useState(5);
   const [opplevdVerdi, setOpplevdVerdi] = useState(4);
   const [brukervennlighet, setBrukervennlighet] = useState(5);
-  const [villeAnbefalt, setVilleAnbefalt] = useState(5);
+  const [villeAnbefalt, setVilleAnbefalt] = useState(true);
 
   const stats = {
     averageRating: 4.7,
@@ -131,11 +131,10 @@ export function ReviewPage() {
                   <h3 className="text-lg font-['Playfair_Display'] text-[#1C1C1C] mb-1 text-center">Vurder din opplevelse</h3>
                   <p className="text-stone-400 text-center mb-6 text-sm">Gi poeng fra 1-5 stjerner for hvert område</p>
                   <div className="space-y-4 bg-stone-50 rounded-xl p-6 border border-stone-100">
-                    <StarInput label="Gyllen glød" value={gyllenGlod} onChange={setGyllenGlod} />
+                    <StarInput label="Solbrun farge" value={gyllenGlod} onChange={setGyllenGlod} />
                     <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
-                    <StarInput label="Opplevd verdi" value={opplevdVerdi} onChange={setOpplevdVerdi} />
-                    <StarInput label="Brukervennlighet" value={brukervennlighet} onChange={setBrukervennlighet} />
-                    <StarInput label="Ville anbefalt" value={villeAnbefalt} onChange={setVilleAnbefalt} />
+                    <StarInput label="Verdi for pengene" value={opplevdVerdi} onChange={setOpplevdVerdi} />
+                    <StarInput label="Enkel å bruke" value={brukervennlighet} onChange={setBrukervennlighet} />
                   </div>
                 </div>
 
@@ -203,6 +202,14 @@ export function ReviewPage() {
                         </div>
                       </div>
                     )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-3 px-1 mb-4">
+                  <span className="text-stone-400 text-sm">Ville du anbefalt Royal Tan til en venn?</span>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setVilleAnbefalt(true)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${villeAnbefalt ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-stone-100 text-stone-400 hover:bg-stone-200"}`}>Ja</button>
+                    <button onClick={() => setVilleAnbefalt(false)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${!villeAnbefalt ? "bg-stone-600 text-white" : "bg-stone-100 text-stone-400 hover:bg-stone-200"}`}>Nei</button>
                   </div>
                 </div>
 
@@ -310,9 +317,9 @@ export function ReviewPage() {
 
                 <div className="space-y-1.5 mb-4">
                   {[
-                    { label: "Gyllen glød", value: review.gyllenGlod },
+                    { label: "Solbrun farge", value: review.gyllenGlod },
                     { label: "Hudkvalitet", value: review.hudkvalitet },
-                    { label: "Opplevd verdi", value: review.opplevdVerdi },
+                    { label: "Verdi for pengene", value: review.opplevdVerdi },
                   ].map(({ label, value }) => (
                     <div key={label} className="flex items-center gap-2 text-xs">
                       <span className="w-24 text-stone-400">{label}</span>
