@@ -49,6 +49,12 @@ interface AlertInfo {
 
 const KPI_LABELS: Record<string, string> = { ctr: "CTR (%)", cpa: "CPA (kr)", roas: "ROAS", spend: "Forbruk (kr)", clicks: "Klikk", sales: "Salg" };
 
+const ALERT_LEVEL_STYLES: Record<string, string> = {
+  kritisk: "bg-red-50 text-red-700 border-red-200",
+  advarsel: "bg-amber-50 text-amber-700 border-amber-200",
+  info: "bg-stone-100 text-stone-600 border-stone-200",
+};
+
 function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { userId: string; alertInfo: AlertInfo; campaigns: { id: string; name: string }[]; onRefresh: () => void }) {
   const [showAdd, setShowAdd] = useState(false);
   const [newAlert, setNewAlert] = useState({ campaignId: "", kpiType: "ctr", operator: "over", threshold: "", alertLevel: "info" });
@@ -89,13 +95,15 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
     } catch { /* ignore */ }
   };
 
+  const inputClass = "bg-white text-stone-800 text-[11px] px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none";
+
   return (
-    <div className="mt-3 pt-3 border-t border-zinc-800 w-full" data-testid={`alerts-portal-user-${userId}`}>
+    <div className="mt-3 pt-3 border-t border-stone-200 w-full" data-testid={`alerts-portal-user-${userId}`}>
       <div className="flex items-center justify-between mb-2">
-        <p className="text-xs text-gray-400 font-medium">Varselkonfigurasjoner ({alertInfo.configs.length})</p>
+        <p className="text-xs text-stone-600 font-medium">Varselkonfigurasjoner ({alertInfo.configs.length})</p>
         <button
           onClick={() => setShowAdd(!showAdd)}
-          className="text-[10px] bg-[#D4AF37] text-[#0d0d0d] px-2 py-1 rounded font-medium"
+          className="text-[10px] bg-[#D4AF37] text-[#1C1C1C] px-2 py-1 font-medium"
           data-testid={`button-add-alert-${userId}`}
         >
           + Nytt varsel
@@ -103,67 +111,67 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
       </div>
 
       {showAdd && (
-        <div className="bg-zinc-800/50 rounded p-3 mb-3 space-y-2" data-testid={`form-new-alert-${userId}`}>
+        <div className="bg-stone-50 border border-stone-200 p-3 mb-3 space-y-2" data-testid={`form-new-alert-${userId}`}>
           <div className="grid grid-cols-2 gap-2">
-            <select value={newAlert.kpiType} onChange={e => setNewAlert(p => ({ ...p, kpiType: e.target.value }))} className="bg-zinc-700 text-white text-[11px] rounded px-2 py-1.5 border border-zinc-600" data-testid="select-alert-kpi">
+            <select value={newAlert.kpiType} onChange={e => setNewAlert(p => ({ ...p, kpiType: e.target.value }))} className={inputClass} data-testid="select-alert-kpi">
               {Object.entries(KPI_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-            <select value={newAlert.operator} onChange={e => setNewAlert(p => ({ ...p, operator: e.target.value }))} className="bg-zinc-700 text-white text-[11px] rounded px-2 py-1.5 border border-zinc-600" data-testid="select-alert-operator">
+            <select value={newAlert.operator} onChange={e => setNewAlert(p => ({ ...p, operator: e.target.value }))} className={inputClass} data-testid="select-alert-operator">
               <option value="over">Over</option>
               <option value="under">Under</option>
             </select>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <input type="number" placeholder="Terskelverdi" value={newAlert.threshold} onChange={e => setNewAlert(p => ({ ...p, threshold: e.target.value }))} className="bg-zinc-700 text-white text-[11px] rounded px-2 py-1.5 border border-zinc-600" data-testid="input-alert-threshold" />
-            <select value={newAlert.alertLevel} onChange={e => setNewAlert(p => ({ ...p, alertLevel: e.target.value }))} className="bg-zinc-700 text-white text-[11px] rounded px-2 py-1.5 border border-zinc-600" data-testid="select-alert-level">
+            <input type="number" placeholder="Terskelverdi" value={newAlert.threshold} onChange={e => setNewAlert(p => ({ ...p, threshold: e.target.value }))} className={inputClass} data-testid="input-alert-threshold" />
+            <select value={newAlert.alertLevel} onChange={e => setNewAlert(p => ({ ...p, alertLevel: e.target.value }))} className={inputClass} data-testid="select-alert-level">
               <option value="info">Info</option>
               <option value="advarsel">Advarsel</option>
               <option value="kritisk">Kritisk</option>
             </select>
           </div>
           {campaigns.length > 0 && (
-            <select value={newAlert.campaignId} onChange={e => setNewAlert(p => ({ ...p, campaignId: e.target.value }))} className="w-full bg-zinc-700 text-white text-[11px] rounded px-2 py-1.5 border border-zinc-600" data-testid="select-alert-campaign">
+            <select value={newAlert.campaignId} onChange={e => setNewAlert(p => ({ ...p, campaignId: e.target.value }))} className={`w-full ${inputClass}`} data-testid="select-alert-campaign">
               <option value="">Alle kampanjer</option>
               {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           )}
           <div className="flex gap-2">
-            <button onClick={handleCreate} disabled={saving || !newAlert.threshold} className="text-[11px] bg-[#D4AF37] text-[#0d0d0d] px-3 py-1.5 rounded font-medium disabled:opacity-50" data-testid="button-save-alert">
+            <button onClick={handleCreate} disabled={saving || !newAlert.threshold} className="text-[11px] bg-[#D4AF37] text-[#1C1C1C] px-3 py-1.5 font-medium disabled:opacity-50" data-testid="button-save-alert">
               {saving ? "Lagrer..." : "Opprett varsel"}
             </button>
-            <button onClick={() => setShowAdd(false)} className="text-[11px] text-gray-400 px-3 py-1.5" data-testid="button-cancel-alert">Avbryt</button>
+            <button onClick={() => setShowAdd(false)} className="text-[11px] text-stone-400 px-3 py-1.5" data-testid="button-cancel-alert">Avbryt</button>
           </div>
         </div>
       )}
 
       {alertInfo.configs.length === 0 ? (
-        <p className="text-[11px] text-gray-600 mb-3">Ingen varsler konfigurert</p>
+        <p className="text-[11px] text-stone-400 mb-3">Ingen varsler konfigurert</p>
       ) : (
         <div className="space-y-1 mb-3">
           {alertInfo.configs.map(c => (
-            <div key={c.id} className="flex items-center justify-between text-[11px] bg-zinc-800/50 px-3 py-1.5 rounded" data-testid={`alert-config-${c.id}`}>
-              <span className={`text-white ${!c.active ? "line-through opacity-50" : ""}`}>{KPI_LABELS[c.kpiType] || c.kpiType} {c.operator === "over" ? ">" : "<"} {c.threshold}</span>
+            <div key={c.id} className="flex items-center justify-between text-[11px] bg-stone-50 border border-stone-200 px-3 py-1.5" data-testid={`alert-config-${c.id}`}>
+              <span className={`text-stone-800 ${!c.active ? "line-through opacity-50" : ""}`}>{KPI_LABELS[c.kpiType] || c.kpiType} {c.operator === "over" ? ">" : "<"} {c.threshold}</span>
               <div className="flex items-center gap-2">
-                <span className={`text-[10px] px-1.5 py-0.5 rounded ${c.alertLevel === "kritisk" ? "bg-red-900/50 text-red-400" : c.alertLevel === "advarsel" ? "bg-amber-900/50 text-amber-400" : "bg-blue-900/50 text-blue-400"}`}>{c.alertLevel}</span>
-                <button onClick={() => toggleActive(c.id, !c.active)} className={`text-[10px] ${c.active ? "text-amber-400" : "text-emerald-400"}`} data-testid={`button-toggle-alert-${c.id}`}>
-                  {c.active ? "Deaktiver" : "Aktiver"}
+                <span className={`text-[10px] px-1.5 py-0.5 border ${ALERT_LEVEL_STYLES[c.alertLevel] || ALERT_LEVEL_STYLES.info}`}>{c.alertLevel}</span>
+                <button onClick={() => toggleActive(c.id, !c.active)} className={`text-[10px] ${c.active ? "text-amber-600" : "text-emerald-600"}`} data-testid={`button-toggle-alert-${c.id}`}>
+                  {c.active ? "Pause" : "Aktiver"}
                 </button>
-                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-red-400" data-testid={`button-delete-alert-${c.id}`}>Slett</button>
+                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-red-500" data-testid={`button-delete-alert-${c.id}`}>Slett</button>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      <p className="text-xs text-gray-400 font-medium mb-2">Siste hendelser ({alertInfo.events.length})</p>
+      <p className="text-xs text-stone-600 font-medium mb-2">Siste hendelser ({alertInfo.events.length})</p>
       {alertInfo.events.length === 0 ? (
-        <p className="text-[11px] text-gray-600">Ingen hendelser</p>
+        <p className="text-[11px] text-stone-400">Ingen hendelser</p>
       ) : (
         <div className="space-y-1">
           {alertInfo.events.slice(0, 10).map(e => (
-            <div key={e.id} className="flex items-center justify-between text-[11px] bg-zinc-800/50 px-3 py-1.5 rounded">
-              <span className="text-white">{KPI_LABELS[e.kpiType] || e.kpiType}: {Math.round(e.actualValue * 100) / 100} (terskel: {e.threshold})</span>
-              <span className="text-gray-500">{new Date(e.createdAt).toLocaleDateString("nb-NO")}</span>
+            <div key={e.id} className="flex items-center justify-between text-[11px] bg-stone-50 border border-stone-200 px-3 py-1.5">
+              <span className="text-stone-700">{KPI_LABELS[e.kpiType] || e.kpiType}: {Math.round(e.actualValue * 100) / 100} (terskel: {e.threshold})</span>
+              <span className="text-stone-400">{new Date(e.createdAt).toLocaleDateString("nb-NO")}</span>
             </div>
           ))}
         </div>
@@ -354,19 +362,21 @@ export function PortalUsersTab() {
   }
 
   if (isLoading) {
-    return <div className="p-6 text-center text-gray-400">Laster portalbrukere...</div>;
+    return <div className="p-6 text-center text-stone-400">Laster portalbrukere...</div>;
   }
+
+  const fieldClass = "w-full bg-white text-stone-800 text-sm px-3 py-2 border border-stone-200 focus:border-[#D4AF37] focus:outline-none";
 
   return (
     <div className="space-y-4" data-testid="panel-portal-users">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-white">Portalbrukere</h3>
-          <p className="text-sm text-gray-400">Administrer tilgang til mobilportalen</p>
+          <h3 className="text-sm font-bold text-stone-800">Portalbrukere</h3>
+          <p className="text-xs text-stone-400">Administrer tilgang til mobilportalen</p>
         </div>
         <button
           onClick={() => { resetForm(); setShowForm(true); }}
-          className="px-4 py-2 bg-[#D4AF37] text-black text-sm font-medium rounded-lg hover:bg-[#c9a42f]"
+          className="px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-[11px] font-medium hover:bg-[#C4A030] transition-colors"
           data-testid="button-new-portal-user"
         >
           + Ny bruker
@@ -374,15 +384,15 @@ export function PortalUsersTab() {
       </div>
 
       {showForm && (
-        <div className="bg-zinc-900 border border-zinc-700 rounded-xl p-5 space-y-4" data-testid="form-portal-user">
-          <h4 className="text-white font-medium">{editingUser ? "Rediger bruker" : "Ny portalbruker"}</h4>
+        <div className="bg-white border border-stone-200 p-4 space-y-3" data-testid="form-portal-user">
+          <h4 className="text-xs font-bold text-stone-700">{editingUser ? "Rediger bruker" : "Ny portalbruker"}</h4>
           {!editingUser && (
             <input
               type="email"
               placeholder="E-post"
               value={email}
               onChange={e => setEmail(e.target.value)}
-              className="w-full bg-zinc-800 text-white text-sm rounded-lg px-4 py-2.5 border border-zinc-700 focus:border-[#D4AF37] focus:outline-none"
+              className={fieldClass}
               data-testid="input-portal-user-email"
             />
           )}
@@ -391,7 +401,7 @@ export function PortalUsersTab() {
             placeholder="Navn"
             value={name}
             onChange={e => setName(e.target.value)}
-            className="w-full bg-zinc-800 text-white text-sm rounded-lg px-4 py-2.5 border border-zinc-700 focus:border-[#D4AF37] focus:outline-none"
+            className={fieldClass}
             data-testid="input-portal-user-name"
           />
           <input
@@ -399,31 +409,31 @@ export function PortalUsersTab() {
             placeholder={editingUser ? "Nytt passord (valgfritt)" : "Passord"}
             value={password}
             onChange={e => setPassword(e.target.value)}
-            className="w-full bg-zinc-800 text-white text-sm rounded-lg px-4 py-2.5 border border-zinc-700 focus:border-[#D4AF37] focus:outline-none"
+            className={fieldClass}
             data-testid="input-portal-user-password"
           />
           <div>
-            <label className="text-xs text-gray-400 block mb-2">Modultilgang</label>
-            <div className="space-y-3">
+            <label className="text-[11px] text-stone-500 block mb-2">Modultilgang</label>
+            <div className="space-y-2">
               {ALL_MODULES.map(mod => {
                 const state = moduleStates[mod];
                 return (
-                  <div key={mod} className="space-y-2">
+                  <div key={mod} className="space-y-1.5">
                     <button
                       onClick={() => toggleModule(mod)}
-                      className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+                      className={`text-[11px] px-2.5 py-1 border transition-colors ${
                         state.enabled
-                          ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]"
-                          : "bg-zinc-800 border-zinc-700 text-gray-400"
+                          ? "bg-[#D4AF37]/10 border-[#D4AF37] text-[#B8960C]"
+                          : "bg-stone-50 border-stone-200 text-stone-400 hover:border-stone-300"
                       }`}
                       data-testid={`toggle-module-${mod}`}
                     >
-                      {MODULE_LABELS[mod]}
+                      {state.enabled ? "✓ " : ""}{MODULE_LABELS[mod]}
                     </button>
                     {mod === "kampanjer" && state.enabled && (
-                      <div className="ml-4 space-y-2">
+                      <div className="ml-4 space-y-1.5">
                         <div className="flex items-center gap-3">
-                          <label className="text-[11px] text-gray-500 flex items-center gap-1.5 cursor-pointer">
+                          <label className="text-[10px] text-stone-500 flex items-center gap-1.5 cursor-pointer">
                             <input
                               type="radio"
                               checked={state.allCampaigns}
@@ -433,7 +443,7 @@ export function PortalUsersTab() {
                             />
                             Alle kampanjer
                           </label>
-                          <label className="text-[11px] text-gray-500 flex items-center gap-1.5 cursor-pointer">
+                          <label className="text-[10px] text-stone-500 flex items-center gap-1.5 cursor-pointer">
                             <input
                               type="radio"
                               checked={!state.allCampaigns}
@@ -445,15 +455,15 @@ export function PortalUsersTab() {
                           </label>
                         </div>
                         {!state.allCampaigns && (
-                          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                          <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
                             {campaigns.map(c => (
                               <button
                                 key={c.id}
                                 onClick={() => toggleCampaignId(mod, c.id)}
-                                className={`text-[10px] px-2 py-1 rounded border ${
+                                className={`text-[10px] px-2 py-0.5 border ${
                                   state.campaignIds.includes(c.id)
-                                    ? "bg-[#D4AF37]/20 border-[#D4AF37] text-[#D4AF37]"
-                                    : "bg-zinc-800 border-zinc-700 text-gray-500"
+                                    ? "bg-[#D4AF37]/10 border-[#D4AF37] text-[#B8960C]"
+                                    : "bg-stone-50 border-stone-200 text-stone-400"
                                 }`}
                                 data-testid={`toggle-campaign-${c.id}`}
                               >
@@ -461,7 +471,7 @@ export function PortalUsersTab() {
                               </button>
                             ))}
                             {campaigns.length === 0 && (
-                              <span className="text-[10px] text-gray-600">Ingen kampanjer funnet</span>
+                              <span className="text-[10px] text-stone-400">Ingen kampanjer funnet</span>
                             )}
                           </div>
                         )}
@@ -472,85 +482,85 @@ export function PortalUsersTab() {
               })}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 pt-1">
             <button
               onClick={() => editingUser ? updateMutation.mutate() : createMutation.mutate()}
               disabled={createMutation.isPending || updateMutation.isPending}
-              className="px-5 py-2 bg-[#D4AF37] text-black text-sm font-medium rounded-lg disabled:opacity-50"
+              className="px-4 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-[11px] font-medium disabled:opacity-50"
               data-testid="button-save-portal-user"
             >
               {(createMutation.isPending || updateMutation.isPending) ? "Lagrer..." : editingUser ? "Oppdater" : "Opprett"}
             </button>
-            <button onClick={resetForm} className="px-4 py-2 text-sm text-gray-400" data-testid="button-cancel-portal-user">
+            <button onClick={resetForm} className="px-3 py-1.5 text-[11px] text-stone-400 hover:text-stone-600" data-testid="button-cancel-portal-user">
               Avbryt
             </button>
           </div>
           {moduleError && (
-            <p className="text-red-400 text-xs" data-testid="text-module-error">{moduleError}</p>
+            <p className="text-red-500 text-[11px]" data-testid="text-module-error">{moduleError}</p>
           )}
           {createMutation.isError && (
-            <p className="text-red-400 text-xs" data-testid="text-portal-user-error">{(createMutation.error as Error).message}</p>
+            <p className="text-red-500 text-[11px]" data-testid="text-portal-user-error">{(createMutation.error as Error).message}</p>
           )}
         </div>
       )}
 
       <div className="space-y-2">
         {users.map(user => (
-          <div key={user.id} className="bg-zinc-900 border border-zinc-800 rounded-xl px-5 py-4" data-testid={`row-portal-user-${user.id}`}>
+          <div key={user.id} className="bg-white border border-stone-200 px-4 py-3" data-testid={`row-portal-user-${user.id}`}>
             <div className="flex items-center justify-between">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-white text-sm font-medium truncate">{user.name}</span>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded ${user.active ? "bg-emerald-900/50 text-emerald-400" : "bg-zinc-800 text-zinc-500"}`}>
-                  {user.active ? "Aktiv" : "Inaktiv"}
-                </span>
-              </div>
-              <p className="text-xs text-gray-500 truncate">{user.email}</p>
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {(user.modules || []).map((entry, i) => (
-                  <span key={i} className="text-[10px] bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded">
-                    {MODULE_LABELS[entry.module] || entry.module}
-                    {entry.campaignId && <span className="text-zinc-600 ml-1">(begrenset)</span>}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-stone-800 text-sm font-medium truncate">{user.name}</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 ${user.active ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-400"}`}>
+                    {user.active ? "Aktiv" : "Inaktiv"}
                   </span>
-                ))}
+                </div>
+                <p className="text-[11px] text-stone-400 truncate">{user.email}</p>
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {(user.modules || []).map((entry, i) => (
+                    <span key={i} className="text-[10px] bg-stone-100 text-stone-500 px-1.5 py-0.5">
+                      {MODULE_LABELS[entry.module] || entry.module}
+                      {entry.campaignId && <span className="text-stone-300 ml-1">(begrenset)</span>}
+                    </span>
+                  ))}
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-2 ml-4 flex-wrap">
-              <button onClick={() => startEdit(user)} className="text-xs text-[#D4AF37] hover:underline" data-testid={`button-edit-portal-user-${user.id}`}>
-                Rediger
-              </button>
-              {(user.modules || []).some(m => m.module === "varsler") && (
-                <button
-                  onClick={async () => {
-                    if (alertUserId === user.id) { setAlertUserId(null); setAlertInfo(null); return; }
-                    setAlertUserId(user.id);
-                    setAlertInfo(null);
-                    try {
-                      const res = await fetch(`/api/admin/portal-users/${user.id}/alerts`, { credentials: "include" });
-                      if (res.ok) { setAlertInfo(await res.json()); } else { setAlertInfo({ configs: [], events: [] }); }
-                    } catch { setAlertInfo({ configs: [], events: [] }); }
-                  }}
-                  className="text-xs text-blue-400"
-                  data-testid={`button-alerts-portal-user-${user.id}`}
-                >
-                  {alertUserId === user.id ? "Skjul varsler" : "Varsler"}
+              <div className="flex items-center gap-2 ml-4 shrink-0">
+                <button onClick={() => startEdit(user)} className="text-[11px] text-[#D4AF37] hover:underline" data-testid={`button-edit-portal-user-${user.id}`}>
+                  Rediger
                 </button>
-              )}
-              <button
-                onClick={() => toggleActiveMutation.mutate({ id: user.id, active: !user.active })}
-                className={`text-xs ${user.active ? "text-amber-400" : "text-emerald-400"}`}
-                data-testid={`button-toggle-portal-user-${user.id}`}
-              >
-                {user.active ? "Deaktiver" : "Aktiver"}
-              </button>
-              <button
-                onClick={() => { if (confirm(`Slette ${user.name}?`)) deleteMutation.mutate(user.id); }}
-                className="text-xs text-red-400"
-                data-testid={`button-delete-portal-user-${user.id}`}
-              >
-                Slett
-              </button>
-            </div>
+                {(user.modules || []).some(m => m.module === "varsler") && (
+                  <button
+                    onClick={async () => {
+                      if (alertUserId === user.id) { setAlertUserId(null); setAlertInfo(null); return; }
+                      setAlertUserId(user.id);
+                      setAlertInfo(null);
+                      try {
+                        const res = await fetch(`/api/admin/portal-users/${user.id}/alerts`, { credentials: "include" });
+                        if (res.ok) { setAlertInfo(await res.json()); } else { setAlertInfo({ configs: [], events: [] }); }
+                      } catch { setAlertInfo({ configs: [], events: [] }); }
+                    }}
+                    className="text-[11px] text-stone-500 hover:text-stone-700"
+                    data-testid={`button-alerts-portal-user-${user.id}`}
+                  >
+                    {alertUserId === user.id ? "Skjul varsler" : "Varsler"}
+                  </button>
+                )}
+                <button
+                  onClick={() => toggleActiveMutation.mutate({ id: user.id, active: !user.active })}
+                  className={`text-[11px] ${user.active ? "text-amber-600" : "text-emerald-600"}`}
+                  data-testid={`button-toggle-portal-user-${user.id}`}
+                >
+                  {user.active ? "Deaktiver" : "Aktiver"}
+                </button>
+                <button
+                  onClick={() => { if (confirm(`Slette ${user.name}?`)) deleteMutation.mutate(user.id); }}
+                  className="text-[11px] text-red-500"
+                  data-testid={`button-delete-portal-user-${user.id}`}
+                >
+                  Slett
+                </button>
+              </div>
             </div>
             {alertUserId === user.id && alertInfo && (
               <AlertManagementPanel
@@ -568,7 +578,7 @@ export function PortalUsersTab() {
           </div>
         ))}
         {users.length === 0 && (
-          <p className="text-center text-gray-500 text-sm py-8">Ingen portalbrukere opprettet ennå</p>
+          <p className="text-center text-stone-400 text-xs py-8">Ingen portalbrukere opprettet ennå</p>
         )}
       </div>
     </div>
