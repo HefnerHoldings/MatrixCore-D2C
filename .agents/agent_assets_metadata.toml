@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "IHQJXIjq9UyVjtSxaX6WY"
+uri = "file://artifacts/mockup-sandbox/public/images/email-hero-poolside.png"
+type = "image"
+title = "generated_image"
