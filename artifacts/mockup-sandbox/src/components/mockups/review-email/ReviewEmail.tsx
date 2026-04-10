@@ -27,7 +27,7 @@ export function ReviewEmail() {
         </div>
 
         <div style={{ background: "#FAF8F5", padding: "32px 40px 24px", position: "relative" }}>
-          <div style={{ position: "absolute", top: -50, right: 30, width: 100, height: 140, zIndex: 10 }}>
+          <div style={{ position: "absolute", top: -80, right: 20, width: 200, height: 280, zIndex: 10 }}>
             <img 
               src="/__mockup/images/rt-bottle-box.png" 
               alt="Royal Tan" 
