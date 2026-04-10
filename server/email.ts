@@ -383,7 +383,7 @@ export async function sendReviewRequestEmail(params: {
           <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
             <h2 style="color:#fff;margin:0 0 12px">Hei ${escapeHtml(params.firstName)}!</h2>
             <p style="color:#ccc;line-height:1.6">Vi håper du er fornøyd med Royal Tan! Nå som du har brukt produktet en stund, vil vi gjerne høre hva du synes.</p>
-            <p style="color:#ccc;line-height:1.6">Din tilbakemelding hjelper andre kunder med å ta riktig valg — og som takk sender vi deg en <strong style="color:#D4AF37">rabattkode på 100 kr</strong> etter at anmeldelsen er godkjent.</p>
+            <p style="color:#ccc;line-height:1.6">Din tilbakemelding hjelper andre kunder med å ta riktig valg — og som takk sender vi deg en <strong style="color:#D4AF37">rabattkode på 100 kr</strong>, uansett om anmeldelsen er positiv eller negativ. Vi ber bare om at den er saklig og beskriver din ærlige opplevelse.</p>
           </div>
           <div style="text-align:center;margin:24px 0">
             <a href="${params.reviewUrl}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Skriv din anmeldelse</a>

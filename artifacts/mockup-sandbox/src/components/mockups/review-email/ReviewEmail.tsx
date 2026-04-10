@@ -84,7 +84,7 @@ export function ReviewEmail() {
                 Belønning
               </p>
               <p style={{ color: "#ccc", margin: 0, fontSize: 13, lineHeight: 1.5 }}>
-                Du mottar en rabattkode på <strong style={{ color: "#D4AF37" }}>100 kr</strong> etter godkjent anmeldelse.
+                Del din ærlige erfaring og motta en rabattkode på <strong style={{ color: "#D4AF37" }}>100 kr</strong> — uansett om den er positiv eller negativ.
               </p>
             </div>
           </div>
