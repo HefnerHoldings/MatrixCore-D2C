@@ -1,100 +1,121 @@
-import { Star, Sun, Sparkles } from "lucide-react";
+import { Star, Sun, Sparkles, ShieldCheck } from "lucide-react";
 
 export function ReviewEmail() {
   return (
-    <div className="min-h-screen bg-[#e8e6e1] flex items-center justify-center p-4 font-sans">
-      <div style={{ maxWidth: 600, width: "100%", fontFamily: "'Helvetica Neue', Arial, sans-serif" }}>
+    <div className="min-h-screen bg-[#f0ebe3] flex items-center justify-center p-4 font-sans">
+      <div style={{ maxWidth: 600, width: "100%", fontFamily: "'Helvetica Neue', Arial, sans-serif", overflow: "hidden", borderRadius: 16, boxShadow: "0 20px 60px rgba(0,0,0,0.15)" }}>
         
-        <div style={{ background: "#1C1C1C", borderRadius: "16px 16px 0 0", padding: "40px 40px 0" }}>
-          <div style={{ textAlign: "center", marginBottom: 32 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 8 }}>
-              <div style={{ width: 40, height: 1, background: "linear-gradient(to right, transparent, #D4AF37)" }} />
-              <h1 style={{ margin: 0, fontSize: 24, letterSpacing: "0.15em", fontWeight: 400 }}>
-                <span style={{ color: "#D4AF37", fontFamily: "'Playfair Display', Georgia, serif" }}>ROYAL</span>{" "}
-                <span style={{ color: "#fff", fontFamily: "'Playfair Display', Georgia, serif" }}>TAN</span>
-              </h1>
-              <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
-            </div>
-            <p style={{ color: "#888", margin: 0, fontSize: 10, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+        <div style={{ background: "#1C1C1C", padding: "28px 40px 20px", textAlign: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 6 }}>
+            <div style={{ width: 40, height: 1, background: "linear-gradient(to right, transparent, #D4AF37)" }} />
+            <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "0.15em", fontWeight: 400 }}>
+              <span style={{ color: "#D4AF37", fontFamily: "'Playfair Display', Georgia, serif" }}>ROYAL</span>{" "}
+              <span style={{ color: "#fff", fontFamily: "'Playfair Display', Georgia, serif" }}>TAN</span>
+            </h1>
+            <div style={{ width: 40, height: 1, background: "linear-gradient(to left, transparent, #D4AF37)" }} />
+          </div>
+          <p style={{ color: "#777", margin: 0, fontSize: 9, letterSpacing: "0.3em", textTransform: "uppercase" }}>by Vita Pura</p>
+        </div>
+
+        <div style={{ position: "relative", width: "100%", height: 220, overflow: "hidden" }}>
+          <img 
+            src="/__mockup/images/email-hero-poolside.png" 
+            alt="Summer lifestyle" 
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+          <div style={{ position: "absolute", inset: 0, background: "linear-gradient(to bottom, rgba(28,28,28,0.3) 0%, transparent 30%, transparent 60%, rgba(28,28,28,0.6) 100%)" }} />
+        </div>
+
+        <div style={{ background: "#FAF8F5", padding: "32px 40px 24px", position: "relative" }}>
+          <div style={{ position: "absolute", top: -50, right: 30, width: 100, height: 140, zIndex: 10 }}>
+            <img 
+              src="/__mockup/images/rt-bottle-box.png" 
+              alt="Royal Tan" 
+              style={{ width: "100%", height: "100%", objectFit: "contain", filter: "drop-shadow(0 8px 20px rgba(0,0,0,0.25))" }}
+            />
           </div>
 
-          <div style={{ background: "linear-gradient(135deg, #D4AF37 0%, #E5C76B 50%, #D4AF37 100%)", borderRadius: 12, padding: "28px 32px", marginBottom: 28, textAlign: "center" }}>
-            <div style={{ display: "flex", justifyContent: "center", gap: 4, marginBottom: 12 }}>
+          <h2 style={{ color: "#1C1C1C", margin: "0 0 6px", fontSize: 22, fontWeight: 400, fontFamily: "'Playfair Display', Georgia, serif" }}>
+            Hei Kristine,
+          </h2>
+          <p style={{ color: "#666", lineHeight: 1.7, margin: "0 0 20px", fontSize: 14, maxWidth: "75%" }}>
+            Nå som du har brukt Royal Tan en stund, vil vi gjerne høre hva du synes.
+          </p>
+
+          <div style={{ background: "#fff", borderRadius: 12, padding: "24px 28px", border: "1px solid #e8e4de", marginBottom: 20 }}>
+            <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 14 }}>
               {[1, 2, 3, 4, 5].map((s) => (
-                <Star key={s} size={22} fill="#1C1C1C" color="#1C1C1C" strokeWidth={1.5} />
+                <Star key={s} size={28} fill="#D4AF37" color="#D4AF37" strokeWidth={1} />
               ))}
             </div>
-            <h2 style={{ color: "#1C1C1C", margin: "0 0 6px", fontSize: 22, fontWeight: 700, fontFamily: "'Playfair Display', Georgia, serif" }}>
+            <h3 style={{ color: "#1C1C1C", margin: "0 0 6px", fontSize: 18, fontWeight: 600, textAlign: "center", fontFamily: "'Playfair Display', Georgia, serif" }}>
               Hvordan var opplevelsen din?
-            </h2>
-            <p style={{ color: "#1C1C1C", margin: 0, fontSize: 13, opacity: 0.7 }}>Vi setter stor pris på din tilbakemelding</p>
+            </h3>
+            <p style={{ color: "#999", margin: "0 0 16px", fontSize: 13, textAlign: "center" }}>
+              Din tilbakemelding hjelper andre kunder
+            </p>
+            <div style={{ textAlign: "center" }}>
+              <a href="#" style={{
+                display: "inline-block",
+                background: "linear-gradient(135deg, #D4AF37, #E5C76B, #D4AF37)",
+                color: "#1C1C1C",
+                padding: "13px 36px",
+                borderRadius: 50,
+                textDecoration: "none",
+                fontWeight: 700,
+                fontSize: 14,
+                letterSpacing: "0.03em",
+                boxShadow: "0 4px 20px rgba(212,175,55,0.3)",
+              }}>
+                Skriv din anmeldelse
+              </a>
+            </div>
+            <p style={{ color: "#aaa", margin: "14px 0 0", fontSize: 12, textAlign: "center" }}>
+              Det tar kun 2 minutter
+            </p>
           </div>
 
-          <div style={{ padding: "0 8px 28px" }}>
-            <h3 style={{ color: "#fff", margin: "0 0 12px", fontSize: 18, fontWeight: 400, fontFamily: "'Playfair Display', Georgia, serif" }}>
-              Hei Kristine,
-            </h3>
-            <p style={{ color: "#a8a8a8", lineHeight: 1.7, margin: "0 0 16px", fontSize: 14 }}>
-              Nå som du har brukt Royal Tan en stund, vil vi gjerne høre hva du synes. Din ærlige tilbakemelding hjelper oss med å bli bedre — og gir andre kunder trygghet i sitt valg.
-            </p>
-            
-            <div style={{ borderLeft: "2px solid #D4AF37", paddingLeft: 16, margin: "20px 0" }}>
-              <p style={{ color: "#D4AF37", margin: "0 0 4px", fontSize: 13, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+          <div style={{ background: "linear-gradient(135deg, #1C1C1C, #2a2a2a)", borderRadius: 12, padding: "20px 24px", display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{ width: 44, height: 44, borderRadius: "50%", background: "linear-gradient(135deg, #D4AF37, #E5C76B)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <span style={{ fontSize: 20 }}>🎁</span>
+            </div>
+            <div>
+              <p style={{ color: "#D4AF37", margin: "0 0 2px", fontSize: 12, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}>
                 Belønning
               </p>
-              <p style={{ color: "#ccc", margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-                Som takk sender vi deg en rabattkode på <strong style={{ color: "#D4AF37" }}>100 kr</strong> etter at anmeldelsen er godkjent.
+              <p style={{ color: "#ccc", margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+                Du mottar en rabattkode på <strong style={{ color: "#D4AF37" }}>100 kr</strong> etter godkjent anmeldelse.
               </p>
             </div>
           </div>
         </div>
 
-        <div style={{ background: "#151515", padding: "28px 40px", textAlign: "center" }}>
-          <a href="#" style={{
-            display: "inline-block",
-            background: "linear-gradient(to right, #D4AF37, #E5C76B, #D4AF37)",
-            color: "#1C1C1C",
-            padding: "14px 40px",
-            borderRadius: 50,
-            textDecoration: "none",
-            fontWeight: 700,
-            fontSize: 15,
-            letterSpacing: "0.05em",
-            boxShadow: "0 4px 24px rgba(212,175,55,0.35)",
-          }}>
-            Skriv din anmeldelse
-          </a>
-          <p style={{ color: "#666", margin: "16px 0 0", fontSize: 12 }}>
-            Det tar kun 2 minutter — skjemaet er forhåndsutfylt
-          </p>
-        </div>
+        <div style={{ background: "#1C1C1C", padding: "24px 40px 28px" }}>
+          <div style={{ display: "flex", justifyContent: "center", gap: 32, marginBottom: 20 }}>
+            {[
+              { icon: "☀️", label: "Naturlig glød" },
+              { icon: "✨", label: "21 virkestoffer" },
+              { icon: "🛡️", label: "14 dagers angrerett" },
+            ].map((item, i) => (
+              <div key={i} style={{ textAlign: "center" }}>
+                <span style={{ fontSize: 16, display: "block", marginBottom: 4 }}>{item.icon}</span>
+                <p style={{ color: "#666", margin: 0, fontSize: 9, textTransform: "uppercase", letterSpacing: "0.1em" }}>{item.label}</p>
+              </div>
+            ))}
+          </div>
 
-        <div style={{ background: "#1C1C1C", borderRadius: "0 0 16px 16px", padding: "24px 40px 32px" }}>
-          <div style={{ borderTop: "1px solid #2a2a2a", paddingTop: 24 }}>
-            <div style={{ display: "flex", justifyContent: "center", gap: 24, marginBottom: 16 }}>
-              <div style={{ textAlign: "center" }}>
-                <Sun size={18} color="#D4AF37" style={{ marginBottom: 4 }} />
-                <p style={{ color: "#666", margin: 0, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em" }}>Naturlig glød</p>
-              </div>
-              <div style={{ textAlign: "center" }}>
-                <Sparkles size={18} color="#D4AF37" style={{ marginBottom: 4 }} />
-                <p style={{ color: "#666", margin: 0, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em" }}>21 virkestoffer</p>
-              </div>
+          <div style={{ borderTop: "1px solid #2a2a2a", paddingTop: 16, textAlign: "center" }}>
+            <p style={{ color: "#555", fontSize: 11, margin: "0 0 8px" }}>
+              Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.
+            </p>
+            <div style={{ display: "flex", justifyContent: "center", gap: 16, marginBottom: 10 }}>
+              <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Personvern</a>
+              <span style={{ color: "#333" }}>·</span>
+              <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Vilkår</a>
+              <span style={{ color: "#333" }}>·</span>
+              <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Avmeld</a>
             </div>
-
-            <div style={{ textAlign: "center" }}>
-              <p style={{ color: "#555", fontSize: 11, margin: "0 0 4px" }}>
-                Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.
-              </p>
-              <div style={{ display: "flex", justifyContent: "center", gap: 16, marginTop: 12 }}>
-                <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Personvern</a>
-                <span style={{ color: "#333" }}>·</span>
-                <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Vilkår</a>
-                <span style={{ color: "#333" }}>·</span>
-                <a href="#" style={{ color: "#666", fontSize: 11, textDecoration: "none" }}>Avmeld</a>
-              </div>
-              <p style={{ color: "#444", fontSize: 10, margin: "12px 0 0" }}>© 2026 Royal Tan™ — Vita Pura AS</p>
-            </div>
+            <p style={{ color: "#444", fontSize: 10, margin: 0 }}>© 2026 Royal Tan™ — Vita Pura AS</p>
           </div>
         </div>
       </div>
