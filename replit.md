@@ -23,14 +23,24 @@ Preferred communication style: Simple, everyday language.
 - **Runtime**: Node.js with Express
 - **API Pattern**: RESTful, modular route architecture
 - **AI Integration**: Anthropic Claude (claude-sonnet-4-20250514) for content generation
-- **Routes**: Split into 14 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget, kaptein, command-chat, seo-tools. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
+- **Routes**: Split into 15 modules under `server/routes/`: content, orders, tracking, analytics, intelligence, admin, media-seo, reviews-pipeline, content-plans, content-review, content-budget, kaptein, command-chat, seo-tools, portal. Shared utilities in `server/routes/shared.ts`. Main `server/routes.ts` is a slim coordinator.
 - **AI Kommandosentral**: Unified AI chat (`server/routes/command-chat.ts` + `server/command-tools.ts`) replacing AICopilotChat, KapteinChat, DriftslederChat. Uses OpenAI GPT-4o with tool-calling (26 tools), brand-aware system prompt with Royal Tan DNA, web research via Brave Search API. Frontend: `client/src/components/admin/CommandChat.tsx` with stone palette, flat design, session history, tool indicators.
 - **Frontend Fetch**: Public pages use default queryFn from `client/src/lib/queryClient.ts`; admin pages use `apiRequest()` from `client/src/lib/admin-utils.ts`.
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL dialect
 - **Schema**: Defined in `shared/schema.ts`
-- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, ai_conversations, ai_reminders, ai_context_snapshots, and more for comprehensive tracking, content management, AI memory, audience sync, and Kaptein AI assistant.
+- **Tables**: Includes users, articles, categories, keyword_suggestions, sessions, page_views, conversions, orders, funnel_events, media_assets, dashboard_settings, audience_segments, audience_sync_runs, audience_platform_connections, content_plans, content_plan_items, review_comments, ai_feedback_rules, magic_links, content_costs, ai_conversations, ai_reminders, ai_context_snapshots, portal_users, portal_user_modules, portal_alerts, alert_events, and more for comprehensive tracking, content management, AI memory, audience sync, and Kaptein AI assistant.
+
+### Mobile Portal (PWA)
+- **Route**: `/app/` — mobile-optimized portal for external users with module-based access
+- **Backend**: `server/routes/portal.ts` — auth (login/logout/session), module-gated data endpoints, admin CRUD for portal users, alert config/history
+- **Frontend**: `client/src/pages/portal/PortalApp.tsx` — single-file React app with login, bottom nav, 5 module views (Kampanjer, Artikler, Salg, Svindel, Varsler)
+- **Admin Panel**: `client/src/components/admin/PortalUsersTab.tsx` — portal user management in System > Portal tab
+- **PWA**: `client/public/portal-manifest.json`, `client/public/portal-sw.js` — standalone PWA with dark/gold theme
+- **Auth**: Separate session keys (`portalUserId`/`portalModules`) via express-session, bcrypt passwords
+- **Alerts**: KPI threshold alerts via scheduler (`processPortalAlerts` in marketing-jobs.ts), email via Resend
+- **DB Tables**: `portal_users`, `portal_user_modules` (module access), `portal_alerts` (KPI configs), `alert_events` (triggered alerts)
 
 ### Design System
 - **Theme**: Dark background with gold (#D4AF37) accents for public pages. Admin panel uses white/stone palette with flat design.

@@ -1,7 +1,7 @@
 import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
-import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync } from "./marketing-jobs";
+import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
@@ -202,6 +202,7 @@ export async function runScheduler(): Promise<void> {
     await processWeeklyAdOptimization();
     await processAdmarketSync();
     await processMarketingAiScheduledJobs();
+    await processPortalAlerts();
     await processAiCitationCheck();
     await processCannibalizationAnalysis();
 

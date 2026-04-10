@@ -107,3 +107,68 @@ export async function ensureTrackedKeywordsTable(): Promise<void> {
     console.error('[Database] Failed to ensure tracked_keywords table:', message);
   }
 }
+
+export async function ensurePortalTables(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "portal_users" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "email" text NOT NULL UNIQUE,
+        "password_hash" text NOT NULL,
+        "name" text NOT NULL,
+        "active" boolean NOT NULL DEFAULT true,
+        "last_login_at" timestamp,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "portal_user_modules" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "user_id" varchar NOT NULL REFERENCES "portal_users"("id") ON DELETE CASCADE,
+        "module" text NOT NULL,
+        "campaign_id" varchar REFERENCES "ad_campaigns"("id")
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "portal_user_modules_user_idx" ON "portal_user_modules" ("user_id");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "portal_alerts" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "user_id" varchar NOT NULL REFERENCES "portal_users"("id") ON DELETE CASCADE,
+        "campaign_id" varchar REFERENCES "ad_campaigns"("id"),
+        "kpi_type" text NOT NULL,
+        "operator" text NOT NULL,
+        "threshold" real NOT NULL,
+        "alert_level" text NOT NULL DEFAULT 'info',
+        "active" boolean NOT NULL DEFAULT true,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "portal_alerts_user_idx" ON "portal_alerts" ("user_id");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "alert_events" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "alert_id" varchar NOT NULL REFERENCES "portal_alerts"("id") ON DELETE CASCADE,
+        "user_id" varchar NOT NULL REFERENCES "portal_users"("id") ON DELETE CASCADE,
+        "campaign_id" varchar,
+        "kpi_type" text NOT NULL,
+        "actual_value" real NOT NULL,
+        "threshold" real NOT NULL,
+        "operator" text NOT NULL,
+        "alert_level" text NOT NULL,
+        "read" boolean NOT NULL DEFAULT false,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "alert_events_user_idx" ON "alert_events" ("user_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "alert_events_read_idx" ON "alert_events" ("read");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "alert_events_created_idx" ON "alert_events" ("created_at");`);
+
+    console.log('[Database] Portal tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure portal tables:', message);
+  }
+}

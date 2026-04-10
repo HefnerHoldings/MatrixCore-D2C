@@ -302,6 +302,66 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
   }
 }
 
+export async function sendPortalAlertEmail(params: {
+  recipientEmail: string;
+  recipientName: string;
+  campaignName: string;
+  kpiType: string;
+  actualValue: number;
+  threshold: number;
+  operator: string;
+  alertLevel: string;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+
+    const levelColors: Record<string, string> = {
+      kritisk: "#dc2626",
+      advarsel: "#f59e0b",
+      info: "#3b82f6",
+    };
+    const levelLabels: Record<string, string> = {
+      kritisk: "KRITISK",
+      advarsel: "ADVARSEL",
+      info: "INFO",
+    };
+    const color = levelColors[params.alertLevel] || "#3b82f6";
+    const label = levelLabels[params.alertLevel] || "INFO";
+    const operatorLabel = params.operator === "over" ? "over" : "under";
+
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: params.recipientEmail,
+      subject: `[${label}] ${params.kpiType.toUpperCase()} ${operatorLabel} terskel — ${params.campaignName}`,
+      html: `
+        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
+          <div style="text-align:center;margin-bottom:24px">
+            <h1 style="color:#D4AF37;margin:0">Royal Tan Portal</h1>
+            <p style="color:#999;margin:8px 0">KPI-varsel</p>
+          </div>
+          <div style="background:#2a2a3e;padding:20px;border-radius:8px;border-left:4px solid ${color};margin-bottom:16px">
+            <h2 style="color:${color};margin:0 0 12px;font-size:16px">${label}: ${params.kpiType.toUpperCase()} ${operatorLabel} terskel</h2>
+            <table style="width:100%;color:#ccc">
+              <tr><td style="padding:4px 0;color:#999">Kampanje:</td><td style="padding:4px 0">${escapeHtml(params.campaignName)}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">KPI:</td><td style="padding:4px 0;font-weight:bold">${params.kpiType.toUpperCase()}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Faktisk verdi:</td><td style="padding:4px 0;color:${color};font-weight:bold;font-size:18px">${params.actualValue}</td></tr>
+              <tr><td style="padding:4px 0;color:#999">Terskel:</td><td style="padding:4px 0">${operatorLabel} ${params.threshold}</td></tr>
+            </table>
+          </div>
+          <div style="text-align:center;margin-top:24px">
+            <p style="color:#999;font-size:14px">Logg inn på portalen for mer detaljer.</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Portal alert sent to ${params.recipientEmail}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send portal alert:', error);
+    return false;
+  }
+}
+
 export async function sendReviewRequestEmail(params: {
   customerEmail: string;
   firstName: string;

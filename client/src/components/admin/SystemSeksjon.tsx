@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
+import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 
-type SystemSection = "drift" | "innstillinger";
+type SystemSection = "drift" | "innstillinger" | "portal";
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -15,6 +16,8 @@ const sectionMap: Record<string, SystemSection> = {
   users: "innstillinger",
   brukere: "innstillinger",
   aktivitetslogg: "innstillinger",
+  portal: "portal",
+  portalbrukere: "portal",
 };
 
 interface SystemSeksjonProps {
@@ -47,6 +50,10 @@ export function SystemSeksjon({ initialSection, isSuperAdmin, onNavigate }: Syst
 
       {activeSection === "innstillinger" && (
         <InnstillingerTab isSuperAdmin={isSuperAdmin} />
+      )}
+
+      {activeSection === "portal" && (
+        <PortalUsersTab />
       )}
     </div>
   );

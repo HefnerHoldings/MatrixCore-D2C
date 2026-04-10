@@ -2787,3 +2787,85 @@ export const insertImpressionEventSchema = createInsertSchema(impressionEvents).
 });
 export type InsertImpressionEvent = z.infer<typeof insertImpressionEventSchema>;
 export type ImpressionEvent = typeof impressionEvents.$inferSelect;
+
+export const PORTAL_MODULES = ["kampanjer", "artikler", "salg", "svindel", "varsler"] as const;
+export type PortalModule = typeof PORTAL_MODULES[number];
+
+export const portalUsers = pgTable("portal_users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPortalUserSchema = createInsertSchema(portalUsers).omit({
+  id: true,
+  lastLoginAt: true,
+  createdAt: true,
+});
+export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;
+export type PortalUser = typeof portalUsers.$inferSelect;
+
+export const portalUserModules = pgTable("portal_user_modules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  module: text("module").notNull(),
+  campaignId: varchar("campaign_id").references(() => adCampaigns.id),
+}, (table) => [
+  index("portal_user_modules_user_idx").on(table.userId),
+]);
+
+export const insertPortalUserModuleSchema = createInsertSchema(portalUserModules).omit({
+  id: true,
+});
+export type InsertPortalUserModule = z.infer<typeof insertPortalUserModuleSchema>;
+export type PortalUserModule = typeof portalUserModules.$inferSelect;
+
+export const portalAlerts = pgTable("portal_alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  campaignId: varchar("campaign_id").references(() => adCampaigns.id),
+  kpiType: text("kpi_type").notNull(),
+  operator: text("operator").notNull(),
+  threshold: real("threshold").notNull(),
+  alertLevel: text("alert_level").notNull().default("info"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("portal_alerts_user_idx").on(table.userId),
+]);
+
+export const insertPortalAlertSchema = createInsertSchema(portalAlerts).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPortalAlert = z.infer<typeof insertPortalAlertSchema>;
+export type PortalAlert = typeof portalAlerts.$inferSelect;
+
+export const alertEvents = pgTable("alert_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  alertId: varchar("alert_id").notNull().references(() => portalAlerts.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  campaignId: varchar("campaign_id"),
+  kpiType: text("kpi_type").notNull(),
+  actualValue: real("actual_value").notNull(),
+  threshold: real("threshold").notNull(),
+  operator: text("operator").notNull(),
+  alertLevel: text("alert_level").notNull(),
+  read: boolean("read").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("alert_events_user_idx").on(table.userId),
+  index("alert_events_read_idx").on(table.read),
+  index("alert_events_created_idx").on(table.createdAt),
+]);
+
+export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
+export type AlertEvent = typeof alertEvents.$inferSelect;

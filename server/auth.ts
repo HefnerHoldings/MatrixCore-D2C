@@ -14,6 +14,8 @@ declare module "express-session" {
     userId: string;
     isAdmin: boolean;
     role: string;
+    portalUserId: string;
+    portalModules: string[];
   }
 }
 
