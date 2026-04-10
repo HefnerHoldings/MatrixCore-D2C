@@ -323,9 +323,7 @@ export async function processReviewRequests(): Promise<void> {
       .limit(50);
 
     let sent = 0;
-    const baseUrl = process.env.REPLIT_DOMAINS
-      ? `https://${process.env.REPLIT_DOMAINS.split(",")[0]}`
-      : process.env.BASE_URL || "https://betakaroten.plus";
+    const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
 
     for (const order of eligibleOrders) {
       try {

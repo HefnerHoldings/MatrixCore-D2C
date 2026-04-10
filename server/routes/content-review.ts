@@ -457,7 +457,7 @@ export function registerContentReviewRoutes(app: Express) {
         .set(articleUpdate)
         .where(eq(articles.id, articleId));
 
-      const baseUrl = `${req.protocol}://${req.get("host")}`;
+      const baseUrl = process.env.SITE_URL || "https://betakaroten.plus";
       const fullMagicUrl = `${baseUrl}/api/auth/magic/${token}`;
 
       const { adminEmail } = req.body;
