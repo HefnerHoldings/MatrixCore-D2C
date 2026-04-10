@@ -114,6 +114,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
   system: [
     { key: "drift", label: "Drift", icon: Webhook },
     { key: "innstillinger", label: "Innstillinger", icon: Settings },
+    { key: "portal", label: "Portal", icon: Users },
   ],
 };
 
@@ -181,6 +182,8 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     brukere: "system",
     aktivitetslogg: "system",
     system: "system",
+    portal: "system",
+    portalbrukere: "system",
     "content-review": "content-review",
   };
 
@@ -236,6 +239,8 @@ function resolveSubSection(initialTab?: string): string | null {
     users: "innstillinger",
     brukere: "innstillinger",
     aktivitetslogg: "innstillinger",
+    portal: "portal",
+    portalbrukere: "portal",
   };
   return subMap[initialTab] ?? null;
 }
@@ -366,6 +371,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       innstillinger: "system",
       settings: "system",
       system: "system",
+      portal: "system",
+      portalbrukere: "system",
     };
 
     const subSectionMap: Record<string, string> = {

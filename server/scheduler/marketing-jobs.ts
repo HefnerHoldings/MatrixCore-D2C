@@ -1,6 +1,6 @@
 import { db } from "../db";
-import { eq, gte } from "drizzle-orm";
-import { adPlatformConnections, adLevelPerformance, adOptimizationReports } from "@shared/schema";
+import { eq, gte, and } from "drizzle-orm";
+import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants } from "@shared/schema";
 
 let lastAdSyncHour: number | null = null;
 const AD_SYNC_HOURS = [7, 12, 19];
@@ -279,6 +279,112 @@ export async function processAdmarketSync(): Promise<void> {
     console.log(`[AdmarketSync] Done. Found ${result.campaigns.length} campaigns, matched ${matched}, created ${snapshotsCreated} snapshots`);
   } catch (error) {
     console.error("[AdmarketSync] Fatal error:", error);
+  }
+}
+
+let lastPortalAlertHour: number | null = null;
+
+export async function processPortalAlerts(): Promise<void> {
+  try {
+    const now = new Date();
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (lastPortalAlertHour === norwayHour) return;
+
+    const activeAlerts = await db.select().from(portalAlerts)
+      .where(eq(portalAlerts.active, true));
+
+    if (activeAlerts.length === 0) return;
+
+    console.log(`[PortalAlerts] Evaluating ${activeAlerts.length} alert(s)...`);
+    let triggered = 0;
+
+    for (const alert of activeAlerts) {
+      try {
+        if (!alert.campaignId) continue;
+
+        const variants = await db.select().from(adCreativeVariants)
+          .where(eq(adCreativeVariants.campaignId, alert.campaignId));
+
+        if (variants.length === 0) continue;
+
+        const totalImpressions = variants.reduce((s, v) => s + (v.impressions || 0), 0);
+        const totalClicks = variants.reduce((s, v) => s + (v.clicks || 0), 0);
+        const totalSpend = variants.reduce((s, v) => s + (v.spend || 0), 0);
+        const totalConversions = variants.reduce((s, v) => s + (v.conversions || 0), 0);
+        const totalRevenue = variants.reduce((s, v) => s + (v.revenue || 0), 0);
+
+        let actualValue: number | null = 0;
+        switch (alert.kpiType) {
+          case "ctr": actualValue = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : null; break;
+          case "cpa": actualValue = totalConversions > 0 ? totalSpend / totalConversions : null; break;
+          case "roas": actualValue = totalSpend > 0 ? totalRevenue / totalSpend : null; break;
+          case "spend": actualValue = totalSpend; break;
+          case "clicks": actualValue = totalClicks; break;
+          case "sales": actualValue = totalConversions; break;
+        }
+
+        if (actualValue === null) continue;
+
+        const shouldTrigger = alert.operator === "over"
+          ? actualValue > alert.threshold
+          : actualValue < alert.threshold;
+
+        if (!shouldTrigger) continue;
+
+        const recentEvent = await db.select().from(alertEvents)
+          .where(and(
+            eq(alertEvents.alertId, alert.id),
+            gte(alertEvents.createdAt, new Date(Date.now() - 6 * 60 * 60 * 1000))
+          ))
+          .limit(1);
+
+        if (recentEvent.length > 0) continue;
+
+        await db.insert(alertEvents).values({
+          alertId: alert.id,
+          userId: alert.userId,
+          campaignId: alert.campaignId,
+          kpiType: alert.kpiType,
+          actualValue,
+          threshold: alert.threshold,
+          operator: alert.operator,
+          alertLevel: alert.alertLevel,
+        });
+        triggered++;
+
+        try {
+          const [user] = await db.select().from(portalUsers)
+            .where(eq(portalUsers.id, alert.userId)).limit(1);
+          const [campaign] = await db.select().from(adCampaigns)
+            .where(eq(adCampaigns.id, alert.campaignId)).limit(1);
+
+          if (user && campaign) {
+            const { sendPortalAlertEmail } = await import("../email");
+            await sendPortalAlertEmail({
+              recipientEmail: user.email,
+              recipientName: user.name,
+              campaignName: campaign.name,
+              kpiType: alert.kpiType,
+              actualValue: Math.round(actualValue * 100) / 100,
+              threshold: alert.threshold,
+              operator: alert.operator,
+              alertLevel: alert.alertLevel,
+            });
+          }
+        } catch (emailErr) {
+          console.error("[PortalAlerts] Email send error:", emailErr);
+        }
+      } catch (alertErr) {
+        console.error("[PortalAlerts] Alert evaluation error:", alertErr);
+      }
+    }
+
+    lastPortalAlertHour = norwayHour;
+    if (triggered > 0) {
+      console.log(`[PortalAlerts] ${triggered} alert(s) triggered`);
+    }
+  } catch (error) {
+    console.error("[PortalAlerts] Fatal error:", error);
   }
 }
 
