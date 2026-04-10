@@ -196,7 +196,7 @@ export function Hero() {
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.2 }}
-              className="relative z-10 w-full max-w-[320px] lg:max-w-[400px]"
+              className="relative z-10 w-full max-w-[380px] lg:max-w-[500px]"
             >
               <img 
                 src={mobileBottleImage} 
@@ -204,7 +204,7 @@ export function Hero() {
                 loading="eager"
                 decoding="async"
                 fetchPriority="high"
-                className="object-contain w-full h-auto max-h-[380px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
+                className="object-contain w-full h-auto max-h-[440px] drop-shadow-2xl hover:scale-105 transition-transform duration-700 md:hidden block mx-auto"
               />
               <img 
                 src={bottleImage} 
