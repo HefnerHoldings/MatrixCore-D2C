@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Star, CheckCircle, Upload, X, Quote, ThumbsUp, ShoppingCart, Pen, Sun, Sparkles, Droplets, Gem } from "lucide-react";
+import { Star, CheckCircle, Upload, X, Quote, ThumbsUp, ShoppingCart, Pen, Sun, Sparkles, Droplets, Gem, Video, Gift, FileVideo, Camera } from "lucide-react";
 
 function StarRating({ rating, size = 16 }: { rating: number; size?: number }) {
   return (
     <div className="flex items-center gap-0.5">
       {[1, 2, 3, 4, 5].map((star) => (
-        <Star key={star} size={size} className={star <= rating ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-400"} />
+        <Star key={star} size={size} className={star <= rating ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-300"} />
       ))}
     </div>
   );
@@ -25,14 +25,15 @@ function AttributeBarometer({ label, value, max = 5 }: { label: string; value: n
 }
 
 const MOCK_REVIEWS = [
-  { id: "1", customerName: "Kristine S.", rating: 5, title: "Fantastisk resultat!", content: "Etter 3 uker med Royal Tan merker jeg en tydelig forskjell. Huden har fått en naturlig, gylden glød som ser sunn og fin ut. Anbefaler sterkt!", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 4, opplevdVerdi: 5, brukervennlighet: 5, villeAnbefalt: 5, helpfulCount: 12, createdAt: "2026-03-15" },
-  { id: "2", customerName: "Thomas M.", rating: 4, title: "God start", content: "Har brukt produktet i to uker nå. Merker at huden ser sunnere ut, men gløden har ikke kommet helt ennå. Gir det litt mer tid.", verifiedPurchase: true, gyllenGlod: 3, hudkvalitet: 4, opplevdVerdi: 4, brukervennlighet: 5, villeAnbefalt: 4, helpfulCount: 5, createdAt: "2026-03-20" },
-  { id: "3", customerName: "Ida K.", rating: 5, title: "Beste tilskuddet!", content: "Har prøvd mange betakarotentilskudd, men Royal Tan er det beste. Magen tåler det godt og resultatet kommer raskt.", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 5, opplevdVerdi: 4, brukervennlighet: 5, villeAnbefalt: 5, helpfulCount: 8, createdAt: "2026-03-28" },
+  { id: "1", customerName: "Kristine S.", rating: 5, title: "Fantastisk resultat!", content: "Etter 3 uker med Royal Tan merker jeg en tydelig forskjell. Huden har fått en naturlig, gylden glød som ser sunn og fin ut. Anbefaler sterkt!", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 4, opplevdVerdi: 5, helpfulCount: 12, createdAt: "2026-03-15", hasVideo: false },
+  { id: "2", customerName: "Thomas M.", rating: 4, title: "God start", content: "Har brukt produktet i to uker nå. Merker at huden ser sunnere ut, men gløden har ikke kommet helt ennå. Gir det litt mer tid.", verifiedPurchase: true, gyllenGlod: 3, hudkvalitet: 4, opplevdVerdi: 4, helpfulCount: 5, createdAt: "2026-03-20", hasVideo: true },
+  { id: "3", customerName: "Ida K.", rating: 5, title: "Beste tilskuddet!", content: "Har prøvd mange betakarotentilskudd, men Royal Tan er det beste. Magen tåler det godt og resultatet kommer raskt.", verifiedPurchase: true, gyllenGlod: 5, hudkvalitet: 5, opplevdVerdi: 4, helpfulCount: 8, createdAt: "2026-03-28", hasVideo: false },
 ];
 
 export function ReviewPage() {
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(true);
   const [step, setStep] = useState(2);
+  const [includeVideo, setIncludeVideo] = useState(false);
   const [gyllenGlod, setGyllenGlod] = useState(4);
   const [hudkvalitet, setHudkvalitet] = useState(5);
   const [opplevdVerdi, setOpplevdVerdi] = useState(4);
@@ -63,19 +64,6 @@ export function ReviewPage() {
     );
   };
 
-  const stepIndicator = (
-    <div className="flex items-center justify-center gap-2 mb-8">
-      {[1, 2, 3, 4].map((s) => (
-        <div key={s} className="flex items-center gap-2">
-          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${s <= step ? "bg-[#D4AF37] text-white" : "bg-stone-200 text-stone-400"}`}>
-            {s < step ? <CheckCircle size={16} /> : s}
-          </div>
-          {s < 4 && <div className={`w-8 h-0.5 ${s < step ? "bg-[#D4AF37]" : "bg-stone-200"}`} />}
-        </div>
-      ))}
-    </div>
-  );
-
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1C1C]">
       <header className="fixed top-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-sm border-b border-stone-200/60 shadow-sm">
@@ -98,61 +86,145 @@ export function ReviewPage() {
       </header>
 
       <section className="relative pt-16 overflow-hidden">
-        <div className="relative h-[340px] overflow-hidden">
-          <img
-            src="/__mockup/images/review-hero-sunbathing.png"
-            alt="Summer lifestyle"
-            className="w-full h-full object-cover"
-          />
+        <div className="relative h-[320px] overflow-hidden">
+          <img src="/__mockup/images/review-hero-sunbathing.png" alt="Summer lifestyle" className="w-full h-full object-cover" />
           <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-[#FAF8F5]" />
-
-          <div className="absolute bottom-6 right-8 w-[120px] h-[160px] z-10 hidden md:block">
-            <img
-              src="/__mockup/images/rt-bottle-box.png"
-              alt="Royal Tan"
-              className="w-full h-full object-contain drop-shadow-2xl"
-            />
+          <div className="absolute bottom-4 right-8 w-[140px] h-[190px] z-10 hidden md:block">
+            <img src="/__mockup/images/rt-bottle-box.png" alt="Royal Tan" className="w-full h-full object-contain drop-shadow-2xl" />
           </div>
-
           <div className="absolute inset-0 flex items-center justify-center z-10">
             <div className="text-center">
               <h1 className="text-4xl md:text-5xl font-['Playfair_Display'] text-white drop-shadow-lg mb-3">
                 Ekte <span className="text-[#E5C76B]">erfaringer</span>
               </h1>
               <p className="text-white/80 text-lg drop-shadow-md max-w-xl mx-auto">
-                Les hva kundene våre synes om Royal Tan
+                Del din opplevelse med Royal Tan
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      <div className="container mx-auto px-4 max-w-7xl py-12">
-        <div className="text-center mb-10">
-          {!showForm && (
-            <button onClick={() => setShowForm(true)} className="inline-flex items-center gap-2 px-7 py-3 bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] hover:from-[#C9A432] hover:to-[#DAB85C] text-[#1C1C1C] font-semibold rounded-full transition-all shadow-lg shadow-[#D4AF37]/25">
-              <Pen size={18} />
-              Skriv en anmeldelse
-            </button>
-          )}
-        </div>
+      <div className="container mx-auto px-4 max-w-7xl py-10">
 
         {showForm && (
-          <div className="mb-16">
-            <div className="bg-white rounded-2xl p-8 border border-stone-200 max-w-lg mx-auto shadow-lg shadow-stone-200/50">
-              {stepIndicator}
-              <h3 className="text-xl font-['Playfair_Display'] text-[#1C1C1C] mb-2 text-center">Vurder din opplevelse</h3>
-              <p className="text-stone-400 text-center mb-6 text-sm">Gi poeng fra 1-5 stjerner for hvert område</p>
-              <div className="space-y-5">
-                <StarInput label="Gyllen glød" value={gyllenGlod} onChange={setGyllenGlod} />
-                <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
-                <StarInput label="Opplevd verdi" value={opplevdVerdi} onChange={setOpplevdVerdi} />
-                <StarInput label="Brukervennlighet" value={brukervennlighet} onChange={setBrukervennlighet} />
-                <StarInput label="Ville anbefalt" value={villeAnbefalt} onChange={setVilleAnbefalt} />
+          <div className="mb-16 max-w-2xl mx-auto">
+            <div className="bg-white rounded-2xl border border-stone-200 shadow-lg shadow-stone-200/50 overflow-hidden">
+              <div className="bg-gradient-to-r from-[#1C1C1C] to-[#2a2a2a] px-8 py-5">
+                <h2 className="text-xl font-['Playfair_Display'] text-white mb-1">Din anmeldelse</h2>
+                <p className="text-stone-400 text-sm">Del din ærlige erfaring — positiv eller negativ</p>
               </div>
-              <div className="flex gap-3 mt-8">
-                <button className="px-6 py-3 border border-stone-300 text-stone-500 rounded-full hover:bg-stone-50 transition-colors">Tilbake</button>
-                <button className="flex-1 px-6 py-3 bg-gradient-to-r from-[#D4AF37] to-[#E5C76B] text-[#1C1C1C] font-semibold rounded-full shadow-md shadow-[#D4AF37]/20">Neste</button>
+
+              <div className="p-8">
+                <div className="flex items-center justify-center gap-2 mb-8">
+                  {[1, 2, 3, 4].map((s) => (
+                    <div key={s} className="flex items-center gap-2">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${s <= step ? "bg-[#D4AF37] text-white" : "bg-stone-100 text-stone-400"}`}>
+                        {s < step ? <CheckCircle size={16} /> : s}
+                      </div>
+                      {s < 4 && <div className={`w-8 h-0.5 ${s < step ? "bg-[#D4AF37]" : "bg-stone-200"}`} />}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mb-8">
+                  <h3 className="text-lg font-['Playfair_Display'] text-[#1C1C1C] mb-1 text-center">Vurder din opplevelse</h3>
+                  <p className="text-stone-400 text-center mb-6 text-sm">Gi poeng fra 1-5 stjerner for hvert område</p>
+                  <div className="space-y-4 bg-stone-50 rounded-xl p-6 border border-stone-100">
+                    <StarInput label="Gyllen glød" value={gyllenGlod} onChange={setGyllenGlod} />
+                    <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
+                    <StarInput label="Opplevd verdi" value={opplevdVerdi} onChange={setOpplevdVerdi} />
+                    <StarInput label="Brukervennlighet" value={brukervennlighet} onChange={setBrukervennlighet} />
+                    <StarInput label="Ville anbefalt" value={villeAnbefalt} onChange={setVilleAnbefalt} />
+                  </div>
+                </div>
+
+                <div className="mb-6">
+                  <label className="block text-sm text-stone-600 mb-1.5 font-medium">Totalvurdering *</label>
+                  <div className="flex items-center gap-1.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button key={star} className="p-0.5 hover:scale-110 transition-transform">
+                        <Star size={32} className={star <= 4 ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-300"} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mb-4">
+                  <label className="block text-sm text-stone-600 mb-1.5 font-medium">Tittel (valgfritt)</label>
+                  <input type="text" value="Merkbar forskjell etter 2 uker" className="w-full bg-white border border-stone-200 rounded-xl px-4 py-3 text-[#1C1C1C] placeholder-stone-400 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 transition-all" placeholder="Kort oppsummering" />
+                </div>
+
+                <div className="mb-4">
+                  <label className="block text-sm text-stone-600 mb-1.5 font-medium">Din erfaring *</label>
+                  <textarea rows={4} value="Har brukt Royal Tan i ca. 3 uker nå og merker tydelig forskjell på hudtonen. Fin naturlig glød uten å se kunstig ut." className="w-full bg-white border border-stone-200 rounded-xl px-4 py-3 text-[#1C1C1C] placeholder-stone-400 focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/20 transition-all resize-none" placeholder="Fortell oss om din opplevelse med Royal Tan..." readOnly />
+                </div>
+
+                <div className="mb-6">
+                  <label className="block text-sm text-stone-600 mb-1.5 font-medium">Bilder (valgfritt, maks 5)</label>
+                  <div className="border-2 border-dashed border-stone-200 rounded-xl p-5 text-center cursor-pointer hover:border-[#D4AF37]/40 transition-colors bg-stone-50/50">
+                    <Camera size={24} className="mx-auto text-stone-400 mb-2" />
+                    <p className="text-stone-500 text-sm">Dra og slipp bilder, eller klikk for å velge</p>
+                    <p className="text-stone-400 text-xs mt-1">JPG, PNG eller WebP</p>
+                  </div>
+                </div>
+
+                <div className="border-t border-stone-100 pt-6 mb-6">
+                  <div className={`rounded-xl p-5 transition-all cursor-pointer ${includeVideo ? "bg-[#1C1C1C] border-2 border-[#D4AF37]" : "bg-stone-50 border-2 border-stone-100 hover:border-[#D4AF37]/30"}`} onClick={() => setIncludeVideo(!includeVideo)}>
+                    <div className="flex items-start gap-4">
+                      <div className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 ${includeVideo ? "bg-gradient-to-br from-[#D4AF37] to-[#E5C76B]" : "bg-stone-200"}`}>
+                        <Video size={22} className={includeVideo ? "text-[#1C1C1C]" : "text-stone-500"} />
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <h4 className={`font-semibold text-sm ${includeVideo ? "text-white" : "text-[#1C1C1C]"}`}>Legg til videoanmeldelse</h4>
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${includeVideo ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-[#D4AF37]/10 text-[#D4AF37]"}`}>500 kr gavekort</span>
+                        </div>
+                        <p className={`text-xs leading-relaxed ${includeVideo ? "text-stone-400" : "text-stone-500"}`}>
+                          Del en kort video (30-120 sek) der du forteller om din opplevelse. Ved godkjent video mottar du et gavekort på <strong className={includeVideo ? "text-[#D4AF37]" : "text-[#D4AF37]"}>500 kr</strong> som kan brukes hos Vita Pura og Virena.
+                        </p>
+                      </div>
+                      <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-1 ${includeVideo ? "border-[#D4AF37] bg-[#D4AF37]" : "border-stone-300"}`}>
+                        {includeVideo && <CheckCircle size={14} className="text-[#1C1C1C]" />}
+                      </div>
+                    </div>
+
+                    {includeVideo && (
+                      <div className="mt-4 pt-4 border-t border-stone-700">
+                        <div className="border-2 border-dashed border-stone-600 rounded-xl p-5 text-center hover:border-[#D4AF37]/50 transition-colors bg-stone-800/50">
+                          <FileVideo size={28} className="mx-auto text-[#D4AF37] mb-2" />
+                          <p className="text-stone-300 text-sm font-medium">Last opp video</p>
+                          <p className="text-stone-500 text-xs mt-1">MP4, maks 200 MB — 30 til 120 sekunder</p>
+                        </div>
+                        <div className="mt-3 bg-stone-800/50 rounded-lg p-3">
+                          <p className="text-stone-400 text-xs leading-relaxed">
+                            <strong className="text-stone-300">Tips for godkjent video:</strong> Vis ansiktet ditt, snakk tydelig, og fortell om din ærlige opplevelse. Videoen vurderes av AI for å sikre en upartisk og saklig anmeldelse.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-stone-50 rounded-xl p-4 border border-stone-100 mb-6 flex items-start gap-3">
+                  <Gift size={18} className="text-[#D4AF37] flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-stone-600 text-sm leading-relaxed">
+                      <strong className="text-[#1C1C1C]">Tekstanmeldelse:</strong> Rabattkode på <strong className="text-[#D4AF37]">100 kr</strong> — uansett positiv eller negativ.
+                    </p>
+                    <p className="text-stone-600 text-sm leading-relaxed mt-1">
+                      <strong className="text-[#1C1C1C]">Videoanmeldelse:</strong> Gavekort på <strong className="text-[#D4AF37]">500 kr</strong> hos Vita Pura & Virena ved godkjent video.
+                    </p>
+                    <p className="text-stone-400 text-xs mt-2">Alle anmeldelser vurderes av AI for en upartisk og saklig gjennomgang.</p>
+                  </div>
+                </div>
+
+                <div className="flex gap-3">
+                  <button className="px-6 py-3 border border-stone-300 text-stone-500 rounded-full hover:bg-stone-50 transition-colors">Tilbake</button>
+                  <button className="flex-1 py-3 bg-gradient-to-r from-[#D4AF37] via-[#E5C76B] to-[#D4AF37] text-[#1C1C1C] font-bold rounded-full shadow-lg shadow-[#D4AF37]/25 text-sm">
+                    Send anmeldelse
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -207,15 +279,34 @@ export function ReviewPage() {
                       <span className="font-medium text-[#1C1C1C]">{review.customerName}</span>
                       <StarRating rating={review.rating} size={14} />
                     </div>
-                    {review.verifiedPurchase && (
-                      <span className="text-xs text-emerald-600 flex items-center gap-1">
-                        <CheckCircle size={10} /> Verifisert kjøp
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {review.verifiedPurchase && (
+                        <span className="text-xs text-emerald-600 flex items-center gap-1">
+                          <CheckCircle size={10} /> Verifisert kjøp
+                        </span>
+                      )}
+                      {review.hasVideo && (
+                        <span className="text-xs text-[#D4AF37] flex items-center gap-1">
+                          <Video size={10} /> Video
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <h4 className="text-[#1C1C1C] font-medium mb-2">{review.title}</h4>
                 <p className="text-stone-500 text-sm mb-4 line-clamp-4">{review.content}</p>
+
+                {review.hasVideo && (
+                  <div className="bg-stone-50 rounded-lg p-3 mb-4 flex items-center gap-3 border border-stone-100 cursor-pointer hover:bg-stone-100 transition-colors">
+                    <div className="w-10 h-10 rounded-lg bg-[#1C1C1C] flex items-center justify-center flex-shrink-0">
+                      <Video size={16} className="text-[#D4AF37]" />
+                    </div>
+                    <div>
+                      <p className="text-[#1C1C1C] text-xs font-medium">Se videoanmeldelse</p>
+                      <p className="text-stone-400 text-xs">1:24</p>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-1.5 mb-4">
                   {[
