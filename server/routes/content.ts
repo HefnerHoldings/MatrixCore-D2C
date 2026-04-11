@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { db } from "../db";
-import { requireAdmin } from "../auth";
+import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
 import { insertArticleSchema, insertCategorySchema, insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
@@ -207,7 +207,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/categories", requireAdmin, async (req, res) => {
+  app.post("/api/categories", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const parsed = insertCategorySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -226,7 +226,7 @@ export function registerContentRoutes(app: Express) {
 
   const updateCategorySchema = insertCategorySchema.partial().strict();
 
-  app.put("/api/categories/:id", requireAdmin, async (req, res) => {
+  app.put("/api/categories/:id", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { id } = req.params;
       
@@ -296,7 +296,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/categories/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/categories/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteCategory(req.params.id);
       logAudit(req, "delete", "category", req.params.id);
@@ -382,7 +382,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles", requireAdmin, async (req, res) => {
+  app.post("/api/articles", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const body = { ...req.body };
       const dateFields = ['publishedAt', 'scheduledAt', 'unpublishAt', 'reviewTokenExpires', 'lastScoredAt', 'refreshedAt'] as const;
@@ -408,7 +408,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles/auto-categorize", requireAdmin, async (_req, res) => {
+  app.post("/api/articles/auto-categorize", requireAdmin, requireSection("innhold"), requireEditPermission, async (_req, res) => {
     try {
       const allArticles = await storage.getArticles({});
       const uncategorized = allArticles.filter(a => !a.categoryId);
@@ -434,7 +434,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.put("/api/articles/:id", requireAdmin, async (req, res) => {
+  app.put("/api/articles/:id", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { expectedVersion, ...articleData } = req.body;
       const dateFields = ['publishedAt', 'scheduledAt', 'unpublishAt', 'reviewTokenExpires', 'lastScoredAt', 'refreshedAt'] as const;
@@ -536,7 +536,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/articles/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/articles/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
     try {
       const existing = await storage.getArticleById(req.params.id);
       await storage.deleteArticle(req.params.id);
@@ -552,7 +552,7 @@ export function registerContentRoutes(app: Express) {
   });
 
   // Bulk Operations
-  app.post("/api/articles/bulk/publish", requireAdmin, async (req, res) => {
+  app.post("/api/articles/bulk/publish", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { ids } = req.body;
       if (!ids || !Array.isArray(ids)) {
@@ -616,7 +616,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles/bulk/archive", requireAdmin, async (req, res) => {
+  app.post("/api/articles/bulk/archive", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { ids } = req.body;
       if (!ids || !Array.isArray(ids)) {
@@ -647,7 +647,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles/bulk/delete", requireAdmin, async (req, res) => {
+  app.post("/api/articles/bulk/delete", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
     try {
       const { ids } = req.body;
       if (!ids || !Array.isArray(ids)) {
@@ -677,7 +677,7 @@ export function registerContentRoutes(app: Express) {
   });
 
   // Article Versions
-  app.get("/api/articles/:id/versions", requireAdmin, async (req, res) => {
+  app.get("/api/articles/:id/versions", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const versions = await storage.getArticleVersions(req.params.id);
       res.json(versions);
@@ -687,7 +687,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles/:id/versions", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/versions", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) {
@@ -708,7 +708,7 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
-  app.post("/api/articles/:id/restore/:versionId", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/restore/:versionId", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const version = await storage.getArticleVersionById(req.params.versionId);
       if (!version) {
@@ -727,7 +727,7 @@ export function registerContentRoutes(app: Express) {
   });
 
   // AI Link Suggestions
-  app.post("/api/ai/suggest-links", requireAdmin, async (req, res) => {
+  app.post("/api/ai/suggest-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { content, articleId } = req.body;
       if (!content || content.length < 100) {
@@ -804,7 +804,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
   });
 
   // Auto-enhance article with internal + external links
-  app.post("/api/articles/:id/enhance-links", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/enhance-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) {
@@ -876,7 +876,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/:id/publish", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/publish", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const existing = await storage.getArticleById(req.params.id);
       if (!existing) {
@@ -936,7 +936,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/:id/schedule", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/schedule", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { scheduledAt } = req.body;
       const article = await storage.updateArticle(req.params.id, {
@@ -950,7 +950,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/generate-article", requireAdmin, async (req, res) => {
+  app.post("/api/ai/generate-article", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { keyword, targetAudience, tone, length, additionalContext, saveAsDraft } = req.body;
       if (!keyword) {
@@ -1023,7 +1023,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/generate-keywords", requireAdmin, async (req, res) => {
+  app.post("/api/ai/generate-keywords", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { topic, count } = req.body;
       if (!topic) {
@@ -1037,7 +1037,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/improve-article", requireAdmin, async (req, res) => {
+  app.post("/api/ai/improve-article", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { content, instructions } = req.body;
       if (!content || !instructions) {
@@ -1051,7 +1051,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/copilot", requireAdmin, async (req, res) => {
+  app.post("/api/ai/copilot", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { message, context, history, articleId } = req.body;
       if (!message) {
@@ -1081,7 +1081,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/audit-log/:id/applied", requireAdmin, async (req, res) => {
+  app.post("/api/ai/audit-log/:id/applied", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       await storage.markAuditLogApplied(req.params.id);
       res.json({ success: true });
@@ -1091,7 +1091,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.get("/api/ai/audit-logs", requireAdmin, async (req, res) => {
+  app.get("/api/ai/audit-logs", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const articleId = req.query.articleId as string | undefined;
       const logs = await storage.getAiAuditLogs({ articleId, limit: 50 });
@@ -1102,7 +1102,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/ai/generate-cta/:articleId", requireAdmin, async (req, res) => {
+  app.post("/api/ai/generate-cta/:articleId", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.articleId);
       if (!article) {
@@ -1139,7 +1139,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.get("/api/keywords", requireAdmin, async (req, res) => {
+  app.get("/api/keywords", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const { used } = req.query;
       const keywords = await storage.getKeywordSuggestions({
@@ -1152,7 +1152,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/keywords", requireAdmin, async (req, res) => {
+  app.post("/api/keywords", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const parsed = insertKeywordSuggestionSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1166,7 +1166,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/keywords/:id/use", requireAdmin, async (req, res) => {
+  app.post("/api/keywords/:id/use", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       await storage.markKeywordAsUsed(req.params.id);
       res.status(204).send();
@@ -1176,7 +1176,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.delete("/api/keywords/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/keywords/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteKeywordSuggestion(req.params.id);
       res.status(204).send();
@@ -1196,7 +1196,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/publish-scheduled", requireAdmin, async (req, res) => {
+  app.post("/api/publish-scheduled", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const count = await storage.publishScheduledArticles();
       res.json({ published: count });
@@ -1206,7 +1206,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/bulk/generate-images", requireAdmin, async (req, res) => {
+  app.post("/api/articles/bulk/generate-images", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { ids, force } = req.body as { ids?: string[]; force?: boolean };
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
@@ -1223,7 +1223,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/:id/generate-images", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/generate-images", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) {
@@ -1303,7 +1303,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/:id/generate-image-prompt", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/generate-image-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -1326,7 +1326,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
     }
   });
 
-  app.post("/api/articles/:id/suggest-image-prompt", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/suggest-image-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -1459,7 +1459,7 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.post("/api/articles/:id/image-prompt-feedback", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/image-prompt-feedback", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const { imagePromptFeedback } = await import("@shared/schema");
       const { suggestedPrompt, reasoning, userFeedback, correctedPrompt, wasApproved, sectionContext, originalQuery } = req.body;
@@ -1486,7 +1486,7 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.post("/api/articles/:id/generate-image-from-prompt", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/generate-image-from-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -1532,7 +1532,7 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.post("/api/articles/:id/regenerate-single-image", requireAdmin, async (req, res) => {
+  app.post("/api/articles/:id/regenerate-single-image", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const article = await storage.getArticleById(req.params.id);
       if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
@@ -1557,7 +1557,7 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
     }
   });
 
-  app.get("/api/admin/image-log", requireAdmin, async (_req: any, res: any) => {
+  app.get("/api/admin/image-log", requireAdmin, requireSection("innhold"), async (_req: any, res: any) => {
     try {
       const limit = parseInt(_req.query.limit as string) || 50;
       const logs = await getRecentImageLog(Math.min(limit, 200));

@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { users } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
+import { type UserRole, type Section, hasSection, canDelete as canDeleteRole } from "@shared/permissions";
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_value", 12);
@@ -142,12 +143,20 @@ export function adminLogout(req: Request, res: Response) {
   });
 }
 
-export function checkAdminSession(req: Request, res: Response) {
+export async function checkAdminSession(req: Request, res: Response) {
   const isAdmin = req.session.isAdmin === true;
+  let displayName: string | null = null;
+  if (isAdmin && req.session.userId) {
+    try {
+      const [user] = await db.select({ displayName: users.displayName, email: users.email }).from(users).where(eq(users.id, req.session.userId)).limit(1);
+      displayName = user?.displayName || user?.email || null;
+    } catch {}
+  }
   res.json({ 
     isAdmin, 
     role: req.session.role || null,
-    userId: req.session.userId || null
+    userId: req.session.userId || null,
+    displayName,
   });
 }
 
@@ -163,4 +172,41 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
     return next();
   }
   return res.status(403).json({ error: "Kun superadmin har tilgang" });
+}
+
+
+
+export function requireSection(section: Section) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.session.isAdmin !== true) {
+      return res.status(401).json({ error: "Ikke autorisert" });
+    }
+    const role = (req.session.role || "viewer") as UserRole;
+    if (hasSection(role, section)) {
+      return next();
+    }
+    return res.status(403).json({ error: "Du har ikke tilgang til denne seksjonen" });
+  };
+}
+
+export function requireEditPermission(req: Request, res: Response, next: NextFunction) {
+  if (req.session.isAdmin !== true) {
+    return res.status(401).json({ error: "Ikke autorisert" });
+  }
+  const role = (req.session.role || "viewer") as UserRole;
+  if (role === "viewer") {
+    return res.status(403).json({ error: "Leser-rollen har ikke tilgang til å redigere" });
+  }
+  return next();
+}
+
+export function requireDeletePermission(req: Request, res: Response, next: NextFunction) {
+  if (req.session.isAdmin !== true) {
+    return res.status(401).json({ error: "Ikke autorisert" });
+  }
+  const role = (req.session.role || "viewer") as UserRole;
+  if (!canDeleteRole(role)) {
+    return res.status(403).json({ error: "Du har ikke tilgang til å slette" });
+  }
+  return next();
 }

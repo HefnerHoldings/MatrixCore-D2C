@@ -28,6 +28,8 @@ interface InnholdSeksjonProps {
   onEditArticle?: (article: any) => void;
   onNewArticle?: () => void;
   onReviewArticle?: (articleId: string) => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 export function InnholdSeksjon({
@@ -38,6 +40,8 @@ export function InnholdSeksjon({
   onEditArticle,
   onNewArticle,
   onReviewArticle,
+  canEdit = true,
+  canDelete = true,
 }: InnholdSeksjonProps) {
   const resolveSection = (s?: string): InnholdSection => {
     if (!s) return "bibliotek";
@@ -69,6 +73,8 @@ export function InnholdSeksjon({
             : "artikler"
           }
           hideSubNav={true}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       )}
 

@@ -44,6 +44,8 @@ import { WelcomeModal } from "@/components/admin/WelcomeModal";
 import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
 import { GlobalSearch } from "@/components/admin/GlobalSearch";
 import { apiRequest } from "@/lib/admin-utils";
+import { usePermissions } from "@/hooks/usePermissions";
+import { type Section } from "@shared/permissions";
 
 interface Article {
   id: string;
@@ -257,6 +259,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
   const [, setLocation] = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
@@ -280,7 +283,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   }, [initialTab, initialReviewArticleId]);
   
   const queryClient = useQueryClient();
-  const isSuperAdmin = userRole === "superadmin";
+  const permissions = usePermissions(userRole);
+  const isSuperAdmin = permissions.isSuperAdmin;
 
   useEffect(() => {
     fetch("/api/admin/session")
@@ -288,6 +292,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       .then(data => {
         setIsAuthenticated(data.isAdmin);
         setUserRole(data.role || null);
+        setUserDisplayName(data.displayName || null);
       })
       .catch(() => setIsAuthenticated(false));
   }, []);
@@ -436,14 +441,16 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     setSubSection(subSectionMap[tab] || null);
   }, [setActiveTab]);
 
-  const mainNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string }[] = [
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders" },
-    { id: "innhold", label: "Innhold", icon: FileText },
-    { id: "markedsforing", label: "Markedsføring", icon: Target },
-    { id: "analyse", label: "Analyse", icon: TrendingUp },
-    { id: "system", label: "System", icon: Cpu, badge: "fraud" },
+  const allNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string; section: Section }[] = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "dashboard" },
+    { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders", section: "salg" },
+    { id: "innhold", label: "Innhold", icon: FileText, section: "innhold" },
+    { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
+    { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
+    { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
   ];
+
+  const mainNavItems = allNavItems.filter(item => permissions.hasAccess(item.section));
 
   const effectiveSubSection = subSection ?? (SECTION_SUB_ITEMS[activeTab]?.[0]?.key ?? null);
 
@@ -576,6 +583,20 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           </nav>
           
           <div className="p-3 border-t border-white/5 space-y-1">
+            <div className="flex items-center gap-2 px-3 py-2 mb-1">
+              {userDisplayName && (
+                <span className="text-xs text-stone-400 truncate max-w-[120px]" data-testid="text-user-displayname">{userDisplayName}</span>
+              )}
+              <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-medium rounded ${
+                permissions.isSuperAdmin ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
+                permissions.isAdmin ? "bg-blue-500/20 text-blue-400" :
+                permissions.role === "editor" ? "bg-green-500/20 text-green-400" :
+                permissions.role === "marketer" ? "bg-purple-500/20 text-purple-400" :
+                "bg-stone-500/20 text-stone-400"
+              }`} data-testid="text-user-role-badge">
+                {permissions.roleLabel}
+              </span>
+            </div>
             <button
               onClick={() => setChangelogOpen(true)}
               className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left text-stone-400 hover:text-[#D4AF37] hover:bg-white/5 transition-all"
@@ -605,7 +626,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
           )}
 
-          {activeTab === "salg" && (
+          {activeTab === "salg" && permissions.hasAccess("salg") && (
             <SalgSeksjon
               initialSection={subSection || undefined}
               initialSearch={tabFilter?.search}
@@ -613,7 +634,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             />
           )}
 
-          {activeTab === "innhold" && (
+          {activeTab === "innhold" && permissions.hasAccess("innhold") && (
             <InnholdSeksjon
               initialSection={subSection || undefined}
               articles={articles}
@@ -631,24 +652,26 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 setReviewArticleId(articleId);
                 setActiveTab("content-review");
               }}
+              canEdit={permissions.canEdit}
+              canDelete={permissions.canDelete}
             />
           )}
 
-          {activeTab === "markedsforing" && (
+          {activeTab === "markedsforing" && permissions.hasAccess("markedsforing") && (
             <MarkedsforingSeksjon
               initialSection={subSection || undefined}
               prefillSegment={tabFilter?.prefillSegment}
             />
           )}
 
-          {activeTab === "analyse" && (
+          {activeTab === "analyse" && permissions.hasAccess("analyse") && (
             <AnalyseSeksjon
               initialSection={subSection || undefined}
               initialSearch={tabFilter?.search}
             />
           )}
 
-          {activeTab === "system" && (
+          {activeTab === "system" && permissions.hasAccess("system") && (
             <SystemSeksjon
               initialSection={subSection || undefined}
               isSuperAdmin={isSuperAdmin}

@@ -87,6 +87,8 @@ interface InnholdTabProps {
   onNavigateToPipeline: () => void;
   initialSubTab?: SubTabKey;
   hideSubNav?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 type SubTabKey = "artikler" | "kalender" | "sider";
@@ -199,6 +201,8 @@ function ActionMenu({
   onDelete,
   isCtaPending,
   isScoring,
+  canEdit = true,
+  canDelete = true,
 }: {
   article: Article;
   onEdit: () => void;
@@ -210,6 +214,8 @@ function ActionMenu({
   onDelete: () => void;
   isCtaPending: boolean;
   isScoring?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -234,10 +240,12 @@ function ActionMenu({
       </button>
       {open && (
         <div className="absolute right-0 top-full mt-1 w-48 bg-white border border-stone-200 z-50 py-1" data-testid={`menu-actions-${article.id}`}>
-          <button onClick={() => { onEdit(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-edit-${article.id}`}>
-            <Edit size={14} className="text-stone-400" />
-            Rediger artikkel
-          </button>
+          {canEdit && (
+            <button onClick={() => { onEdit(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-edit-${article.id}`}>
+              <Edit size={14} className="text-stone-400" />
+              Rediger artikkel
+            </button>
+          )}
           <button onClick={() => { onReview(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-review-${article.id}`}>
             <CheckCircle size={14} className="text-stone-400" />
             SEO-gjennomgang
@@ -255,21 +263,25 @@ function ActionMenu({
             <ExternalLink size={14} className="text-stone-400" />
             Se på nettside
           </a>
-          <div className="border-t border-stone-100 my-1" />
-          <button onClick={() => { onGenerateImages(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-images-${article.id}`}>
-            <ImageIcon size={14} className="text-stone-400" />
-            {article.featuredImageUrl ? "Regenerer bilder" : "Generer bilder"}
-          </button>
-          <button
-            onClick={() => { onGenerateCta(); setOpen(false); }}
-            disabled={isCtaPending}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left disabled:opacity-50"
-            data-testid={`action-cta-${article.id}`}
-          >
-            <Wand2 size={14} className="text-stone-400" />
-            {article.ctaHeadline ? "Regenerer CTA" : "Generer CTA"}
-          </button>
-          {article.status === "draft" && (
+          {canEdit && (
+            <>
+              <div className="border-t border-stone-100 my-1" />
+              <button onClick={() => { onGenerateImages(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left" data-testid={`action-images-${article.id}`}>
+                <ImageIcon size={14} className="text-stone-400" />
+                {article.featuredImageUrl ? "Regenerer bilder" : "Generer bilder"}
+              </button>
+              <button
+                onClick={() => { onGenerateCta(); setOpen(false); }}
+                disabled={isCtaPending}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-700 hover:bg-stone-50 transition-colors text-left disabled:opacity-50"
+                data-testid={`action-cta-${article.id}`}
+              >
+                <Wand2 size={14} className="text-stone-400" />
+                {article.ctaHeadline ? "Regenerer CTA" : "Generer CTA"}
+              </button>
+            </>
+          )}
+          {canEdit && article.status === "draft" && (
             <>
               <div className="border-t border-stone-100 my-1" />
               <button onClick={() => { onPublish(); setOpen(false); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[#D4AF37] hover:bg-stone-50 transition-colors text-left" data-testid={`action-publish-${article.id}`}>
@@ -278,20 +290,24 @@ function ActionMenu({
               </button>
             </>
           )}
-          <div className="border-t border-stone-100 my-1" />
-          <button
-            onClick={() => {
-              if (confirm("Er du sikker på at du vil slette denne artikkelen?")) {
-                onDelete();
-                setOpen(false);
-              }
-            }}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors text-left"
-            data-testid={`action-delete-${article.id}`}
-          >
-            <Trash2 size={14} />
-            Slett artikkel
-          </button>
+          {canDelete && (
+            <>
+              <div className="border-t border-stone-100 my-1" />
+              <button
+                onClick={() => {
+                  if (confirm("Er du sikker på at du vil slette denne artikkelen?")) {
+                    onDelete();
+                    setOpen(false);
+                  }
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors text-left"
+                data-testid={`action-delete-${article.id}`}
+              >
+                <Trash2 size={14} />
+                Slett artikkel
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -308,6 +324,8 @@ export function InnholdTab({
   onNavigateToPipeline,
   initialSubTab,
   hideSubNav,
+  canEdit = true,
+  canDelete = true,
 }: InnholdTabProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTabKey>(initialSubTab ?? "artikler");
   const [sortKey, setSortKey] = useState<SortKey>("date");
@@ -593,14 +611,16 @@ export function InnholdTab({
           <p className="text-sm text-stone-500 mt-1">Artikler, sider og kalender for publisert og planlagt innhold</p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => { setShowAiNewDialog(true); setAiPreview(null); setAiNewKeyword(""); }}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
-            data-testid="button-new-article-ai"
-          >
-            <Sparkles size={13} />
-            Ny artikkel med AI
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => { setShowAiNewDialog(true); setAiPreview(null); setAiNewKeyword(""); }}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
+              data-testid="button-new-article-ai"
+            >
+              <Sparkles size={13} />
+              Ny artikkel med AI
+            </button>
+          )}
           <button
             onClick={onNavigateToPipeline}
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#D4AF37] border border-[#D4AF37]/30 hover:border-[#D4AF37]/60 hover:bg-[#D4AF37]/5 transition-colors"
@@ -995,59 +1015,67 @@ export function InnholdTab({
             </div>
           )}
 
-          {selectedArticleIds.size > 0 && (
+          {selectedArticleIds.size > 0 && (canEdit || canDelete) && (
             <div className="bg-stone-100 border border-stone-200 px-4 py-3 flex items-center gap-4 mb-4">
               <span className="text-sm text-stone-600 font-medium">
                 {selectedArticleIds.size} valgt
               </span>
               <div className="flex gap-2 flex-1">
-                <Button
-                  size="sm"
-                  onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
-                  disabled={bulkPublishMutation.isPending}
-                  className="flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#b8942e] text-white font-medium text-xs"
-                  data-testid="button-bulk-publish"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Publiser
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
-                  disabled={bulkArchiveMutation.isPending}
-                  className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
-                  data-testid="button-bulk-archive"
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  Arkiver
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
-                  onClick={() => bulkImageMutation.mutate({ ids: Array.from(selectedArticleIds) })}
-                  disabled={bulkImageMutation.isPending}
-                  data-testid="button-bulk-generate-images"
-                >
-                  <ImageIcon className="h-3.5 w-3.5" />
-                  {bulkImageMutation.isPending ? "Genererer..." : "Generer bilder"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium text-xs"
-                  onClick={() => {
-                    if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
-                      bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
-                    }
-                  }}
-                  disabled={bulkDeleteMutation.isPending}
-                  data-testid="button-bulk-delete"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Slett
-                </Button>
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    onClick={() => bulkPublishMutation.mutate(Array.from(selectedArticleIds))}
+                    disabled={bulkPublishMutation.isPending}
+                    className="flex items-center gap-1.5 bg-[#D4AF37] hover:bg-[#b8942e] text-white font-medium text-xs"
+                    data-testid="button-bulk-publish"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Publiser
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => bulkArchiveMutation.mutate(Array.from(selectedArticleIds))}
+                    disabled={bulkArchiveMutation.isPending}
+                    className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
+                    data-testid="button-bulk-archive"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Arkiver
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex items-center gap-1.5 border-stone-300 text-stone-700 hover:bg-stone-50 font-medium text-xs"
+                    onClick={() => bulkImageMutation.mutate({ ids: Array.from(selectedArticleIds) })}
+                    disabled={bulkImageMutation.isPending}
+                    data-testid="button-bulk-generate-images"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    {bulkImageMutation.isPending ? "Genererer..." : "Generer bilder"}
+                  </Button>
+                )}
+                {canDelete && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium text-xs"
+                    onClick={() => {
+                      if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
+                        bulkDeleteMutation.mutate(Array.from(selectedArticleIds));
+                      }
+                    }}
+                    disabled={bulkDeleteMutation.isPending}
+                    data-testid="button-bulk-delete"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Slett
+                  </Button>
+                )}
               </div>
               <button
                 className="text-xs text-stone-500 hover:text-stone-700 transition-colors"
@@ -1230,6 +1258,8 @@ export function InnholdTab({
                           onDelete={() => deleteArticleMutation.mutate(article.id)}
                           isCtaPending={generateCtaMutation.isPending}
                           isScoring={scoringArticleId === article.id}
+                          canEdit={canEdit}
+                          canDelete={canDelete}
                         />
                       </td>
                     </tr>

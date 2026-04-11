@@ -2,7 +2,7 @@
 
 ## Overview
 
-Betakaroten.plus is a full-stack web application for managing Royal Tan betakaroten subscriptions. It features a luxury dark/gold aesthetic and a comprehensive admin panel, "MatrixCORE," which integrates content production, analytics, marketing, and e-commerce functionalities. The platform includes an AI Content Production Pipeline with cold start strategies, self-learning analytics with daily rank tracking and auto-tuning, a Content Intelligence Engine, and intent-based article templates. The project aims to be the single source of truth for the business, driving sales and optimizing marketing efforts through advanced AI and data-driven strategies.
+Betakaroten.plus is a full-stack web application for managing the Royal Tan betakaroten subscription service. It features a luxury dark/gold aesthetic with a comprehensive admin panel, "MatrixCORE," designed for content production, analytics, marketing, and e-commerce. Key capabilities include an AI Content Production Pipeline with cold start and auto-tuning, self-learning analytics with daily rank tracking, a Content Intelligence Engine, and intent-based article templates. The project aims to be the single source of truth for all business operations, integrating advanced AI and data-driven strategies for market potential and growth.
 
 ## User Preferences
 
@@ -11,54 +11,82 @@ Preferred communication style: Simple, everyday language.
 ## System Architecture
 
 ### Frontend
-- **Framework**: React 18 with TypeScript
+- **Framework**: React 18 with TypeScript, Vite
 - **Routing**: Wouter
-- **Styling**: Tailwind CSS v4 with a custom dark/gold luxury theme for public pages, and a white/stone palette with flat design for the admin panel. Strict design rules apply to the admin panel (no rounded corners, no shadows, stone palette only, no blue accents).
-- **UI Components**: shadcn/ui (New York style) based on Radix UI primitives
-- **Animations**: Framer Motion
+- **Styling**: Tailwind CSS v4, custom dark/gold luxury theme for public pages, white/stone palette for admin panel (`shadcn/ui` based on Radix UI). Strict design rules for admin: no rounded corners (except default 4px), no shadows, stone palette only, no blue accents (except platform brand colors), flat KPI cards and badges.
 - **State Management**: TanStack React Query
-- **Build Tool**: Vite
-- **Mobile Portal (PWA)**: `/app/` route for a mobile-optimized PWA with module-based access, separate authentication, and alerts.
+- **Animations**: Framer Motion
 
 ### Backend
-- **Runtime**: Node.js with Express
-- **API Pattern**: RESTful, modular architecture
-- **AI Integration**: Anthropic Claude for content generation, OpenAI GPT-4o for the AI Kommandosentral (chat assistant).
-- **Core Modules**: Content management, order processing, tracking, analytics, marketing, e-commerce intelligence, and AI-powered tools.
-- **Data Storage**: PostgreSQL with Drizzle ORM.
-- **Key Features**:
-    - **AI Content Production System**: Automated article generation, outlining, and topic proposals using AI, with a monthly publishing plan, review workflow, and budget/ROI tracking. Includes an AI memory system for continuous improvement.
-    - **E-commerce Intelligence**: Fraud engine, CLV/RFM analysis, behavioral tracking, and WooCommerce integration with webhook-based synchronization and delayed conversion blocking for high-risk orders.
-    - **Google Ads & GA4 Tracking**: Client-side and server-side tracking for enhanced conversions and detailed analytics.
-    - **Scheduled Content Production**: Automated content calendar generation, keyword research, article auto-generation with writing style, length, and image variations, SEO scoring, and auto-improvement loops.
-    - **A/B Testing System**: Framework for A/B testing components with admin UI for management.
-    - **Facebook Ads Manager**: Split-screen builder for managing ad campaigns with AI assistance, copy frameworks, and performance tracking.
-    - **Customer Intelligence System**: Syncs WooCommerce history, provides risk scoring, and integrates with the fraud engine.
-    - **Retargeting System**: Hypothesis-driven cross-platform retargeting using Google Enhanced Conversions, Google Customer Match, Meta Custom Audiences, Dropout Analyzer, and a Prediction Engine. Includes exit-intent AI chat and deficit-based retargeting landing pages.
-    - **SEO Audit Engine**: Comprehensive site-wide SEO audit with 25+ checks, auto-fix capabilities, and Google Search Console integration.
-    - **Dual-Track Content Strategy**: Utilizes different article templates and CTA strategies based on content phase and intent.
-    - **In-Memory Job Queue**: Robust background job system for image generation, AI writing, and other tasks with retries and concurrency limits.
-    - **Admin Audit Log**: Tracks critical admin actions.
-    - **Site Settings System**: Centralized brand configuration with admin-editable overrides.
-    - **Sitemap & Robots.txt**: Dynamic sitemap index and robots.txt generation with IndexNow integration for content change notifications.
-    - **Keyword Research Engine**: AI-powered keyword research and opportunity scoring.
-    - **Image Pipeline**: AI-powered image generation (gpt-image-1) with Pexels API fallback, photorealistic prompting, and a learning system for image prompts.
-    - **Calendar & Full Pipeline Automation**: Interactive content calendar with auto-publish toggle and a "Run Full Pipeline" feature for end-to-end content generation and publishing.
-    - **MarkedsføringsSenter**: A permanent marketing laboratory with tools for experiments, AI strategy, knowledge base, and product economics.
-    - **MatrixCORE Integration**: Hub-and-spoke model where betakaroten.plus pushes data to MatrixCORE and receives instructions.
-    - **Dashboard Command Center**: KPI stripe, system health, event stream, and AI-powered goals & progress system.
-    - **Admin Navigation Restructure**: Consolidated tabs into logical sections with sub-navigation for improved UX.
-    - **Driftsleder AI Chat**: Floating AI assistant with real-time context and tool-calling capabilities.
-    - **PDF Report Export**: Server-side PDF generation (pdfkit) for dashboard, orders, and campaign reports with branded formatting.
-    - **Tooltip Documentation System**: Central tooltip definitions (`client/src/lib/admin-tooltips.ts`) with ⓘ info icons at section headings.
-    - **Welcome Modal**: First-visit onboarding modal with overview of main admin features.
-    - **Changelog System**: "Hva er nytt" button in sidebar with badge, modal showing versioned changelog entries from `client/src/data/changelog.json`, with localStorage-based read tracking.
-    - **Global Search (Cmd+K)**: Admin-wide search overlay for quick navigation, order/article/customer lookup with debounced API search and recent search history.
+- **Runtime**: Node.js with Express, RESTful API
+- **AI Integration**: Anthropic Claude for content generation and various AI features; OpenAI GPT-4o with tool-calling for the unified AI chat "AI Kommandosentral."
+- **Modular Routes**: 15 modules for distinct functionalities like content, orders, analytics, and admin.
+- **AI Kommandosentral**: Unified AI chat with 26 tools, brand-aware system prompt, web research via Brave Search API.
 
-### Design System
-- **Theme**: Dark background with gold accents for public pages; white/stone palette for admin panel.
-- **Typography**: DM Sans (sans-serif) and Playfair Display (serif).
-- **Component Library**: Radix UI components.
+### Data Storage
+- **ORM**: Drizzle ORM with PostgreSQL
+- **Schema**: Comprehensive for tracking, content management, AI memory, audience sync, and Kaptein AI assistant.
+
+### Mobile Portal (PWA)
+- **Features**: Mobile-optimized, module-based access for external users.
+- **Authentication**: Separate session management for portal users.
+- **Alerts**: KPI threshold-based alerts via scheduler, email notifications.
+
+### Core Features and Design Decisions
+- **E-commerce Funnel**: Single-product, conversion-focused funnel.
+- **AI Content Management System**: Automated article generation, outlining, topic proposals, and auto-improvement loops via Claude integration. Includes scheduled production with style/length/image variations, auto internal/external linking, and SEO/LLM scoring.
+- **Comprehensive Analytics**: Tracking of page views, sessions, conversions, UTM parameters, visitor profiles (device, browser, OS, IP geolocation). Includes funnel tracking, customer journey visualization, cohort analysis, geographic distribution, and multi-touch attribution.
+- **E-Commerce Intelligence**: Fraud engine (risk scoring, IP velocity, address alias detection), CLV/RFM analysis, behavioral tracking (scroll depth, CTA clicks, exit intent). WooCommerce integration with webhook-based sync and conversion gating for high-risk customers.
+- **Google Ads & GA4 Tracking**: Client-side (purchase, checkout, view_item) and server-side (Enhanced Conversions) tracking.
+- **Admin Panel**: Secure, role-based access control (RBAC) with five predefined roles, dashboards, content management, order management, customer intelligence, fraud review, and marketing tools.
+- **Scheduled Content Production**: Full-auto pipeline with monthly planning, keyword research, auto-generation, AI feedback rules, and budget/ROI tracking per article.
+- **AI Memory System**: Continuous learning from feedback rules stored in `ai_feedback_rules` table.
+- **A/B Testing**: System for headline/CTA variants, impression tracking, and conversion tracking with admin UI.
+- **Facebook Ads Manager (Split-Screen Builder)**: Admin tab for campaign creation with AI chat assistance for form auto-population. Supports various copy frameworks and performance tracking.
+- **Customer Detail Dialog Redesign**: Enhanced UI for customer information in the admin panel.
+- **Content Cost Auto-Tracking**: Records Claude API and image costs per article for budget and ROI analysis.
+- **Fraud Engine v2**: Lowered threshold, customer blocking enforcement, subscription velocity checks, and blocked conversion events for fraud-held orders. Includes detailed investigation view with customer order history, diff highlighting, and AI assessment.
+- **Action Items**: Dashboard panel for pending reviews and fraud-held orders.
+- **Admin Tracking Exclusion**: Client-side and server-side mechanisms to prevent admin activity from polluting analytics.
+- **MarkedsføringsSenter**: Marketing hub with sections for experiments, AI strategy, knowledge base, and product economics.
+- **Sitemap Index Architecture**: Dynamic sitemap index with sub-sitemaps for pages, blog, categories, images, and video. Dynamic `robots.txt`.
+- **Structured Data (JSON-LD)**: Product, WebSite, Organization, Article, HowTo, BreadcrumbList schemas.
+- **SEO Tools**: Keyword tracking, Core Web Vitals, internal link overview, SEO Audit Engine with 25+ checks and auto-fix capabilities. Google Search Console integration for performance data and URL inspection.
+- **IndexNow Integration**: Auto-pushes content changes to search engines.
+- **llms.txt for AI Search**: Curated Markdown file for AI search engines.
+- **Dual-Track Content Strategy**: 6 article templates with distinct AI prompts and CTA strategies, balanced across content phases.
+- **Conversion Readiness Score**: 8-criteria scoring for commercial articles.
+- **Research Breadth**: Keyword research beyond betakaroten, covering related health and beauty topics.
+- **In-Memory Job Queue**: Robust background job system for image generation, AI writing, email, and WooCommerce sync with retries and concurrency limits.
+- **Admin Audit Log**: Tracks critical admin actions.
+- **Site Settings System**: Centralized, admin-editable brand configuration.
+- **Database Performance Indexes**: Optimized for common queries.
+- **Badge Count Cache**: In-memory cache for badge counts to reduce database load.
+- **Pipeline Cannibalization Guard**: Prevents generating content for existing keywords.
+- **Content Autopilot Pipeline**: Dual-track system (pillar and research) for automatic content generation.
+- **Content Approval Workflow**: Draft/pending review status for auto-generated content with admin approval.
+- **Layer 3 Performance Memory**: AI analyzes top-performing articles to extract patterns and generate feedback rules.
+- **Rank Tracking**: Daily keyword position tracking via DataForSEO.
+- **Keyword → Revenue Attribution**: Links keyword rankings to article performance and order revenue.
+- **Auto Article Refresh**: Weekly scheduler identifies weak articles, generates refreshed content, and sends for review.
+- **Production Wizard**: 6-step AI setup for automatic article production, leveraging analytics data for recommendations.
+- **Keyword Research Engine**: AI-driven keyword discovery with opportunity scoring and deduplication.
+- **InnholdTab Redesign**: Enhanced article cards with SEO scores, revenue attribution, and visual cues.
+- **Image Pipeline**: AI-first image generation via Claude-prompted gpt-image-1, with Pexels API fallback. Includes prompt learning from user feedback.
+- **Pexels Media Panel**: Admin panel for searching and selecting Pexels stock photos/videos.
+- **Calendar & Full Pipeline Automation**: Interactive content calendar, auto-publish toggle, and "Kjør hele løpet" button for full automation of article stages.
+- **Abandoned Cart Recovery**: Email and SMS recovery for partial form submissions.
+- **Dashboard Command Center**: 5-KPI stripe, system health, event stream, and AI-powered goals & progress system.
+- **Admin Navigation Restructure**: Consolidated tabs into 12 logical sections with SubNavs.
+- **AdvancedAnalyticsTab Visualizations**: Recharts visualizations for traffic, demographics, and behavioral data.
+- **Hypothesis-Driven Cross-Platform Retargeting System**: Closed-loop system for identifying drop-off reasons and optimizing retargeting. Includes Google Enhanced Conversions & Customer Match, Meta Custom Audiences, Dropout Analyzer, Prediction Engine (ML clustering & conversion probability), Exit-Intent AI Chat, and deficit-based retargeting landing pages.
+- **Kampanjeanalyseverktøy og Annonsestudio**: Campaign management wizard, impression pixel, public shareable reports, platform-specific UTM templates, and a 4-step ad studio with AI-generated angles, platform-specific copy, and graphics.
+- **Admarket.no VG Native Data Agent**: Scraper module to pull VG Native campaign data.
+- **Changelog System**: "Hva er nytt" button in sidebar with badge, modal showing versioned changelog entries from `client/src/data/changelog.json`, with localStorage-based read tracking.
+- **Global Search (Cmd+K)**: Admin-wide search overlay for quick navigation, order/article/customer lookup with debounced API search and recent search history.
+- **PDF Report Export**: Server-side PDF generation (pdfkit) for dashboard, orders, and campaign reports with branded formatting.
+- **Tooltip Documentation System**: Central tooltip definitions (`client/src/lib/admin-tooltips.ts`) with ⓘ info icons at section headings.
+- **Welcome Modal**: First-visit onboarding modal with overview of main admin features.
 
 ## External Dependencies
 
@@ -68,21 +96,23 @@ Preferred communication style: Simple, everyday language.
 - **Email**: Resend
 - **SMS**: Twilio
 - **Search API**: Brave Search API
-- **Stock Photos**: Pexels API
-- **SEO Data**: DataForSEO (for keyword volume, difficulty, SERP tracking)
+- **SEO Data**: DataForSEO (for rank tracking, keyword research)
+- **Stock Media**: Pexels API
+- **Marketing Automation**: Make.com/Zapier/n8n (for ad spend webhooks)
+- **Google Services**: Google Ads API, Google Search Console API
 - **Object Storage**: For storing generated images and other media assets.
 
 ### Key NPM Packages
-- **UI**: `@radix-ui/*`, `lucide-react`, `embla-carousel-react`
-- **Editor**: `@tiptap/react` and various `@tiptap/extension-*` packages
+- **UI**: `@radix-ui/*`, `lucide-react`, `embla-carousel-react`, `recharts`
+- **Editor**: `@tiptap/*` (extensive set of extensions)
 - **Forms**: `react-hook-form`, `@hookform/resolvers`, `zod`
 - **Dates**: `date-fns`
-- **Database**: `drizzle-orm`, `drizzle-zod`
-- **Session Management**: `connect-pg-simple`
+- **Database**: `drizzle-orm`, `drizzle-zod`, `connect-pg-simple`
 - **Analytics Utilities**: `geoip-lite`, `ua-parser-js`
 - **Security**: `dompurify`, `bcryptjs`, `express-rate-limit`
 - **PDF Generation**: `pdfkit`
-- **ML**: `ml-kmeans`, `@tensorflow/tfjs`
+- **Machine Learning**: `ml-kmeans`, `@tensorflow/tfjs`
+- **Web Scraping**: `puppeteer`
 
 ### Replit Integration
 - **Plugins**: `@replit/vite-plugin-runtime-error-modal`, `@replit/vite-plugin-cartographer`, `@replit/vite-plugin-dev-banner`, `vite-plugin-meta-images`.

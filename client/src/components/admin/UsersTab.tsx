@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Plus, Edit, Trash2, Save, X, CheckCircle, AlertTriangle, Key, LogOut } from "lucide-react";
 import { apiRequest, formatDateTime } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import { ROLE_LABELS, type UserRole } from "@shared/permissions";
 
 export function UsersTab() {
   const [showCreate, setShowCreate] = useState(false);
@@ -151,7 +152,10 @@ export function UsersTab() {
                 className="w-full bg-stone-50 border border-stone-200 text-[#1C1C1C] rounded-md px-3 py-2"
                 data-testid="select-new-user-role"
               >
-                <option value="admin">Admin</option>
+                <option value="admin">{ROLE_LABELS.admin}</option>
+                <option value="editor">{ROLE_LABELS.editor}</option>
+                <option value="marketer">{ROLE_LABELS.marketer}</option>
+                <option value="viewer">{ROLE_LABELS.viewer}</option>
               </select>
             </div>
           </div>
@@ -219,13 +223,20 @@ export function UsersTab() {
                         className="bg-stone-50 border border-stone-200 text-[#1C1C1C] rounded-md px-2 py-1 text-sm"
                         data-testid={`select-edit-role-${u.id}`}
                       >
-                        <option value="admin">Admin</option>
+                        <option value="admin">{ROLE_LABELS.admin}</option>
+                        <option value="editor">{ROLE_LABELS.editor}</option>
+                        <option value="marketer">{ROLE_LABELS.marketer}</option>
+                        <option value="viewer">{ROLE_LABELS.viewer}</option>
                       </select>
                     ) : (
                       <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-medium ${
-                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "bg-stone-100 text-stone-700"
+                        u.role === "superadmin" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
+                        u.role === "admin" ? "bg-blue-100 text-blue-700" :
+                        u.role === "editor" ? "bg-green-100 text-green-700" :
+                        u.role === "marketer" ? "bg-purple-100 text-purple-700" :
+                        "bg-stone-100 text-stone-700"
                       }`} data-testid={`text-user-role-${u.id}`}>
-                        {u.role === "superadmin" ? "Super Admin" : "Admin"}
+                        {ROLE_LABELS[u.role as UserRole] || u.role}
                       </span>
                     )}
                   </td>
