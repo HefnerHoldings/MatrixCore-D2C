@@ -67,7 +67,6 @@ integrations = ["javascript_object_storage:2.0.0", "resend:1.0.0", "twilio:1.0.0
 
 [userenv.shared]
 WOOCOMMERCE_PRODUCT_ID = "33"
-GOOGLE_ADS_CLIENT_ID = "491275156808-kcltnn9d224fks6ib8asirq9dameogpk.apps.googleusercontent.com"
 SITE_URL = "https://betakaroten.pro"
 SITE_DOMAIN = "betakaroten.pro"
 GOOGLE_ADS_CONVERSION_LABEL = "qVCfCOXU-oIcEKCV2PwC"

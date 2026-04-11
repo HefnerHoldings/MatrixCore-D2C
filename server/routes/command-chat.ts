@@ -334,7 +334,32 @@ router.post("/execute-action", async (req, res) => {
       }
       const keys = Object.keys(safeUpdates);
       if (keys.length > 0) {
-        const setClauses = keys.map(k => sql`${sql.raw(`"${k}"`)} = ${safeUpdates[k]}`);
+        const COLUMN_MAP: Record<string, ReturnType<typeof sql>> = {
+          articles_per_week: sql`articles_per_week`,
+          publish_days: sql`publish_days`,
+          generation_hour: sql`generation_hour`,
+          default_tone: sql`default_tone`,
+          default_length: sql`default_length`,
+          focus_keywords: sql`focus_keywords`,
+          focus_topics: sql`focus_topics`,
+          auto_publish: sql`auto_publish`,
+          style_guide: sql`style_guide`,
+          auto_generate_proposals: sql`auto_generate_proposals`,
+          brand_mention_level: sql`brand_mention_level`,
+          image_preference: sql`image_preference`,
+          max_revision_rounds: sql`max_revision_rounds`,
+          days_before_publish: sql`days_before_publish`,
+          category_distribution: sql`category_distribution`,
+          article_type_distribution: sql`article_type_distribution`,
+          reviewer_email: sql`reviewer_email`,
+          reviewer_name: sql`reviewer_name`,
+          default_audience: sql`default_audience`,
+        };
+        const setClauses = keys.map(k => {
+          const col = COLUMN_MAP[k];
+          if (!col) throw new Error(`Unknown column: ${k}`);
+          return sql`${col} = ${safeUpdates[k]}`;
+        });
         let combined = setClauses[0];
         for (let i = 1; i < setClauses.length; i++) {
           combined = sql`${combined}, ${setClauses[i]}`;

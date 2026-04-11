@@ -221,14 +221,14 @@ export async function executeKapteinTool(name: string, args: Record<string, unkn
           COUNT(*) FILTER (WHERE status='completed')::int as completed,
           COALESCE(SUM(CASE WHEN status='completed' THEN total::numeric ELSE 0 END),0)::numeric as revenue,
           COALESCE(AVG(CASE WHEN status='completed' THEN total::numeric END),0)::numeric as aov
-        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+        FROM orders WHERE created_at > NOW() - make_interval(days => ${days})
       `)).rows as any[];
       const [visitors] = (await db.execute(sql`
         SELECT COUNT(DISTINCT visitor_id)::int as unique_visitors, COUNT(*)::int as pageviews
-        FROM page_views WHERE viewed_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+        FROM page_views WHERE viewed_at > NOW() - make_interval(days => ${days})
       `)).rows as any[];
       const [convs] = (await db.execute(sql`
-        SELECT COUNT(*)::int as conversions FROM conversions WHERE converted_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+        SELECT COUNT(*)::int as conversions FROM conversions WHERE converted_at > NOW() - make_interval(days => ${days})
       `)).rows as any[];
       return {
         period: `${days}d`,
@@ -266,7 +266,7 @@ export async function executeKapteinTool(name: string, args: Record<string, unkn
       const rows = (await db.execute(sql`
         SELECT status, COUNT(*)::int as count,
           COALESCE(SUM(total::numeric),0)::numeric as revenue
-        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+        FROM orders WHERE created_at > NOW() - make_interval(days => ${days})
         GROUP BY status
       `)).rows || [];
       return { period: `${days}d`, byStatus: rows };

@@ -167,7 +167,7 @@ export const ORB_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 
 function safeDaysInterval(days: number) {
   const d = Math.max(1, Math.min(365, Math.floor(days)));
-  return sql.raw(`INTERVAL '${d} days'`);
+  return sql`make_interval(days => ${d})`;
 }
 
 export async function executeOrbTool(name: string, args: Record<string, unknown>): Promise<unknown> {

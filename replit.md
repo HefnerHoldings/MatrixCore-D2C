@@ -267,7 +267,8 @@ Preferred communication style: Simple, everyday language.
 - **Headers**: CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy.
 - **PII Protection**: Logging filter suppresses response bodies for order/cart/newsletter/customer endpoints.
 - **Recovery Tokens**: 64-char hex format validation, rate-limited, no-referrer policy.
-- **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase.
+- **Credentials**: All sensitive credentials stored in Replit Secrets (not in source code). No hardcoded hashes or API keys in codebase. `GOOGLE_ADS_CLIENT_ID`, `INDEXNOW_API_KEY`, `GOOGLE_ADS_CONVERSION_LABEL` moved from `.replit` to secrets (Apr 2026).
+- **SQL Injection Prevention**: Zero `sql.raw()` calls in codebase. All dynamic SQL uses parameterized queries via Drizzle `sql` template literals, whitelisted column maps, or `make_interval()` for safe interval construction (Apr 2026).
 - **Note**: `.replit` [userenv.shared] still contains some duplicated credentials (ADMIN_PASSWORD, INTOUCH_USERNAME, INTOUCH_PASSWORD) that should be manually removed by the user — agent cannot edit `.replit` directly.
 
 ### Annonsestudio v2 — Quick Launch + AI Dashboard (Task #33)
