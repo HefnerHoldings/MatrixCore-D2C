@@ -5,6 +5,7 @@ import { createServer } from "http";
 import compression from "compression";
 import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
 import { pool } from "./db";
+import { setupWebSocket } from "./websocket";
 
 function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -25,6 +26,7 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
 
 const app = express();
 const httpServer = createServer(app);
+setupWebSocket(httpServer);
 
 app.use(customSecurityHeaders);
 app.use(devNoCacheMiddleware());

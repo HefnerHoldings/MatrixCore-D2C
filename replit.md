@@ -78,6 +78,8 @@ Preferred communication style: Simple, everyday language.
 - **Calendar & Full Pipeline Automation**: Interactive content calendar, auto-publish toggle, and "Kjør hele løpet" button for full automation of article stages.
 - **Abandoned Cart Recovery**: Email and SMS recovery for partial form submissions.
 - **Dashboard Command Center**: 5-KPI stripe, system health, event stream, and AI-powered goals & progress system.
+- **Real-Time Dashboard**: WebSocket server (`/ws`) broadcasting `order:new`, `order:status_changed`, `visitor:new`, `fraud:alert`, `system:event`, and `content:published` events. Client `useWebSocket` hook with exponential backoff reconnect, ping/pong keepalive, and React Query invalidation. Live pulse indicator and widget highlight animations on incoming events.
+- **Customizable Dashboard Layout**: Drag-and-drop widget reordering (native HTML5 DnD), show/hide toggle per widget, layout persisted to `dashboard_settings` via admin settings API, and reset-to-default button. 10 widget sections: KPI, system-health, action-items, order-status, goals, traffic-sources, trends-funnel, journeys, quick-actions, ai-recommendations.
 - **Admin Navigation Restructure**: Consolidated tabs into 12 logical sections with SubNavs.
 - **AdvancedAnalyticsTab Visualizations**: Recharts visualizations for traffic, demographics, and behavioral data.
 - **Hypothesis-Driven Cross-Platform Retargeting System**: Closed-loop system for identifying drop-off reasons and optimizing retargeting. Includes Google Enhanced Conversions & Customer Match, Meta Custom Audiences, Dropout Analyzer, Prediction Engine (ML clustering & conversion probability), Exit-Intent AI Chat, and deficit-based retargeting landing pages.

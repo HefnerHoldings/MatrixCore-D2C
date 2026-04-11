@@ -10,6 +10,7 @@ import { db } from "../db";
 import { orders, customers, conversions, pendingConversions } from "@shared/schema";
 import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
+import { broadcast } from "../websocket";
 
 const recentOrders = new Map<string, number>();
 const fraudBlocked = new Map<string, string>();
@@ -290,6 +291,18 @@ export function registerOrderRoutes(app: Express) {
       if (fraudResult.shouldHold) {
         console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
 
+        broadcast("fraud:alert", {
+          orderId: localOrder.id,
+          score: fraudResult.score,
+          flags: fraudResult.flags,
+        });
+
+        broadcast("order:new", {
+          orderId: localOrder.id,
+          status: "fraud_held",
+          value: ORDER_TOTAL_KR,
+        });
+
         try {
           const { createAdminNotification } = await import('../notifications');
           await createAdminNotification(
@@ -328,12 +341,26 @@ export function registerOrderRoutes(app: Express) {
             '/admin/system?sub=drift',
           );
         } catch {}
+
+        broadcast("order:new", {
+          orderId: localOrder.id,
+          status: "woo_failed",
+          value: ORDER_TOTAL_KR,
+        });
+
         res.json({
           success: true,
           localOrderId: localOrder.id,
           message: "Ordre mottatt! Vi behandler bestillingen din og sender bekreftelse på e-post.",
         });
       } else if (wooResult.success) {
+        broadcast("order:new", {
+          orderId: localOrder.id,
+          wooOrderId: wooResult.orderId,
+          status: "completed",
+          value: ORDER_TOTAL_KR,
+        });
+
         res.json({
           success: true,
           orderId: wooResult.orderId,

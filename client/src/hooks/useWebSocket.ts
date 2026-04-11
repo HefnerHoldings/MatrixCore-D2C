@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+
+export type WsEventType =
+  | "order:new"
+  | "order:status_changed"
+  | "visitor:new"
+  | "fraud:alert"
+  | "system:event"
+  | "content:published"
+  | "connected"
+  | "pong";
+
+export interface WsEvent {
+  type: WsEventType;
+  data: Record<string, unknown>;
+  timestamp: number;
+}
+
+type EventHandler = (event: WsEvent) => void;
+
+const EVENT_QUERY_MAP: Record<string, string[]> = {
+  "order:new": [
+    "dashboard-orders",
+    "dashboard-overview",
+    "dashboard-comparison",
+    "/api/admin/action-items",
+    "dashboard-funnel",
+  ],
+  "order:status_changed": [
+    "dashboard-orders",
+    "dashboard-overview",
+    "dashboard-comparison",
+    "/api/admin/action-items",
+  ],
+  "visitor:new": [
+    "dashboard-overview",
+    "dashboard-comparison",
+    "daily-trends",
+    "source-attribution",
+  ],
+  "fraud:alert": [
+    "/api/admin/action-items",
+    "dashboard-orders",
+  ],
+  "system:event": [
+    "system-events",
+    "system-health",
+  ],
+  "content:published": [
+    "system-events",
+    "system-health",
+  ],
+};
+
+export function useWebSocket() {
+  const wsRef = useRef<WebSocket | null>(null);
+  const queryClient = useQueryClient();
+  const [isConnected, setIsConnected] = useState(false);
+  const [lastEvent, setLastEvent] = useState<WsEvent | null>(null);
+  const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handlersRef = useRef<Map<string, Set<EventHandler>>>(new Map());
+  const reconnectAttempts = useRef(0);
+  const maxReconnectAttempts = 10;
+  const mountedRef = useRef(true);
+  const pingInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const connect = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+
+    try {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${protocol}//${window.location.host}/ws`;
+      const ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        if (!mountedRef.current) { ws.close(); return; }
+        setIsConnected(true);
+        reconnectAttempts.current = 0;
+
+        pingInterval.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 30000);
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const event: WsEvent = JSON.parse(evt.data);
+          if (event.type === "pong" || event.type === "connected") return;
+
+          setLastEvent(event);
+
+          const queryKeys = EVENT_QUERY_MAP[event.type];
+          if (queryKeys) {
+            for (const key of queryKeys) {
+              queryClient.invalidateQueries({ queryKey: [key] });
+            }
+          }
+
+          const handlers = handlersRef.current.get(event.type);
+          if (handlers) {
+            for (const handler of handlers) {
+              handler(event);
+            }
+          }
+
+          const allHandlers = handlersRef.current.get("*");
+          if (allHandlers) {
+            for (const handler of allHandlers) {
+              handler(event);
+            }
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        setIsConnected(false);
+        if (pingInterval.current) clearInterval(pingInterval.current);
+        wsRef.current = null;
+
+        if (mountedRef.current && reconnectAttempts.current < maxReconnectAttempts) {
+          const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
+          reconnectAttempts.current++;
+          reconnectTimeout.current = setTimeout(connect, delay);
+        }
+      };
+
+      ws.onerror = () => {};
+
+      wsRef.current = ws;
+    } catch {}
+  }, [queryClient]);
+
+  const on = useCallback((eventType: string, handler: EventHandler) => {
+    if (!handlersRef.current.has(eventType)) {
+      handlersRef.current.set(eventType, new Set());
+    }
+    handlersRef.current.get(eventType)!.add(handler);
+
+    return () => {
+      handlersRef.current.get(eventType)?.delete(handler);
+    };
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    connect();
+
+    return () => {
+      mountedRef.current = false;
+      if (reconnectTimeout.current) clearTimeout(reconnectTimeout.current);
+      if (pingInterval.current) clearInterval(pingInterval.current);
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [connect]);
+
+  return { isConnected, lastEvent, on };
+}
