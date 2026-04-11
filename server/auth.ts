@@ -17,6 +17,8 @@ declare module "express-session" {
     role: string;
     portalUserId: string;
     portalModules: string[];
+    partnerId: string;
+    partnerUtmSources: string[];
   }
 }
 

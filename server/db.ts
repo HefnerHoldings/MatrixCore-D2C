@@ -172,3 +172,77 @@ export async function ensurePortalTables(): Promise<void> {
     console.error('[Database] Failed to ensure portal tables:', message);
   }
 }
+
+export async function ensurePartnersTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "partners" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "email" text NOT NULL UNIQUE,
+        "password_hash" text NOT NULL,
+        "utm_sources" text[] NOT NULL DEFAULT '{}',
+        "campaign_ids" text[] DEFAULT '{}',
+        "is_active" boolean NOT NULL DEFAULT true,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "partners_email_idx" ON "partners" ("email");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "partners_active_idx" ON "partners" ("is_active");`);
+    console.log('[Database] Partners table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure partners table:', message);
+  }
+}
+
+export async function ensureCreativeStudioTables(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "creative_projects" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "brief" jsonb,
+        "status" text NOT NULL DEFAULT 'draft',
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "creative_projects_status_idx" ON "creative_projects" ("status");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "creative_assets" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "project_id" varchar,
+        "type" text NOT NULL DEFAULT 'image',
+        "platform" text,
+        "format" text,
+        "dimensions" jsonb,
+        "file_url" text,
+        "file_path" text,
+        "metadata" jsonb,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "creative_assets_project_idx" ON "creative_assets" ("project_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "creative_assets_type_idx" ON "creative_assets" ("type");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "product_reference_images" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "angle" text,
+        "original_url" text,
+        "transparent_url" text,
+        "width" integer,
+        "height" integer,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "product_ref_images_angle_idx" ON "product_reference_images" ("angle");`);
+
+    console.log('[Database] Creative studio tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure creative studio tables:', message);
+  }
+}

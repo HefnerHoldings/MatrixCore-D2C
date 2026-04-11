@@ -56,6 +56,10 @@ import {
   type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
   type ImpressionEvent, type InsertImpressionEvent, impressionEvents,
   type AdminNotification, type InsertAdminNotification, adminNotifications,
+  type CreativeProject, type InsertCreativeProject, creativeProjects,
+  type CreativeAsset, type InsertCreativeAsset, creativeAssets,
+  type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
+  type VideoRenderJob, type InsertVideoRenderJob, videoRenderJobs,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -464,6 +468,28 @@ export interface IStorage {
   markAdminNotificationRead(id: string): Promise<AdminNotification | undefined>;
   markAllAdminNotificationsRead(): Promise<void>;
   createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification>;
+
+  createCreativeProject(data: InsertCreativeProject): Promise<CreativeProject>;
+  getCreativeProjects(): Promise<CreativeProject[]>;
+  getCreativeProject(id: string): Promise<CreativeProject | undefined>;
+  updateCreativeProject(id: string, data: Partial<InsertCreativeProject>): Promise<CreativeProject | undefined>;
+  deleteCreativeProject(id: string): Promise<boolean>;
+
+  createCreativeAsset(data: InsertCreativeAsset): Promise<CreativeAsset>;
+  getCreativeAssets(projectId?: string): Promise<CreativeAsset[]>;
+  getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]>;
+  getCreativeAsset(id: string): Promise<CreativeAsset | undefined>;
+  deleteCreativeAsset(id: string): Promise<boolean>;
+
+  createProductReferenceImage(data: InsertProductReferenceImage): Promise<ProductReferenceImage>;
+  getProductReferenceImages(): Promise<ProductReferenceImage[]>;
+  getProductReferenceImage(id: string): Promise<ProductReferenceImage | undefined>;
+  deleteProductReferenceImage(id: string): Promise<boolean>;
+
+  createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob>;
+  getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
+  updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
+  getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -3070,6 +3096,94 @@ export class DatabaseStorage implements IStorage {
   async createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification> {
     const [notif] = await db.insert(adminNotifications).values(data).returning();
     return notif;
+  }
+
+  async createCreativeProject(data: InsertCreativeProject): Promise<CreativeProject> {
+    const [project] = await db.insert(creativeProjects).values(data).returning();
+    return project;
+  }
+
+  async getCreativeProjects(): Promise<CreativeProject[]> {
+    return db.select().from(creativeProjects).orderBy(desc(creativeProjects.createdAt));
+  }
+
+  async getCreativeProject(id: string): Promise<CreativeProject | undefined> {
+    const [project] = await db.select().from(creativeProjects).where(eq(creativeProjects.id, id));
+    return project;
+  }
+
+  async updateCreativeProject(id: string, data: Partial<InsertCreativeProject>): Promise<CreativeProject | undefined> {
+    const [updated] = await db.update(creativeProjects).set({ ...data, updatedAt: new Date() }).where(eq(creativeProjects.id, id)).returning();
+    return updated;
+  }
+
+  async deleteCreativeProject(id: string): Promise<boolean> {
+    const result = await db.delete(creativeProjects).where(eq(creativeProjects.id, id));
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async createCreativeAsset(data: InsertCreativeAsset): Promise<CreativeAsset> {
+    const [asset] = await db.insert(creativeAssets).values(data).returning();
+    return asset;
+  }
+
+  async getCreativeAssets(projectId?: string): Promise<CreativeAsset[]> {
+    if (projectId) {
+      return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
+    }
+    return db.select().from(creativeAssets).orderBy(desc(creativeAssets.createdAt));
+  }
+
+  async getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]> {
+    return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
+  }
+
+  async getCreativeAsset(id: string): Promise<CreativeAsset | undefined> {
+    const [asset] = await db.select().from(creativeAssets).where(eq(creativeAssets.id, id));
+    return asset;
+  }
+
+  async deleteCreativeAsset(id: string): Promise<boolean> {
+    const result = await db.delete(creativeAssets).where(eq(creativeAssets.id, id));
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async createProductReferenceImage(data: InsertProductReferenceImage): Promise<ProductReferenceImage> {
+    const [img] = await db.insert(productReferenceImages).values(data).returning();
+    return img;
+  }
+
+  async getProductReferenceImages(): Promise<ProductReferenceImage[]> {
+    return db.select().from(productReferenceImages).orderBy(desc(productReferenceImages.createdAt));
+  }
+
+  async getProductReferenceImage(id: string): Promise<ProductReferenceImage | undefined> {
+    const [img] = await db.select().from(productReferenceImages).where(eq(productReferenceImages.id, id));
+    return img;
+  }
+
+  async deleteProductReferenceImage(id: string): Promise<boolean> {
+    const result = await db.delete(productReferenceImages).where(eq(productReferenceImages.id, id));
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob> {
+    const [job] = await db.insert(videoRenderJobs).values(data).returning();
+    return job;
+  }
+
+  async getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined> {
+    const [job] = await db.select().from(videoRenderJobs).where(eq(videoRenderJobs.id, id));
+    return job;
+  }
+
+  async updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined> {
+    const [updated] = await db.update(videoRenderJobs).set({ ...data, updatedAt: new Date() }).where(eq(videoRenderJobs.id, id)).returning();
+    return updated;
+  }
+
+  async getVideoRenderJobs(limit: number = 50): Promise<VideoRenderJob[]> {
+    return db.select().from(videoRenderJobs).orderBy(desc(videoRenderJobs.createdAt)).limit(limit);
   }
 }
 

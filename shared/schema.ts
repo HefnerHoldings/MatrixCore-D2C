@@ -1830,6 +1830,7 @@ export const adCreatives = pgTable("ad_creatives", {
   aiGenerated: boolean("ai_generated").default(false),
   generationPrompt: text("generation_prompt"),
   generationContext: jsonb("generation_context"),
+  studioProjectId: varchar("studio_project_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -2872,6 +2873,27 @@ export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
 export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
 export type AlertEvent = typeof alertEvents.$inferSelect;
 
+export const partners = pgTable("partners", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  utmSources: text("utm_sources").array().default(sql`'{}'::text[]`).notNull(),
+  campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("partners_email_idx").on(table.email),
+  index("partners_active_idx").on(table.isActive),
+]);
+
+export const insertPartnerSchema = createInsertSchema(partners).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPartner = z.infer<typeof insertPartnerSchema>;
+export type Partner = typeof partners.$inferSelect;
+
 export const adminNotifications = pgTable("admin_notifications", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   type: text("type").notNull(),
@@ -2892,3 +2914,118 @@ export const insertAdminNotificationSchema = createInsertSchema(adminNotificatio
 });
 export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
 export type AdminNotification = typeof adminNotifications.$inferSelect;
+
+export const CREATIVE_ASSET_TYPES = ["image", "video", "template", "text"] as const;
+export type CreativeAssetType = typeof CREATIVE_ASSET_TYPES[number];
+
+export const CREATIVE_PROJECT_STATUSES = ["draft", "brief", "angles_generated", "copy_generated", "in_progress", "review", "approved", "archived"] as const;
+export type CreativeProjectStatus = typeof CREATIVE_PROJECT_STATUSES[number];
+
+export const PLATFORM_FORMATS = {
+  meta_feed: { width: 1080, height: 1080, label: "Meta Feed (1080×1080)" },
+  stories: { width: 1080, height: 1920, label: "Stories/TikTok/Snapchat (1080×1920)" },
+  vg_native: { width: 1200, height: 627, label: "VG Native/Google Display (1200×627)" },
+} as const;
+export type PlatformFormat = keyof typeof PLATFORM_FORMATS;
+
+export const creativeProjects = pgTable("creative_projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  brief: jsonb("brief"),
+  objective: text("objective"),
+  targetAudience: text("target_audience"),
+  message: text("message"),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  mediaType: text("media_type").notNull().default("text"),
+  tone: text("tone").default("professional"),
+  numVariants: integer("num_variants").notNull().default(2),
+  angles: jsonb("angles"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_projects_status_idx").on(table.status),
+]);
+
+export const insertCreativeProjectSchema = createInsertSchema(creativeProjects).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCreativeProject = z.infer<typeof insertCreativeProjectSchema>;
+export type CreativeProject = typeof creativeProjects.$inferSelect;
+
+export const creativeAssets = pgTable("creative_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id"),
+  type: text("type").notNull().default("text"),
+  platform: text("platform"),
+  format: text("format"),
+  dimensions: jsonb("dimensions").$type<{ width: number; height: number }>(),
+  fileUrl: text("file_url"),
+  filePath: text("file_path"),
+  metadata: jsonb("metadata"),
+  angleIndex: integer("angle_index"),
+  variantLabel: text("variant_label"),
+  content: jsonb("content"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_assets_project_idx").on(table.projectId),
+  index("creative_assets_type_idx").on(table.type),
+  index("creative_assets_platform_idx").on(table.platform),
+]);
+
+export const insertCreativeAssetSchema = createInsertSchema(creativeAssets).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCreativeAsset = z.infer<typeof insertCreativeAssetSchema>;
+export type CreativeAsset = typeof creativeAssets.$inferSelect;
+
+export const productReferenceImages = pgTable("product_reference_images", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  angle: text("angle"),
+  originalUrl: text("original_url"),
+  transparentUrl: text("transparent_url"),
+  width: integer("width"),
+  height: integer("height"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_ref_images_angle_idx").on(table.angle),
+]);
+
+export const insertProductReferenceImageSchema = createInsertSchema(productReferenceImages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductReferenceImage = z.infer<typeof insertProductReferenceImageSchema>;
+export type ProductReferenceImage = typeof productReferenceImages.$inferSelect;
+
+export const videoRenderJobs = pgTable("video_render_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"),
+  templateId: text("template_id").notNull(),
+  format: text("format").notNull().default("9:16"),
+  durationSec: integer("duration_sec").notNull().default(6),
+  props: jsonb("props").notNull(),
+  outputPath: text("output_path"),
+  outputUrl: text("output_url"),
+  mediaAssetId: varchar("media_asset_id"),
+  campaignId: varchar("campaign_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("video_render_status_idx").on(table.status),
+  index("video_render_campaign_idx").on(table.campaignId),
+]);
+
+export const insertVideoRenderJobSchema = createInsertSchema(videoRenderJobs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertVideoRenderJob = z.infer<typeof insertVideoRenderJobSchema>;
+export type VideoRenderJob = typeof videoRenderJobs.$inferSelect;

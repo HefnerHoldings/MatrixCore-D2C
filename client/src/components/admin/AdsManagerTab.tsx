@@ -7,7 +7,7 @@ import {
   BarChart3, Trash2, ChevronRight, ChevronLeft,
   RefreshCw, Brain, Eye, DollarSign, MousePointerClick,
   ShoppingCart, Lightbulb, X, Send, MessageSquare,
-  ChevronDown, ChevronUp, Users, MapPin, Tag, Percent
+  ChevronDown, ChevronUp, Users, MapPin, Tag, Percent, Wand2
 } from "lucide-react";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
@@ -843,6 +843,15 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
     queryFn: () => apiRequest(`/api/admin/ads/variants?campaignId=${campaignId}`),
   });
 
+  const { data: creatives = [] } = useQuery<Array<{ id: string; studioProjectId?: string | null }>>({
+    queryKey: ["/api/admin/ads/creatives", { campaignId }],
+    queryFn: () => apiRequest(`/api/admin/ads/creatives?campaignId=${campaignId}`),
+  });
+
+  const studioCreativeIds = new Set(
+    creatives.filter(c => c.studioProjectId).map(c => c.id)
+  );
+
   const syncMutation = useMutation({
     mutationFn: () => apiRequest("/api/admin/ads/sync-performance", { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/ads"] }),
@@ -932,6 +941,11 @@ function AdSetDetailView({ campaignId, campaigns, onEdit }: {
                 <div className="flex items-center gap-2">
                   <span className="w-8 h-8 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center text-sm font-bold">{variant.variantLabel}</span>
                   <StatusBadge status={variant.status} />
+                  {studioCreativeIds.has(variant.creativeId) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-purple-50 text-purple-700 border border-purple-200" data-testid={`badge-studio-${variant.id}`}>
+                      <Wand2 size={10} /> Kreativt Verksted
+                    </span>
+                  )}
                 </div>
                 <CopyAllButton onClick={() => copyAllForFacebook(variant)} />
               </div>

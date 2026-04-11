@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -50,6 +50,9 @@ import { registerOrbTtsRoutes } from "./routes/orb-tts";
 import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
 import { registerNotificationRoutes } from "./routes/notifications";
 import { registerPortalRoutes } from "./routes/portal";
+import { registerPartnerRoutes } from "./routes/partner";
+import { registerCreativeStudioRoutes } from "./routes/creative-studio";
+import { registerStudioRoutes } from "./routes/studio";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -118,6 +121,8 @@ export async function registerRoutes(
   await ensureTrackedKeywordsTable();
   await ensurePipelineSettingsColumns();
   await ensurePortalTables();
+  await ensurePartnersTable();
+  await ensureCreativeStudioTables();
   setupAuth(app);
   app.use(csrfProtection);
 
@@ -505,7 +510,10 @@ export async function registerRoutes(
   registerOrbTtsRoutes(app);
   registerOrbTranscribeRoutes(app);
   registerPortalRoutes(app);
+  registerPartnerRoutes(app);
+  registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
+  registerStudioRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

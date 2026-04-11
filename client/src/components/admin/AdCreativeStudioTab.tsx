@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useState, useCallback, useEffect, useRef, lazy, Suspense, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -6,11 +6,13 @@ import {
   Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
   BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
   DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle,
-  X, Upload, EyeOff, Calendar
+  X, Upload, EyeOff, Calendar, Pencil
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
 import { AdPreviewMockup, type PreviewPlatform, type AdPreviewData } from "./AdPreviewMockup";
+
+const ImageEditorModal = lazy(() => import("./ImageEditorModal"));
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -99,7 +101,7 @@ interface AdCreativeStudioTabProps {
 }
 
 export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps) {
-  const [mode, setMode] = useState<"oversikt" | "studio">("oversikt");
+  const [mode, setMode] = useState<"oversikt" | "studio" | "prosjekter">("oversikt");
   const [step, setStep] = useState<Step>(1);
 
   const [angleForm, setAngleForm] = useState<AngleFormState>({
@@ -291,6 +293,13 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
           <BarChart3 size={12} /> Oversikt
         </button>
         <button
+          onClick={() => setMode("prosjekter")}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "prosjekter" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
+          data-testid="button-mode-prosjekter"
+        >
+          <FileText size={12} /> Prosjekter
+        </button>
+        <button
           onClick={() => setMode("studio")}
           className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border transition-colors ${mode === "studio" ? "bg-stone-900 text-white border-stone-900" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="button-mode-studio"
@@ -300,6 +309,7 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
       </div>
 
       {mode === "oversikt" && <StudioOverview />}
+      {mode === "prosjekter" && <ProjectOverview />}
 
       {mode === "studio" && (
         <>
@@ -657,6 +667,27 @@ function Step3Grafikk({
   onSelectImage: (img: GeneratedImage) => void; loading: boolean; error: string;
   onGenerate: () => void; onNext: () => void; onBack: () => void;
 }) {
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingImage, setEditingImage] = useState<GeneratedImage | null>(null);
+
+  const openEditor = (img: GeneratedImage) => {
+    setEditingImage(img);
+    setEditorOpen(true);
+  };
+
+  const handleEditorSave = (result: { imageUrl: string; imagePath: string }) => {
+    if (editingImage) {
+      const updated: GeneratedImage = {
+        ...editingImage,
+        imageUrl: result.imageUrl,
+        imagePath: result.imagePath,
+      };
+      onSelectImage(updated);
+    }
+    setEditorOpen(false);
+    setEditingImage(null);
+  };
+
   return (
     <div data-testid="step-grafikk">
       {selectedAngle && (
@@ -733,41 +764,72 @@ function Step3Grafikk({
 
       {images.length > 0 && (
         <div className="mb-4">
-          <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det til preview.</p>
+          <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.</p>
           <div className="grid grid-cols-3 gap-3">
             {images.map((img, i) => (
-              <button
+              <div
                 key={i}
-                onClick={() => onSelectImage(img)}
                 className={`relative border-2 overflow-hidden transition-all ${
                   selectedImage?.imageUrl === img.imageUrl
                     ? "border-[#D4AF37]"
                     : "border-transparent hover:border-stone-300"
                 }`}
-                data-testid={`image-option-${i}`}
               >
-                <img
-                  src={img.imageUrl}
-                  alt={`Alternativ ${i + 1}`}
-                  className="w-full h-28 object-cover"
-                />
+                <button
+                  onClick={() => onSelectImage(img)}
+                  className="w-full"
+                  data-testid={`image-option-${i}`}
+                >
+                  <img
+                    src={img.imageUrl}
+                    alt={`Alternativ ${i + 1}`}
+                    className="w-full h-28 object-cover"
+                  />
+                </button>
                 {selectedImage?.imageUrl === img.imageUrl && (
                   <div className="absolute top-1 right-1 w-5 h-5 bg-[#D4AF37] rounded-full flex items-center justify-center">
                     <Check size={10} className="text-white" />
                   </div>
                 )}
-                <a
-                  href={img.imageUrl}
-                  download={img.filename}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-1 right-1 p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
-                  data-testid={`button-download-image-${i}`}
-                >
-                  <Download size={10} />
-                </a>
-              </button>
+                <div className="absolute bottom-1 right-1 flex gap-1">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); openEditor(img); }}
+                    className="p-1 bg-[#D4AF37]/90 text-[#1C1C1C] hover:bg-[#D4AF37] transition-colors"
+                    title="Rediger bilde"
+                    data-testid={`button-edit-image-${i}`}
+                  >
+                    <Pencil size={10} />
+                  </button>
+                  <a
+                    href={img.imageUrl}
+                    download={img.filename}
+                    onClick={(e) => e.stopPropagation()}
+                    className="p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
+                    data-testid={`button-download-image-${i}`}
+                  >
+                    <Download size={10} />
+                  </a>
+                </div>
+              </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {selectedImage && (
+        <div className="flex items-center gap-2 mb-4 p-3 bg-stone-50 border border-stone-200">
+          <img src={selectedImage.imageUrl} alt="Valgt" className="w-16 h-10 object-cover border border-stone-200" />
+          <div className="flex-1">
+            <p className="text-xs font-medium text-stone-700">Valgt bilde</p>
+            <p className="text-[10px] text-stone-500">{selectedImage.filename}</p>
+          </div>
+          <button
+            onClick={() => openEditor(selectedImage)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-medium hover:bg-[#C4A030] transition-colors"
+            data-testid="button-open-editor"
+          >
+            <Pencil size={12} /> Rediger bilde
+          </button>
         </div>
       )}
 
@@ -783,7 +845,39 @@ function Step3Grafikk({
           Neste: Preview <ChevronRight size={14} />
         </button>
       </div>
+
+      {editorOpen && editingImage && (
+        <Suspense fallback={
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80">
+            <div className="flex items-center gap-3 text-white">
+              <Loader2 size={20} className="animate-spin" />
+              <span className="text-sm">Laster bildeditor…</span>
+            </div>
+          </div>
+        }>
+          <ImageEditorModal
+            imageUrl={editingImage.imageUrl}
+            imagePath={editingImage.imagePath}
+            onClose={() => { setEditorOpen(false); setEditingImage(null); }}
+            onSave={handleEditorSave}
+          />
+        </Suspense>
+      )}
     </div>
+  );
+}
+
+function CopyTextButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
+      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-200 bg-white hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
+      data-testid={`button-copy-${label}`}
+    >
+      {copied ? <Check size={12} className="text-emerald-500" /> : <Download size={12} />}
+      {copied ? "Kopiert!" : `Kopier for ${label}`}
+    </button>
   );
 }
 
@@ -797,6 +891,16 @@ function Step4Preview({
   selectedCampaignId: string; onCampaignChange: (id: string) => void;
   onSave: () => void; saveStatus: "idle" | "saving" | "saved" | "error"; onBack: () => void;
 }) {
+  const buildCopyText = (platformLabel: string) => {
+    const parts: string[] = [];
+    parts.push(`--- ${platformLabel} ---`);
+    if (previewData.primaryText) parts.push(`\nTekst:\n${previewData.primaryText}`);
+    if (previewData.headline) parts.push(`\nOverskrift:\n${previewData.headline}`);
+    if (previewData.description) parts.push(`\nBeskrivelse:\n${previewData.description}`);
+    if (previewData.callToAction) parts.push(`\nCTA: ${previewData.callToAction}`);
+    return parts.join("\n");
+  };
+
   return (
     <div data-testid="step-preview">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -853,11 +957,21 @@ function Step4Preview({
               {saveStatus === "saving" ? "Lagrer…" : "Legg til i kampanje"}
             </button>
             {saveStatus === "saved" && (
-              <p className="text-xs text-emerald-600 mt-2 text-center">Lagret som kreativ og variant!</p>
+              <p className="text-xs text-emerald-600 mt-2 text-center">Lagret med UTM-tracking og sporingslenke!</p>
             )}
             {saveStatus === "error" && (
               <p className="text-xs text-red-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
             )}
+          </div>
+
+          <div className="border border-stone-200 p-4 mb-4">
+            <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Kopier annonsetekst</h3>
+            <div className="flex flex-wrap gap-2">
+              <CopyTextButton text={buildCopyText("Facebook")} label="Facebook" />
+              <CopyTextButton text={buildCopyText("VG")} label="VG" />
+              <CopyTextButton text={buildCopyText("Google")} label="Google" />
+              <CopyTextButton text={buildCopyText("TikTok")} label="TikTok" />
+            </div>
           </div>
 
           <div className="border border-stone-200 p-4">
@@ -1990,6 +2104,299 @@ function StudioOverview() {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ProjectData {
+  id: string;
+  name: string;
+  status: string;
+  mediaType: string;
+  platforms: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ProjectDetails {
+  project: ProjectData;
+  assets: Array<{
+    id: string;
+    type: string;
+    platform: string | null;
+    fileUrl: string | null;
+    variantLabel: string | null;
+    status: string;
+    content: Record<string, any> | null;
+    createdAt: string;
+  }>;
+  linkedCampaigns: Array<{ id: string; name: string; status: string }>;
+  linkedCreativeCount: number;
+}
+
+const PROJECT_STATUS_COLORS: Record<string, string> = {
+  draft: "bg-stone-100 text-stone-600",
+  in_progress: "bg-amber-50 text-amber-700",
+  review: "bg-blue-50 text-blue-700",
+  approved: "bg-emerald-50 text-emerald-700",
+  archived: "bg-stone-100 text-stone-500",
+};
+
+const PROJECT_STATUS_LABELS: Record<string, string> = {
+  draft: "Utkast",
+  in_progress: "Under arbeid",
+  review: "Til gjennomgang",
+  approved: "Godkjent",
+  archived: "Arkivert",
+};
+
+function ProjectOverview() {
+  const queryClient = useQueryClient();
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [exportingZip, setExportingZip] = useState<string | null>(null);
+  const [savingToCampaign, setSavingToCampaign] = useState<string | null>(null);
+  const [selectedCampaignId, setSelectedCampaignId] = useState("");
+  const [saveResult, setSaveResult] = useState<{ projectId: string; message: string; type: "success" | "error" } | null>(null);
+
+  const { data: projects = [] } = useQuery<ProjectData[]>({
+    queryKey: ["/api/admin/studio/projects"],
+  });
+
+  const { data: campaigns = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ["/api/admin/ads/campaigns"],
+  });
+
+  const { data: projectDetails } = useQuery<ProjectDetails>({
+    queryKey: ["/api/admin/studio/projects", selectedProjectId, "details"],
+    queryFn: () => apiRequest(`/api/admin/studio/projects/${selectedProjectId}/details`),
+    enabled: !!selectedProjectId,
+  });
+
+  const handleExportZip = async (projectId: string) => {
+    setExportingZip(projectId);
+    try {
+      const response = await fetch("/api/admin/studio/export-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Eksport feilet");
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `studio-assets-${projectId.substring(0, 8)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("ZIP export failed:", e);
+    } finally {
+      setExportingZip(null);
+    }
+  };
+
+  const handleSaveToCampaign = async (projectId: string) => {
+    if (!selectedCampaignId) return;
+    setSavingToCampaign(projectId);
+    setSaveResult(null);
+    try {
+      const assets = projectDetails?.assets || [];
+      const assetIds = assets.filter(a => a.fileUrl || a.status === "approved").map(a => a.id);
+      if (assetIds.length === 0) {
+        setSaveResult({ projectId, message: "Ingen assets å lagre", type: "error" });
+        return;
+      }
+      const result = await apiRequest<{ message: string }>("/api/admin/studio/save-to-campaign", {
+        method: "POST",
+        body: JSON.stringify({ projectId, campaignId: selectedCampaignId, assetIds }),
+        headers: { "Content-Type": "application/json" },
+      });
+      setSaveResult({ projectId, message: result.message, type: "success" });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/studio/projects", selectedProjectId, "details"] });
+    } catch (e) {
+      setSaveResult({ projectId, message: e instanceof Error ? e.message : "Lagring feilet", type: "error" });
+    } finally {
+      setSavingToCampaign(null);
+    }
+  };
+
+  if (selectedProjectId && projectDetails) {
+    const pd = projectDetails;
+    return (
+      <div data-testid="project-detail-view">
+        <button
+          onClick={() => { setSelectedProjectId(null); setSaveResult(null); }}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-stone-500 hover:text-stone-800 border border-stone-200 mb-4 transition-colors"
+          data-testid="button-back-projects"
+        >
+          <ChevronLeft size={14} /> Alle prosjekter
+        </button>
+
+        <div className="border border-stone-200 bg-white p-5 mb-4">
+          <div className="flex items-start justify-between">
+            <div>
+              <h3 className="text-lg font-semibold text-stone-800">{pd.project.name}</h3>
+              <div className="flex items-center gap-2 mt-1">
+                <span className={`px-2 py-0.5 text-xs font-medium ${PROJECT_STATUS_COLORS[pd.project.status] || "bg-stone-100 text-stone-600"}`}>
+                  {PROJECT_STATUS_LABELS[pd.project.status] || pd.project.status}
+                </span>
+                <span className="text-[10px] text-stone-400">
+                  Opprettet {new Date(pd.project.createdAt).toLocaleDateString("nb-NO")}
+                </span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => handleExportZip(pd.project.id)}
+                disabled={exportingZip === pd.project.id}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-200 bg-white hover:bg-stone-50 transition-colors"
+                data-testid="button-export-zip"
+              >
+                {exportingZip === pd.project.id ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                {exportingZip === pd.project.id ? "Eksporterer…" : "Last ned ZIP"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+          <div className="border border-stone-200 bg-white p-4">
+            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">Assets</p>
+            <p className="text-xl font-bold text-stone-800">{pd.assets.length}</p>
+          </div>
+          <div className="border border-stone-200 bg-white p-4">
+            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">Koblede kampanjer</p>
+            <p className="text-xl font-bold text-stone-800">{pd.linkedCampaigns.length}</p>
+          </div>
+          <div className="border border-stone-200 bg-white p-4">
+            <p className="text-[10px] font-medium text-stone-500 uppercase tracking-wide mb-1">Kreativ-varianter</p>
+            <p className="text-xl font-bold text-stone-800">{pd.linkedCreativeCount}</p>
+          </div>
+        </div>
+
+        {pd.linkedCampaigns.length > 0 && (
+          <div className="border border-stone-200 bg-white p-4 mb-4">
+            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Koblede kampanjer</h4>
+            <div className="space-y-2">
+              {pd.linkedCampaigns.map((c: any) => (
+                <div key={c.id} className="flex items-center gap-3 p-2 bg-stone-50 border border-stone-100" data-testid={`linked-campaign-${c.id}`}>
+                  <span className="text-xs font-medium text-stone-800">{c.name}</span>
+                  <span className={`px-2 py-0.5 text-[10px] font-medium ${PROJECT_STATUS_COLORS[c.status] || "bg-stone-100 text-stone-600"}`}>
+                    {c.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="border border-stone-200 bg-white p-4 mb-4">
+          <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Lagre til kampanje</h4>
+          <div className="flex items-end gap-3">
+            <div className="flex-1">
+              <label className="block text-[11px] text-stone-500 mb-1">Velg kampanje</label>
+              <select
+                value={selectedCampaignId}
+                onChange={(e) => setSelectedCampaignId(e.target.value)}
+                className="w-full text-sm border border-stone-200 px-3 py-2 focus:outline-none focus:ring-1 focus:ring-stone-300"
+                data-testid="select-campaign-project"
+              >
+                <option value="">Velg kampanje…</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <button
+              onClick={() => handleSaveToCampaign(pd.project.id)}
+              disabled={!selectedCampaignId || savingToCampaign === pd.project.id}
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50 transition-colors"
+              data-testid="button-save-project-to-campaign"
+            >
+              {savingToCampaign === pd.project.id ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+              {savingToCampaign === pd.project.id ? "Lagrer…" : "Lagre alle assets"}
+            </button>
+          </div>
+          {saveResult && saveResult.projectId === pd.project.id && (
+            <p className={`text-xs mt-2 ${saveResult.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
+              {saveResult.message}
+            </p>
+          )}
+        </div>
+
+        {pd.assets.length > 0 && (
+          <div className="border border-stone-200 bg-white p-4">
+            <h4 className="text-xs font-semibold text-stone-700 uppercase tracking-wide mb-3">Assets ({pd.assets.length})</h4>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              {pd.assets.map((asset) => (
+                <div key={asset.id} className="border border-stone-200 overflow-hidden" data-testid={`asset-card-${asset.id}`}>
+                  {asset.fileUrl && asset.type === "image" ? (
+                    <img src={asset.fileUrl} alt={asset.variantLabel || "Asset"} className="w-full h-28 object-cover" />
+                  ) : (
+                    <div className="w-full h-28 bg-stone-100 flex items-center justify-center">
+                      <FileText size={20} className="text-stone-300" />
+                    </div>
+                  )}
+                  <div className="p-2">
+                    <p className="text-[10px] font-medium text-stone-700 truncate">{asset.variantLabel || asset.id.substring(0, 8)}</p>
+                    <div className="flex items-center gap-1 mt-1">
+                      {asset.platform && <span className="text-[9px] px-1 py-0.5 bg-stone-100 text-stone-500">{asset.platform}</span>}
+                      <span className={`text-[9px] px-1 py-0.5 ${PROJECT_STATUS_COLORS[asset.status] || "bg-stone-100 text-stone-500"}`}>
+                        {PROJECT_STATUS_LABELS[asset.status] || asset.status}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="project-overview">
+      {projects.length === 0 ? (
+        <div className="border border-stone-200 bg-white p-10 text-center">
+          <FileText size={36} className="mx-auto text-stone-300 mb-3" />
+          <p className="text-sm font-medium text-stone-700 mb-1">Ingen prosjekter ennå</p>
+          <p className="text-xs text-stone-400">Prosjekter opprettes automatisk når du bruker Studio-modusen.</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {projects.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setSelectedProjectId(p.id)}
+              className="w-full text-left bg-white border border-stone-200 p-4 hover:border-[#D4AF37]/30 transition-all group"
+              data-testid={`project-card-${p.id}`}
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h4 className="text-sm font-semibold text-stone-800 group-hover:text-[#D4AF37] transition-colors">{p.name}</h4>
+                    <span className={`px-2 py-0.5 text-[10px] font-medium ${PROJECT_STATUS_COLORS[p.status] || "bg-stone-100 text-stone-600"}`}>
+                      {PROJECT_STATUS_LABELS[p.status] || p.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] text-stone-400">
+                    <span>{p.mediaType}</span>
+                    {p.platforms && p.platforms.length > 0 && (
+                      <span>{p.platforms.join(", ")}</span>
+                    )}
+                    <span>Opprettet {new Date(p.createdAt).toLocaleDateString("nb-NO")}</span>
+                  </div>
+                </div>
+                <ChevronRight size={16} className="text-stone-300 group-hover:text-[#D4AF37] transition-colors mt-1" />
+              </div>
+            </button>
+          ))}
         </div>
       )}
     </div>

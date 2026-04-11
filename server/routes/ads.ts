@@ -1855,4 +1855,194 @@ export function registerAdsRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke hente VG-ytelsesdata" });
     }
   });
+
+  // === Image Editor Studio endpoints ===
+
+  function isAllowedImageUrl(url: string): boolean {
+    if (url.startsWith("/public/")) return true;
+    if (url.startsWith("/objects/")) return true;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const hostname = parsed.hostname;
+      if (hostname === "localhost" || hostname === "127.0.0.1" || hostname.startsWith("10.") || hostname.startsWith("172.") || hostname.startsWith("192.168.")) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function fetchImageBuffer(imageUrl: string, req: any): Promise<Buffer> {
+    const { objectStorageClient } = await import("../replit_integrations/object_storage/objectStorage");
+    const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+    const firstPath = publicPaths.split(",")[0]?.trim();
+    if (!firstPath) throw new Error("Object storage ikke konfigurert");
+
+    const parts = firstPath.replace(/^\//, "").split("/");
+    const bucketName = parts[0];
+    const prefix = parts.slice(1).join("/");
+
+    if (imageUrl.startsWith("/public/")) {
+      const objectName = `${prefix}/${imageUrl.replace("/public/", "")}`;
+      const bucket = objectStorageClient.bucket(bucketName);
+      const file = bucket.file(objectName);
+      const [data] = await file.download();
+      return Buffer.from(data);
+    }
+
+    if (!isAllowedImageUrl(imageUrl)) throw new Error("Ugyldig bilde-URL");
+    const fullUrl = imageUrl.startsWith("http") ? imageUrl : `${req.protocol}://${req.get("host")}${imageUrl}`;
+    const response = await fetch(fullUrl);
+    if (!response.ok) throw new Error("Kunne ikke laste ned bildet");
+    const arrayBuffer = await response.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  }
+
+  function getStorageConfig() {
+    const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+    const firstPath = publicPaths.split(",")[0]?.trim();
+    if (!firstPath) throw new Error("Object storage ikke konfigurert");
+    const parts = firstPath.replace(/^\//, "").split("/");
+    return { bucketName: parts[0], prefix: parts.slice(1).join("/") };
+  }
+
+  async function aiEditImage(imageBuffer: Buffer, prompt: string, options?: { quality?: string }): Promise<Buffer> {
+    const { OpenAI } = await import("openai");
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const { Readable } = await import("stream");
+    const stream = Readable.from(imageBuffer);
+    (stream as any).name = "image.png";
+
+    const result = await openai.images.edit({
+      model: "gpt-image-1",
+      image: stream as any,
+      prompt,
+      size: "1024x1024",
+      ...(options?.quality ? { quality: options.quality as any } : {}),
+    });
+
+    const b64 = result.data?.[0]?.b64_json;
+    if (!b64) throw new Error("AI-behandling ga ingen resultater");
+    return Buffer.from(b64, "base64");
+  }
+
+  async function saveToStorage(buffer: Buffer, filename: string, contentType: string = "image/png"): Promise<{ imageUrl: string; imagePath: string }> {
+    const { objectStorageClient } = await import("../replit_integrations/object_storage/objectStorage");
+    const { bucketName, prefix } = getStorageConfig();
+    const objectName = `${prefix}/ad-images/${filename}`;
+    const bucket = objectStorageClient.bucket(bucketName);
+    const file = bucket.file(objectName);
+    await file.save(buffer, {
+      contentType,
+      metadata: { cacheControl: "public, max-age=31536000" },
+    });
+    return { imageUrl: `/public/ad-images/${filename}`, imagePath: objectName };
+  }
+
+  app.post("/api/admin/studio/remove-background", requireAdmin, async (req, res) => {
+    try {
+      const { imageUrl } = req.body;
+      if (!imageUrl) return res.status(400).json({ error: "imageUrl er påkrevd" });
+
+      const imageBuffer = await fetchImageBuffer(imageUrl, req);
+      const outputBuffer = await aiEditImage(imageBuffer, "Remove the background completely, keep only the main subject with a transparent background. Maintain exact same quality and details of the subject.");
+      const filename = `edited-nobg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`;
+      const result = await saveToStorage(outputBuffer, filename);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to remove background:", error);
+      res.status(500).json({ error: "Bakgrunnsfjerning feilet" });
+    }
+  });
+
+  app.post("/api/admin/studio/upscale", requireAdmin, async (req, res) => {
+    try {
+      const { imageUrl } = req.body;
+      if (!imageUrl) return res.status(400).json({ error: "imageUrl er påkrevd" });
+
+      const imageBuffer = await fetchImageBuffer(imageUrl, req);
+      const outputBuffer = await aiEditImage(imageBuffer, "Enhance this image to the highest quality possible. Increase sharpness, clarity, and detail. Improve color accuracy and reduce any noise or artifacts. Keep the content exactly the same but make it look more professional and crisp.", { quality: "high" });
+      const filename = `edited-upscale-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`;
+      const result = await saveToStorage(outputBuffer, filename);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to upscale image:", error);
+      res.status(500).json({ error: "Kvalitetsøkning feilet" });
+    }
+  });
+
+  app.post("/api/admin/studio/harmonize", requireAdmin, async (req, res) => {
+    try {
+      const { imageUrl } = req.body;
+      if (!imageUrl) return res.status(400).json({ error: "imageUrl er påkrevd" });
+
+      const imageBuffer = await fetchImageBuffer(imageUrl, req);
+      const outputBuffer = await aiEditImage(imageBuffer, "Harmonize this image with a warm, golden luxury brand aesthetic. Apply subtle warm golden toning, enhance skin tones to look naturally sun-kissed, and ensure the overall color palette feels premium, warm, and cohesive. Maintain the original composition but make colors feel unified and brand-consistent with warm amber and gold undertones.", { quality: "high" });
+      const filename = `edited-harmonized-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.png`;
+      const result = await saveToStorage(outputBuffer, filename);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to harmonize image:", error);
+      res.status(500).json({ error: "Harmonisering feilet" });
+    }
+  });
+
+  app.post("/api/admin/studio/save-edited-image", requireAdmin, async (req, res) => {
+    try {
+      const { imageBase64, filename: rawFilename, mimeType } = req.body;
+      if (!imageBase64) return res.status(400).json({ error: "imageBase64 er påkrevd" });
+
+      const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, "");
+      const buffer = Buffer.from(base64Data, "base64");
+      const ext = (mimeType || "image/png").includes("jpeg") || (mimeType || "").includes("jpg") ? "jpg" : "png";
+      const contentType = ext === "jpg" ? "image/jpeg" : "image/png";
+      const safeName = (rawFilename || "edited").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 50);
+      const outputFilename = `edited-${safeName}-${Date.now()}.${ext}`;
+      const result = await saveToStorage(buffer, outputFilename, contentType);
+      res.json(result);
+    } catch (error) {
+      console.error("Failed to save edited image:", error);
+      res.status(500).json({ error: "Lagring feilet" });
+    }
+  });
+
+  app.post("/api/admin/studio/export-all-formats", requireAdmin, async (req, res) => {
+    try {
+      const { imageUrl } = req.body;
+      if (!imageUrl) return res.status(400).json({ error: "imageUrl er påkrevd" });
+
+      const imageBuffer = await fetchImageBuffer(imageUrl, req);
+      const sharp = (await import("sharp")).default;
+      const formats = [
+        { name: "meta-feed-1x1", width: 1080, height: 1080 },
+        { name: "stories-9x16", width: 1080, height: 1920 },
+        { name: "horizontal-16x9", width: 1920, height: 1080 },
+        { name: "vg-native-1200x627", width: 1200, height: 627 },
+        { name: "google-display-1200x628", width: 1200, height: 628 },
+      ];
+
+      const results: Array<{ format: string; imageUrl: string }> = [];
+      const timestamp = Date.now();
+
+      for (const fmt of formats) {
+        try {
+          const resized = await sharp(imageBuffer)
+            .resize(fmt.width, fmt.height, { fit: "cover", position: "center" })
+            .png({ quality: 90 })
+            .toBuffer();
+
+          const filename = `exports/export-${fmt.name}-${timestamp}.png`;
+          const saved = await saveToStorage(resized, filename);
+          results.push({ format: fmt.name, imageUrl: saved.imageUrl });
+        } catch (err) {
+          console.warn(`Failed to export format ${fmt.name}:`, err);
+        }
+      }
+
+      res.json({ formats: results });
+    } catch (error) {
+      console.error("Failed to export all formats:", error);
+      res.status(500).json({ error: "Eksport feilet" });
+    }
+  });
 }
