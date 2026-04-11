@@ -17,3 +17,9 @@ id = "UPKg4M0UEGj4qPmqmD_Oj"
 uri = "file://.local/matrixcore-audit-report.md"
 type = "text"
 title = "MatrixCORE — Full Revisjonsrapport"
+
+[[outputs]]
+id = "IUNQAvo4IHFeaSKPL_HKl"
+uri = "file://.local/matrixcore-research-report.md"
+type = "text"
+title = "MatrixCORE — Forskningsrapport: Verktøy og Muligheter"
