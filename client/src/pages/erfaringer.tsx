@@ -150,7 +150,7 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   const [hudkvalitet, setHudkvalitet] = useState(0);
   const [opplevdVerdi, setOpplevdVerdi] = useState(0);
   const [brukervennlighet, setBrukervennlighet] = useState(0);
-  const [villeAnbefalt, setVilleAnbefalt] = useState(0);
+  const [villeAnbefalt, setVilleAnbefalt] = useState<boolean>(true);
 
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
@@ -271,7 +271,7 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
           hudkvalitet: hudkvalitet || undefined,
           opplevdVerdi: opplevdVerdi || undefined,
           brukervennlighet: brukervennlighet || undefined,
-          villeAnbefalt: villeAnbefalt || undefined,
+          villeAnbefalt: villeAnbefalt ? 5 : 1,
           orderId: orderId || undefined,
           reviewToken: tokenData?.token || undefined,
         }),
@@ -281,7 +281,7 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
       trackConversion("review_completed", {
         rating,
         hasVideo,
-        villeAnbefalt: villeAnbefalt > 0 ? villeAnbefalt : undefined,
+        villeAnbefalt,
         dimensions: { gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet },
         fromToken: !!tokenData?.token,
       });
@@ -340,20 +340,26 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   }
 
   if (step === 2) {
-    const allScored = gyllenGlod > 0 && hudkvalitet > 0 && opplevdVerdi > 0 && brukervennlighet > 0 && villeAnbefalt > 0;
+    const allScored = gyllenGlod > 0 && hudkvalitet > 0 && opplevdVerdi > 0 && brukervennlighet > 0;
     return (
       <div className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800 max-w-lg mx-auto" data-testid="step-2-scoring">
         {stepIndicator}
         <h3 className="text-xl font-serif text-white mb-2 text-center">Vurder din opplevelse</h3>
         <p className="text-stone-400 text-center mb-6 text-sm">Gi poeng fra 1-5 stjerner for hvert område</p>
         <div className="space-y-5">
-          <StarInput label="Gyllen glød" value={gyllenGlod} onChange={setGyllenGlod} />
+          <StarInput label="Solbrun farge" value={gyllenGlod} onChange={setGyllenGlod} />
           <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
-          <StarInput label="Opplevd verdi" value={opplevdVerdi} onChange={setOpplevdVerdi} />
-          <StarInput label="Brukervennlighet" value={brukervennlighet} onChange={setBrukervennlighet} />
-          <StarInput label="Ville anbefalt" value={villeAnbefalt} onChange={setVilleAnbefalt} />
+          <StarInput label="Verdi for pengene" value={opplevdVerdi} onChange={setOpplevdVerdi} />
+          <StarInput label="Enkel å bruke" value={brukervennlighet} onChange={setBrukervennlighet} />
         </div>
-        <div className="flex gap-3 mt-8">
+        <div className="flex items-center justify-between mt-6 py-3 px-1">
+          <span className="text-stone-400 text-sm" data-testid="label-ville-anbefalt">Ville du anbefalt Royal Tan til en venn?</span>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setVilleAnbefalt(true)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${villeAnbefalt ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-stone-800 text-stone-400 hover:bg-stone-700"}`} data-testid="button-anbefalt-ja">Ja</button>
+            <button type="button" onClick={() => setVilleAnbefalt(false)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${!villeAnbefalt ? "bg-stone-600 text-white" : "bg-stone-800 text-stone-400 hover:bg-stone-700"}`} data-testid="button-anbefalt-nei">Nei</button>
+          </div>
+        </div>
+        <div className="flex gap-3 mt-6">
           <button onClick={() => setStep(1)} className="px-6 py-3 border border-stone-700 text-stone-400 rounded-lg hover:bg-stone-800 transition-colors" data-testid="button-back-step1">Tilbake</button>
           <button onClick={() => setStep(3)} disabled={!allScored} className="flex-1 px-6 py-3 bg-gradient-to-r from-[#D4AF37] to-[#C9A432] hover:from-[#C9A432] hover:to-[#B89D2B] text-black font-semibold rounded-lg transition-all disabled:opacity-50" data-testid="button-next-step3">Neste</button>
         </div>
@@ -413,6 +419,13 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
               </div>
             )}
           </div>
+          <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700 flex items-start gap-3">
+            <span className="text-[#D4AF37] text-lg flex-shrink-0 mt-0.5">🎁</span>
+            <div>
+              <p className="text-stone-300 text-sm"><strong className="text-white">Tekstanmeldelse:</strong> Rabattkode på <strong className="text-[#D4AF37]">100 kr</strong> — uansett positiv eller negativ.</p>
+              <p className="text-stone-300 text-sm mt-1"><strong className="text-white">Videoanmeldelse:</strong> Gavekort på <strong className="text-[#D4AF37]">500 kr</strong> hos Vita Pura & Virena.</p>
+            </div>
+          </div>
           {error && <p className="text-red-400 text-sm" data-testid="review-error">{error}</p>}
           <div className="flex gap-3 mt-4">
             <button onClick={() => setStep(2)} className="px-6 py-3 border border-stone-700 text-stone-400 rounded-lg hover:bg-stone-800 transition-colors" data-testid="button-back-step2">Tilbake</button>
@@ -430,10 +443,10 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
       {stepIndicator}
       <CheckCircle size={48} className="text-[#D4AF37] mx-auto mb-4" />
       <h3 className="text-xl font-serif text-white mb-2">Takk for din anmeldelse!</h3>
-      <p className="text-stone-400 mb-4">Din anmeldelse vil bli gjennomgått og publisert snart.</p>
+      <p className="text-stone-400 mb-4">Din anmeldelse blir gjennomgått av vår upartiske AI-moderator og publisert snart.</p>
       <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700">
         <p className="text-[#D4AF37] font-medium mb-1">🎁 Belønning</p>
-        <p className="text-stone-400 text-sm">Når anmeldelsen er godkjent, sender vi deg en rabattkode på <strong className="text-white">100 kr</strong> på e-post.</p>
+        <p className="text-stone-400 text-sm">Vi sender deg en rabattkode på <strong className="text-white">100 kr</strong> på e-post — uansett om anmeldelsen er positiv eller negativ.</p>
       </div>
     </motion.div>
   );
