@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
 import { ArrowRight, Sun, Zap, Droplets, Gem, ShieldCheck } from "lucide-react";
 import { trackCTA } from "@/hooks/useEnhancedTracking";
+import { useConversionTracking } from "@/hooks/useAnalytics";
 import { useABTest } from "@/hooks/useABTest";
 import bottleImage from "@assets/HWO_RT_flaske_og_boks_PNG_dark_shadow_1768851746816.webp";
 import mobileBottleImage from "@assets/RT_Flaske_2024_PNG_5_1768361390655.webp";
@@ -56,6 +57,8 @@ export function Hero() {
   const [fading, setFading] = useState(false);
   const nextQueueIdx = useRef(2);
   const isFadingRef = useRef(false);
+  const videoPlayTracked = useRef(false);
+  const { trackConversion } = useConversionTracking();
 
   const heroHeadline = useABTest('/', 'Overskrift');
   const heroCta = useABTest('/', 'CTA-knapp');
@@ -88,7 +91,10 @@ export function Hero() {
 
   const handleTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const video = e.currentTarget;
-    // Only the currently active slot should trigger a crossfade
+    if (!videoPlayTracked.current && video.duration && video.currentTime / video.duration > 0.5) {
+      videoPlayTracked.current = true;
+      trackConversion("video_play", { videoId: "hero_video", page: "/" });
+    }
     if (video !== getActiveEl() || isFadingRef.current || !video.duration) return;
     if (video.duration - video.currentTime <= 1.5) {
       isFadingRef.current = true;

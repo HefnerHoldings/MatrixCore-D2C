@@ -135,17 +135,27 @@ export function usePageTracking() {
 
 function mapPageToPageType(path: string): string {
   if (path === "/") return "landing";
+  if (path.startsWith("/lp/")) return "landing_page";
+  if (path === "/retarget") return "retarget";
   if (path === "/bestill") return "checkout";
   if (path === "/takk") return "thank_you";
+  if (path === "/erfaringer") return "reviews";
+  if (path.startsWith("/historier")) return "case_study";
+  if (path.startsWith("/blogg")) return "blog";
   const productInfoPages = ["/teknologi", "/virkestoffer", "/om-oss", "/ingredienser", "/fordeler", "/slik-fungerer-det", "/maksimal-opptak"];
   if (productInfoPages.includes(path)) return "product_info";
+  if (["/vilkar", "/integritetspolicy", "/angrerett-retur"].includes(path)) return "legal";
+  if (path === "/support") return "support";
   return "other";
 }
 
 function mapPageToFunnelStep(path: string): string | null {
   if (path === "/") return "landing";
+  if (path.startsWith("/lp/")) return "landing";
+  if (path === "/retarget") return "landing";
   const productPages = ["/teknologi", "/ingredienser", "/virkestoffer", "/fordeler", "/slik-fungerer-det", "/maksimal-opptak"];
   if (productPages.includes(path)) return "product_view";
+  if (path === "/erfaringer" || path.startsWith("/historier")) return "social_proof";
   if (path === "/bestill") return "checkout_start";
   if (path === "/takk") return "purchase";
   return null;
@@ -226,6 +236,18 @@ export function useAnalytics() {
     trackSubscription: (orderId: string, revenue: number) => {
       trackConversion("subscription", undefined, orderId, revenue);
       trackFunnel("purchase");
+    },
+    trackReviewCompleted: (metadata?: Record<string, unknown>) => {
+      trackConversion("review_completed", metadata);
+    },
+    trackVideoReviewUploaded: () => {
+      trackConversion("video_review_uploaded");
+    },
+    trackVideoPlay: (videoId: string, page: string) => {
+      trackConversion("video_play", { videoId, page });
+    },
+    trackShareClick: (platform: string) => {
+      trackConversion("share_click", { platform });
     },
   };
 }
