@@ -1,11 +1,11 @@
 import type { Express } from "express";
 import { storage } from "../storage";
-import { requireAdmin, requireSuperAdmin } from "../auth";
+import { requireAdmin, requireSuperAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
 import { publicLimiter, unsubscribeSchema } from "./shared";
-import { insertNewsletterSubscriberSchema } from "@shared/schema";
+import { insertNewsletterSubscriberSchema, articles, orders, customers } from "@shared/schema";
 import { db } from "../db";
 import { users } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, or, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { generateApiKey } from "../api-v1";
 import { z } from "zod";
@@ -17,12 +17,12 @@ const createUserSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
   password: z.string().min(6, "Passord må være minst 6 tegn"),
   displayName: z.string().max(100).optional(),
-  role: z.enum(["admin", "editor", "viewer"]).optional().default("admin"),
+  role: z.enum(["admin", "editor", "marketer", "viewer"]).optional().default("admin"),
 });
 
 const updateUserSchema = z.object({
   displayName: z.string().max(100).optional(),
-  role: z.enum(["admin", "editor", "viewer", "superadmin"]).optional(),
+  role: z.enum(["admin", "editor", "marketer", "viewer", "superadmin"]).optional(),
   active: z.boolean().optional(),
   password: z.string().min(6, "Passord må være minst 6 tegn").optional(),
 });
@@ -99,7 +99,7 @@ const templateSchema = z.object({
 
 export function registerAdminRoutes(app: Express) {
   // User management (superadmin only)
-  app.get("/api/admin/users", requireAdmin, async (req, res) => {
+  app.get("/api/admin/users", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const allUsers = await db.select({
         id: users.id,
@@ -236,7 +236,7 @@ export function registerAdminRoutes(app: Express) {
   });
 
   // SEO settings
-  app.get("/api/seo", requireAdmin, async (req, res) => {
+  app.get("/api/seo", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const allSeo = await storage.getAllPageSeo();
       res.json(allSeo);
@@ -246,7 +246,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/seo", requireAdmin, async (req, res) => {
+  app.post("/api/seo", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const parsed = seoUpsertSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -291,7 +291,7 @@ export function registerAdminRoutes(app: Express) {
   });
 
   // Newsletter
-  app.get("/api/newsletter/subscribers", requireAdmin, async (_req, res) => {
+  app.get("/api/newsletter/subscribers", requireAdmin, requireSection("markedsforing"), async (_req, res) => {
     try {
       const subscribers = await storage.getNewsletterSubscribers({ limit: 500 });
       res.json(subscribers);
@@ -301,7 +301,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/newsletter/stats", requireAdmin, async (_req, res) => {
+  app.get("/api/newsletter/stats", requireAdmin, requireSection("markedsforing"), async (_req, res) => {
     try {
       const stats = await storage.getNewsletterStats();
       res.json(stats);
@@ -415,7 +415,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/newsletter/subscribers/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/newsletter/subscribers/:id", requireAdmin, requireSection("markedsforing"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteNewsletterSubscriber(req.params.id);
       res.json({ success: true });
@@ -425,7 +425,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/newsletter/export", requireAdmin, async (req, res) => {
+  app.get("/api/newsletter/export", requireAdmin, requireSection("markedsforing"), async (req, res) => {
     try {
       const format = (req.query.format as string) || "csv";
       const statusFilter = (req.query.status as string) || "active";
@@ -506,7 +506,7 @@ export function registerAdminRoutes(app: Express) {
   });
 
   // Article Templates
-  app.get("/api/templates", requireAdmin, async (_req, res) => {
+  app.get("/api/templates", requireAdmin, requireSection("innhold"), async (_req, res) => {
     try {
       const templates = await storage.getArticleTemplates();
       res.json(templates);
@@ -516,7 +516,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/templates/:id", requireAdmin, async (req, res) => {
+  app.get("/api/templates/:id", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const template = await storage.getArticleTemplateById(req.params.id);
       if (!template) {
@@ -529,7 +529,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/templates", requireAdmin, async (req, res) => {
+  app.post("/api/templates", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const parsed = templateSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -543,7 +543,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put("/api/templates/:id", requireAdmin, async (req, res) => {
+  app.put("/api/templates/:id", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
     try {
       const parsed = templateSchema.partial().safeParse(req.body);
       if (!parsed.success) {
@@ -560,7 +560,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/templates/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/templates/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteArticleTemplate(req.params.id);
       res.json({ success: true });
@@ -570,7 +570,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/templates/:id/use", requireAdmin, async (req, res) => {
+  app.post("/api/templates/:id/use", requireAdmin, requireSection("innhold"), async (req, res) => {
     try {
       const template = await storage.getArticleTemplateById(req.params.id);
       if (!template) {
@@ -588,7 +588,7 @@ export function registerAdminRoutes(app: Express) {
   // ADMIN: API KEYS MANAGEMENT
   // ============================================
 
-  app.get("/api/admin/api-keys", requireAdmin, async (req, res) => {
+  app.get("/api/admin/api-keys", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const keys = await storage.getApiKeys();
       const safeKeys = keys.map(k => ({
@@ -609,7 +609,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/api-keys", requireAdmin, async (req, res) => {
+  app.post("/api/admin/api-keys", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = createApiKeySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -636,7 +636,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+  app.put("/api/admin/api-keys/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = updateApiKeySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -659,7 +659,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/admin/api-keys/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/admin/api-keys/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteApiKey(req.params.id);
       res.json({ success: true });
@@ -673,7 +673,7 @@ export function registerAdminRoutes(app: Express) {
   // ADMIN: WEBHOOKS MANAGEMENT
   // ============================================
 
-  app.get("/api/admin/webhooks", requireAdmin, async (req, res) => {
+  app.get("/api/admin/webhooks", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const webhooks = await storage.getWebhooks();
       const safeWebhooks = webhooks.map(w => ({
@@ -687,7 +687,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/webhooks", requireAdmin, async (req, res) => {
+  app.post("/api/admin/webhooks", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = createWebhookSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -703,7 +703,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+  app.put("/api/admin/webhooks/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = updateWebhookSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -720,7 +720,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/admin/webhooks/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/admin/webhooks/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteWebhook(req.params.id);
       res.json({ success: true });
@@ -730,7 +730,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/webhooks/:id/deliveries", requireAdmin, async (req, res) => {
+  app.get("/api/admin/webhooks/:id/deliveries", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const deliveries = await storage.getWebhookDeliveries(req.params.id, 50);
       res.json(deliveries);
@@ -744,7 +744,7 @@ export function registerAdminRoutes(app: Express) {
   // ADMIN: SITES MANAGEMENT
   // ============================================
 
-  app.get("/api/admin/sites", requireAdmin, async (req, res) => {
+  app.get("/api/admin/sites", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const allSites = await storage.getSites();
       const safeSites = allSites.map(site => ({
@@ -760,7 +760,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+  app.get("/api/admin/sites/:id", requireAdmin, requireSection("system"), async (req, res) => {
     try {
       const site = await storage.getSiteById(req.params.id);
       if (!site) {
@@ -779,7 +779,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.post("/api/admin/sites", requireAdmin, async (req, res) => {
+  app.post("/api/admin/sites", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = createSiteSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -793,7 +793,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+  app.put("/api/admin/sites/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const parsed = updateSiteSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -810,7 +810,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.delete("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+  app.delete("/api/admin/sites/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteSite(req.params.id);
       res.json({ success: true });
@@ -919,7 +919,7 @@ export function registerAdminRoutes(app: Express) {
     },
   });
 
-  app.post("/api/admin/site-settings/upload", requireAdmin, settingsUpload.single("file"), async (req, res) => {
+  app.post("/api/admin/site-settings/upload", requireAdmin, requireSection("system"), requireEditPermission, settingsUpload.single("file"), async (req, res) => {
     try {
       const file = (req as any).file;
       if (!file) return res.status(400).json({ error: "Ingen fil mottatt" });
@@ -951,7 +951,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/site-settings", requireAdmin, async (_req, res) => {
+  app.get("/api/admin/site-settings", requireAdmin, requireSection("system"), async (_req, res) => {
     try {
       const settings = await storage.getSiteSettings();
       res.json(settings);
@@ -961,7 +961,7 @@ export function registerAdminRoutes(app: Express) {
     }
   });
 
-  app.put("/api/admin/site-settings", requireAdmin, async (req, res) => {
+  app.put("/api/admin/site-settings", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
     try {
       const body = req.body;
       if (!body || typeof body !== "object") {
@@ -997,6 +997,77 @@ export function registerAdminRoutes(app: Express) {
     } catch (error) {
       console.error("Kunne ikke hente nettstedsinnstillinger:", error);
       res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/admin/search", requireAdmin, async (req, res) => {
+    try {
+      const q = (req.query.q as string || "").trim();
+      if (!q || q.length < 2) {
+        return res.json({ orders: [], articles: [], customers: [] });
+      }
+      const pattern = `%${q}%`;
+
+      const [orderResults, articleResults, customerResults] = await Promise.all([
+        db.select({
+          id: orders.id,
+          wooOrderId: orders.wooOrderId,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          email: orders.email,
+          phone: orders.phone,
+          orderValue: orders.orderValue,
+          status: orders.status,
+          createdAt: orders.createdAt,
+        }).from(orders).where(
+          or(
+            ilike(orders.phone, pattern),
+            ilike(orders.email, pattern),
+            ilike(orders.id, pattern),
+            ilike(orders.firstName, pattern),
+            ilike(orders.lastName, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          status: articles.status,
+          publishedAt: articles.publishedAt,
+        }).from(articles).where(
+          or(
+            ilike(articles.title, pattern),
+            ilike(articles.slug, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: customers.id,
+          phone: customers.phone,
+          email: customers.email,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          totalOrders: customers.totalOrders,
+          totalRevenue: customers.totalRevenue,
+        }).from(customers).where(
+          or(
+            ilike(customers.phone, pattern),
+            ilike(customers.email, pattern),
+            ilike(customers.firstName, pattern),
+            ilike(customers.lastName, pattern),
+          )
+        ).limit(5),
+      ]);
+
+      res.json({
+        orders: orderResults,
+        articles: articleResults,
+        customers: customerResults,
+      });
+    } catch (error) {
+      console.error("Admin search error:", error);
+      res.status(500).json({ error: "Søk feilet" });
     }
   });
 }

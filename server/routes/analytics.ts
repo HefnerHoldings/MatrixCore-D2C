@@ -5,7 +5,7 @@ import { clampInt, parseDateRange } from "./shared";
 import { db } from "../db";
 import { pageViews, sessions, conversions, orders, funnelEvents, productEconomics } from "@shared/schema";
 import { eq, gte, and, sql, desc, count, lte, inArray } from "drizzle-orm";
-import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML } from "../export";
+import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML, generateReportPDF } from "../export";
 import { dashboardSettings } from "@shared/schema";
 import { z } from "zod";
 
@@ -137,6 +137,25 @@ export function registerAnalyticsRoutes(app: Express) {
       res.send(html);
     } catch (error) {
       res.status(500).json({ error: "Rapport feilet" });
+    }
+  });
+
+  app.get("/api/admin/export/report-pdf", requireAdmin, async (req, res) => {
+    try {
+      const type = (req.query.type as string) || "dashboard";
+      const days = parseInt(req.query.period as string) || parseInt(req.query.days as string) || 30;
+      const validTypes = ["dashboard", "orders", "campaigns"];
+      if (!validTypes.includes(type)) {
+        return res.status(400).json({ error: "Ugyldig rapporttype. Velg: dashboard, orders, campaigns" });
+      }
+      const pdfBuffer = await generateReportPDF(type, days);
+      const typeLabels: Record<string, string> = { dashboard: "dashboard", orders: "ordrer", campaigns: "kampanjer" };
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="royal-tan-${typeLabels[type]}-${new Date().toISOString().split('T')[0]}.pdf"`);
+      res.send(pdfBuffer);
+    } catch (error) {
+      console.error("PDF report error:", error);
+      res.status(500).json({ error: "PDF-rapport feilet" });
     }
   });
 

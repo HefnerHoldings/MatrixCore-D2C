@@ -36,6 +36,7 @@ import {
   FileText,
   Filter,
   Users,
+  Download,
 } from "lucide-react";
 import {
   LineChart,
@@ -1293,6 +1294,12 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
   );
 }
 
+interface BulkActionResult {
+  success: boolean;
+  results: { orderId: string; success: boolean; error?: string }[];
+  summary: { total: number; succeeded: number; failed: number };
+}
+
 export function OrdersTab({ initialSearch, period }: { initialSearch?: string; period?: PeriodSelection }) {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -1300,6 +1307,8 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
   const [localPeriod, setLocalPeriod] = useState<PeriodSelection | null>(null);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [showBulkConfirm, setShowBulkConfirm] = useState<{ action: "approve" | "reject" | "retry"; count: number } | null>(null);
   const PAGE_SIZE = 20;
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -1311,6 +1320,44 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
     setLocalPeriod(sel);
     setCurrentPage(1);
   }, []);
+
+  const toggleOrderSelection = useCallback((orderId: string) => {
+    setSelectedOrderIds(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(orderId)) newSet.delete(orderId);
+      else newSet.add(orderId);
+      return newSet;
+    });
+  }, []);
+
+  const bulkActionMutation = useMutation({
+    mutationFn: async ({ orderIds, action }: { orderIds: string[]; action: "approve" | "reject" | "retry" }) => {
+      return apiRequest<BulkActionResult>("/api/admin/orders/bulk-action", {
+        method: "POST",
+        body: JSON.stringify({ orderIds, action }),
+      });
+    },
+    onSuccess: (data) => {
+      const { summary } = data;
+      const actionLabels: Record<string, string> = { approve: "godkjent", reject: "avvist", retry: "prøvd på nytt" };
+      const actionLabel = actionLabels[showBulkConfirm?.action || "approve"] || "behandlet";
+      let description = `${summary.succeeded} ${actionLabel}`;
+      if (summary.failed > 0) description += `, ${summary.failed} feilet`;
+      toast({ title: "Bulk-handling fullført", description });
+      setSelectedOrderIds(new Set());
+      setShowBulkConfirm(null);
+      queryClient.invalidateQueries({ queryKey: ["orders-list"] });
+      queryClient.invalidateQueries({ queryKey: ["order-stats"] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Bulk-handling feilet",
+        description: error?.message || "Noe gikk galt",
+        variant: "destructive",
+      });
+      setShowBulkConfirm(null);
+    },
+  });
 
   const retryWooMutation = useMutation({
     mutationFn: async (orderId: string) => {
@@ -1460,6 +1507,16 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
       <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders">
         <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs"
+            onClick={() => window.open(`/api/admin/export/report-pdf?type=orders&period=${days}`, '_blank')}
+            data-testid="button-export-orders-pdf"
+          >
+            <Download className="w-3.5 h-3.5 mr-1" />
+            Eksporter PDF
+          </Button>
           <div className="relative ml-auto md:ml-0" data-testid="panel-status-filter">
             <button
               onClick={() => setStatusDropdownOpen(!statusDropdownOpen)}
@@ -1504,10 +1561,108 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
             />
           </div>
         </div>
+
+        {selectedOrderIds.size > 0 && (
+          <div className="sticky top-0 z-10 bg-[#1C1C1C] text-white px-6 py-3 flex items-center gap-4 shadow-lg" data-testid="panel-bulk-actions">
+            <span className="text-sm font-medium" data-testid="text-selected-count">
+              {selectedOrderIds.size} valgt
+            </span>
+            <div className="flex gap-2 flex-1">
+              {(() => {
+                const selectedOrders = orders.filter(o => selectedOrderIds.has(o.id));
+                const hasFraudHeld = selectedOrders.some(o => o.status === "fraud_held");
+                const hasWooFailed = selectedOrders.some(o => o.status === "woo_failed" || o.status === "woo_failed_permanent");
+                return (
+                  <>
+                    {hasFraudHeld && (
+                      <Button
+                        size="sm"
+                        className="bg-green-600 hover:bg-green-700 text-white text-xs h-7"
+                        disabled={bulkActionMutation.isPending}
+                        onClick={() => {
+                          const fraudHeldIds = selectedOrders.filter(o => o.status === "fraud_held").map(o => o.id);
+                          setShowBulkConfirm({ action: "approve", count: fraudHeldIds.length });
+                        }}
+                        data-testid="button-bulk-approve"
+                      >
+                        <CheckCircle size={12} className="mr-1" />
+                        Godkjenn valgte ({selectedOrders.filter(o => o.status === "fraud_held").length})
+                      </Button>
+                    )}
+                    {hasFraudHeld && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-red-400 text-red-400 hover:bg-red-900/20 text-xs h-7"
+                        disabled={bulkActionMutation.isPending}
+                        onClick={() => {
+                          const fraudHeldIds = selectedOrders.filter(o => o.status === "fraud_held").map(o => o.id);
+                          setShowBulkConfirm({ action: "reject", count: fraudHeldIds.length });
+                        }}
+                        data-testid="button-bulk-reject"
+                      >
+                        <XCircle size={12} className="mr-1" />
+                        Avvis valgte
+                      </Button>
+                    )}
+                    {hasWooFailed && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-amber-400 text-amber-400 hover:bg-amber-900/20 text-xs h-7"
+                        disabled={bulkActionMutation.isPending}
+                        onClick={() => {
+                          const wooFailedIds = selectedOrders.filter(o => o.status === "woo_failed" || o.status === "woo_failed_permanent").map(o => o.id);
+                          setShowBulkConfirm({ action: "retry", count: wooFailedIds.length });
+                        }}
+                        data-testid="button-bulk-retry"
+                      >
+                        <Loader2 size={12} className="mr-1" />
+                        Prøv WooCommerce på nytt ({selectedOrders.filter(o => o.status === "woo_failed" || o.status === "woo_failed_permanent").length})
+                      </Button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+            <button
+              className="text-xs text-stone-400 hover:text-white transition-colors"
+              onClick={() => setSelectedOrderIds(new Set())}
+              data-testid="button-bulk-cancel"
+            >
+              Avbryt
+            </button>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="border-b border-stone-100 bg-stone-50">
+                <th className="w-10 px-3 py-3">
+                  <input
+                    type="checkbox"
+                    checked={filteredOrders.length > 0 && filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).every(o => selectedOrderIds.has(o.id))}
+                    onChange={(e) => {
+                      const pageOrders = filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+                      if (e.target.checked) {
+                        setSelectedOrderIds(prev => {
+                          const newSet = new Set(prev);
+                          pageOrders.forEach(o => newSet.add(o.id));
+                          return newSet;
+                        });
+                      } else {
+                        setSelectedOrderIds(prev => {
+                          const newSet = new Set(prev);
+                          pageOrders.forEach(o => newSet.delete(o.id));
+                          return newSet;
+                        });
+                      }
+                    }}
+                    className="border-stone-300"
+                    data-testid="checkbox-select-all-orders"
+                  />
+                </th>
                 <th className="text-left text-xs font-medium text-stone-500 px-6 py-3">Dato</th>
                 <th className="text-left text-xs font-medium text-stone-500 px-6 py-3">Kunde</th>
                 <th className="text-left text-xs font-medium text-stone-500 px-6 py-3">Kilde</th>
@@ -1521,10 +1676,19 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                 filteredOrders.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map((order, idx) => (
                   <tr
                     key={order.id}
-                    className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
+                    className={`border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors ${selectedOrderIds.has(order.id) ? 'bg-stone-100' : ''}`}
                     onClick={() => setSelectedOrder(order)}
                     data-testid={`row-order-${idx}`}
                   >
+                    <td className="w-10 px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selectedOrderIds.has(order.id)}
+                        onChange={() => toggleOrderSelection(order.id)}
+                        className="border-stone-300"
+                        data-testid={`checkbox-order-${order.id}`}
+                      />
+                    </td>
                     <td className="px-6 py-3 text-sm text-stone-600" data-testid={`text-order-date-${idx}`}>
                       {formatDate(order.createdAt)}
                     </td>
@@ -1567,7 +1731,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-stone-500 text-sm" data-testid="text-orders-empty">
+                  <td colSpan={7} className="px-6 py-12 text-center text-stone-500 text-sm" data-testid="text-orders-empty">
                     Ingen ordre funnet i denne perioden
                   </td>
                 </tr>
@@ -1584,6 +1748,57 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
           />
         </div>
       </div>
+
+      {showBulkConfirm && (
+        <Dialog open={true} onOpenChange={() => setShowBulkConfirm(null)}>
+          <DialogContent className="max-w-md" data-testid="dialog-bulk-confirm">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2" data-testid="text-bulk-confirm-title">
+                <AlertTriangle size={20} className="text-amber-500" />
+                Bekreft handling
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-sm text-stone-600" data-testid="text-bulk-confirm-message">
+                {showBulkConfirm.action === "approve" && `Er du sikker på at du vil godkjenne ${showBulkConfirm.count} ordre(r)?`}
+                {showBulkConfirm.action === "reject" && `Er du sikker på at du vil avvise ${showBulkConfirm.count} ordre(r)? Denne handlingen kan ikke angres.`}
+                {showBulkConfirm.action === "retry" && `Er du sikker på at du vil prøve WooCommerce på nytt for ${showBulkConfirm.count} ordre(r)?`}
+              </p>
+              <div className="flex gap-2 justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowBulkConfirm(null)}
+                  data-testid="button-bulk-confirm-cancel"
+                >
+                  Avbryt
+                </Button>
+                <Button
+                  size="sm"
+                  className={showBulkConfirm.action === "reject" ? "bg-red-600 hover:bg-red-700 text-white" : "bg-[#D4AF37] hover:bg-[#b8942e] text-white"}
+                  disabled={bulkActionMutation.isPending}
+                  onClick={() => {
+                    const selectedOrders = orders.filter(o => selectedOrderIds.has(o.id));
+                    let targetIds: string[];
+                    if (showBulkConfirm.action === "approve" || showBulkConfirm.action === "reject") {
+                      targetIds = selectedOrders.filter(o => o.status === "fraud_held").map(o => o.id);
+                    } else {
+                      targetIds = selectedOrders.filter(o => o.status === "woo_failed" || o.status === "woo_failed_permanent").map(o => o.id);
+                    }
+                    bulkActionMutation.mutate({ orderIds: targetIds, action: showBulkConfirm.action });
+                  }}
+                  data-testid="button-bulk-confirm-execute"
+                >
+                  {bulkActionMutation.isPending ? (
+                    <Loader2 size={14} className="animate-spin mr-1" />
+                  ) : null}
+                  {showBulkConfirm.action === "approve" ? "Godkjenn" : showBulkConfirm.action === "reject" ? "Avvis" : "Prøv igjen"}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {selectedOrder && (
         <OrderDetailDialog

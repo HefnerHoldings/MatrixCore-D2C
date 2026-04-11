@@ -26,6 +26,7 @@ import {
   Star,
   Webhook,
   Settings,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -39,7 +40,13 @@ import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { OrbWidget } from "@/components/admin/OrbWidget";
+import { WelcomeModal } from "@/components/admin/WelcomeModal";
+import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
+import { GlobalSearch } from "@/components/admin/GlobalSearch";
+import { NotificationBell } from "@/components/admin/NotificationBell";
 import { apiRequest } from "@/lib/admin-utils";
+import { usePermissions } from "@/hooks/usePermissions";
+import { type Section } from "@shared/permissions";
 
 interface Article {
   id: string;
@@ -253,10 +260,13 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [selectedArticleIds, setSelectedArticleIds] = useState<Set<string>>(new Set());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userDisplayName, setUserDisplayName] = useState<string | null>(null);
   const [, setLocation] = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
   const [subSection, setSubSection] = useState<string | null>(resolveSubSection(initialTab));
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const { unreadCount, markAsRead } = useChangelogBadge();
 
   const setActiveTab = useCallback((tab: ActiveTab) => {
     setActiveTabState(tab);
@@ -274,7 +284,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   }, [initialTab, initialReviewArticleId]);
   
   const queryClient = useQueryClient();
-  const isSuperAdmin = userRole === "superadmin";
+  const permissions = usePermissions(userRole);
+  const isSuperAdmin = permissions.isSuperAdmin;
 
   useEffect(() => {
     fetch("/api/admin/session")
@@ -282,6 +293,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       .then(data => {
         setIsAuthenticated(data.isAdmin);
         setUserRole(data.role || null);
+        setUserDisplayName(data.displayName || null);
       })
       .catch(() => setIsAuthenticated(false));
   }, []);
@@ -430,14 +442,16 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     setSubSection(subSectionMap[tab] || null);
   }, [setActiveTab]);
 
-  const mainNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string }[] = [
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders" },
-    { id: "innhold", label: "Innhold", icon: FileText },
-    { id: "markedsforing", label: "Markedsføring", icon: Target },
-    { id: "analyse", label: "Analyse", icon: TrendingUp },
-    { id: "system", label: "System", icon: Cpu, badge: "fraud" },
+  const allNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string; section: Section }[] = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "dashboard" },
+    { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders", section: "salg" },
+    { id: "innhold", label: "Innhold", icon: FileText, section: "innhold" },
+    { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
+    { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
+    { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
   ];
+
+  const mainNavItems = allNavItems.filter(item => permissions.hasAccess(item.section));
 
   const effectiveSubSection = subSection ?? (SECTION_SUB_ITEMS[activeTab]?.[0]?.key ?? null);
 
@@ -490,13 +504,14 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         )}
 
         <aside className={`w-64 bg-[#1C1C1C] h-screen fixed flex flex-col overflow-hidden z-40 transition-transform duration-200 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-          <div className="p-5 pb-3 border-b border-white/5">
+          <div className="p-5 pb-3 border-b border-white/5 flex items-center justify-between">
             <Link href="/">
               <h1 className="text-lg font-serif text-white flex items-center gap-2">
                 <span className="text-[#D4AF37]">Royal Tan</span> 
                 <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">MatrixCORE</span>
               </h1>
             </Link>
+            <NotificationBell onNavigate={handleNavigate} />
           </div>
           
           <nav className="flex-1 overflow-y-auto py-2 px-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#333 transparent' }}>
@@ -569,7 +584,34 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </div>
           </nav>
           
-          <div className="p-3 border-t border-white/5">
+          <div className="p-3 border-t border-white/5 space-y-1">
+            <div className="flex items-center gap-2 px-3 py-2 mb-1">
+              {userDisplayName && (
+                <span className="text-xs text-stone-400 truncate max-w-[120px]" data-testid="text-user-displayname">{userDisplayName}</span>
+              )}
+              <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-medium rounded ${
+                permissions.isSuperAdmin ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
+                permissions.isAdmin ? "bg-blue-500/20 text-blue-400" :
+                permissions.role === "editor" ? "bg-green-500/20 text-green-400" :
+                permissions.role === "marketer" ? "bg-purple-500/20 text-purple-400" :
+                "bg-stone-500/20 text-stone-400"
+              }`} data-testid="text-user-role-badge">
+                {permissions.roleLabel}
+              </span>
+            </div>
+            <button
+              onClick={() => setChangelogOpen(true)}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left text-stone-400 hover:text-[#D4AF37] hover:bg-white/5 transition-all"
+              data-testid="button-changelog"
+            >
+              <Sparkles size={16} />
+              <span className="flex-1">Hva er nytt</span>
+              {unreadCount > 0 && (
+                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-[#D4AF37] text-[#1C1C1C] px-1 rounded-full" data-testid="badge-changelog">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
             <button
               onClick={handleLogout}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm text-left text-stone-500 hover:text-red-400 hover:bg-red-500/5 transition-all"
@@ -586,7 +628,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
           )}
 
-          {activeTab === "salg" && (
+          {activeTab === "salg" && permissions.hasAccess("salg") && (
             <SalgSeksjon
               initialSection={subSection || undefined}
               initialSearch={tabFilter?.search}
@@ -594,7 +636,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             />
           )}
 
-          {activeTab === "innhold" && (
+          {activeTab === "innhold" && permissions.hasAccess("innhold") && (
             <InnholdSeksjon
               initialSection={subSection || undefined}
               articles={articles}
@@ -612,24 +654,26 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 setReviewArticleId(articleId);
                 setActiveTab("content-review");
               }}
+              canEdit={permissions.canEdit}
+              canDelete={permissions.canDelete}
             />
           )}
 
-          {activeTab === "markedsforing" && (
+          {activeTab === "markedsforing" && permissions.hasAccess("markedsforing") && (
             <MarkedsforingSeksjon
               initialSection={subSection || undefined}
               prefillSegment={tabFilter?.prefillSegment}
             />
           )}
 
-          {activeTab === "analyse" && (
+          {activeTab === "analyse" && permissions.hasAccess("analyse") && (
             <AnalyseSeksjon
               initialSection={subSection || undefined}
               initialSearch={tabFilter?.search}
             />
           )}
 
-          {activeTab === "system" && (
+          {activeTab === "system" && permissions.hasAccess("system") && (
             <SystemSeksjon
               initialSection={subSection || undefined}
               isSuperAdmin={isSuperAdmin}
@@ -646,7 +690,16 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </main>
       </div>
 
+      <GlobalSearch
+        onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+        onEditArticle={(article) => {
+          setStudioArticle(article);
+          setShowArticleStudio(true);
+        }}
+      />
       <OrbWidget activeTab={activeTab} expandedView={subSection ?? undefined} onNavigate={handleNavigate} />
+      <WelcomeModal />
+      <ChangelogModal open={changelogOpen} onOpenChange={setChangelogOpen} onRead={markAsRead} />
     </div>
     </AdminDataProvider>
   );

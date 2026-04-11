@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import { format, subDays } from "date-fns";
 import { nb } from "date-fns/locale";
@@ -28,6 +28,7 @@ import {
   Trash2,
   AlertTriangle,
   Eye,
+  EyeOff,
   Target,
   Check,
   CheckCircle2,
@@ -35,7 +36,17 @@ import {
   Clock,
   Search,
   Repeat,
+  GripVertical,
+  RotateCcw,
+  Radio,
 } from "lucide-react";
+function arrayMove<T>(arr: T[], from: number, to: number): T[] {
+  const copy = [...arr];
+  const [item] = copy.splice(from, 1);
+  copy.splice(to, 0, item);
+  return copy;
+}
+import { useWebSocket } from "@/hooks/useWebSocket";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -245,6 +256,135 @@ interface ActionItemsData {
 
 const MONTH_NAMES = ["", "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"];
 
+type WidgetId = "kpi" | "system-health" | "action-items" | "order-status" | "goals" | "traffic-sources" | "trends-funnel" | "journeys" | "quick-actions" | "ai-recommendations";
+
+const WIDGET_LABELS: Record<WidgetId, string> = {
+  "kpi": "KPI-stripe",
+  "system-health": "Systemhelse",
+  "action-items": "Handlinger",
+  "order-status": "Ordrestatus",
+  "goals": "Mål & progresjon",
+  "traffic-sources": "Trafikkilder",
+  "trends-funnel": "Trafikk & trakt",
+  "journeys": "Kjøpsbaner",
+  "quick-actions": "Hurtighandlinger",
+  "ai-recommendations": "AI-anbefalinger",
+};
+
+const DEFAULT_WIDGET_ORDER: WidgetId[] = [
+  "kpi", "system-health", "action-items", "order-status", "goals",
+  "traffic-sources", "trends-funnel", "journeys", "quick-actions", "ai-recommendations",
+];
+
+interface DashboardLayout {
+  order: WidgetId[];
+  hidden: WidgetId[];
+}
+
+const DEFAULT_LAYOUT: DashboardLayout = {
+  order: [...DEFAULT_WIDGET_ORDER],
+  hidden: [],
+};
+
+function useDashboardLayout() {
+  const queryClient = useQueryClient();
+
+  const { data: layoutSetting } = useQuery<{ key: string; value: DashboardLayout | null }>({
+    queryKey: ["dashboard-settings", "dashboard_layout"],
+    queryFn: () => apiRequest<{ key: string; value: DashboardLayout | null }>("/api/admin/settings/dashboard_layout"),
+  });
+
+  const layout: DashboardLayout = useMemo(() => {
+    if (layoutSetting?.value && Array.isArray(layoutSetting.value.order)) {
+      const validOrder = layoutSetting.value.order.filter((id) => DEFAULT_WIDGET_ORDER.includes(id));
+      const missing = DEFAULT_WIDGET_ORDER.filter((id) => !validOrder.includes(id));
+      return {
+        order: [...validOrder, ...missing],
+        hidden: Array.isArray(layoutSetting.value.hidden) ? layoutSetting.value.hidden : [],
+      };
+    }
+    return { ...DEFAULT_LAYOUT };
+  }, [layoutSetting]);
+
+  const saveLayout = useMutation({
+    mutationFn: (newLayout: DashboardLayout) =>
+      apiRequest("/api/admin/settings/dashboard_layout", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: newLayout }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dashboard-settings", "dashboard_layout"] });
+    },
+  });
+
+  return { layout, saveLayout };
+}
+
+function DraggableWidget({ id, children, onToggleVisibility, onDragStart, onDragOver, onDrop, draggedId }: {
+  id: string;
+  children: React.ReactNode;
+  onToggleVisibility?: () => void;
+  onDragStart: (id: string) => void;
+  onDragOver: (e: React.DragEvent, id: string) => void;
+  onDrop: (id: string) => void;
+  draggedId: string | null;
+}) {
+  return (
+    <div
+      className={`relative group/widget transition-opacity ${draggedId === id ? "opacity-50" : ""}`}
+      data-testid={`widget-${id}`}
+      onDragOver={(e) => onDragOver(e, id)}
+      onDrop={() => onDrop(id)}
+    >
+      <div className="absolute -left-8 top-3 flex flex-col items-center gap-1 opacity-0 group-hover/widget:opacity-100 transition-opacity z-10">
+        <span
+          draggable
+          onDragStart={() => onDragStart(id)}
+          className="p-1 text-stone-300 hover:text-stone-500 cursor-grab active:cursor-grabbing"
+          data-testid={`drag-handle-${id}`}
+          title="Dra for å flytte"
+        >
+          <GripVertical size={14} />
+        </span>
+        {onToggleVisibility && (
+          <button
+            onClick={onToggleVisibility}
+            className="p-1 text-stone-300 hover:text-stone-500"
+            data-testid={`toggle-visibility-${id}`}
+            title="Skjul widget"
+          >
+            <EyeOff size={12} />
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function LiveIndicator({ isConnected }: { isConnected: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 text-[10px] font-medium px-2 py-1 ${
+        isConnected
+          ? "text-emerald-600 bg-emerald-50"
+          : "text-stone-400 bg-stone-100"
+      }`}
+      data-testid="indicator-live"
+      title={isConnected ? "Sanntidsdata aktiv" : "Kobler til..."}
+    >
+      <span className="relative flex h-2 w-2">
+        {isConnected && (
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+        )}
+        <span className={`relative inline-flex rounded-full h-2 w-2 ${isConnected ? "bg-emerald-500" : "bg-stone-300"}`} />
+      </span>
+      {isConnected ? "Live" : "Offline"}
+    </span>
+  );
+}
+
 function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: (tab: string, filter?: any) => void; onReviewArticle?: (id: string) => void }) {
   const queryClient = useQueryClient();
   const { data } = useQuery<ActionItemsData>({
@@ -447,7 +587,68 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
   const [strategyOpen, setStrategyOpen] = useState(false);
   const [newStep, setNewStep] = useState("");
   const [newGoal, setNewGoal] = useState({ name: "", metric: "revenue", targetValue: "", deadline: "", description: "", category: "revenue" });
+  const [layoutEditMode, setLayoutEditMode] = useState(false);
+  const [highlightedWidget, setHighlightedWidget] = useState<string | null>(null);
   const queryClient = useQueryClient();
+
+  const { isConnected, lastEvent } = useWebSocket();
+  const { layout, saveLayout } = useDashboardLayout();
+
+  const [draggedWidgetId, setDraggedWidgetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (lastEvent) {
+      const eventWidgetMap: Record<string, WidgetId> = {
+        "order:new": "order-status",
+        "order:status_changed": "order-status",
+        "fraud:alert": "action-items",
+        "visitor:new": "kpi",
+        "system:event": "system-health",
+      };
+      const widgetId = eventWidgetMap[lastEvent.type];
+      if (widgetId) {
+        setHighlightedWidget(widgetId);
+        const timer = setTimeout(() => setHighlightedWidget(null), 2000);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [lastEvent]);
+
+  const handleWidgetDragStart = useCallback((id: string) => {
+    setDraggedWidgetId(id);
+  }, []);
+
+  const handleWidgetDragOver = useCallback((e: React.DragEvent, _id: string) => {
+    e.preventDefault();
+  }, []);
+
+  const handleWidgetDrop = useCallback((targetId: string) => {
+    if (!draggedWidgetId || draggedWidgetId === targetId) {
+      setDraggedWidgetId(null);
+      return;
+    }
+    const oldIndex = layout.order.indexOf(draggedWidgetId as WidgetId);
+    const newIndex = layout.order.indexOf(targetId as WidgetId);
+    if (oldIndex === -1 || newIndex === -1) {
+      setDraggedWidgetId(null);
+      return;
+    }
+    const newOrder = arrayMove(layout.order, oldIndex, newIndex);
+    saveLayout.mutate({ ...layout, order: newOrder });
+    setDraggedWidgetId(null);
+  }, [draggedWidgetId, layout, saveLayout]);
+
+  const toggleWidgetVisibility = useCallback((widgetId: WidgetId) => {
+    const newHidden = layout.hidden.includes(widgetId)
+      ? layout.hidden.filter((id) => id !== widgetId)
+      : [...layout.hidden, widgetId];
+    saveLayout.mutate({ ...layout, hidden: newHidden });
+  }, [layout, saveLayout]);
+
+  const resetLayout = useCallback(() => {
+    saveLayout.mutate({ ...DEFAULT_LAYOUT });
+    setLayoutEditMode(false);
+  }, [saveLayout]);
 
   const { data: convSettings } = useQuery<{ key: string; value: string[] | null }>({
     queryKey: ["dashboard-settings", "conversion_events"],
@@ -779,11 +980,55 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-0">
       <div className="flex items-center justify-between pb-6" data-testid="panel-period-selector">
-        <div>
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">Kontrollsenter</h2>
-          <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
+        <div className="flex items-center gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-stone-900 tracking-tight">Kontrollsenter</h2>
+            <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
+          </div>
+          <LiveIndicator isConnected={isConnected} />
         </div>
         <div className="flex items-center gap-2">
+          {layoutEditMode && (
+            <div className="flex items-center gap-1 mr-2 border border-stone-200 bg-stone-50 p-1" data-testid="panel-layout-controls">
+              <Button variant="ghost" size="sm" onClick={resetLayout} className="h-7 text-xs text-stone-500 gap-1" data-testid="button-reset-layout">
+                <RotateCcw size={12} />
+                Tilbakestill
+              </Button>
+              {layout.hidden.length > 0 && (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" size="sm" className="h-7 text-xs text-stone-500 gap-1" data-testid="button-show-hidden">
+                      <Eye size={12} />
+                      Skjulte ({layout.hidden.length})
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-48 p-2" align="end">
+                    <div className="space-y-1">
+                      {layout.hidden.map((id) => (
+                        <button
+                          key={id}
+                          onClick={() => toggleWidgetVisibility(id)}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-stone-600 hover:bg-stone-50 transition-colors"
+                          data-testid={`button-unhide-${id}`}
+                        >
+                          <Eye size={12} className="text-stone-400" />
+                          {WIDGET_LABELS[id]}
+                        </button>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => setLayoutEditMode(false)} className="h-7 text-xs text-stone-500" data-testid="button-done-layout">
+                Ferdig
+              </Button>
+            </div>
+          )}
+          {!layoutEditMode && (
+            <Button variant="ghost" size="sm" onClick={() => setLayoutEditMode(true)} className="h-7 text-xs text-stone-400 hover:text-stone-600" data-testid="button-edit-layout" title="Tilpass layout">
+              <Settings2 size={14} />
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" data-testid="button-export">
@@ -805,7 +1050,12 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
               <DropdownMenuItem data-testid="button-export-report" onClick={() => {
                 window.open(`/api/admin/export/dashboard-pdf?${queryParams}`, '_blank');
               }}>
-                Rapport (HTML/PDF)
+                Rapport (HTML)
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="button-export-pdf" onClick={() => {
+                window.open(`/api/admin/export/report-pdf?type=dashboard&${queryParams}`, '_blank');
+              }}>
+                Eksporter PDF
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -851,558 +1101,345 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
         </div>
       </div>
 
-      <KPIGrid cols={5} data-testid="panel-kpi-cards">
-        <KPICard
-          icon={<DollarSign size={15} />}
-          iconBg="bg-amber-50"
-          iconColor="text-[#D4AF37]"
-          label="Omsetning"
-          value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`}
-          subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`}
-          current={comparison?.current.revenue}
-          previous={comparison?.previous.revenue}
-          tooltip="Total omsetning fra fullførte ordrer i valgt periode."
-          sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />}
-          delay={0.05}
-          testId="card-kpi-revenue"
-          onClick={() => nav("orders")}
-        />
-        <KPICard
-          icon={<Search size={15} />}
-          iconBg="bg-emerald-50"
-          iconColor="text-emerald-600"
-          label="Organisk"
-          value={fmt(organicSessions)}
-          subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`}
-          current={comparison?.current.visitors}
-          previous={comparison?.previous.visitors}
-          tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler."
-          sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />}
-          delay={0.1}
-          testId="card-kpi-organic"
-          onClick={() => nav("analytics")}
-        />
-        <KPICard
-          icon={<TrendingUp size={15} />}
-          iconBg="bg-stone-100"
-          iconColor="text-stone-600"
-          label="Konvertering"
-          value={`${overview?.conversionRate || 0}%`}
-          subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`}
-          current={comparison?.current.conversionRate}
-          previous={comparison?.previous.conversionRate}
-          tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100."
-          sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />}
-          delay={0.15}
-          testId="card-kpi-conversions"
-          onClick={() => nav("advanced-analytics")}
-        />
-        <KPICard
-          icon={<AlertCircle size={15} />}
-          iconBg="bg-red-50"
-          iconColor="text-red-500"
-          label="Kanselleringsrate"
-          value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`}
-          subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`}
-          tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken."
-          delay={0.2}
-          testId="card-kpi-cancellation-rate"
-          onClick={() => nav("orders")}
-        />
-        <KPICard
-          icon={<Repeat size={15} />}
-          iconBg="bg-amber-50"
-          iconColor="text-[#D4AF37]"
-          label="Abonnement"
-          value={fmt(orderStats?.completedOrders || 0)}
-          subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`}
-          tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt."
-          delay={0.25}
-          testId="card-kpi-subscriptions"
-          onClick={() => nav("woocommerce")}
-        />
-      </KPIGrid>
+      <div>
+          {layout.order.map((widgetId) => {
+            const isHidden = layout.hidden.includes(widgetId);
+            const isHighlighted = highlightedWidget === widgetId;
 
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }}
-        className="pt-4 pb-4 border-b border-stone-200" data-testid="panel-system-health">
-        <div className="flex items-center gap-6 text-[11px]">
-          <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">System</span>
-          <span className="flex items-center gap-1.5" data-testid="status-woo">
-            <StatusDot status={systemHealth?.wooSync.status || "inactive"} />
-            <span className="text-stone-600">WooCommerce</span>
-            {systemHealth?.wooSync.ordersPast24h ? (
-              <span className="text-stone-400">({systemHealth.wooSync.ordersPast24h} ordre/24t)</span>
-            ) : null}
-          </span>
-          <span className="flex items-center gap-1.5" data-testid="status-content">
-            <StatusDot status={systemHealth?.contentEngine.status || "inactive"} />
-            <span className="text-stone-600">Innhold</span>
-            {systemHealth?.contentEngine.lastArticle && (
-              <span className="text-stone-400 truncate max-w-[120px]">
-                ({systemHealth.contentEngine.lastArticle.title})
-              </span>
-            )}
-          </span>
-          <span className="flex items-center gap-1.5" data-testid="status-rank">
-            <StatusDot status={systemHealth?.rankTracking.status || "inactive"} />
-            <span className="text-stone-600">Rangering</span>
-            {systemHealth?.rankTracking.lastCheck && (
-              <span className="text-stone-400">
-                ({new Date(systemHealth.rankTracking.lastCheck).toLocaleDateString("nb-NO")})
-              </span>
-            )}
-          </span>
-          <span className="flex items-center gap-1.5" data-testid="status-scheduler">
-            <StatusDot status={systemHealth?.scheduler.status || "ok"} />
-            <span className="text-stone-600">Scheduler</span>
-          </span>
-        </div>
-      </motion.div>
-
-      {systemEvents.length > 0 && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
-          className="pt-4 pb-5 border-b border-stone-200" data-testid="panel-event-stream">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Siste hendelser</span>
-          </div>
-          <div className="space-y-1">
-            {systemEvents.slice(0, 5).map((event) => (
-              <div key={event.id} className="flex items-center gap-2 text-[11px] py-1" data-testid={`event-${event.id}`}>
-                <span className={`w-1.5 h-1.5 flex-shrink-0 ${
-                  event.severity === "error" ? "bg-red-500" : event.severity === "warning" ? "bg-amber-500" : "bg-stone-300"
-                }`} />
-                <span className="text-stone-600 flex-1 truncate">{event.title}</span>
-                {event.detail && <span className="text-stone-400 truncate max-w-[160px]">{event.detail}</span>}
-                <span className="text-stone-400 flex-shrink-0 tabular-nums">
-                  {new Date(event.createdAt).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}
-                </span>
-              </div>
-            ))}
-          </div>
-        </motion.div>
-      )}
-
-      <ActionItemsPanel onNavigate={nav} onReviewArticle={onReviewArticle} />
-
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-stone-900">Ordrestatus</h3>
-          {onNavigate && (
-            <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders">
-              Se alle <ExternalLink size={10} />
-            </button>
-          )}
-        </div>
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-emerald-50 border border-emerald-100 p-4" data-testid="card-status-godkjent">
-            <div className="flex items-center gap-1.5 mb-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-emerald-800">Godkjent</span>
-              <InfoTooltip text="Ordren er godkjent ved import" id="status-godkjent" />
-            </div>
-            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-godkjent-count">
-              {orderStats?.completedOrders || 0}
-            </p>
-            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">
-              {formatCurrency(orderStats?.totalRevenue || 0)}
-            </p>
-          </div>
-
-          <div className="bg-amber-50 border border-amber-100 p-4" data-testid="card-status-venter">
-            <div className="flex items-center gap-1.5 mb-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
-              <span className="text-xs font-semibold text-amber-800">Venter</span>
-              <InfoTooltip text="Ordren er mottatt og venter på behandling" id="status-venter" />
-            </div>
-            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-venter-count">
-              {orderStats?.pendingOrders || 0}
-            </p>
-            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">
-              {formatCurrency(orderStats?.pendingRevenue || 0)}
-            </p>
-          </div>
-
-          <div className="bg-red-50 border border-red-100 p-4" data-testid="card-status-avvist">
-            <div className="flex items-center gap-1.5 mb-2">
-              <span className="w-2 h-2 rounded-full bg-red-500" />
-              <span className="text-xs font-semibold text-red-800">Avvist</span>
-              <InfoTooltip text="Ordren ble avvist ved import" id="status-avvist" />
-            </div>
-            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-avvist-count">
-              {orderStats?.cancelledOrders || 0}
-            </p>
-            <p className="text-[11px] text-stone-500 mt-1">
-              {orderStats?.failedOrders || 0} feilet
-            </p>
-          </div>
-        </div>
-      </motion.div>
-
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
-        className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold text-stone-900">Mål & progresjon</h3>
-          <div className="flex items-center gap-2">
-            {goals.length >= 2 && (
-              <Button variant="ghost" size="sm" onClick={fetchStrategy} disabled={strategyLoading}
-                className="h-7 text-xs text-stone-500 gap-1" data-testid="button-ai-strategy">
-                {strategyLoading ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                Strategiplan
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }}
-              className="h-7 text-xs text-stone-500" data-testid="button-add-goal">
-              <Plus size={12} className="mr-1" /> Nytt mål
-            </Button>
-          </div>
-        </div>
-
-        {aiError && (
-          <div className="flex items-center justify-between px-3 py-2 mb-3 border border-red-200 bg-red-50 text-red-700 text-[11px]">
-            <span>{aiError}</span>
-            <button onClick={() => setAiError(null)} className="text-red-400 hover:text-red-600"><X size={12} /></button>
-          </div>
-        )}
-
-        {goals.length === 0 ? (
-          <div className="flex items-center justify-between" data-testid="panel-goals-empty">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-stone-100 flex items-center justify-center">
-                <Target size={14} className="text-stone-500" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-stone-700">Sett mål</p>
-                <p className="text-[11px] text-stone-500">Definer mål manuelt eller la AI foreslå basert på data</p>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }}
-              className="text-xs border-stone-200 text-stone-600 h-8" data-testid="button-add-goal-first">
-              <Plus size={12} className="mr-1" /> Opprett mål
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {goals.map((goal) => {
-              const currentVal = goalCurrentValues[goal.metric] ?? goal.currentValue ?? 0;
-              const progress = goal.targetValue > 0 ? Math.min((currentVal / goal.targetValue) * 100, 100) : 0;
-              const pace = paceStatus(goal, currentVal);
-              const isExpanded = expandedGoalId === goal.id;
-              const analysis = goalAnalyses[goal.id];
-              const isAnalyzing = analyzingGoalId === goal.id;
-              return (
-                <div key={goal.id} className="border border-stone-200 bg-white" data-testid={`goal-${goal.id}`}>
-                  <div className="p-3 cursor-pointer" onClick={() => setExpandedGoalId(isExpanded ? null : goal.id)}>
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Target size={13} className="text-stone-400 shrink-0" />
-                        <span className="text-[13px] font-medium text-stone-800 truncate">{goal.name}</span>
-                        {goal.aiSuggested && (
-                          <span className="text-[9px] px-1.5 py-0.5 bg-stone-100 text-stone-500 shrink-0">AI</span>
-                        )}
-                        {goal.category && goal.category !== "custom" && (
-                          <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 shrink-0">{categoryLabels[goal.category] || goal.category}</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {pace && (
-                          <span className={`text-[10px] px-1.5 py-0.5 ${pace.bg} ${pace.color} font-medium`}>
-                            {pace.label}
-                          </span>
-                        )}
-                        {pace && (
-                          <span className="text-[10px] text-stone-400 tabular-nums">
-                            {pace.daysLeft}d igjen
-                          </span>
-                        )}
-                        <button onClick={(e) => { e.stopPropagation(); deleteGoalMutation.mutate(goal.id); }}
-                          className="text-stone-300 hover:text-red-500 transition-colors" data-testid={`button-delete-goal-${goal.id}`}>
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
+            const renderWidgetContent = () => {
+              switch (widgetId) {
+                case "kpi":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <KPIGrid cols={5} data-testid="panel-kpi-cards">
+                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra fullførte ordrer i valgt periode." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" onClick={() => nav("orders")} />
+                        <KPICard icon={<Search size={15} />} iconBg="bg-emerald-50" iconColor="text-emerald-600" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" onClick={() => nav("analytics")} />
+                        <KPICard icon={<TrendingUp size={15} />} iconBg="bg-stone-100" iconColor="text-stone-600" label="Konvertering" value={`${overview?.conversionRate || 0}%`} subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`} current={comparison?.current.conversionRate} previous={comparison?.previous.conversionRate} tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />} delay={0.15} testId="card-kpi-conversions" onClick={() => nav("advanced-analytics")} />
+                        <KPICard icon={<AlertCircle size={15} />} iconBg="bg-red-50" iconColor="text-red-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" onClick={() => nav("orders")} />
+                        <KPICard icon={<Repeat size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Abonnement" value={fmt(orderStats?.completedOrders || 0)} subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`} tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." delay={0.25} testId="card-kpi-subscriptions" onClick={() => nav("woocommerce")} />
+                      </KPIGrid>
                     </div>
-                    <div className="flex items-center gap-3 mb-1.5">
-                      <div className="flex-1 h-2 bg-stone-100 overflow-hidden relative">
-                        {goal.milestones && goal.milestones.length > 0 && goal.milestones.map((ms, i) => {
-                          const msPos = goal.targetValue > 0 ? (ms.value / goal.targetValue) * 100 : 0;
-                          return (
-                            <div key={i} className="absolute top-0 bottom-0 w-px bg-stone-300" style={{ left: `${msPos}%` }}
-                              title={ms.label} />
-                          );
-                        })}
-                        <div
-                          className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`}
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
-                      <span className="text-[11px] text-stone-600 tabular-nums font-medium shrink-0 w-10 text-right">
-                        {Math.round(progress)}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-stone-500">
-                        {metricLabels[goal.metric] || goal.metric}: {formatMetricValue(goal.metric, currentVal)} / {formatMetricValue(goal.metric, goal.targetValue)}
-                      </span>
-                      {goal.deadline && (
-                        <span className="text-[10px] text-stone-400">
-                          Frist: {format(new Date(goal.deadline), "d. MMM yyyy", { locale: nb })}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                  );
 
-                  {isExpanded && (
-                    <div className="border-t border-stone-100 p-3 bg-stone-50/50 space-y-3">
-                      {goal.description && (
-                        <p className="text-[12px] text-stone-600">{goal.description}</p>
-                      )}
-
-                      <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); analyzeGoal(goal.id); }}
-                          disabled={isAnalyzing} className="h-7 text-[11px] border-stone-200 text-stone-600 gap-1"
-                          data-testid={`button-analyze-goal-${goal.id}`}>
-                          {isAnalyzing ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                          {analysis ? "Oppdater analyse" : "AI-analyse"}
-                        </Button>
-                      </div>
-
-                      {analysis && (
-                        <div className="space-y-2.5">
-                          <div className="flex items-center gap-2 mb-2">
-                            <span className={`text-[11px] font-medium px-2 py-0.5 ${
-                              analysis.status === "ahead" ? "bg-emerald-50 text-emerald-700" :
-                              analysis.status === "on_track" ? "bg-emerald-50 text-emerald-600" :
-                              analysis.status === "behind" ? "bg-amber-50 text-amber-700" :
-                              "bg-red-50 text-red-600"
-                            }`}>
-                              {analysis.statusLabel}
-                            </span>
-                            {analysis.daysRemaining !== null && (
-                              <span className="text-[10px] text-stone-400">{analysis.daysRemaining} dager igjen</span>
-                            )}
-                          </div>
-                          <p className="text-[12px] text-stone-600 leading-relaxed">{analysis.summary}</p>
-                          <p className="text-[11px] text-stone-500 italic">{analysis.forecast}</p>
-                          {analysis.weeklyTarget && (
-                            <div className="flex items-center gap-1.5 text-[11px] text-stone-600">
-                              <Clock size={11} className="text-stone-400" />
-                              <span>Ukentlig mål: {analysis.weeklyTarget}</span>
-                            </div>
-                          )}
-
-                          {analysis.tactics && analysis.tactics.length > 0 && (
-                            <div>
-                              <p className="text-[11px] font-medium text-stone-700 mb-1.5">Anbefalte tiltak</p>
-                              <div className="space-y-1.5">
-                                {analysis.tactics.map((tactic, i) => (
-                                  <div key={i} className="flex items-start gap-2 text-[11px]">
-                                    <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${
-                                      tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"
-                                    }`} />
-                                    <div className="min-w-0">
-                                      <span className="font-medium text-stone-700">{tactic.title}</span>
-                                      <span className="text-stone-500 ml-1">{tactic.description}</span>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {analysis.risks && analysis.risks.length > 0 && (
-                            <div>
-                              <p className="text-[11px] font-medium text-stone-700 mb-1">Risikoer</p>
-                              {analysis.risks.map((risk, i) => (
-                                <div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-500">
-                                  <AlertCircle size={10} className="text-stone-400 mt-0.5 shrink-0" />
-                                  <span>{risk}</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                case "system-health":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-4 pb-4 border-b border-stone-200" data-testid="panel-system-health">
+                        <div className="flex items-center gap-6 text-[11px]">
+                          <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">System</span>
+                          <span className="flex items-center gap-1.5" data-testid="status-woo"><StatusDot status={systemHealth?.wooSync.status || "inactive"} /><span className="text-stone-600">WooCommerce</span>{systemHealth?.wooSync.ordersPast24h ? <span className="text-stone-400">({systemHealth.wooSync.ordersPast24h} ordre/24t)</span> : null}</span>
+                          <span className="flex items-center gap-1.5" data-testid="status-content"><StatusDot status={systemHealth?.contentEngine.status || "inactive"} /><span className="text-stone-600">Innhold</span>{systemHealth?.contentEngine.lastArticle && <span className="text-stone-400 truncate max-w-[120px]">({systemHealth.contentEngine.lastArticle.title})</span>}</span>
+                          <span className="flex items-center gap-1.5" data-testid="status-rank"><StatusDot status={systemHealth?.rankTracking.status || "inactive"} /><span className="text-stone-600">Rangering</span>{systemHealth?.rankTracking.lastCheck && <span className="text-stone-400">({new Date(systemHealth.rankTracking.lastCheck).toLocaleDateString("nb-NO")})</span>}</span>
+                          <span className="flex items-center gap-1.5" data-testid="status-scheduler"><StatusDot status={systemHealth?.scheduler.status || "ok"} /><span className="text-stone-600">Scheduler</span></span>
                         </div>
-                      )}
-
-                      {goal.tactics && goal.tactics.length > 0 && !analysis && (
-                        <div>
-                          <p className="text-[11px] font-medium text-stone-700 mb-1.5">Tiltak</p>
+                      </motion.div>
+                      {systemEvents.length > 0 && (
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-4 pb-5 border-b border-stone-200" data-testid="panel-event-stream">
+                          <div className="flex items-center justify-between mb-3">
+                            <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">Siste hendelser</span>
+                          </div>
                           <div className="space-y-1">
-                            {goal.tactics.map((tactic, i) => (
-                              <div key={i} className="flex items-start gap-2 text-[11px]">
-                                <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${
-                                  tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"
-                                }`} />
-                                <div>
-                                  <span className="font-medium text-stone-700">{tactic.title}</span>
-                                  {tactic.description && <span className="text-stone-500 ml-1">{tactic.description}</span>}
-                                </div>
+                            {systemEvents.slice(0, 5).map((event) => (
+                              <div key={event.id} className="flex items-center gap-2 text-[11px] py-1" data-testid={`event-${event.id}`}>
+                                <span className={`w-1.5 h-1.5 flex-shrink-0 ${event.severity === "error" ? "bg-red-500" : event.severity === "warning" ? "bg-amber-500" : "bg-stone-300"}`} />
+                                <span className="text-stone-600 flex-1 truncate">{event.title}</span>
+                                {event.detail && <span className="text-stone-400 truncate max-w-[160px]">{event.detail}</span>}
+                                <span className="text-stone-400 flex-shrink-0 tabular-nums">{new Date(event.createdAt).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
                               </div>
                             ))}
                           </div>
-                        </div>
+                        </motion.div>
                       )}
+                    </div>
+                  );
 
-                      {goal.milestones && goal.milestones.length > 0 && (
-                        <div>
-                          <p className="text-[11px] font-medium text-stone-700 mb-1">Milepæler</p>
-                          <div className="flex items-center gap-3">
-                            {goal.milestones.map((ms, i) => {
-                              const reached = currentVal >= ms.value;
+                case "action-items":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <ActionItemsPanel onNavigate={nav} onReviewArticle={onReviewArticle} />
+                    </div>
+                  );
+
+                case "order-status":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown">
+                        <div className="flex items-center justify-between mb-4">
+                          <h3 className="text-sm font-semibold text-stone-900">Ordrestatus</h3>
+                          {onNavigate && <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders">Se alle <ExternalLink size={10} /></button>}
+                        </div>
+                        <div className="grid grid-cols-3 gap-4">
+                          <div className="bg-emerald-50 border border-emerald-100 p-4" data-testid="card-status-godkjent">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-emerald-500" /><span className="text-xs font-semibold text-emerald-800">Godkjent</span><InfoTooltip text="Ordren er godkjent ved import" id="status-godkjent" /></div>
+                            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-godkjent-count">{orderStats?.completedOrders || 0}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
+                          </div>
+                          <div className="bg-amber-50 border border-amber-100 p-4" data-testid="card-status-venter">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-amber-500" /><span className="text-xs font-semibold text-amber-800">Venter</span><InfoTooltip text="Ordren er mottatt og venter på behandling" id="status-venter" /></div>
+                            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-venter-count">{orderStats?.pendingOrders || 0}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">{formatCurrency(orderStats?.pendingRevenue || 0)}</p>
+                          </div>
+                          <div className="bg-red-50 border border-red-100 p-4" data-testid="card-status-avvist">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-red-500" /><span className="text-xs font-semibold text-red-800">Avvist</span><InfoTooltip text="Ordren ble avvist ved import" id="status-avvist" /></div>
+                            <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-avvist-count">{orderStats?.cancelledOrders || 0}</p>
+                            <p className="text-[11px] text-stone-500 mt-1">{orderStats?.failedOrders || 0} feilet</p>
+                          </div>
+                        </div>
+                      </motion.div>
+                    </div>
+                  );
+
+                case "goals":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals">
+                        <div className="flex items-center justify-between mb-4">
+                          <h3 className="text-sm font-semibold text-stone-900">Mål & progresjon</h3>
+                          <div className="flex items-center gap-2">
+                            {goals.length >= 2 && (
+                              <Button variant="ghost" size="sm" onClick={fetchStrategy} disabled={strategyLoading} className="h-7 text-xs text-stone-500 gap-1" data-testid="button-ai-strategy">
+                                {strategyLoading ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                                Strategiplan
+                              </Button>
+                            )}
+                            <Button variant="ghost" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }} className="h-7 text-xs text-stone-500" data-testid="button-add-goal">
+                              <Plus size={12} className="mr-1" /> Nytt mål
+                            </Button>
+                          </div>
+                        </div>
+                        {aiError && (
+                          <div className="flex items-center justify-between px-3 py-2 mb-3 border border-red-200 bg-red-50 text-red-700 text-[11px]">
+                            <span>{aiError}</span>
+                            <button onClick={() => setAiError(null)} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+                          </div>
+                        )}
+                        {goals.length === 0 ? (
+                          <div className="flex items-center justify-between" data-testid="panel-goals-empty">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 bg-stone-100 flex items-center justify-center"><Target size={14} className="text-stone-500" /></div>
+                              <div>
+                                <p className="text-sm font-medium text-stone-700">Sett mål</p>
+                                <p className="text-[11px] text-stone-500">Definer mål manuelt eller la AI foreslå basert på data</p>
+                              </div>
+                            </div>
+                            <Button variant="outline" size="sm" onClick={() => { setGoalDialogOpen(true); setGoalDialogMode("choose"); }} className="text-xs border-stone-200 text-stone-600 h-8" data-testid="button-add-goal-first">
+                              <Plus size={12} className="mr-1" /> Opprett mål
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {goals.map((goal) => {
+                              const currentVal = goalCurrentValues[goal.metric] ?? goal.currentValue ?? 0;
+                              const progress = goal.targetValue > 0 ? Math.min((currentVal / goal.targetValue) * 100, 100) : 0;
+                              const pace = paceStatus(goal, currentVal);
+                              const isExpanded = expandedGoalId === goal.id;
+                              const analysis = goalAnalyses[goal.id];
+                              const isAnalyzing = analyzingGoalId === goal.id;
                               return (
-                                <div key={i} className="flex items-center gap-1 text-[10px]">
-                                  {reached ? <CheckCircle2 size={10} className="text-emerald-500" /> : <div className="w-2.5 h-2.5 border border-stone-300 rounded-full" />}
-                                  <span className={reached ? "text-emerald-600" : "text-stone-400"}>{ms.label}</span>
+                                <div key={goal.id} className="border border-stone-200 bg-white" data-testid={`goal-${goal.id}`}>
+                                  <div className="p-3 cursor-pointer" onClick={() => setExpandedGoalId(isExpanded ? null : goal.id)}>
+                                    <div className="flex items-center justify-between mb-2">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <Target size={13} className="text-stone-400 shrink-0" />
+                                        <span className="text-[13px] font-medium text-stone-800 truncate">{goal.name}</span>
+                                        {goal.aiSuggested && <span className="text-[9px] px-1.5 py-0.5 bg-stone-100 text-stone-500 shrink-0">AI</span>}
+                                        {goal.category && goal.category !== "custom" && <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 shrink-0">{categoryLabels[goal.category] || goal.category}</span>}
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        {pace && <span className={`text-[10px] px-1.5 py-0.5 ${pace.bg} ${pace.color} font-medium`}>{pace.label}</span>}
+                                        {pace && <span className="text-[10px] text-stone-400 tabular-nums">{pace.daysLeft}d igjen</span>}
+                                        <button onClick={(e) => { e.stopPropagation(); deleteGoalMutation.mutate(goal.id); }} className="text-stone-300 hover:text-red-500 transition-colors" data-testid={`button-delete-goal-${goal.id}`}><Trash2 size={12} /></button>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-3 mb-1.5">
+                                      <div className="flex-1 h-2 bg-stone-100 overflow-hidden relative">
+                                        {goal.milestones && goal.milestones.length > 0 && goal.milestones.map((ms, i) => {
+                                          const msPos = goal.targetValue > 0 ? (ms.value / goal.targetValue) * 100 : 0;
+                                          return <div key={i} className="absolute top-0 bottom-0 w-px bg-stone-300" style={{ left: `${msPos}%` }} title={ms.label} />;
+                                        })}
+                                        <div className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`} style={{ width: `${progress}%` }} />
+                                      </div>
+                                      <span className="text-[11px] text-stone-600 tabular-nums font-medium shrink-0 w-10 text-right">{Math.round(progress)}%</span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[11px] text-stone-500">{metricLabels[goal.metric] || goal.metric}: {formatMetricValue(goal.metric, currentVal)} / {formatMetricValue(goal.metric, goal.targetValue)}</span>
+                                      {goal.deadline && <span className="text-[10px] text-stone-400">Frist: {format(new Date(goal.deadline), "d. MMM yyyy", { locale: nb })}</span>}
+                                    </div>
+                                  </div>
+                                  {isExpanded && (
+                                    <div className="border-t border-stone-100 p-3 bg-stone-50/50 space-y-3">
+                                      {goal.description && <p className="text-[12px] text-stone-600">{goal.description}</p>}
+                                      <div className="flex items-center gap-2">
+                                        <Button variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); analyzeGoal(goal.id); }} disabled={isAnalyzing} className="h-7 text-[11px] border-stone-200 text-stone-600 gap-1" data-testid={`button-analyze-goal-${goal.id}`}>
+                                          {isAnalyzing ? <RefreshCw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                                          {analysis ? "Oppdater analyse" : "AI-analyse"}
+                                        </Button>
+                                      </div>
+                                      {analysis && (
+                                        <div className="space-y-2.5">
+                                          <div className="flex items-center gap-2 mb-2">
+                                            <span className={`text-[11px] font-medium px-2 py-0.5 ${analysis.status === "ahead" ? "bg-emerald-50 text-emerald-700" : analysis.status === "on_track" ? "bg-emerald-50 text-emerald-600" : analysis.status === "behind" ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"}`}>{analysis.statusLabel}</span>
+                                            {analysis.daysRemaining !== null && <span className="text-[10px] text-stone-400">{analysis.daysRemaining} dager igjen</span>}
+                                          </div>
+                                          <p className="text-[12px] text-stone-600 leading-relaxed">{analysis.summary}</p>
+                                          <p className="text-[11px] text-stone-500 italic">{analysis.forecast}</p>
+                                          {analysis.weeklyTarget && <div className="flex items-center gap-1.5 text-[11px] text-stone-600"><Clock size={11} className="text-stone-400" /><span>Ukentlig mål: {analysis.weeklyTarget}</span></div>}
+                                          {analysis.tactics && analysis.tactics.length > 0 && (
+                                            <div>
+                                              <p className="text-[11px] font-medium text-stone-700 mb-1.5">Anbefalte tiltak</p>
+                                              <div className="space-y-1.5">
+                                                {analysis.tactics.map((tactic, i) => (
+                                                  <div key={i} className="flex items-start gap-2 text-[11px]">
+                                                    <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                                                    <div className="min-w-0"><span className="font-medium text-stone-700">{tactic.title}</span><span className="text-stone-500 ml-1">{tactic.description}</span></div>
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            </div>
+                                          )}
+                                          {analysis.risks && analysis.risks.length > 0 && (
+                                            <div>
+                                              <p className="text-[11px] font-medium text-stone-700 mb-1">Risikoer</p>
+                                              {analysis.risks.map((risk, i) => (<div key={i} className="flex items-start gap-1.5 text-[11px] text-stone-500"><AlertCircle size={10} className="text-stone-400 mt-0.5 shrink-0" /><span>{risk}</span></div>))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+                                      {goal.tactics && goal.tactics.length > 0 && !analysis && (
+                                        <div>
+                                          <p className="text-[11px] font-medium text-stone-700 mb-1.5">Tiltak</p>
+                                          <div className="space-y-1">
+                                            {goal.tactics.map((tactic, i) => (
+                                              <div key={i} className="flex items-start gap-2 text-[11px]">
+                                                <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                                                <div><span className="font-medium text-stone-700">{tactic.title}</span>{tactic.description && <span className="text-stone-500 ml-1">{tactic.description}</span>}</div>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                      {goal.milestones && goal.milestones.length > 0 && (
+                                        <div>
+                                          <p className="text-[11px] font-medium text-stone-700 mb-1">Milepæler</p>
+                                          <div className="flex items-center gap-3">
+                                            {goal.milestones.map((ms, i) => {
+                                              const reached = currentVal >= ms.value;
+                                              return (<div key={i} className="flex items-center gap-1 text-[10px]">{reached ? <CheckCircle2 size={10} className="text-emerald-500" /> : <div className="w-2.5 h-2.5 border border-stone-300 rounded-full" />}<span className={reached ? "text-emerald-600" : "text-stone-400"}>{ms.label}</span></div>);
+                                            })}
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </motion.div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </motion.div>
+                  );
 
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-8 pb-6 border-b border-stone-200">
-        <div className="flex items-center justify-between mb-5">
-          <div>
-            <h3 className="text-sm font-semibold text-stone-900">Trafikkilder</h3>
-            <p className="text-[11px] text-stone-500 mt-0.5">Kilde &rarr; sesjoner &rarr; konverteringer &rarr; omsetning</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setConvSettingsOpen(true)}
-              className="h-7 w-7 p-0 text-stone-500 hover:text-stone-600"
-              data-testid="button-conv-settings"
-            >
-              <Settings2 size={14} />
-            </Button>
-            {sourceAttribution && <DeviceDonut data={sourceAttribution} />}
-          </div>
-        </div>
-        {sourceAttribution ? <SourceAttributionTable data={sourceAttribution} /> : (
-          <EmptyState icon={Globe} title="Ingen kildedata" description="Trafikkilder vises her når besøkende ankommer" />
-        )}
-      </motion.div>
+                case "traffic-sources":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-8 pb-6 border-b border-stone-200">
+                        <div className="flex items-center justify-between mb-5">
+                          <div>
+                            <h3 className="text-sm font-semibold text-stone-900">Trafikkilder</h3>
+                            <p className="text-[11px] text-stone-500 mt-0.5">Kilde &rarr; sesjoner &rarr; konverteringer &rarr; omsetning</p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <Button variant="ghost" size="sm" onClick={() => setConvSettingsOpen(true)} className="h-7 w-7 p-0 text-stone-500 hover:text-stone-600" data-testid="button-conv-settings"><Settings2 size={14} /></Button>
+                            {sourceAttribution && <DeviceDonut data={sourceAttribution} />}
+                          </div>
+                        </div>
+                        {sourceAttribution ? <SourceAttributionTable data={sourceAttribution} /> : <EmptyState icon={Globe} title="Ingen kildedata" description="Trafikkilder vises her når besøkende ankommer" />}
+                      </motion.div>
+                    </div>
+                  );
 
-      <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-3" data-testid="card-chart-trends">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-stone-900">Trafikk & konverteringer</h3>
-            <div className="flex items-center gap-4 text-[11px] text-stone-500">
-              <span className="flex items-center gap-1.5">
-                <span className="w-4 h-[2px] bg-stone-400 inline-block" />
-                Sidevisninger
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-4 h-[2px] bg-[#D4AF37] inline-block" />
-                Konverteringer
-              </span>
-            </div>
-          </div>
-          <TrendsChart data={dailyTrends || []} />
-        </motion.div>
+                case "trends-funnel":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-3" data-testid="card-chart-trends">
+                          <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-sm font-semibold text-stone-900">Trafikk & konverteringer</h3>
+                            <div className="flex items-center gap-4 text-[11px] text-stone-500">
+                              <span className="flex items-center gap-1.5"><span className="w-4 h-[2px] bg-stone-400 inline-block" />Sidevisninger</span>
+                              <span className="flex items-center gap-1.5"><span className="w-4 h-[2px] bg-[#D4AF37] inline-block" />Konverteringer</span>
+                            </div>
+                          </div>
+                          <TrendsChart data={dailyTrends || []} />
+                        </motion.div>
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="lg:col-span-2">
+                          <h3 className="text-sm font-semibold text-stone-900 mb-4">Konverteringstrakt</h3>
+                          {funnelStats ? <FunnelVisual funnel={funnelStats} /> : <EmptyState icon={Activity} title="Ingen trakt-data" description="Konverteringstrakten vises etter brukeraktivitet" />}
+                        </motion.div>
+                      </div>
+                    </div>
+                  );
 
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }} className="lg:col-span-2">
-          <h3 className="text-sm font-semibold text-stone-900 mb-4">Konverteringstrakt</h3>
-          {funnelStats ? (
-            <FunnelVisual funnel={funnelStats} />
-          ) : (
-            <EmptyState icon={Activity} title="Ingen trakt-data" description="Konverteringstrakten vises etter brukeraktivitet" />
-          )}
-        </motion.div>
-      </div>
+                case "journeys":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="pt-8 pb-6 border-b border-stone-200">
+                        <div className="flex items-center justify-between mb-5">
+                          <h3 className="text-sm font-semibold text-stone-900">Kjøpsbaner & kundejourney</h3>
+                          {onNavigate && <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders-journey">Se ordre <ExternalLink size={10} /></button>}
+                        </div>
+                        {purchaseJourneys ? <JourneyFlow journeys={purchaseJourneys} /> : <EmptyState icon={MapPin} title="Ingen kjøpsbaner" description="Vises etter fullførte kjøp" />}
+                      </motion.div>
+                    </div>
+                  );
 
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="pt-8 pb-6 border-b border-stone-200">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-sm font-semibold text-stone-900">Kjøpsbaner & kundejourney</h3>
-          {onNavigate && (
-            <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders-journey">
-              Se ordre <ExternalLink size={10} />
-            </button>
-          )}
-        </div>
-        {purchaseJourneys ? <JourneyFlow journeys={purchaseJourneys} /> : (
-          <EmptyState icon={MapPin} title="Ingen kjøpsbaner" description="Vises etter fullførte kjøp" />
-        )}
-      </motion.div>
+                case "quick-actions":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                      <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="lg:col-span-3" data-testid="section-quick-actions">
+                          <h3 className="text-sm font-semibold text-stone-900 mb-4">Hurtighandlinger</h3>
+                          <div className="space-y-0.5">
+                            {[
+                              { label: "Ny artikkel", desc: "AI-generert innhold", tab: "generate", icon: Sparkles, iconBg: "bg-amber-50", iconColor: "text-[#D4AF37]" },
+                              { label: "Se ordre", desc: `${orderStats?.totalOrders || 0} totalt`, tab: "orders", icon: ShoppingBag, iconBg: "bg-emerald-50", iconColor: "text-emerald-600" },
+                              { label: "Innholdspipeline", desc: "Planlegg & produser", tab: "pipeline", icon: Layers, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
+                              { label: "Full analyse", desc: "Detaljerte data", tab: "analytics", icon: BarChart3, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
+                            ].map((action) => {
+                              const Icon = action.icon;
+                              return (
+                                <button key={action.tab} onClick={() => nav(action.tab)} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50 text-left transition-colors group" data-testid={`button-quick-${action.tab}`}>
+                                  <div className={`w-8 h-8 ${action.iconBg} flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-105`}><Icon size={14} className={action.iconColor} /></div>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-[13px] font-medium text-stone-700">{action.label}</p>
+                                    <p className="text-[11px] text-stone-500">{action.desc}</p>
+                                  </div>
+                                  <ArrowUpRight size={12} className="text-stone-500 group-hover:text-stone-500 transition-colors flex-shrink-0" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="lg:col-span-2" data-testid="card-content-summary">
+                          <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-sm font-semibold text-stone-900">Innholdsstatus</h3>
+                            {onNavigate && <button onClick={() => nav("articles")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-articles">Alle artikler <ExternalLink size={10} /></button>}
+                          </div>
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 animate-pulse" />Publisert</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{publishedCount}</span></div>
+                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-stone-300" />Utkast</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.status === "draft").length || 0}</span></div>
+                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-amber-500" />Planlagt</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).length || 0}</span></div>
+                            <div className="flex items-center justify-between py-2"><span className="text-[13px] text-stone-600">Totalt</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.length || 0}</span></div>
+                          </div>
+                        </motion.div>
+                      </div>
+                    </div>
+                  );
 
-      <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="lg:col-span-3" data-testid="section-quick-actions">
-          <h3 className="text-sm font-semibold text-stone-900 mb-4">Hurtighandlinger</h3>
-          <div className="space-y-0.5">
-            {[
-              { label: "Ny artikkel", desc: "AI-generert innhold", tab: "generate", icon: Sparkles, iconBg: "bg-amber-50", iconColor: "text-[#D4AF37]" },
-              { label: "Se ordre", desc: `${orderStats?.totalOrders || 0} totalt`, tab: "orders", icon: ShoppingBag, iconBg: "bg-emerald-50", iconColor: "text-emerald-600" },
-              { label: "Innholdspipeline", desc: "Planlegg & produser", tab: "pipeline", icon: Layers, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
-              { label: "Full analyse", desc: "Detaljerte data", tab: "analytics", icon: BarChart3, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
-            ].map((action) => {
-              const Icon = action.icon;
-              return (
-                <button
-                  key={action.tab}
-                  onClick={() => nav(action.tab)}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50 text-left transition-colors group"
-                  data-testid={`button-quick-${action.tab}`}
-                >
-                  <div className={`w-8 h-8 ${action.iconBg} flex items-center justify-center flex-shrink-0 transition-transform group-hover:scale-105`}>
-                    <Icon size={14} className={action.iconColor} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[13px] font-medium text-stone-700">{action.label}</p>
-                    <p className="text-[11px] text-stone-500">{action.desc}</p>
-                  </div>
-                  <ArrowUpRight size={12} className="text-stone-500 group-hover:text-stone-500 transition-colors flex-shrink-0" />
-                </button>
-              );
-            })}
-          </div>
-        </motion.div>
-
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="lg:col-span-2" data-testid="card-content-summary">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-stone-900">Innholdsstatus</h3>
-            {onNavigate && (
-              <button onClick={() => nav("articles")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-articles">
-                Alle artikler <ExternalLink size={10} />
-              </button>
-            )}
-          </div>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between py-2 border-b border-stone-100">
-              <span className="text-[13px] text-stone-600 flex items-center gap-2">
-                <span className="w-2 h-2 bg-emerald-500 animate-pulse" />
-                Publisert
-              </span>
-              <span className="text-[13px] font-bold text-stone-900 tabular-nums">{publishedCount}</span>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b border-stone-100">
-              <span className="text-[13px] text-stone-600 flex items-center gap-2">
-                <span className="w-2 h-2 bg-stone-300" />
-                Utkast
-              </span>
-              <span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.status === "draft").length || 0}</span>
-            </div>
-            <div className="flex items-center justify-between py-2 border-b border-stone-100">
-              <span className="text-[13px] text-stone-600 flex items-center gap-2">
-                <span className="w-2 h-2 bg-amber-500" />
-                Planlagt
-              </span>
-              <span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).length || 0}</span>
-            </div>
-            <div className="flex items-center justify-between py-2">
-              <span className="text-[13px] text-stone-600">Totalt</span>
-              <span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.length || 0}</span>
-            </div>
-          </div>
-        </motion.div>
-      </div>
-
+                case "ai-recommendations":
+                  return (
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
       {recommendations.length > 0 && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="pt-8 pb-6" data-testid="card-ai-recommendations">
           <div className="flex items-center justify-between mb-4">
@@ -1484,6 +1521,31 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
           </div>
         </motion.div>
       )}
+                    </div>
+                  );
+
+                default:
+                  return null;
+              }
+            };
+
+            if (isHidden) return null;
+
+            return (
+              <DraggableWidget
+                key={widgetId}
+                id={widgetId}
+                onToggleVisibility={() => toggleWidgetVisibility(widgetId as WidgetId)}
+                onDragStart={handleWidgetDragStart}
+                onDragOver={handleWidgetDragOver}
+                onDrop={handleWidgetDrop}
+                draggedId={draggedWidgetId}
+              >
+                {renderWidgetContent()}
+              </DraggableWidget>
+            );
+          })}
+      </div>
 
       <Dialog open={convSettingsOpen} onOpenChange={setConvSettingsOpen}>
         <DialogContent className="max-w-md bg-white text-stone-900">

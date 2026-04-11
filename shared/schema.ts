@@ -105,6 +105,7 @@ export const articles = pgTable("articles", {
   refreshedAt: timestamp("refreshed_at"),
   refreshCount: integer("refresh_count").default(0),
   imageStatus: text("image_status").default("pending"),
+  deletedAt: timestamp("deleted_at"),
 }, (table) => [
   index("articles_status_idx").on(table.status),
   index("articles_category_idx").on(table.categoryId),
@@ -1859,6 +1860,7 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   callToAction: text("call_to_action").default("SHOP_NOW"),
   imageUrl: text("image_url"),
   imagePath: text("image_path"),
+  logoUrl: text("logo_url"),
   trackingUrl: text("tracking_url"),
   status: text("status").notNull().default("active"),
   impressions: integer("impressions").default(0),
@@ -2869,3 +2871,24 @@ export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
 });
 export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
 export type AlertEvent = typeof alertEvents.$inferSelect;
+
+export const adminNotifications = pgTable("admin_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  link: text("link"),
+  isRead: boolean("is_read").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("admin_notif_read_idx").on(table.isRead),
+  index("admin_notif_created_idx").on(table.createdAt),
+  index("admin_notif_type_idx").on(table.type),
+]);
+
+export const insertAdminNotificationSchema = createInsertSchema(adminNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
+export type AdminNotification = typeof adminNotifications.$inferSelect;
