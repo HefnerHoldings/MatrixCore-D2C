@@ -270,6 +270,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [, setLocation] = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
+  const [studioBriefData, setStudioBriefData] = useState<Record<string, unknown> | null>(null);
   const [subSection, setSubSection] = useState<string | null>(resolveSubSection(initialTab));
   const [changelogOpen, setChangelogOpen] = useState(false);
   const { unreadCount, markAsRead } = useChangelogBadge();
@@ -332,7 +333,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     enabled: isAuthenticated === true,
   });
 
-  const handleNavigate = useCallback((tab: string, filter?: any) => {
+  const handleNavigate = useCallback((tab: string, filter?: any, briefData?: unknown) => {
     const tabMap: Record<string, ActiveTab> = {
       dashboard: "dashboard",
       orders: "salg",
@@ -449,6 +450,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     setActiveTab(mapped);
     setTabFilter(filter || null);
     setSubSection(subSectionMap[tab] || null);
+    if (briefData && typeof briefData === "object") {
+      setStudioBriefData(briefData as Record<string, unknown>);
+    }
   }, [setActiveTab]);
 
   const allNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string; section: Section }[] = [
@@ -672,6 +676,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             <MarkedsforingSeksjon
               initialSection={subSection || undefined}
               prefillSegment={tabFilter?.prefillSegment}
+              studioBriefData={studioBriefData}
             />
           )}
 

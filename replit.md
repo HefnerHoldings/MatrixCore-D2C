@@ -19,7 +19,7 @@ Preferred communication style: Simple, everyday language.
 
 ### Backend
 - **Runtime**: Node.js with Express, RESTful API
-- **AI Integration**: Anthropic Claude for content generation, OpenAI GPT-4o for "AI Kommandosentral" (unified AI chat with 26 tools, brand-aware prompts, and web research).
+- **AI Integration**: Anthropic Claude for content generation, OpenAI GPT-4o for "Orb AI" (unified AI assistant with ~55 tools covering campaigns, creative studio, orders, partners, newsletters, analytics, media library, content pipeline, fraud, SEO, and system management — brand-aware prompts with web research and confirm-action pattern for destructive operations).
 - **Modular Routes**: Organized into 15 distinct modules (e.g., content, orders, analytics).
 
 ### Data Storage

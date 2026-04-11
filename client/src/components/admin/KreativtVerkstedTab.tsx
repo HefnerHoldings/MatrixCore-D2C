@@ -126,19 +126,29 @@ const PREVIEW_PLATFORM_MAP: Record<string, PreviewPlatform> = {
 
 interface KreativtVerkstedTabProps {
   onBack: () => void;
+  briefData?: Record<string, unknown> | null;
 }
 
-export default function KreativtVerkstedTab({ onBack }: KreativtVerkstedTabProps) {
+export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerkstedTabProps) {
   const [step, setStep] = useState<Step>(1);
 
-  const [brief, setBrief] = useState<BriefData>({
-    campaignName: "",
-    targetAudience: "",
-    message: "",
-    platforms: ["meta"],
-    mediaType: "images",
-    variantCount: 2,
-    tone: "professional",
+  const [brief, setBrief] = useState<BriefData>(() => {
+    const base: BriefData = {
+      campaignName: "",
+      targetAudience: "",
+      message: "",
+      platforms: ["meta"],
+      mediaType: "images",
+      variantCount: 2,
+      tone: "professional",
+    };
+    if (briefData) {
+      if (briefData.platform && typeof briefData.platform === "string") base.platforms = [briefData.platform];
+      if (briefData.objective && typeof briefData.objective === "string") base.message = briefData.objective;
+      if (briefData.targetAudience && typeof briefData.targetAudience === "string") base.targetAudience = briefData.targetAudience;
+      if (briefData.tone && typeof briefData.tone === "string") base.tone = briefData.tone;
+    }
+    return base;
   });
 
   const [angles, setAngles] = useState<AngleData[]>([]);

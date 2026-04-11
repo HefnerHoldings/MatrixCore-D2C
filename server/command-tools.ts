@@ -13,9 +13,9 @@ export const COMMAND_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
-          tab: { type: "string", description: "Hoved-tab: dashboard, kampanjer, analyse, ordre, innhold, ytelse, drift, produksjon, innstillinger, seo" },
+          tab: { type: "string", description: "Hoved-tab eller subseksjon: dashboard, kampanjer, analyse, ordre, innhold, ytelse, drift, produksjon, innstillinger, seo, ordreliste, kunder, utm, svindel, bibliotek, kalender, kreativt-verksted, ab-testing, malgrupper, nyhetsbrev, partnere, trafikk, innholdsytelse, besokere, sporing, anmeldelser, portal, sider" },
           expandedView: { type: "string", description: "Optional: underview inni tabben" },
-          filter: { type: "object", description: "Optional: filter-parametere" },
+          filter: { type: "object", description: "Optional: filter-parametere for forhåndsfiltrering (f.eks. status, dato, søketekst)" },
         },
         required: ["tab"],
       },

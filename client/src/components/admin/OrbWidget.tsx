@@ -609,7 +609,7 @@ interface ChatMessage {
 interface OrbWidgetProps {
   activeTab?: string;
   expandedView?: string;
-  onNavigate?: (tab: string, filter?: unknown) => void;
+  onNavigate?: (tab: string, filter?: unknown, briefData?: unknown) => void;
   snapToEdge?: boolean;
   articleContext?: {
     id?: string;
@@ -1007,7 +1007,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
       case "realtime.navigate":
         if (event.tab && onNavigate) {
-          onNavigate(event.tab, event.filter);
+          onNavigate(event.tab, event.filter, event.briefData);
         }
         break;
 
@@ -1174,7 +1174,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
 
       if (data.navigation?.length > 0 && onNavigate) {
         const nav = data.navigation[0];
-        onNavigate(nav.tab, nav.filter);
+        onNavigate(nav.tab, nav.filter, nav.briefData);
       }
 
       if (data.orbPosition && typeof data.orbPosition.x === "number" && typeof data.orbPosition.y === "number") {
