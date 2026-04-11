@@ -476,6 +476,7 @@ export interface IStorage {
 
   createCreativeAsset(data: InsertCreativeAsset): Promise<CreativeAsset>;
   getCreativeAssets(projectId?: string): Promise<CreativeAsset[]>;
+  getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]>;
   getCreativeAsset(id: string): Promise<CreativeAsset | undefined>;
   deleteCreativeAsset(id: string): Promise<boolean>;
 
@@ -3090,6 +3091,7 @@ export class DatabaseStorage implements IStorage {
     const [notif] = await db.insert(adminNotifications).values(data).returning();
     return notif;
   }
+
   async createCreativeProject(data: InsertCreativeProject): Promise<CreativeProject> {
     const [project] = await db.insert(creativeProjects).values(data).returning();
     return project;
@@ -3105,7 +3107,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateCreativeProject(id: string, data: Partial<InsertCreativeProject>): Promise<CreativeProject | undefined> {
-    const [updated] = await db.update(creativeProjects).set(data).where(eq(creativeProjects.id, id)).returning();
+    const [updated] = await db.update(creativeProjects).set({ ...data, updatedAt: new Date() }).where(eq(creativeProjects.id, id)).returning();
     return updated;
   }
 
@@ -3124,6 +3126,10 @@ export class DatabaseStorage implements IStorage {
       return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
     }
     return db.select().from(creativeAssets).orderBy(desc(creativeAssets.createdAt));
+  }
+
+  async getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]> {
+    return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
   }
 
   async getCreativeAsset(id: string): Promise<CreativeAsset | undefined> {

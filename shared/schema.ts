@@ -2914,10 +2914,10 @@ export const insertAdminNotificationSchema = createInsertSchema(adminNotificatio
 export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
 export type AdminNotification = typeof adminNotifications.$inferSelect;
 
-export const CREATIVE_ASSET_TYPES = ["image", "video", "template"] as const;
+export const CREATIVE_ASSET_TYPES = ["image", "video", "template", "text"] as const;
 export type CreativeAssetType = typeof CREATIVE_ASSET_TYPES[number];
 
-export const CREATIVE_PROJECT_STATUSES = ["draft", "in_progress", "review", "approved", "archived"] as const;
+export const CREATIVE_PROJECT_STATUSES = ["draft", "brief", "angles_generated", "copy_generated", "in_progress", "review", "approved", "archived"] as const;
 export type CreativeProjectStatus = typeof CREATIVE_PROJECT_STATUSES[number];
 
 export const PLATFORM_FORMATS = {
@@ -2931,8 +2931,17 @@ export const creativeProjects = pgTable("creative_projects", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   brief: jsonb("brief"),
+  objective: text("objective"),
+  targetAudience: text("target_audience"),
+  message: text("message"),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  mediaType: text("media_type").notNull().default("text"),
+  tone: text("tone").default("professional"),
+  numVariants: integer("num_variants").notNull().default(2),
+  angles: jsonb("angles"),
   status: text("status").notNull().default("draft"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("creative_projects_status_idx").on(table.status),
 ]);
@@ -2940,6 +2949,7 @@ export const creativeProjects = pgTable("creative_projects", {
 export const insertCreativeProjectSchema = createInsertSchema(creativeProjects).omit({
   id: true,
   createdAt: true,
+  updatedAt: true,
 });
 export type InsertCreativeProject = z.infer<typeof insertCreativeProjectSchema>;
 export type CreativeProject = typeof creativeProjects.$inferSelect;
@@ -2947,17 +2957,22 @@ export type CreativeProject = typeof creativeProjects.$inferSelect;
 export const creativeAssets = pgTable("creative_assets", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   projectId: varchar("project_id"),
-  type: text("type", { enum: CREATIVE_ASSET_TYPES }).notNull().default("image"),
+  type: text("type").notNull().default("text"),
   platform: text("platform"),
   format: text("format"),
   dimensions: jsonb("dimensions").$type<{ width: number; height: number }>(),
   fileUrl: text("file_url"),
   filePath: text("file_path"),
   metadata: jsonb("metadata"),
+  angleIndex: integer("angle_index"),
+  variantLabel: text("variant_label"),
+  content: jsonb("content"),
+  status: text("status").notNull().default("draft"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("creative_assets_project_idx").on(table.projectId),
   index("creative_assets_type_idx").on(table.type),
+  index("creative_assets_platform_idx").on(table.platform),
 ]);
 
 export const insertCreativeAssetSchema = createInsertSchema(creativeAssets).omit({

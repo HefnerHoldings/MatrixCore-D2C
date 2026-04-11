@@ -2037,3 +2037,172 @@ ${content}`;
     },
   };
 }
+
+export interface StudioAngle {
+  type: string;
+  hook: string;
+  description: string;
+  audienceMatch: string;
+  platformRecommendation: string;
+  emotionalTrigger: string;
+}
+
+export interface GenerateStudioAnglesParams {
+  objective: string;
+  targetAudience: string;
+  message: string;
+  platforms: string[];
+  tone: string;
+  knowledgeBaseContext?: string;
+}
+
+export async function generateStudioAngles(params: GenerateStudioAnglesParams): Promise<StudioAngle[]> {
+  const prompt = `Du er en kreativ strategisk rådgiver for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${params.objective}
+**Målgruppe:** ${params.targetAudience}
+**Kjernebudskap:** ${params.message}
+**Valgte plattformer:** ${params.platforms.join(", ")}
+**Ønsket tone:** ${params.tone}
+
+${params.knowledgeBaseContext ? `**HISTORISK YTELSESDATA (bruk som kontekst):**\n${params.knowledgeBaseContext}\n` : ""}
+
+Generer 5 strategiske vinkler for denne kampanjen. Bruk en miks av disse vinklingstypene:
+- Vitenskapelig (forskning, ingredienser, EFSA-godkjente påstander)
+- Sosial bevis (antall kunder, anmeldelser, popularitet)
+- Problem-løsning (et konkret problem målgruppen kjenner igjen → Royal Tan som løsning)
+- Livsstil (aspirasjon, identitet, drøm, hverdagsglede)
+- UGC (autentisk kundeperspektiv, "ekte person"-stil)
+- Emosjonell (selvfølelse, selvtillit, indre skjønnhet)
+- Nyhet/Innovasjon (nytt produkt, ny forskning, sesongnyhet)
+
+VIKTIG: Ingen medisinske påstander. Følg EFSA-regler.
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "type": "Vitenskapelig|Sosial bevis|Problem-løsning|Livsstil|UGC|Emosjonell|Nyhet",
+  "hook": "2-3 setninger som konkret hook for denne vinklingen",
+  "description": "Kort beskrivelse av strategien bak denne vinklingen",
+  "audienceMatch": "Hvorfor denne vinklingen resonerer med målgruppen",
+  "platformRecommendation": "Hvilken plattform denne vinklingen passer best for",
+  "emotionalTrigger": "Den primære emosjonelle triggeren (f.eks. FOMO, tilhørighet, selvtillit, nysgjerrighet)"
+}]`;
+
+  const msg = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+  const json = text.match(/\[[\s\S]*\]/);
+  if (!json) throw new Error("Kunne ikke parse vinklinger fra AI");
+  const parsed = JSON.parse(json[0]) as unknown[];
+  return parsed.map((item: any) => ({
+    type: String(item.type || "Ukjent"),
+    hook: String(item.hook || ""),
+    description: String(item.description || ""),
+    audienceMatch: String(item.audienceMatch || ""),
+    platformRecommendation: String(item.platformRecommendation || ""),
+    emotionalTrigger: String(item.emotionalTrigger || ""),
+  })).filter(a => a.hook.length > 0);
+}
+
+export interface StudioPlatformCopy {
+  platform: string;
+  fields: Record<string, string>;
+}
+
+export interface GenerateStudioCopyParams {
+  objective: string;
+  targetAudience: string;
+  message: string;
+  platforms: string[];
+  tone: string;
+  angle: StudioAngle;
+  angleIndex: number;
+  knowledgeBaseContext?: string;
+}
+
+export async function generateStudioCopy(params: GenerateStudioCopyParams): Promise<StudioPlatformCopy[]> {
+  const platformSpecs: Record<string, string> = {
+    "meta_feed": `**Meta Feed:**
+- headline: MAKS 40 tegn
+- primaryText: MAKS 125 tegn
+- description: MAKS 30 tegn
+- callToAction: SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW`,
+    "meta_stories": `**Meta Stories/Reels:**
+- headlineOverlay: Kort, slagkraftig tekst for overlay (MAKS 30 tegn)
+- ctaText: CTA-tekst for stories (MAKS 20 tegn)`,
+    "vg_native": `**VG Native:**
+- headline: MAKS 50 tegn
+- bodyText: MAKS 90 tegn`,
+    "google_display": `**Google Display:**
+- headline1: MAKS 30 tegn
+- headline2: MAKS 30 tegn
+- description: MAKS 90 tegn`,
+    "snapchat": `**Snapchat:**
+- headline: MAKS 34 tegn
+- body: MAKS 45 tegn`,
+    "tiktok": `**TikTok:**
+- hookScript: Hook-script for de første 5 sekundene (1-2 setninger)
+- overlayText: MAKS 50 tegn
+- cta: CTA-tekst (MAKS 20 tegn)`,
+  };
+
+  const selectedSpecs = params.platforms
+    .map(p => platformSpecs[p])
+    .filter(Boolean)
+    .join("\n\n");
+
+  const prompt = `Du er en ekspert annonsetekstforfatter for Royal Tan, et norsk premium betakarotentilskudd.
+
+**Kampanjemål:** ${params.objective}
+**Målgruppe:** ${params.targetAudience}
+**Kjernebudskap:** ${params.message}
+**Tone:** ${params.tone}
+
+**VALGT VINKLING (bruk denne som utgangspunkt for all tekst):**
+Type: ${params.angle.type}
+Hook: ${params.angle.hook}
+Strategi: ${params.angle.description}
+Emosjonell trigger: ${params.angle.emotionalTrigger}
+
+${params.knowledgeBaseContext ? `**HISTORISK YTELSESDATA:**\n${params.knowledgeBaseContext}\n` : ""}
+
+**PLATTFORMSPESIFIKKE KRAV OG TEGNGRENSER:**
+${selectedSpecs}
+
+**EFSA-COMPLIANCE (KRITISK):**
+- ALDRI bruk medisinske påstander
+- ALDRI lov resultater ("du VIL bli brun")
+- Bruk godkjente formuleringer: "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress"
+- Bruk formulering som "naturlig glød", "stråle innenfra", "hudens naturlige farge"
+
+**SPRÅK:** Norsk bokmål, naturlig og engasjerende
+
+Generer tekst for ALLE valgte plattformer. Overhold tegngrensene NØYAKTIG.
+
+Returner kun JSON-array (ingen markdown):
+[{
+  "platform": "meta_feed|meta_stories|vg_native|google_display|snapchat|tiktok",
+  "fields": {
+    "fieldName": "verdi innenfor tegngrensen"
+  }
+}]`;
+
+  const msg = await anthropic.messages.create({
+    model: DEFAULT_MODEL_STR,
+    max_tokens: 4096,
+    messages: [{ role: 'user', content: prompt }],
+  });
+
+  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
+  const json = text.match(/\[[\s\S]*\]/);
+  if (!json) throw new Error("Kunne ikke parse plattformtekster fra AI");
+  const parsed = JSON.parse(json[0]) as unknown[];
+  return parsed.map((item: any) => ({
+    platform: String(item.platform || "unknown"),
+    fields: item.fields && typeof item.fields === "object" ? item.fields as Record<string, string> : {},
+  })).filter(pc => pc.platform !== "unknown" && Object.keys(pc.fields).length > 0);
+}
