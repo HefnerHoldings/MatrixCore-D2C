@@ -306,16 +306,16 @@ export async function processReviewRequests(): Promise<void> {
     const crypto = await import("crypto");
     const { sendReviewRequestEmail } = await import("../email");
 
-    const sixteenDaysAgo = new Date(Date.now() - 16 * 24 * 60 * 60 * 1000);
-    const eighteenDaysAgo = new Date(Date.now() - 18 * 24 * 60 * 60 * 1000);
+    const twentyFiveDaysAgo = new Date(Date.now() - 25 * 24 * 60 * 60 * 1000);
+    const twentySevenDaysAgo = new Date(Date.now() - 27 * 24 * 60 * 60 * 1000);
 
     const eligibleOrders = await db
       .select()
       .from(orders)
       .where(
         sql`${orders.wooStatus} = 'processing'
-          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) <= ${sixteenDaysAgo}
-          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) >= ${eighteenDaysAgo}
+          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) <= ${twentyFiveDaysAgo}
+          AND COALESCE(${orders.processingStartedAt}, ${orders.createdAt}) >= ${twentySevenDaysAgo}
           AND ${orders.reviewRequestSentAt} IS NULL
           AND ${orders.email} IS NOT NULL
           AND ${orders.email} != ''`

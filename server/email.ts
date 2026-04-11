@@ -373,27 +373,73 @@ export async function sendReviewRequestEmail(params: {
     await client.emails.send({
       from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: params.customerEmail,
-      subject: 'Hvordan var opplevelsen din med Royal Tan? 🌟',
+      subject: 'Hvordan var opplevelsen din med Royal Tan? ✨',
       html: `
-        <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
-          <div style="text-align:center;margin-bottom:24px">
-            <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
-            <p style="color:#999;margin:8px 0">Gylden hud fra innsiden</p>
+        <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:16px">
+          <div style="background:#1C1C1C;padding:28px 40px 20px;text-align:center">
+            <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+              <td align="center">
+                <table cellpadding="0" cellspacing="0" border="0"><tr>
+                  <td style="width:40px;height:1px;background:linear-gradient(to right,transparent,#D4AF37)"></td>
+                  <td style="padding:0 12px">
+                    <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif">
+                      <span style="color:#D4AF37">ROYAL</span> <span style="color:#fff">TAN</span>
+                    </h1>
+                  </td>
+                  <td style="width:40px;height:1px;background:linear-gradient(to left,transparent,#D4AF37)"></td>
+                </tr></table>
+              </td>
+            </tr></table>
+            <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by Vita Pura</p>
           </div>
-          <div style="background:#2a2a3e;padding:24px;border-radius:8px;margin-bottom:16px">
-            <h2 style="color:#fff;margin:0 0 12px">Hei ${escapeHtml(params.firstName)}!</h2>
-            <p style="color:#ccc;line-height:1.6">Vi håper du er fornøyd med Royal Tan! Nå som du har brukt produktet en stund, vil vi gjerne høre hva du synes.</p>
-            <p style="color:#ccc;line-height:1.6">Din tilbakemelding hjelper andre kunder med å ta riktig valg — og som takk sender vi deg en <strong style="color:#D4AF37">rabattkode på 100 kr</strong>, uansett om anmeldelsen er positiv eller negativ. Vi ber bare om at den er saklig og beskriver din ærlige opplevelse.</p>
+          <div style="background:#FAF8F5;padding:32px 40px 24px">
+            <h2 style="color:#1C1C1C;margin:0 0 6px;font-size:22px;font-weight:400;font-family:Georgia,serif">
+              Hei ${escapeHtml(params.firstName)},
+            </h2>
+            <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
+              Nå som du har brukt Royal Tan en stund, vil vi gjerne høre hva du synes.
+            </p>
+            <div style="background:#fff;border-radius:12px;padding:24px 28px;border:1px solid #e8e4de;margin-bottom:20px;text-align:center">
+              <p style="margin:0 0 14px;font-size:28px;letter-spacing:4px">⭐⭐⭐⭐⭐</p>
+              <h3 style="color:#1C1C1C;margin:0 0 6px;font-size:18px;font-weight:600;font-family:Georgia,serif">
+                Hvordan var opplevelsen din?
+              </h3>
+              <p style="color:#999;margin:0 0 16px;font-size:13px">
+                Din tilbakemelding hjelper andre kunder
+              </p>
+              <a href="${params.reviewUrl}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#E5C76B,#D4AF37);color:#1C1C1C;padding:13px 36px;border-radius:50px;text-decoration:none;font-weight:700;font-size:14px;letter-spacing:0.03em">Skriv din anmeldelse</a>
+              <p style="color:#aaa;margin:14px 0 0;font-size:12px">
+                Det tar kun 2 minutter
+              </p>
+            </div>
+            <div style="background:#1C1C1C;border-radius:12px;padding:20px 24px">
+              <table cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
+                <td style="width:44px;vertical-align:top">
+                  <div style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#D4AF37,#E5C76B);text-align:center;line-height:44px;font-size:20px">🎁</div>
+                </td>
+                <td style="padding-left:16px;vertical-align:top">
+                  <p style="color:#D4AF37;margin:0 0 2px;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase">Belønning</p>
+                  <p style="color:#ccc;margin:0;font-size:13px;line-height:1.5">
+                    Del din ærlige erfaring og motta en rabattkode på <strong style="color:#D4AF37">100 kr</strong> — uansett om den er positiv eller negativ.
+                  </p>
+                </td>
+              </tr></table>
+            </div>
           </div>
-          <div style="text-align:center;margin:24px 0">
-            <a href="${params.reviewUrl}" style="display:inline-block;background:#D4AF37;color:#1a1a2e;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:16px">Skriv din anmeldelse</a>
-          </div>
-          <div style="background:#2a2a3e;padding:16px;border-radius:8px;border-left:4px solid #D4AF37;margin-bottom:16px">
-            <p style="color:#ccc;margin:0;font-size:14px">Det tar kun 2 minutter — og skjemaet er forhåndsutfylt med dine opplysninger.</p>
-          </div>
-          <div style="text-align:center;margin-top:24px">
-            <p style="color:#666;font-size:12px">Royal Tan — Betakaroten for en naturlig, gylden glød</p>
-            <p style="color:#555;font-size:11px;margin-top:8px">Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.</p>
+          <div style="background:#1C1C1C;padding:24px 40px 28px">
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px"><tr>
+              <td align="center" style="padding:0 12px;font-size:16px">☀️<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">Naturlig glød</span></td>
+              <td align="center" style="padding:0 12px;font-size:16px">✨<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">21 virkestoffer</span></td>
+              <td align="center" style="padding:0 12px;font-size:16px">🛡️<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">14 dagers angrerett</span></td>
+            </tr></table>
+            <div style="border-top:1px solid #2a2a2a;padding-top:16px;text-align:center">
+              <p style="color:#555;font-size:11px;margin:0 0 8px">Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.</p>
+              <p style="color:#666;font-size:11px;margin:0">
+                <a href="https://betakaroten.plus/personvern" style="color:#666;text-decoration:none">Personvern</a> · 
+                <a href="https://betakaroten.plus/vilkar" style="color:#666;text-decoration:none">Vilkår</a>
+              </p>
+              <p style="color:#444;font-size:10px;margin:12px 0 0">© 2026 Royal Tan™ — Vita Pura AS</p>
+            </div>
           </div>
         </div>
       `,
