@@ -23,3 +23,9 @@ id = "IUNQAvo4IHFeaSKPL_HKl"
 uri = "file://.local/matrixcore-research-report.md"
 type = "text"
 title = "MatrixCORE — Forskningsrapport: Verktøy og Muligheter"
+
+[[outputs]]
+id = "CWHBCNHasYwlL7W4zdEcq"
+uri = "file://.local/ai-ad-studio-research.md"
+type = "text"
+title = "AI Annonseproduksjon — Forskningsrapport"
