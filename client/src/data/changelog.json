@@ -1,0 +1,32 @@
+[
+  {
+    "version": "2.4.0",
+    "date": "2026-04-11",
+    "title": "PDF-rapporter, dokumentasjon og changelog",
+    "description": "Eksporter dashboardet, ordrelisten og kampanjeoversikten som PDF. Info-ikoner (ⓘ) gir konteksthjelp ved alle seksjoner. Ny changelog holder deg oppdatert på endringer."
+  },
+  {
+    "version": "2.3.0",
+    "date": "2026-04-04",
+    "title": "Forbedret salgsdashboard",
+    "description": "Nytt salgsdashboard med KPI-sammenligning mellom perioder, sparklines, kanalytelse-tabell og brukermønsteranalyse."
+  },
+  {
+    "version": "2.2.0",
+    "date": "2026-03-28",
+    "title": "AI-drevet målstyring",
+    "description": "Sett opp forretningsmål og la AI analysere fremdriften din. Få ukentlige handlingsplaner og varsler når du er bak skjema."
+  },
+  {
+    "version": "2.1.0",
+    "date": "2026-03-20",
+    "title": "Kampanjebygger og annonsestudio",
+    "description": "Bygg Facebook-annonser med AI-generert tekst og kreativt innhold. A/B-testing av landingssider og annonseformater."
+  },
+  {
+    "version": "2.0.0",
+    "date": "2026-03-10",
+    "title": "MatrixCORE 2.0 — Ny admin-plattform",
+    "description": "Helt ny admin med seksjonsinndeling, forbedret navigasjon, mørkt sidefelt og raskere lasting. Alle moduler er redesignet."
+  }
+]

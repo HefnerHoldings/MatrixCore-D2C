@@ -26,6 +26,7 @@ import {
   Star,
   Webhook,
   Settings,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -39,6 +40,8 @@ import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { OrbWidget } from "@/components/admin/OrbWidget";
+import { WelcomeModal } from "@/components/admin/WelcomeModal";
+import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
@@ -257,6 +260,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tabFilter, setTabFilter] = useState<{ search?: string; prefillSegment?: any } | null>(null);
   const [subSection, setSubSection] = useState<string | null>(resolveSubSection(initialTab));
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const { unreadCount, markAsRead } = useChangelogBadge();
 
   const setActiveTab = useCallback((tab: ActiveTab) => {
     setActiveTabState(tab);
@@ -569,7 +574,20 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </div>
           </nav>
           
-          <div className="p-3 border-t border-white/5">
+          <div className="p-3 border-t border-white/5 space-y-1">
+            <button
+              onClick={() => setChangelogOpen(true)}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left text-stone-400 hover:text-[#D4AF37] hover:bg-white/5 transition-all"
+              data-testid="button-changelog"
+            >
+              <Sparkles size={16} />
+              <span className="flex-1">Hva er nytt</span>
+              {unreadCount > 0 && (
+                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-[#D4AF37] text-[#1C1C1C] px-1 rounded-full" data-testid="badge-changelog">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
             <button
               onClick={handleLogout}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm text-left text-stone-500 hover:text-red-400 hover:bg-red-500/5 transition-all"
@@ -647,6 +665,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       </div>
 
       <OrbWidget activeTab={activeTab} expandedView={subSection ?? undefined} onNavigate={handleNavigate} />
+      <WelcomeModal />
+      <ChangelogModal open={changelogOpen} onOpenChange={setChangelogOpen} onRead={markAsRead} />
     </div>
     </AdminDataProvider>
   );

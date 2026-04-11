@@ -36,6 +36,7 @@ import {
   FileText,
   Filter,
   Users,
+  Download,
 } from "lucide-react";
 import {
   LineChart,
@@ -1460,6 +1461,16 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
       <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders">
         <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-xs"
+            onClick={() => window.open(`/api/admin/export/report-pdf?type=orders&period=${days}`, '_blank')}
+            data-testid="button-export-orders-pdf"
+          >
+            <Download className="w-3.5 h-3.5 mr-1" />
+            Eksporter PDF
+          </Button>
           <div className="relative ml-auto md:ml-0" data-testid="panel-status-filter">
             <button
               onClick={() => setStatusDropdownOpen(!statusDropdownOpen)}

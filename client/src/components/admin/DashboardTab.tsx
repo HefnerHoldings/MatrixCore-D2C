@@ -805,7 +805,12 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
               <DropdownMenuItem data-testid="button-export-report" onClick={() => {
                 window.open(`/api/admin/export/dashboard-pdf?${queryParams}`, '_blank');
               }}>
-                Rapport (HTML/PDF)
+                Rapport (HTML)
+              </DropdownMenuItem>
+              <DropdownMenuItem data-testid="button-export-pdf" onClick={() => {
+                window.open(`/api/admin/export/report-pdf?type=dashboard&${queryParams}`, '_blank');
+              }}>
+                Eksporter PDF
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -28,6 +28,7 @@ import {
   MousePointerClick,
   Upload,
   FileSpreadsheet,
+  Download,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
@@ -311,6 +312,14 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         </div>
         <p className="text-xs text-stone-500 mb-4">Annonsekampanjer, målgrupper, A/B-tester og markedsinnsikt samlet i ett dashboard.</p>
         <div className="flex items-center gap-1 flex-wrap">
+          <button
+            onClick={() => window.open('/api/admin/export/report-pdf?type=campaigns&period=30', '_blank')}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
+            data-testid="button-export-campaigns-pdf"
+          >
+            <Download size={12} />
+            Eksporter PDF
+          </button>
           <button
             onClick={() => setShowQuickLaunch(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#1C1C1C] bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
