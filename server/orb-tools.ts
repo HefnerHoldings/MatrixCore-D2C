@@ -70,6 +70,33 @@ interface MediaRow {
   url: string | null; ai_generated: boolean; created_at: Date;
 }
 
+const HIGHLIGHT_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: "function",
+  function: {
+    name: "highlight_ui",
+    description: "Fremhev UI-elementer i admin-panelet med pulserende gull-ramme. Bruk dette for å visuelt peke på KPI-kort, grafer, navigasjon eller paneler mens du forklarer data. Orben beveger seg automatisk mot det fremhevede elementet.",
+    parameters: {
+      type: "object",
+      properties: {
+        elements: {
+          type: "array",
+          description: "Liste over elementer som skal fremheves sekvensielt",
+          items: {
+            type: "object",
+            properties: {
+              orbId: { type: "string", description: "data-orb-id verdien til elementet (f.eks. orb-kpi-revenue, orb-chart-trend)" },
+              delay: { type: "number", description: "Forsinkelse i ms før dette elementet fremheves (standard: 0 for første, 1200 for påfølgende)" },
+              duration: { type: "number", description: "Varighet i ms for fremhevingen (standard: 5000)" },
+            },
+            required: ["orbId"],
+          },
+        },
+      },
+      required: ["elements"],
+    },
+  },
+};
+
 const ORB_EXTRA_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   // === KAMPANJEVERKTØY ===
   {
@@ -492,6 +519,7 @@ const ORB_EXTRA_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 export const ORB_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ...COMMAND_TOOLS,
   ...ORB_EXTRA_TOOLS,
+  HIGHLIGHT_TOOL,
 ];
 
 function safeDaysInterval(days: number) {
@@ -1301,6 +1329,18 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         type: "update_pipeline_settings",
         message: `Bekreft oppdatering av pipeline-innstillinger: ${summary}`,
         payload: changes,
+      };
+    }
+
+    case "highlight_ui": {
+      const elements = (args.elements as Array<{ orbId: string; delay?: number; duration?: number }>) || [];
+      return {
+        action: "highlight",
+        highlights: elements.map((el, i) => ({
+          orbId: el.orbId,
+          delay: el.delay ?? (i === 0 ? 0 : 1200),
+          duration: el.duration ?? 5000,
+        })),
       };
     }
 

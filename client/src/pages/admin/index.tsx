@@ -549,6 +549,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                           : "text-stone-400 hover:text-white hover:bg-white/5 border-l-2 border-transparent"
                       }`}
                       data-testid={`button-tab-${item.id}`}
+                      data-orb-id={`orb-nav-${item.id}`}
                     >
                       <item.icon size={15} className={isActive ? "text-[#D4AF37]" : "text-stone-500"} />
                       <span className="flex-1">{item.label}</span>

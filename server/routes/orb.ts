@@ -75,6 +75,18 @@ function buildOrbSystemPrompt(memories: Array<{ key: string; value: string; cate
     prompt += `\n\nKONTEKSTDATA:\n${JSON.stringify(contextData, null, 2)}`;
   }
 
+  prompt += `\n\nUI-FREMHEVING (highlights):
+Du kan visuelt fremheve elementer i admin-panelet for å vise brukeren hva du snakker om.
+Legg til et "highlights" felt i responsen din (dette håndteres automatisk av systemet).
+Tilgjengelige data-orb-id verdier du kan referere til:
+- KPI-kort: orb-kpi-revenue, orb-kpi-organic, orb-kpi-conversion, orb-kpi-cancellation, orb-kpi-subscriptions
+- Navigasjon: orb-nav-dashboard, orb-nav-salg, orb-nav-innhold, orb-nav-markedsforing, orb-nav-analyse, orb-nav-system
+- Paneler: orb-panel-system-health, orb-panel-orders
+- Grafer: orb-chart-trend
+- Tabeller: orb-table-orders, orb-table-articles, orb-table-attribution
+Bruk highlight_ui-verktøyet for å fremheve elementer visuelt mens du forklarer data.
+F.eks. når du snakker om omsetning, fremhev orb-kpi-revenue. For sekvensielle forklaringer, bruk delay mellom elementer.`;
+
   prompt += `\n\nSvar alltid på norsk bokmål. Vær konsis og handlingsorientert.`;
 
   return prompt;
@@ -152,6 +164,7 @@ router.post("/chat", async (req, res) => {
     let responseText = "";
     const navigationActions: Array<{ tab: string; expandedView?: string; filter?: unknown; briefData?: unknown }> = [];
     const confirmActions: Array<{ type: string; message: string; payload: unknown }> = [];
+    const highlightActions: Array<{ orbId: string; delay?: number; duration?: number }> = [];
     const researchResults: Array<{ query: string; type: string; sources?: Array<{ title: string; url: string; snippet: string }>; answer?: string }> = [];
     const toolsUsed: string[] = [];
     const toolResults: Record<string, unknown>[] = [];
@@ -224,6 +237,9 @@ router.post("/chat", async (req, res) => {
             navigationActions.push({ tab: r.tab as string, expandedView: r.expandedView as string | undefined, filter: r.filter, briefData: r.briefData });
           } else if (r.action === "confirm") {
             confirmActions.push({ type: r.type as string, message: r.message as string, payload: r.payload });
+          } else if (r.action === "highlight") {
+            const items = r.highlights as Array<{ orbId: string; delay?: number; duration?: number }>;
+            if (Array.isArray(items)) highlightActions.push(...items);
           }
         }
 
@@ -240,6 +256,7 @@ router.post("/chat", async (req, res) => {
 
     if (navigationActions.length > 0) orbResponse.navigation = navigationActions;
     if (confirmActions.length > 0) orbResponse.confirmActions = confirmActions;
+    if (highlightActions.length > 0) orbResponse.highlights = highlightActions;
     if (toolsUsed.length > 0) orbResponse.toolsUsed = toolsUsed;
     if (researchResults.length > 0) orbResponse.researchResults = researchResults;
 

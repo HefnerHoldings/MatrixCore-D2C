@@ -19,6 +19,7 @@ interface KPICardProps {
   onClick?: () => void;
   delay?: number;
   testId?: string;
+  orbId?: string;
 }
 
 export function KPICard({
@@ -36,6 +37,7 @@ export function KPICard({
   onClick,
   delay = 0,
   testId,
+  orbId,
 }: KPICardProps) {
   const change = current !== undefined && previous !== undefined ? pctChange(current, previous) : null;
   const positive = change !== null ? (invert ? change < 0 : change > 0) : false;
@@ -49,6 +51,7 @@ export function KPICard({
       className={`bg-white p-5 ${onClick ? "cursor-pointer hover:bg-stone-50 transition-colors" : ""}`}
       onClick={onClick}
       data-testid={testId}
+      {...(orbId ? { "data-orb-id": orbId } : {})}
     >
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-1.5">

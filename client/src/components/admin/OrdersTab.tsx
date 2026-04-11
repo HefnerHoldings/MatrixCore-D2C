@@ -1504,7 +1504,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
         </div>
       )}
 
-      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders" data-orb-id="orb-table-orders">
         <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
           <Button

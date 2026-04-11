@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, createContext, useContext } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, ChevronDown, ChevronUp, Check, XCircle, Loader2, Bell, Radio, MessageSquare } from "lucide-react";
+import { OrbHighlightOverlay, type HighlightItem } from "./OrbHighlightOverlay";
 
 type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
 
@@ -675,6 +676,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
   const [orbMode, setOrbMode] = useState<OrbMode>("live");
   const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [realtimeConnecting, setRealtimeConnecting] = useState(false);
+  const [activeHighlights, setActiveHighlights] = useState<HighlightItem[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1181,6 +1183,10 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         moveOrbTo(data.orbPosition.x, data.orbPosition.y);
       }
 
+      if (data.highlights && Array.isArray(data.highlights) && data.highlights.length > 0) {
+        setActiveHighlights(data.highlights);
+      }
+
       if (voiceMode && !isMuted && data.message && orbMode === "text") {
         await speakText(data.message);
       } else {
@@ -1672,6 +1678,21 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
       `}</style>
 
       <audio ref={audioRef} style={{ display: "none" }} crossOrigin="anonymous" />
+
+      {activeHighlights.length > 0 && (
+        <OrbHighlightOverlay
+          highlights={activeHighlights}
+          onHighlightElement={(_orbId, rect) => {
+            const targetX = rect.left + rect.width / 2;
+            const targetY = rect.top + rect.height / 2;
+            moveOrbTo(
+              Math.max(ORB_SIZE / 2, Math.min(window.innerWidth - ORB_SIZE / 2, targetX)),
+              Math.max(ORB_SIZE / 2, Math.min(window.innerHeight - ORB_SIZE / 2, targetY - 60))
+            );
+          }}
+          onAllDone={() => setActiveHighlights([])}
+        />
+      )}
 
       {isOpen && !isMinimized && (
         <div
