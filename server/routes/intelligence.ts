@@ -1651,26 +1651,26 @@ function parseSegmentRules(rules: any): SegmentQuery {
       const cond = applyOperator(sql`${col}`, c.operator, val);
       if (cond) result.conditions.push(cond);
     } else if (fieldDef.source === "behavior") {
-      const colMap: Record<string, string> = {
-        max_scroll_depth: "tp_agg.max_scroll",
-        cta_click_count: "tp_agg.total_cta_clicks",
-        visit_count: "tp_agg.visit_cnt",
+      const BEHAVIOR_COLUMNS: Record<string, ReturnType<typeof sql>> = {
+        max_scroll_depth: sql`tp_agg.max_scroll`,
+        cta_click_count: sql`tp_agg.total_cta_clicks`,
+        visit_count: sql`tp_agg.visit_cnt`,
       };
-      const rawCol = colMap[fieldDef.column];
-      if (!rawCol) continue;
-      const cond = applyOperator(sql.raw(rawCol), c.operator, val);
+      const col = BEHAVIOR_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(col, c.operator, val);
       if (cond) result.behaviorConditions.push(cond);
     } else if (fieldDef.source === "funnel") {
-      const cond = applyOperator(sql.raw("fe_agg.last_step"), c.operator, val);
+      const cond = applyOperator(sql`fe_agg.last_step`, c.operator, val);
       if (cond) result.funnelConditions.push(cond);
     } else if (fieldDef.source === "ml") {
-      const colMap: Record<string, string> = {
-        visitor_cluster: "dp_agg.visitor_cluster",
-        conversion_probability: "dp_agg.conversion_prob",
+      const ML_COLUMNS: Record<string, ReturnType<typeof sql>> = {
+        visitor_cluster: sql`dp_agg.visitor_cluster`,
+        conversion_probability: sql`dp_agg.conversion_prob`,
       };
-      const rawCol = colMap[fieldDef.column];
-      if (!rawCol) continue;
-      const cond = applyOperator(sql.raw(rawCol), c.operator, val);
+      const col = ML_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(col, c.operator, val);
       if (cond) result.mlConditions.push(cond);
     }
   }
@@ -1678,7 +1678,7 @@ function parseSegmentRules(rules: any): SegmentQuery {
   return result;
 }
 
-function buildAdvancedSegmentSQL(parsed: SegmentQuery, selectFields: string, groupByFields: string): ReturnType<typeof sql> {
+function buildAdvancedSegmentSQL(parsed: SegmentQuery, selectFields: ReturnType<typeof sql>, groupByFields: ReturnType<typeof sql>): ReturnType<typeof sql> {
   const joins: ReturnType<typeof sql>[] = [];
   const havingConditions: ReturnType<typeof sql>[] = [];
   const whereConditions = [...parsed.conditions];
@@ -1740,7 +1740,7 @@ function buildAdvancedSegmentSQL(parsed: SegmentQuery, selectFields: string, gro
     }
   }
 
-  return sql`SELECT ${sql.raw(selectFields)} FROM orders ${joinClause} ${whereClause} GROUP BY ${sql.raw(groupByFields)} ${havingClause}`;
+  return sql`SELECT ${selectFields} FROM orders ${joinClause} ${whereClause} GROUP BY ${groupByFields} ${havingClause}`;
 }
 
 function buildSegmentCondition(rules: any): ReturnType<typeof sql> | null {
@@ -1772,7 +1772,7 @@ async function estimateSegmentSize(rules: any): Promise<number> {
       return Number(result[0]?.cnt) || 0;
     }
 
-    const querySql = buildAdvancedSegmentSQL(parsed, "orders.phone", "orders.phone");
+    const querySql = buildAdvancedSegmentSQL(parsed, sql`orders.phone`, sql`orders.phone`);
     const wrappedSql = sql`SELECT COUNT(*) AS total FROM (${querySql}) sub`;
     const result = await db.execute(wrappedSql);
     const rows = (result as any).rows || result;
@@ -1831,12 +1831,14 @@ async function querySegmentCustomers(rules: any, includeCustomerValue = false): 
       parsed.needsCustomerJoin = true;
     }
 
-    const clvField = includeCustomerValue && parsed.needsCustomerJoin ? ", COALESCE(c.clv, 0) AS clv" : "";
-    const zipField = ", orders.zip_code";
-    const selectFields = `orders.phone, orders.email, orders.first_name, orders.last_name, orders.city${zipField}, COUNT(*) AS order_count, SUM(orders.order_value) AS total_revenue${clvField}`;
-    const groupByFields = `orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code${clvField ? ", c.clv" : ""}`;
+    const selectFieldsSql = includeCustomerValue && parsed.needsCustomerJoin
+      ? sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, COUNT(*) AS order_count, SUM(orders.order_value) AS total_revenue, COALESCE(c.clv, 0) AS clv`
+      : sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, COUNT(*) AS order_count, SUM(orders.order_value) AS total_revenue`;
+    const groupByFieldsSql = includeCustomerValue && parsed.needsCustomerJoin
+      ? sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, c.clv`
+      : sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code`;
 
-    const querySql = buildAdvancedSegmentSQL(parsed, selectFields, groupByFields);
+    const querySql = buildAdvancedSegmentSQL(parsed, selectFieldsSql, groupByFieldsSql);
     const result = await db.execute(querySql);
     const rows = (result as any).rows || result;
     return (rows as any[]).map(r => ({

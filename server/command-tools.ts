@@ -357,7 +357,7 @@ export const COMMAND_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 
 function safeDaysInterval(days: number) {
   const d = Math.max(1, Math.min(365, Math.floor(days)));
-  return sql.raw(`INTERVAL '${d} days'`);
+  return sql`make_interval(days => ${d})`;
 }
 
 export async function executeCommandTool(name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -599,12 +599,17 @@ export async function executeCommandTool(name: string, args: Record<string, unkn
 
     case "get_article_scores": {
       const limit = Number(args.limit) || 10;
-      const sortField = args.sortBy === "views" ? "views" : args.sortBy === "seo_score" ? "seo_score" : "created_at";
+      const sortBy = args.sortBy;
+      const orderClause = sortBy === "views" 
+        ? sql`views DESC NULLS LAST`
+        : sortBy === "seo_score"
+        ? sql`seo_score DESC NULLS LAST`
+        : sql`created_at DESC NULLS LAST`;
       const results = (await db.execute(sql`
         SELECT id, title, slug, status, views, seo_score, keywords, published_at
         FROM articles
         WHERE status = 'published'
-        ORDER BY ${sql.raw(sortField)} DESC NULLS LAST
+        ORDER BY ${orderClause}
         LIMIT ${limit}
       `)).rows || [];
       return results;
