@@ -2913,3 +2913,76 @@ export const insertAdminNotificationSchema = createInsertSchema(adminNotificatio
 });
 export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
 export type AdminNotification = typeof adminNotifications.$inferSelect;
+
+export const CREATIVE_ASSET_TYPES = ["image", "video", "template"] as const;
+export type CreativeAssetType = typeof CREATIVE_ASSET_TYPES[number];
+
+export const CREATIVE_PROJECT_STATUSES = ["draft", "in_progress", "review", "approved", "archived"] as const;
+export type CreativeProjectStatus = typeof CREATIVE_PROJECT_STATUSES[number];
+
+export const PLATFORM_FORMATS = {
+  meta_feed: { width: 1080, height: 1080, label: "Meta Feed (1080×1080)" },
+  stories: { width: 1080, height: 1920, label: "Stories/TikTok/Snapchat (1080×1920)" },
+  vg_native: { width: 1200, height: 627, label: "VG Native/Google Display (1200×627)" },
+} as const;
+export type PlatformFormat = keyof typeof PLATFORM_FORMATS;
+
+export const creativeProjects = pgTable("creative_projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  brief: jsonb("brief"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_projects_status_idx").on(table.status),
+]);
+
+export const insertCreativeProjectSchema = createInsertSchema(creativeProjects).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCreativeProject = z.infer<typeof insertCreativeProjectSchema>;
+export type CreativeProject = typeof creativeProjects.$inferSelect;
+
+export const creativeAssets = pgTable("creative_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id"),
+  type: text("type", { enum: CREATIVE_ASSET_TYPES }).notNull().default("image"),
+  platform: text("platform"),
+  format: text("format"),
+  dimensions: jsonb("dimensions").$type<{ width: number; height: number }>(),
+  fileUrl: text("file_url"),
+  filePath: text("file_path"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_assets_project_idx").on(table.projectId),
+  index("creative_assets_type_idx").on(table.type),
+]);
+
+export const insertCreativeAssetSchema = createInsertSchema(creativeAssets).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCreativeAsset = z.infer<typeof insertCreativeAssetSchema>;
+export type CreativeAsset = typeof creativeAssets.$inferSelect;
+
+export const productReferenceImages = pgTable("product_reference_images", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  angle: text("angle"),
+  originalUrl: text("original_url"),
+  transparentUrl: text("transparent_url"),
+  width: integer("width"),
+  height: integer("height"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_ref_images_angle_idx").on(table.angle),
+]);
+
+export const insertProductReferenceImageSchema = createInsertSchema(productReferenceImages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductReferenceImage = z.infer<typeof insertProductReferenceImageSchema>;
+export type ProductReferenceImage = typeof productReferenceImages.$inferSelect;
