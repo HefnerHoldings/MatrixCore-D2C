@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import { useState, useCallback, useEffect, useRef, lazy, Suspense, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -6,11 +6,13 @@ import {
   Image as ImageIcon, Eye, Wand2, FileText, Loader2, Plus,
   BarChart3, MousePointerClick, ShoppingCart, TrendingUp, Target,
   DollarSign, ChevronDown, ArrowRight, Percent, Star, Play, PauseCircle,
-  X, Upload, EyeOff, Calendar
+  X, Upload, EyeOff, Calendar, Pencil
 } from "lucide-react";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { PlatformCopyEditor, type Platform, type PlatformCopyData } from "./PlatformCopyEditor";
 import { AdPreviewMockup, type PreviewPlatform, type AdPreviewData } from "./AdPreviewMockup";
+
+const ImageEditorModal = lazy(() => import("./ImageEditorModal"));
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -657,6 +659,27 @@ function Step3Grafikk({
   onSelectImage: (img: GeneratedImage) => void; loading: boolean; error: string;
   onGenerate: () => void; onNext: () => void; onBack: () => void;
 }) {
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingImage, setEditingImage] = useState<GeneratedImage | null>(null);
+
+  const openEditor = (img: GeneratedImage) => {
+    setEditingImage(img);
+    setEditorOpen(true);
+  };
+
+  const handleEditorSave = (result: { imageUrl: string; imagePath: string }) => {
+    if (editingImage) {
+      const updated: GeneratedImage = {
+        ...editingImage,
+        imageUrl: result.imageUrl,
+        imagePath: result.imagePath,
+      };
+      onSelectImage(updated);
+    }
+    setEditorOpen(false);
+    setEditingImage(null);
+  };
+
   return (
     <div data-testid="step-grafikk">
       {selectedAngle && (
@@ -733,41 +756,72 @@ function Step3Grafikk({
 
       {images.length > 0 && (
         <div className="mb-4">
-          <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det til preview.</p>
+          <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.</p>
           <div className="grid grid-cols-3 gap-3">
             {images.map((img, i) => (
-              <button
+              <div
                 key={i}
-                onClick={() => onSelectImage(img)}
                 className={`relative border-2 overflow-hidden transition-all ${
                   selectedImage?.imageUrl === img.imageUrl
                     ? "border-[#D4AF37]"
                     : "border-transparent hover:border-stone-300"
                 }`}
-                data-testid={`image-option-${i}`}
               >
-                <img
-                  src={img.imageUrl}
-                  alt={`Alternativ ${i + 1}`}
-                  className="w-full h-28 object-cover"
-                />
+                <button
+                  onClick={() => onSelectImage(img)}
+                  className="w-full"
+                  data-testid={`image-option-${i}`}
+                >
+                  <img
+                    src={img.imageUrl}
+                    alt={`Alternativ ${i + 1}`}
+                    className="w-full h-28 object-cover"
+                  />
+                </button>
                 {selectedImage?.imageUrl === img.imageUrl && (
                   <div className="absolute top-1 right-1 w-5 h-5 bg-[#D4AF37] rounded-full flex items-center justify-center">
                     <Check size={10} className="text-white" />
                   </div>
                 )}
-                <a
-                  href={img.imageUrl}
-                  download={img.filename}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-1 right-1 p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
-                  data-testid={`button-download-image-${i}`}
-                >
-                  <Download size={10} />
-                </a>
-              </button>
+                <div className="absolute bottom-1 right-1 flex gap-1">
+                  <button
+                    onClick={(e) => { e.stopPropagation(); openEditor(img); }}
+                    className="p-1 bg-[#D4AF37]/90 text-[#1C1C1C] hover:bg-[#D4AF37] transition-colors"
+                    title="Rediger bilde"
+                    data-testid={`button-edit-image-${i}`}
+                  >
+                    <Pencil size={10} />
+                  </button>
+                  <a
+                    href={img.imageUrl}
+                    download={img.filename}
+                    onClick={(e) => e.stopPropagation()}
+                    className="p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
+                    data-testid={`button-download-image-${i}`}
+                  >
+                    <Download size={10} />
+                  </a>
+                </div>
+              </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {selectedImage && (
+        <div className="flex items-center gap-2 mb-4 p-3 bg-stone-50 border border-stone-200">
+          <img src={selectedImage.imageUrl} alt="Valgt" className="w-16 h-10 object-cover border border-stone-200" />
+          <div className="flex-1">
+            <p className="text-xs font-medium text-stone-700">Valgt bilde</p>
+            <p className="text-[10px] text-stone-500">{selectedImage.filename}</p>
+          </div>
+          <button
+            onClick={() => openEditor(selectedImage)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-medium hover:bg-[#C4A030] transition-colors"
+            data-testid="button-open-editor"
+          >
+            <Pencil size={12} /> Rediger bilde
+          </button>
         </div>
       )}
 
@@ -783,6 +837,24 @@ function Step3Grafikk({
           Neste: Preview <ChevronRight size={14} />
         </button>
       </div>
+
+      {editorOpen && editingImage && (
+        <Suspense fallback={
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80">
+            <div className="flex items-center gap-3 text-white">
+              <Loader2 size={20} className="animate-spin" />
+              <span className="text-sm">Laster bildeditor…</span>
+            </div>
+          </div>
+        }>
+          <ImageEditorModal
+            imageUrl={editingImage.imageUrl}
+            imagePath={editingImage.imagePath}
+            onClose={() => { setEditorOpen(false); setEditingImage(null); }}
+            onSave={handleEditorSave}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

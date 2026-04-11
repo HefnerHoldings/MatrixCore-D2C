@@ -85,6 +85,7 @@ Preferred communication style: Simple, everyday language.
 - **Hypothesis-Driven Cross-Platform Retargeting System**: Closed-loop system for identifying drop-off reasons and optimizing retargeting. Includes Google Enhanced Conversions & Customer Match, Meta Custom Audiences, Dropout Analyzer, Prediction Engine (ML clustering & conversion probability), Exit-Intent AI Chat, and deficit-based retargeting landing pages.
 - **Kampanjeanalyseverktøy og Annonsestudio**: Campaign management wizard, impression pixel, public shareable reports, platform-specific UTM templates, and a 4-step ad studio with AI-generated angles, platform-specific copy, and graphics.
 - **Kreativt Verksted (Creative Studio)**: Backend foundation for advanced ad image production. Database tables: `creative_projects` (briefs, status), `creative_assets` (per-platform images/videos), `product_reference_images` (uploaded product photos with auto background removal). Image pipeline: AI scene generation via gpt-image-1, sharp-based product overlay with gaussian shadow, AI harmonization via OpenAI images.edit. Supports 3 platform formats: Meta Feed (1080×1080), Stories/TikTok (1080×1920), VG Native/Google Display (1200×627). Routes under `/api/admin/studio/`.
+- **Kreativt Verksted — Bilderedigering**: Integrated image editor (Filerobot Image Editor) in the Annonsestudio with Royal Tan dark theme. Features: crop presets for ad platforms (1:1, 9:16, 16:9, 1200×627, 1200×628), adjustments (brightness, contrast, saturation, warmth, blur), filters, text overlay (Playfair Display, Inter fonts), annotation tools (arrows, rectangles, ellipses). AI-powered actions: background removal, quality enhancement, and brand harmonization via gpt-image-1. Save to Object Storage with export to all platform formats (sharp). Component: `ImageEditorModal.tsx`, endpoints: `/api/admin/studio/{remove-background,upscale,harmonize,save-edited-image,export-all-formats}`.
 - **Admarket.no VG Native Data Agent**: Scraper module to pull VG Native campaign data.
 - **Changelog System**: "Hva er nytt" button in sidebar with badge, modal showing versioned changelog entries from `client/src/data/changelog.json`, with localStorage-based read tracking.
 - **Global Search (Cmd+K)**: Admin-wide search overlay for quick navigation, order/article/customer lookup with debounced API search and recent search history.
@@ -108,11 +109,12 @@ Preferred communication style: Simple, everyday language.
 - **Object Storage**: For storing generated images and other media assets.
 
 ### Key NPM Packages
-- **UI**: `@radix-ui/*`, `lucide-react`, `embla-carousel-react`, `recharts`
+- **UI**: `@radix-ui/*`, `lucide-react`, `embla-carousel-react`, `recharts`, `react-filerobot-image-editor`
 - **Editor**: `@tiptap/*` (extensive set of extensions)
 - **Forms**: `react-hook-form`, `@hookform/resolvers`, `zod`
 - **Dates**: `date-fns`
 - **Database**: `drizzle-orm`, `drizzle-zod`, `connect-pg-simple`
+- **Image Processing**: `sharp`
 - **Analytics Utilities**: `geoip-lite`, `ua-parser-js`
 - **Security**: `dompurify`, `bcryptjs`, `express-rate-limit`
 - **Image Processing**: `sharp`
