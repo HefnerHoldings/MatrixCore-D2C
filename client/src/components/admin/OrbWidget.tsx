@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, ChevronDown, ChevronUp, Check, XCircle, Loader2, Bell } from "lucide-react";
+import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, ChevronDown, ChevronUp, Check, XCircle, Loader2, Bell, Radio, MessageSquare } from "lucide-react";
 
 type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
 
@@ -158,7 +158,6 @@ function OrbCanvas({
 
       hotAngle += 0.007 * speedM * s.swirlDir;
 
-      // 1: Faint interior atmosphere
       const atmoG = ctx.createRadialGradient(cx, cy, 0, cx, cy, ringR * 0.88);
       atmoG.addColorStop(0,   col0 + hex2(s.glowAlpha * 55));
       atmoG.addColorStop(0.6, col0 + hex2(s.glowAlpha * 22));
@@ -168,7 +167,6 @@ function OrbCanvas({
       ctx.arc(cx, cy, ringR * 0.88, 0, PI2);
       ctx.fill();
 
-      // 2: Inner light trails
       trails.forEach(tr => {
         tr.a1    += tr.speed * speedM * s.swirlDir * 1.0;
         tr.a2    += tr.speed * speedM * s.swirlDir * 0.65;
@@ -190,7 +188,6 @@ function OrbCanvas({
         ctx.stroke();
       });
 
-      // 3: Ring base stroke with shadow glow
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, ringR, 0, PI2);
@@ -202,7 +199,6 @@ function OrbCanvas({
       ctx.shadowBlur = 0;
       ctx.restore();
 
-      // 4: Ring particles
       rParticles.forEach((rp, i) => {
         rp.angle += rp.speed * speedM * s.swirlDir;
         const diff = Math.abs(((rp.angle - hotAngle) % PI2 + PI2 * 1.5) % PI2 - Math.PI);
@@ -234,7 +230,6 @@ function OrbCanvas({
         }
       });
 
-      // 5: Hot cluster
       const hx = cx + Math.cos(hotAngle) * ringR;
       const hy = cy + Math.sin(hotAngle) * ringR;
       const hPulse = 1 + 0.22 * Math.sin(t * 0.055);
@@ -249,7 +244,6 @@ function OrbCanvas({
       ctx.arc(hx, hy, hR, 0, PI2);
       ctx.fill();
 
-      // 6: Smoke plume
       smoke.forEach(sp => {
         sp.life += sp.lifeSpeed * speedM;
         if (sp.life >= 1) {
@@ -276,7 +270,6 @@ function OrbCanvas({
         ctx.fill();
       });
 
-      // 7: Speaking — outward rings
       if (s.ringOut) {
         for (let k = 0; k < 2; k++) {
           const ph = ((t * 0.027) + k * 0.5) % 1;
@@ -290,7 +283,6 @@ function OrbCanvas({
         }
       }
 
-      // 8: Listening — inward rings
       if (s.ringIn) {
         for (let k = 0; k < 2; k++) {
           const ph = ((t * 0.023) + k * 0.5) % 1;
@@ -304,7 +296,6 @@ function OrbCanvas({
         }
       }
 
-      // 9: Thinking — random inner sparks
       if (s.connectDist > 0 && t % 3 === 0) {
         const ia = Math.random() * PI2;
         const ib = Math.random() * PI2;
@@ -339,6 +330,7 @@ function OrbCanvas({
 }
 
 type OrbState = "idle" | "listening" | "thinking" | "speaking";
+type OrbMode = "live" | "text";
 
 interface OrbApiConfirmAction {
   type: string;
@@ -373,6 +365,36 @@ declare global {
   }
 }
 
+function floatTo16BitPCM(float32Array: Float32Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(float32Array.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < float32Array.length; i++) {
+    const s = Math.max(-1, Math.min(1, float32Array[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return buffer;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function base64ToInt16Array(base64: string): Int16Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Int16Array(bytes.buffer);
+}
+
 export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, articleContext }: OrbWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -389,6 +411,9 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
   const [showNotificationDot, setShowNotificationDot] = useState(false);
   const [notifications, setNotifications] = useState<Array<{ id: string; title: string; message: string; severity: string }>>([]);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [orbMode, setOrbMode] = useState<OrbMode>("live");
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [realtimeConnecting, setRealtimeConnecting] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -399,6 +424,20 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
   const lastTapTimeRef = useRef<number>(0);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isHoldingRef = useRef(false);
+
+  const realtimeWsRef = useRef<WebSocket | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const playbackQueueRef = useRef<Int16Array[]>([]);
+  const isPlayingRef = useRef(false);
+  const playbackSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const realtimeActiveRef = useRef(false);
+  const disconnectRealtimeRef = useRef<() => void>(() => {});
+  const startMicrophoneRef = useRef<() => void>(() => {});
+  const stopMicrophoneRef = useRef<() => void>(() => {});
+  const handleRealtimeEventRef = useRef<(event: any) => void>(() => {});
 
   const queryClient = useQueryClient();
 
@@ -437,6 +476,351 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     if (hour < 17) return "God ettermiddag! Jeg er Orb. Hva trenger du hjelp med?";
     return "God kveld! Jeg er Orb. Hva kan jeg gjøre for deg?";
   }
+
+  const getAudioContext = useCallback(() => {
+    if (!audioContextRef.current || audioContextRef.current.state === "closed") {
+      audioContextRef.current = new AudioContext({ sampleRate: 24000 });
+    }
+    return audioContextRef.current;
+  }, []);
+
+  const playAudioQueue = useCallback(() => {
+    if (isPlayingRef.current || playbackQueueRef.current.length === 0) return;
+
+    isPlayingRef.current = true;
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") ctx.resume();
+
+    const chunks = playbackQueueRef.current.splice(0, playbackQueueRef.current.length);
+    let totalLength = 0;
+    for (const c of chunks) totalLength += c.length;
+    const merged = new Int16Array(totalLength);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    const float32 = new Float32Array(merged.length);
+    for (let i = 0; i < merged.length; i++) {
+      float32[i] = merged[i] / 32768;
+    }
+
+    const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
+    audioBuffer.getChannelData(0).set(float32);
+
+    const source = ctx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(ctx.destination);
+    playbackSourceRef.current = source;
+
+    source.onended = () => {
+      isPlayingRef.current = false;
+      playbackSourceRef.current = null;
+      if (playbackQueueRef.current.length > 0) {
+        playAudioQueue();
+      } else if (realtimeActiveRef.current) {
+        setOrbState("idle");
+      }
+    };
+
+    source.start();
+  }, [getAudioContext]);
+
+  const stopPlayback = useCallback(() => {
+    playbackQueueRef.current = [];
+    if (playbackSourceRef.current) {
+      try { playbackSourceRef.current.stop(); } catch {}
+      playbackSourceRef.current = null;
+    }
+    isPlayingRef.current = false;
+  }, []);
+
+  const connectRealtime = useCallback(async () => {
+    if (realtimeWsRef.current) return;
+    setRealtimeConnecting(true);
+
+    try {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/orb-realtime`);
+      realtimeWsRef.current = ws;
+
+      ws.onopen = () => {
+        realtimeActiveRef.current = true;
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          handleRealtimeEventRef.current(msg);
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        realtimeWsRef.current = null;
+        realtimeActiveRef.current = false;
+        setRealtimeConnected(false);
+        setRealtimeConnecting(false);
+        stopMicrophoneRef.current();
+        stopPlayback();
+        if (orbMode === "live") {
+          setOrbMode("text");
+        }
+      };
+
+      ws.onerror = () => {
+        realtimeWsRef.current = null;
+        realtimeActiveRef.current = false;
+        setRealtimeConnected(false);
+        setRealtimeConnecting(false);
+        stopMicrophoneRef.current();
+        stopPlayback();
+        setOrbMode("text");
+      };
+    } catch {
+      setRealtimeConnecting(false);
+      setOrbMode("text");
+    }
+  }, [orbMode, stopPlayback]);
+
+  const handleRealtimeEvent = useCallback((event: any) => {
+    switch (event.type) {
+      case "realtime.connected":
+        setRealtimeConnected(true);
+        setRealtimeConnecting(false);
+        startMicrophoneRef.current();
+        break;
+
+      case "realtime.disconnected":
+      case "realtime.error":
+        setRealtimeConnected(false);
+        setRealtimeConnecting(false);
+        setOrbMode("text");
+        break;
+
+      case "session.created":
+      case "session.updated":
+        break;
+
+      case "input_audio_buffer.speech_started":
+        stopPlayback();
+        if (realtimeWsRef.current?.readyState === WebSocket.OPEN) {
+          realtimeWsRef.current.send(JSON.stringify({ type: "response.cancel" }));
+        }
+        setOrbState("listening");
+        setTranscript("");
+        break;
+
+      case "input_audio_buffer.speech_stopped":
+        setOrbState("thinking");
+        break;
+
+      case "conversation.item.input_audio_transcription.completed":
+        if (event.transcript) {
+          setTranscript("");
+          setMessages(prev => [...prev, { role: "user", content: event.transcript }]);
+        }
+        break;
+
+      case "response.created":
+        setOrbState("thinking");
+        break;
+
+      case "response.audio.delta":
+        if (event.delta) {
+          setOrbState("speaking");
+          const pcmData = base64ToInt16Array(event.delta);
+          playbackQueueRef.current.push(pcmData);
+          playAudioQueue();
+        }
+        break;
+
+      case "response.audio_transcript.delta":
+        if (event.delta) {
+          setTranscript(prev => prev + event.delta);
+        }
+        break;
+
+      case "response.audio_transcript.done":
+        if (event.transcript) {
+          setTranscript("");
+          setMessages(prev => [...prev, { role: "assistant", content: event.transcript }]);
+        }
+        break;
+
+      case "response.text.delta":
+        if (event.delta) {
+          setTranscript(prev => prev + event.delta);
+        }
+        break;
+
+      case "response.text.done":
+        if (event.text) {
+          setTranscript("");
+          setMessages(prev => [...prev, { role: "assistant", content: event.text }]);
+        }
+        break;
+
+      case "response.done":
+        if (!isPlayingRef.current) {
+          setOrbState("idle");
+        }
+        setTranscript("");
+        break;
+
+      case "realtime.function_call":
+        setOrbState("thinking");
+        if (event.name) {
+          setMessages(prev => {
+            const last = prev[prev.length - 1];
+            if (last?.role === "assistant") {
+              return [...prev.slice(0, -1), { ...last, toolsUsed: [...(last.toolsUsed || []), event.name] }];
+            }
+            return prev;
+          });
+        }
+        break;
+
+      case "realtime.confirm_action":
+        if (event.action) {
+          const action = event.action;
+          setMessages(prev => [...prev, {
+            role: "assistant",
+            content: action.message || "Handling krever bekreftelse.",
+            confirmActions: [{ type: action.type, message: action.message, payload: action.payload, status: "pending" as const }],
+          }]);
+        }
+        break;
+
+      case "realtime.navigate":
+        if (event.tab && onNavigate) {
+          onNavigate(event.tab, event.filter);
+        }
+        break;
+
+      case "error":
+        console.warn("[Orb Realtime] Error:", event.error);
+        if (event.error?.type === "invalid_request_error" || event.error?.type === "server_error" || event.error?.code === "model_not_found") {
+          disconnectRealtimeRef.current();
+          setOrbMode("text");
+          setOrbState("idle");
+        }
+        break;
+    }
+  }, [onNavigate, playAudioQueue, stopPlayback]);
+
+  const startMicrophone = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          sampleRate: 24000,
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      micStreamRef.current = stream;
+
+      const ctx = getAudioContext();
+      if (ctx.state === "suspended") await ctx.resume();
+
+      const source = ctx.createMediaStreamSource(stream);
+      micSourceRef.current = source;
+
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      micProcessorRef.current = processor;
+
+      processor.onaudioprocess = (e) => {
+        if (!realtimeWsRef.current || realtimeWsRef.current.readyState !== WebSocket.OPEN) return;
+
+        const inputData = e.inputBuffer.getChannelData(0);
+
+        const inputSampleRate = ctx.sampleRate;
+        const outputSampleRate = 24000;
+        const ratio = inputSampleRate / outputSampleRate;
+        const outputLength = Math.floor(inputData.length / ratio);
+        const resampled = new Float32Array(outputLength);
+        for (let i = 0; i < outputLength; i++) {
+          resampled[i] = inputData[Math.floor(i * ratio)];
+        }
+
+        const pcm16 = floatTo16BitPCM(resampled);
+        const base64 = arrayBufferToBase64(pcm16);
+
+        realtimeWsRef.current.send(JSON.stringify({
+          type: "input_audio_buffer.append",
+          audio: base64,
+        }));
+      };
+
+      source.connect(processor);
+      processor.connect(ctx.destination);
+    } catch (err) {
+      console.warn("[Orb] Microphone access failed:", err);
+      setOrbMode("text");
+      setRealtimeConnected(false);
+    }
+  }, [getAudioContext]);
+
+  startMicrophoneRef.current = startMicrophone;
+
+  const stopMicrophone = useCallback(() => {
+    if (micProcessorRef.current) {
+      try { micProcessorRef.current.disconnect(); } catch {}
+      micProcessorRef.current = null;
+    }
+    if (micSourceRef.current) {
+      try { micSourceRef.current.disconnect(); } catch {}
+      micSourceRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach(t => t.stop());
+      micStreamRef.current = null;
+    }
+  }, []);
+
+  stopMicrophoneRef.current = stopMicrophone;
+  handleRealtimeEventRef.current = handleRealtimeEvent;
+
+  const disconnectRealtime = useCallback(() => {
+    stopMicrophone();
+    stopPlayback();
+    if (realtimeWsRef.current) {
+      try { realtimeWsRef.current.close(); } catch {}
+      realtimeWsRef.current = null;
+    }
+    realtimeActiveRef.current = false;
+    setRealtimeConnected(false);
+    setRealtimeConnecting(false);
+  }, [stopMicrophone, stopPlayback]);
+
+  disconnectRealtimeRef.current = disconnectRealtime;
+
+  const toggleOrbMode = useCallback(() => {
+    if (orbMode === "live") {
+      disconnectRealtime();
+      setOrbMode("text");
+      setOrbState("idle");
+    } else {
+      setOrbMode("live");
+    }
+  }, [orbMode, disconnectRealtime]);
+
+  useEffect(() => {
+    if (isOpen && orbMode === "live" && voiceMode && !realtimeConnected && !realtimeConnecting) {
+      connectRealtime();
+    }
+    if ((!isOpen || orbMode !== "live" || !voiceMode) && realtimeConnected) {
+      disconnectRealtime();
+    }
+  }, [isOpen, orbMode, voiceMode, realtimeConnected, realtimeConnecting, connectRealtime, disconnectRealtime]);
+
+  useEffect(() => {
+    return () => {
+      disconnectRealtime();
+    };
+  }, [disconnectRealtime]);
 
   const chatMutation = useMutation({
     mutationFn: async ({ message, voice }: { message: string; voice?: boolean }) => {
@@ -480,7 +864,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
         onNavigate(nav.tab, nav.filter);
       }
 
-      if (voiceMode && !isMuted && data.message) {
+      if (voiceMode && !isMuted && data.message && orbMode === "text") {
         await speakText(data.message);
       } else {
         setOrbState("idle");
@@ -629,6 +1013,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
 
   const handleVoiceStart = useCallback(() => {
     if (orbState !== "idle") return;
+    if (orbMode === "live" && realtimeConnected) return;
     if (audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
     }
@@ -636,7 +1021,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     if (!usedWebSpeech) {
       startWhisperRecording();
     }
-  }, [orbState, startWebSpeech]);
+  }, [orbState, orbMode, realtimeConnected, startWebSpeech]);
 
   const handleVoiceStop = useCallback(() => {
     if (recognitionRef.current) {
@@ -651,19 +1036,25 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
 
   const handleOrbPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    // If AI is speaking, tap interrupts it
     if (orbState === "speaking") {
-      if (audioRef.current) { audioRef.current.pause(); }
+      if (orbMode === "live") {
+        stopPlayback();
+        if (realtimeWsRef.current?.readyState === WebSocket.OPEN) {
+          realtimeWsRef.current.send(JSON.stringify({ type: "response.cancel" }));
+        }
+      } else {
+        if (audioRef.current) { audioRef.current.pause(); }
+      }
       setOrbState("idle");
       return;
     }
+    if (orbMode === "live" && realtimeConnected) return;
     isHoldingRef.current = false;
     holdTimerRef.current = setTimeout(() => {
       isHoldingRef.current = true;
-      // Hold threshold reached — start Whisper recording (manual stop on release)
       startWhisperRecording();
     }, 380);
-  }, [orbState, startWhisperRecording]);
+  }, [orbState, orbMode, realtimeConnected, stopPlayback]);
 
   const handleOrbPointerUp = useCallback(() => {
     const wasHold = isHoldingRef.current;
@@ -674,16 +1065,21 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     isHoldingRef.current = false;
 
     if (wasHold) {
-      // Release hold → stop recording and send
       handleVoiceStop();
       return;
     }
 
-    // Quick tap — detect double-tap
+    if (orbMode === "live" && realtimeConnected) {
+      if (!isOpen) {
+        setIsOpen(true);
+        setIsMinimized(false);
+      }
+      return;
+    }
+
     const now = Date.now();
     const timeSinceLast = now - lastTapTimeRef.current;
     if (timeSinceLast < 320 && timeSinceLast > 0) {
-      // Double tap → toggle chat panel
       lastTapTimeRef.current = 0;
       if (!isOpen) {
         setIsOpen(true);
@@ -697,18 +1093,20 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
     }
     lastTapTimeRef.current = now;
 
-    // Single tap → voice recording (auto-stop via WebSpeech)
     if (orbState === "idle") {
       const usedWeb = startWebSpeech();
       if (!usedWeb) startWhisperRecording();
     }
-  }, [orbState, isOpen, isMinimized, handleVoiceStop, startWebSpeech]);
+  }, [orbState, isOpen, isMinimized, orbMode, realtimeConnected, handleVoiceStop, startWebSpeech]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Space" && !isHoldingSpace && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") {
         e.preventDefault();
         setIsHoldingSpace(true);
+        if (orbMode === "live" && realtimeConnected) {
+          return;
+        }
         handleVoiceStart();
       }
     };
@@ -716,6 +1114,9 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
       if (e.code === "Space" && isHoldingSpace) {
         e.preventDefault();
         setIsHoldingSpace(false);
+        if (orbMode === "live" && realtimeConnected) {
+          return;
+        }
         handleVoiceStop();
       }
     };
@@ -725,14 +1126,28 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [isHoldingSpace, handleVoiceStart, handleVoiceStop]);
+  }, [isHoldingSpace, orbMode, realtimeConnected, handleVoiceStart, handleVoiceStop]);
 
   const handleSend = () => {
     const text = input.trim();
     if (!text || chatMutation.isPending) return;
     setInput("");
     setMessages(prev => [...prev, { role: "user", content: text }]);
-    chatMutation.mutate({ message: text });
+
+    if (orbMode === "live" && realtimeConnected && realtimeWsRef.current?.readyState === WebSocket.OPEN) {
+      realtimeWsRef.current.send(JSON.stringify({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text }],
+        },
+      }));
+      realtimeWsRef.current.send(JSON.stringify({ type: "response.create" }));
+      setOrbState("thinking");
+    } else {
+      chatMutation.mutate({ message: text });
+    }
   };
 
   const handleConfirmAction = async (msgIdx: number, actionIdx: number, approved: boolean) => {
@@ -769,7 +1184,9 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           const summary = urgent.length === 1
             ? `Proaktivt varsel: ${urgent[0].title}. ${urgent[0].message}`
             : `${urgent.length} proaktive varsler: ${urgent.map(n => n.title).join(", ")}`;
-          await speakText(summary);
+          if (orbMode === "text") {
+            await speakText(summary);
+          }
         }
       }
     } else if (isMinimized) {
@@ -790,7 +1207,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
         console.warn("[Orb] Failed to mark notifications read:", e);
       }
     }
-    if (opening && voiceMode && !isMuted && notifications.length > 0) {
+    if (opening && voiceMode && !isMuted && notifications.length > 0 && orbMode === "text") {
       const highSeverity = notifications.filter(n => n.severity === "error" || n.severity === "warning");
       if (highSeverity.length > 0) {
         const summary = highSeverity.length === 1
@@ -811,6 +1228,14 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
         @keyframes orbListenPulse {
           0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.6); }
           50% { transform: scale(1.12); box-shadow: 0 0 0 12px rgba(59, 130, 246, 0); }
+        }
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        @keyframes liveGlow {
+          0%, 100% { box-shadow: 0 0 4px rgba(34, 197, 94, 0.4); }
+          50% { box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
         }
 
         .orb-container { position: relative; display: flex; align-items: center; justify-content: center; }
@@ -857,10 +1282,24 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           border: 1px solid rgba(59, 130, 246, 0.4);
           animation: orbListenPulse 1s ease-in-out infinite;
         }
+        .orb-mode-live {
+          background: rgba(34, 197, 94, 0.15); color: #22c55e;
+          border: 1px solid rgba(34, 197, 94, 0.35);
+          animation: liveGlow 2s ease-in-out infinite;
+        }
+        .orb-mode-text {
+          background: rgba(148, 163, 184, 0.15); color: #94a3b8;
+          border: 1px solid rgba(148, 163, 184, 0.25);
+        }
         .notification-dot {
           position: absolute; top: -3px; right: -3px; width: 14px; height: 14px;
           background: #ef4444; border-radius: 50%; border: 2px solid #0f0f14;
           animation: orbPulse 2s ease-in-out infinite;
+        }
+        .live-indicator {
+          position: absolute; top: -2px; left: -2px; width: 10px; height: 10px;
+          background: #22c55e; border-radius: 50%; border: 2px solid #0f0f14;
+          animation: orbPulse 1.5s ease-in-out infinite;
         }
       `}</style>
 
@@ -879,11 +1318,17 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
             <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", gap: 10 }}>
               <div className="orb-container" style={{ position: "relative" }}>
                 <OrbCanvas state={orbState} size={32} />
+                {orbMode === "live" && realtimeConnected && <div className="live-indicator" />}
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ color: "#f5c842", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
                 <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>
-                  {orbState === "idle" ? "Klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker..."}
+                  {orbMode === "live" && realtimeConnected
+                    ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
+                    : orbMode === "live" && realtimeConnecting
+                    ? "Kobler til..."
+                    : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker...")
+                  }
                 </div>
               </div>
               <button
@@ -899,10 +1344,19 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
                 </div>
               </button>
               <button
+                className={`orb-btn ${orbMode === "live" ? "orb-mode-live" : "orb-mode-text"}`}
+                style={{ width: 28, height: 28 }}
+                onClick={toggleOrbMode}
+                title={orbMode === "live" ? "Bytt til tekst-modus" : "Bytt til live-modus"}
+                data-testid="orb-mode-toggle"
+              >
+                {orbMode === "live" ? <Radio size={14} /> : <MessageSquare size={14} />}
+              </button>
+              <button
                 className="orb-btn orb-btn-ghost"
                 style={{ width: 28, height: 28 }}
                 onClick={() => setVoiceMode(!voiceMode)}
-                title={voiceMode ? "Tekst-modus" : "Stemme-modus"}
+                title={voiceMode ? "Demp stemme" : "Aktiver stemme"}
                 data-testid="orb-voice-toggle"
               >
                 {voiceMode ? <Volume2 size={14} /> : <VolumeX size={14} />}
@@ -910,7 +1364,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
               <button className="orb-btn orb-btn-ghost" style={{ width: 28, height: 28 }} onClick={() => setIsMinimized(true)} title="Minimer">
                 <Minimize2 size={14} />
               </button>
-              <button className="orb-btn orb-btn-ghost" style={{ width: 28, height: 28 }} onClick={() => setIsOpen(false)} title="Lukk" data-testid="orb-close-btn">
+              <button className="orb-btn orb-btn-ghost" style={{ width: 28, height: 28 }} onClick={() => { setIsOpen(false); if (orbMode === "live") disconnectRealtime(); }} title="Lukk" data-testid="orb-close-btn">
                 <X size={14} />
               </button>
             </div>
@@ -924,6 +1378,14 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
                     <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11 }}>{n.message}</div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {orbMode === "live" && realtimeConnected && (
+              <div style={{ padding: "6px 14px", background: "rgba(34, 197, 94, 0.06)", borderBottom: "1px solid rgba(34, 197, 94, 0.15)", display: "flex", alignItems: "center", gap: 6 }}>
+                <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", animation: "orbPulse 1.5s ease-in-out infinite" }} />
+                <span style={{ color: "#22c55e", fontSize: 11, fontWeight: 500 }}>Sanntids voice-to-voice aktiv</span>
+                <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 10, marginLeft: "auto" }}>Snakk fritt — Orb lytter</span>
               </div>
             )}
 
@@ -985,8 +1447,8 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
               )}
 
               {transcript && (
-                <div className="orb-transcript" style={{ padding: "8px 12px", fontSize: 13, alignSelf: "flex-end" }}>
-                  🎤 {transcript}
+                <div className="orb-transcript" style={{ padding: "8px 12px", fontSize: 13, alignSelf: orbMode === "live" ? "flex-start" : "flex-end" }}>
+                  {orbMode === "live" && orbState === "speaking" ? "🔊 " : "🎤 "}{transcript}
                 </div>
               )}
 
@@ -994,7 +1456,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
             </div>
 
             <div style={{ padding: "12px 14px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-              {voiceMode && (
+              {orbMode === "live" && realtimeConnected && (
+                <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(34,197,94,0.6)", fontSize: 11 }}>
+                  Sanntidsmodus — snakk direkte med Orb
+                </div>
+              )}
+              {orbMode === "text" && voiceMode && (
                 <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
                   Hold mellomrom for å snakke
                 </div>
@@ -1011,12 +1478,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
                       handleSend();
                     }
                   }}
-                  placeholder="Skriv til Orb..."
+                  placeholder={orbMode === "live" && realtimeConnected ? "Skriv eller snakk..." : "Skriv til Orb..."}
                   style={{ flex: 1, padding: "9px 12px", fontSize: 13, minHeight: 40, maxHeight: 100 }}
                   rows={1}
                   data-testid="orb-input"
                 />
-                {voiceMode && (
+                {orbMode === "text" && voiceMode && (
                   <button
                     className={`orb-btn ${orbState === "listening" ? "orb-btn-voice-active" : "orb-btn-ghost"}`}
                     style={{ width: 40, height: 40, flexShrink: 0 }}
@@ -1054,6 +1521,9 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
           >
             <OrbCanvas state={orbState} size={24} />
             <span style={{ color: "#f5c842", fontSize: 13, fontWeight: 600 }}>Orb AI</span>
+            {orbMode === "live" && realtimeConnected && (
+              <span style={{ color: "#22c55e", fontSize: 10, fontWeight: 500 }}>LIVE</span>
+            )}
             <Maximize2 size={13} style={{ color: "rgba(255,255,255,0.4)" }} />
           </div>
         )}
@@ -1070,7 +1540,10 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
               letterSpacing: 0.5,
               whiteSpace: "nowrap",
             }}>
-              {orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker..."}
+              {orbMode === "live" && realtimeConnected
+                ? (orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
+                : (orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker...")
+              }
             </div>
           )}
           {orbState === "idle" && !isOpen && (
@@ -1091,12 +1564,15 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, a
             {showNotificationDot && !isOpen && (
               <div className="notification-dot" />
             )}
+            {orbMode === "live" && realtimeConnected && (
+              <div className="live-indicator" />
+            )}
             <OrbCanvas
               state={orbState}
               size={56}
               onPointerDown={handleOrbPointerDown}
               onPointerUp={handleOrbPointerUp}
-              title="Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat"
+              title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat"}
               data-testid="orb-sphere"
             />
           </div>
