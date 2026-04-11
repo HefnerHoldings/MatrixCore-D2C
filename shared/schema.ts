@@ -3001,3 +3001,30 @@ export const insertProductReferenceImageSchema = createInsertSchema(productRefer
 });
 export type InsertProductReferenceImage = z.infer<typeof insertProductReferenceImageSchema>;
 export type ProductReferenceImage = typeof productReferenceImages.$inferSelect;
+
+export const videoRenderJobs = pgTable("video_render_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"),
+  templateId: text("template_id").notNull(),
+  format: text("format").notNull().default("9:16"),
+  durationSec: integer("duration_sec").notNull().default(6),
+  props: jsonb("props").notNull(),
+  outputPath: text("output_path"),
+  outputUrl: text("output_url"),
+  mediaAssetId: varchar("media_asset_id"),
+  campaignId: varchar("campaign_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("video_render_status_idx").on(table.status),
+  index("video_render_campaign_idx").on(table.campaignId),
+]);
+
+export const insertVideoRenderJobSchema = createInsertSchema(videoRenderJobs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertVideoRenderJob = z.infer<typeof insertVideoRenderJobSchema>;
+export type VideoRenderJob = typeof videoRenderJobs.$inferSelect;

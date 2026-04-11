@@ -94,6 +94,8 @@ Preferred communication style: Simple, everyday language.
 - **Welcome Modal**: First-visit onboarding modal with overview of main admin features.
 - **Partner KPI Dashboard**: External partner dashboard at `/partner` for collaboration partners (e.g., VG Native, influencers, agencies). Partners log in with email/password and see KPI metrics filtered by their assigned UTM sources: visitors, page views, conversions, conversion rate, revenue, pages/session, time on page, bounce rate. Includes daily trend chart, conversion funnel, top landing/content pages, and campaign overview. Admin manages partners in Markedsføring → Partnere with UTM source assignment. Dark/gold Royal Tan theme, responsive design.
 
+- **Kreativt Verksted — Video Studio**: Video generation and editing capabilities for ad creatives. Includes 3 Remotion video templates (ProductHero, StoryAd, SplitScreen), Ken Burns effect rendering via FFmpeg, video trimming and merging with fade/slide transitions, and support for all platform formats (9:16 TikTok/Stories/Reels, 16:9 YouTube/VG, 1:1 Meta Feed). Async job processing with status tracking. API routes under `/api/admin/studio/*`.
+
 ## External Dependencies
 
 ### Third-Party Services
@@ -121,6 +123,7 @@ Preferred communication style: Simple, everyday language.
 - **PDF Generation**: `pdfkit`
 - **Machine Learning**: `ml-kmeans`, `@tensorflow/tfjs`
 - **Web Scraping**: `puppeteer`
+- **Video**: `remotion`, `@remotion/renderer`, `@remotion/cli`, `fluent-ffmpeg`, `ffmpeg` (system)
 
 ### Replit Integration
 - **Plugins**: `@replit/vite-plugin-runtime-error-modal`, `@replit/vite-plugin-cartographer`, `@replit/vite-plugin-dev-banner`, `vite-plugin-meta-images`.

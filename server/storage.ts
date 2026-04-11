@@ -59,6 +59,7 @@ import {
   type CreativeProject, type InsertCreativeProject, creativeProjects,
   type CreativeAsset, type InsertCreativeAsset, creativeAssets,
   type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
+  type VideoRenderJob, type InsertVideoRenderJob, videoRenderJobs,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -484,6 +485,11 @@ export interface IStorage {
   getProductReferenceImages(): Promise<ProductReferenceImage[]>;
   getProductReferenceImage(id: string): Promise<ProductReferenceImage | undefined>;
   deleteProductReferenceImage(id: string): Promise<boolean>;
+
+  createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob>;
+  getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
+  updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
+  getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -3159,6 +3165,25 @@ export class DatabaseStorage implements IStorage {
   async deleteProductReferenceImage(id: string): Promise<boolean> {
     const result = await db.delete(productReferenceImages).where(eq(productReferenceImages.id, id));
     return (result.rowCount ?? 0) > 0;
+  }
+
+  async createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob> {
+    const [job] = await db.insert(videoRenderJobs).values(data).returning();
+    return job;
+  }
+
+  async getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined> {
+    const [job] = await db.select().from(videoRenderJobs).where(eq(videoRenderJobs.id, id));
+    return job;
+  }
+
+  async updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined> {
+    const [updated] = await db.update(videoRenderJobs).set({ ...data, updatedAt: new Date() }).where(eq(videoRenderJobs.id, id)).returning();
+    return updated;
+  }
+
+  async getVideoRenderJobs(limit: number = 50): Promise<VideoRenderJob[]> {
+    return db.select().from(videoRenderJobs).orderBy(desc(videoRenderJobs.createdAt)).limit(limit);
   }
 }
 
