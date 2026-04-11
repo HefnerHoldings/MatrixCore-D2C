@@ -5,6 +5,7 @@ import { Star, ChevronLeft, ChevronRight, Quote, ThumbsUp, CheckCircle, Upload, 
 import { Header } from "@/components/landing/Header";
 import { Footer } from "@/components/landing/Footer";
 import { SEOHead } from "@/components/SEOHead";
+import { useConversionTracking } from "@/hooks/useAnalytics";
 
 interface ReviewStats {
   totalReviews: number;
@@ -48,10 +49,10 @@ interface TokenData {
 }
 
 const DIMENSION_LABELS: Record<string, string> = {
-  gyllenGlod: "Gyllen glød",
+  gyllenGlod: "Solbrun farge",
   hudkvalitet: "Hudkvalitet",
-  opplevdVerdi: "Opplevd verdi",
-  brukervennlighet: "Brukervennlighet",
+  opplevdVerdi: "Verdi for pengene",
+  brukervennlighet: "Enkel å bruke",
   villeAnbefalt: "Ville anbefalt",
 };
 
@@ -128,6 +129,7 @@ interface UploadFile {
 }
 
 function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; onSuccess: () => void }) {
+  const { trackConversion } = useConversionTracking();
   const [step, setStep] = useState(tokenData?.orderId ? 2 : 1);
   const [email, setEmail] = useState(tokenData?.customerEmail || "");
   const [name, setName] = useState(tokenData?.customerName || "");
@@ -275,6 +277,15 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
         }),
       });
       if (!res.ok) throw new Error("Kunne ikke sende anmeldelse");
+      const hasVideo = files.some(f => f.isVideo);
+      trackConversion("review_completed", {
+        rating,
+        hasVideo,
+        villeAnbefalt: villeAnbefalt > 0 ? villeAnbefalt : undefined,
+        dimensions: { gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet },
+        fromToken: !!tokenData?.token,
+      });
+      if (hasVideo) trackConversion("video_review_uploaded");
       setStep(4);
       onSuccess();
     } catch (err) {
