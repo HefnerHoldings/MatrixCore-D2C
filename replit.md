@@ -53,6 +53,7 @@ Preferred communication style: Simple, everyday language.
     - **Tooltip Documentation System**: Central tooltip definitions (`client/src/lib/admin-tooltips.ts`) with ⓘ info icons at section headings.
     - **Welcome Modal**: First-visit onboarding modal with overview of main admin features.
     - **Changelog System**: "Hva er nytt" button in sidebar with badge, modal showing versioned changelog entries from `client/src/data/changelog.json`, with localStorage-based read tracking.
+    - **Global Search (Cmd+K)**: Admin-wide search overlay for quick navigation, order/article/customer lookup with debounced API search and recent search history.
 
 ### Design System
 - **Theme**: Dark background with gold accents for public pages; white/stone palette for admin panel.

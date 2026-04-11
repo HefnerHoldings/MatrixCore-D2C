@@ -42,6 +42,7 @@ import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
 import { OrbWidget } from "@/components/admin/OrbWidget";
 import { WelcomeModal } from "@/components/admin/WelcomeModal";
 import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
+import { GlobalSearch } from "@/components/admin/GlobalSearch";
 import { apiRequest } from "@/lib/admin-utils";
 
 interface Article {
@@ -664,6 +665,13 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         </main>
       </div>
 
+      <GlobalSearch
+        onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+        onEditArticle={(article) => {
+          setStudioArticle(article);
+          setShowArticleStudio(true);
+        }}
+      />
       <OrbWidget activeTab={activeTab} expandedView={subSection ?? undefined} onNavigate={handleNavigate} />
       <WelcomeModal />
       <ChangelogModal open={changelogOpen} onOpenChange={setChangelogOpen} onRead={markAsRead} />

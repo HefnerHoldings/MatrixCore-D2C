@@ -2,10 +2,10 @@ import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin, requireSuperAdmin } from "../auth";
 import { publicLimiter, unsubscribeSchema } from "./shared";
-import { insertNewsletterSubscriberSchema } from "@shared/schema";
+import { insertNewsletterSubscriberSchema, articles, orders, customers } from "@shared/schema";
 import { db } from "../db";
 import { users } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, or, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { generateApiKey } from "../api-v1";
 import { z } from "zod";
@@ -997,6 +997,77 @@ export function registerAdminRoutes(app: Express) {
     } catch (error) {
       console.error("Kunne ikke hente nettstedsinnstillinger:", error);
       res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/admin/search", requireAdmin, async (req, res) => {
+    try {
+      const q = (req.query.q as string || "").trim();
+      if (!q || q.length < 2) {
+        return res.json({ orders: [], articles: [], customers: [] });
+      }
+      const pattern = `%${q}%`;
+
+      const [orderResults, articleResults, customerResults] = await Promise.all([
+        db.select({
+          id: orders.id,
+          wooOrderId: orders.wooOrderId,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          email: orders.email,
+          phone: orders.phone,
+          orderValue: orders.orderValue,
+          status: orders.status,
+          createdAt: orders.createdAt,
+        }).from(orders).where(
+          or(
+            ilike(orders.phone, pattern),
+            ilike(orders.email, pattern),
+            ilike(orders.id, pattern),
+            ilike(orders.firstName, pattern),
+            ilike(orders.lastName, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          status: articles.status,
+          publishedAt: articles.publishedAt,
+        }).from(articles).where(
+          or(
+            ilike(articles.title, pattern),
+            ilike(articles.slug, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: customers.id,
+          phone: customers.phone,
+          email: customers.email,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          totalOrders: customers.totalOrders,
+          totalRevenue: customers.totalRevenue,
+        }).from(customers).where(
+          or(
+            ilike(customers.phone, pattern),
+            ilike(customers.email, pattern),
+            ilike(customers.firstName, pattern),
+            ilike(customers.lastName, pattern),
+          )
+        ).limit(5),
+      ]);
+
+      res.json({
+        orders: orderResults,
+        articles: articleResults,
+        customers: customerResults,
+      });
+    } catch (error) {
+      console.error("Admin search error:", error);
+      res.status(500).json({ error: "Søk feilet" });
     }
   });
 }
