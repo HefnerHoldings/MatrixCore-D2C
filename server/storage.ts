@@ -1,5 +1,5 @@
 import { db } from "./db";
-import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray, isNull } from "drizzle-orm";
 import { 
   type User, type InsertUser, users,
   type Category, type InsertCategory, categories,
@@ -72,7 +72,8 @@ export interface IStorage {
   updateCategory(id: string, category: Partial<InsertCategory>): Promise<Category | undefined>;
   deleteCategory(id: string): Promise<boolean>;
   
-  getArticles(options?: { status?: string; categoryId?: string; limit?: number }): Promise<Article[]>;
+  getArticles(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<Article[]>;
+  getDeletedArticles(): Promise<Article[]>;
   getArticleBySlug(slug: string, publishedOnly?: boolean): Promise<Article | undefined>;
   getArticleById(id: string): Promise<Article | undefined>;
   getArticlesByCategory(categorySlug: string): Promise<Article[]>;
@@ -80,6 +81,8 @@ export interface IStorage {
   updateArticle(id: string, article: Partial<InsertArticle>): Promise<Article | undefined>;
   updateArticleWithVersionCheck(id: string, article: Partial<InsertArticle>, expectedVersion: number): Promise<{ success: boolean; article?: Article; conflict?: boolean }>;
   deleteArticle(id: string): Promise<boolean>;
+  restoreArticle(id: string): Promise<Article | undefined>;
+  permanentlyDeleteArticle(id: string): Promise<boolean>;
   incrementArticleViews(id: string): Promise<number>;
   getScheduledArticles(): Promise<Article[]>;
   publishScheduledArticles(): Promise<number>;
@@ -520,10 +523,13 @@ export class DatabaseStorage implements IStorage {
     return true;
   }
 
-  async getArticles(options?: { status?: string; categoryId?: string; limit?: number }): Promise<Article[]> {
+  async getArticles(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<Article[]> {
     let query = db.select().from(articles);
     
     const conditions = [];
+    if (!options?.includeDeleted) {
+      conditions.push(sql`${articles.deletedAt} IS NULL`);
+    }
     if (options?.status) {
       conditions.push(eq(articles.status, options.status));
     }
@@ -544,13 +550,19 @@ export class DatabaseStorage implements IStorage {
     return query;
   }
 
+  async getDeletedArticles(): Promise<Article[]> {
+    return db.select().from(articles)
+      .where(sql`${articles.deletedAt} IS NOT NULL`)
+      .orderBy(desc(articles.deletedAt));
+  }
+
   async getArticleBySlug(slug: string, publishedOnly: boolean = true): Promise<Article | undefined> {
     if (publishedOnly) {
       const [article] = await db.select().from(articles)
-        .where(and(eq(articles.slug, slug), eq(articles.status, "published")));
+        .where(and(eq(articles.slug, slug), eq(articles.status, "published"), isNull(articles.deletedAt)));
       return article;
     }
-    const [article] = await db.select().from(articles).where(eq(articles.slug, slug));
+    const [article] = await db.select().from(articles).where(and(eq(articles.slug, slug), isNull(articles.deletedAt)));
     return article;
   }
 
@@ -567,7 +579,8 @@ export class DatabaseStorage implements IStorage {
       .from(articles)
       .where(and(
         eq(articles.categoryId, category.id),
-        eq(articles.status, "published")
+        eq(articles.status, "published"),
+        isNull(articles.deletedAt)
       ))
       .orderBy(desc(articles.publishedAt));
   }
@@ -589,6 +602,22 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteArticle(id: string): Promise<boolean> {
+    const [updated] = await db.update(articles)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(eq(articles.id, id))
+      .returning({ id: articles.id });
+    return !!updated;
+  }
+
+  async restoreArticle(id: string): Promise<Article | undefined> {
+    const [restored] = await db.update(articles)
+      .set({ deletedAt: null, updatedAt: new Date() })
+      .where(eq(articles.id, id))
+      .returning();
+    return restored;
+  }
+
+  async permanentlyDeleteArticle(id: string): Promise<boolean> {
     const result = await db.delete(articles).where(eq(articles.id, id)).returning({ id: articles.id });
     return result.length > 0;
   }

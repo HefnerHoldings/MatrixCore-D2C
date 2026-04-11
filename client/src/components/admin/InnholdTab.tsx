@@ -27,6 +27,7 @@ import {
   Zap,
   Plus,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SubNav } from "@/components/admin/shared/SubNav";
@@ -34,6 +35,8 @@ import { ContentCalendar } from "@/components/ContentCalendar";
 import { PagesTab } from "@/components/admin/PagesTab";
 import { apiRequest, getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface Article {
   id: string;
@@ -362,12 +365,27 @@ export function InnholdTab({
     return m;
   }, [categories]);
 
+  const { data: deletedArticles } = useQuery<Article[]>({
+    queryKey: ["deleted-articles"],
+    queryFn: () => apiRequest<Article[]>("/api/articles/deleted"),
+    enabled: filterStatus === "deleted",
+  });
+
   const publishedArticles = useMemo(() => {
     if (!articles) return [];
     return articles.filter(a => a.status === "published" || a.status === "scheduled");
   }, [articles]);
 
   const filteredAndSorted = useMemo(() => {
+    if (filterStatus === "deleted") {
+      let list = [...(deletedArticles || [])];
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        list = list.filter(a => a.title.toLowerCase().includes(q) || a.slug.toLowerCase().includes(q));
+      }
+      return list;
+    }
+
     let list = [...publishedArticles];
 
     if (searchQuery) {
@@ -400,7 +418,7 @@ export function InnholdTab({
     });
 
     return list;
-  }, [articles, searchQuery, filterStatus, filterCategory, filterSeo, filterImage, sortKey, sortDir, articleStats]);
+  }, [articles, deletedArticles, searchQuery, filterStatus, filterCategory, filterSeo, filterImage, sortKey, sortDir, articleStats]);
 
   const summaryStats = useMemo(() => {
     if (!publishedArticles.length) return { missingImages: 0, lowSeo: 0, totalRevenue: 0, missingImageIds: [] as string[], lowSeoIds: [] as string[] };
@@ -422,11 +440,61 @@ export function InnholdTab({
 
   const activeFilterCount = [filterStatus, filterCategory, filterSeo, filterImage].filter(f => f !== "alle").length;
 
-  const deleteArticleMutation = useMutation({
-    mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
+  const [confirmPermanentDelete, setConfirmPermanentDelete] = useState<{ id: string; title: string } | null>(null);
+
+  const restoreArticleMutation = useMutation({
+    mutationFn: (id: string) => apiRequest(`/api/articles/${id}/restore`, { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["deleted-articles"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
+      toast({ title: "Artikkel gjenopprettet" });
+    },
+    onError: () => {
+      toast({ title: "Feil", description: "Kunne ikke gjenopprette artikkelen. Prøv igjen.", variant: "destructive" });
+    },
+  });
+
+  const permanentDeleteArticleMutation = useMutation({
+    mutationFn: (id: string) => apiRequest(`/api/articles/${id}/permanent`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["deleted-articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      setConfirmPermanentDelete(null);
+      toast({ title: "Artikkel permanent slettet" });
+    },
+    onError: () => {
+      toast({ title: "Feil", description: "Kunne ikke slette artikkelen permanent. Prøv igjen.", variant: "destructive" });
+    },
+  });
+
+  const deleteArticleMutation = useMutation({
+    mutationFn: (id: string) => apiRequest(`/api/articles/${id}`, { method: "DELETE" }),
+    onError: () => {
+      toast({ title: "Feil", description: "Kunne ikke slette artikkelen. Prøv igjen.", variant: "destructive" });
+    },
+    onSuccess: (_data, articleId) => {
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["deleted-articles"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
+      const deletedArticle = articles?.find(a => a.id === articleId);
+      toast({
+        title: "Artikkel slettet",
+        description: deletedArticle?.title ? `"${deletedArticle.title}" ble slettet.` : "Artikkelen ble slettet.",
+        duration: 8000,
+        action: (
+          <ToastAction
+            altText="Angre sletting"
+            onClick={() => restoreArticleMutation.mutate(articleId)}
+            className="inline-flex items-center gap-1 text-xs font-medium"
+            data-testid="button-undo-delete"
+          >
+            <RotateCcw size={12} />
+            Angre
+          </ToastAction>
+        ),
+      });
     },
   });
 
@@ -969,6 +1037,7 @@ export function InnholdTab({
                 <option value="alle">Alle statuser</option>
                 <option value="published">Publisert</option>
                 <option value="scheduled">Planlagt</option>
+                <option value="deleted">Slettet</option>
               </select>
               <select
                 value={filterCategory}
@@ -1247,20 +1316,45 @@ export function InnholdTab({
                         {new Date(article.createdAt).toLocaleDateString("nb-NO")}
                       </td>
                       <td className="w-12 px-3 py-3 align-top">
-                        <ActionMenu
-                          article={article}
-                          onEdit={() => onEditArticle(article)}
-                          onReview={() => onReviewArticle(article.id)}
-                          onPublish={() => publishArticleMutation.mutate(article.id)}
-                          onGenerateCta={() => generateCtaMutation.mutate(article.id)}
-                          onGenerateImages={() => singleImageMutation.mutate(article.id)}
-                          onScoreArticle={() => scoreArticleMutation.mutate(article.id)}
-                          onDelete={() => deleteArticleMutation.mutate(article.id)}
-                          isCtaPending={generateCtaMutation.isPending}
-                          isScoring={scoringArticleId === article.id}
-                          canEdit={canEdit}
-                          canDelete={canDelete}
-                        />
+                        {filterStatus === "deleted" ? (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-xs h-7 px-2 text-green-700 border-green-300 hover:bg-green-50"
+                              onClick={() => restoreArticleMutation.mutate(article.id)}
+                              disabled={restoreArticleMutation.isPending}
+                              data-testid={`button-restore-article-${article.id}`}
+                            >
+                              <RotateCcw size={12} className="mr-1" />
+                              Gjenopprett
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-xs h-7 px-2 text-red-600 border-red-300 hover:bg-red-50"
+                              onClick={() => setConfirmPermanentDelete({ id: article.id, title: article.title })}
+                              data-testid={`button-permanent-delete-article-${article.id}`}
+                            >
+                              <Trash2 size={12} />
+                            </Button>
+                          </div>
+                        ) : (
+                          <ActionMenu
+                            article={article}
+                            onEdit={() => onEditArticle(article)}
+                            onReview={() => onReviewArticle(article.id)}
+                            onPublish={() => publishArticleMutation.mutate(article.id)}
+                            onGenerateCta={() => generateCtaMutation.mutate(article.id)}
+                            onGenerateImages={() => singleImageMutation.mutate(article.id)}
+                            onScoreArticle={() => scoreArticleMutation.mutate(article.id)}
+                            onDelete={() => deleteArticleMutation.mutate(article.id)}
+                            isCtaPending={generateCtaMutation.isPending}
+                            isScoring={scoringArticleId === article.id}
+                            canEdit={canEdit}
+                            canDelete={canDelete}
+                          />
+                        )}
                       </td>
                     </tr>
                   );
@@ -1268,7 +1362,9 @@ export function InnholdTab({
                 {filteredAndSorted.length === 0 && (
                   <tr>
                     <td colSpan={8} className="px-6 py-12 text-center text-sm">
-                      {searchQuery || filterStatus !== "alle" || filterCategory !== "alle" || filterSeo !== "alle" || filterImage !== "alle"
+                      {filterStatus === "deleted"
+                        ? <span className="text-stone-400" data-testid="text-no-deleted-articles">Ingen slettede artikler</span>
+                        : searchQuery || filterStatus !== "alle" || filterCategory !== "alle" || filterSeo !== "alle" || filterImage !== "alle"
                         ? <span className="text-stone-400">Ingen artikler matcher filtrene</span>
                         : (
                           <div className="space-y-2">
@@ -1309,6 +1405,43 @@ export function InnholdTab({
         <div data-testid="panel-sider-subtab">
           <PagesTab />
         </div>
+      )}
+      {confirmPermanentDelete && (
+        <Dialog open={true} onOpenChange={() => setConfirmPermanentDelete(null)}>
+          <DialogContent className="max-w-md" data-testid="dialog-permanent-delete">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2" data-testid="text-permanent-delete-title">
+                <AlertTriangle size={20} className="text-red-500" />
+                Slett permanent
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-sm text-stone-600" data-testid="text-permanent-delete-message">
+                Er du sikker på at du vil slette "{confirmPermanentDelete.title}" permanent? Denne handlingen kan ikke angres.
+              </p>
+              <div className="flex gap-2 justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmPermanentDelete(null)}
+                  data-testid="button-permanent-delete-cancel"
+                >
+                  Avbryt
+                </Button>
+                <Button
+                  size="sm"
+                  className="bg-red-600 hover:bg-red-700 text-white"
+                  disabled={permanentDeleteArticleMutation.isPending}
+                  onClick={() => permanentDeleteArticleMutation.mutate(confirmPermanentDelete.id)}
+                  data-testid="button-permanent-delete-confirm"
+                >
+                  <Trash2 size={12} className="mr-1" />
+                  Slett permanent
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </motion.div>
   );

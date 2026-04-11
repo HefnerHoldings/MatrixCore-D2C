@@ -182,6 +182,163 @@ export function registerIntelligenceRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/orders/bulk-action", requireAdmin, async (req, res) => {
+    try {
+      const { orderIds, action } = req.body;
+      if (!orderIds || !Array.isArray(orderIds) || orderIds.length === 0) {
+        return res.status(400).json({ error: "Ingen ordrer valgt" });
+      }
+      if (!["approve", "reject", "retry"].includes(action)) {
+        return res.status(400).json({ error: "Ugyldig handling" });
+      }
+
+      const results: { orderId: string; success: boolean; error?: string }[] = [];
+
+      for (const orderId of orderIds) {
+        try {
+          const order = await storage.getOrderById(orderId);
+          if (!order) {
+            results.push({ orderId, success: false, error: "Ordre ikke funnet" });
+            continue;
+          }
+
+          if (action === "approve") {
+            if (order.status !== "fraud_held") {
+              results.push({ orderId, success: false, error: "Ordre er ikke i svindelsjekk-status" });
+              continue;
+            }
+            if (!order.phone) {
+              results.push({ orderId, success: false, error: "Ordre mangler telefonnummer" });
+              continue;
+            }
+            const orderWithUtm = {
+              firstName: order.firstName,
+              lastName: order.lastName,
+              address: order.address || '',
+              zipCode: order.zipCode || '',
+              city: order.city || '',
+              email: order.email,
+              phone: order.phone,
+            };
+            const wooResult = await createSubscriptionOrder(orderWithUtm);
+            if (wooResult.success && wooResult.orderId) {
+              await storage.updateOrderStatus(order.id, 'woo_created');
+              await storage.updateOrderWooStatus(order.id, 'processing');
+              await storage.markOrderFraudReviewed(order.id);
+              unblockFraudOrder(order.id);
+              const baseUrl = `https://${req.headers.host}`;
+              await createPendingConversionFn({
+                orderId: order.id,
+                wooOrderId: wooResult.orderId.toString(),
+                eventSourceUrl: `${baseUrl}/bestill`,
+                email: order.email,
+                phone: order.phone,
+                firstName: order.firstName,
+                lastName: order.lastName,
+                city: order.city || undefined,
+                zipCode: order.zipCode || undefined,
+                clientIpAddress: order.ipAddress || undefined,
+                clientUserAgent: order.userAgent || undefined,
+                orderValue: order.orderValue || 228,
+                fraudScore: order.fraudScore || 0,
+                fraudBlocked: false,
+              });
+              results.push({ orderId, success: true });
+            } else {
+              await storage.updateOrderStatus(order.id, 'woo_failed');
+              results.push({ orderId, success: false, error: wooResult.error || "WooCommerce feilet" });
+            }
+          } else if (action === "reject") {
+            if (order.status !== "fraud_held") {
+              results.push({ orderId, success: false, error: "Ordre er ikke i svindelsjekk-status" });
+              continue;
+            }
+            await storage.updateOrderStatus(order.id, 'cancelled');
+            await storage.markOrderFraudReviewed(order.id);
+            unblockFraudOrder(order.id);
+            const pending = await storage.getPendingConversionByOrderId(order.id);
+            if (pending) {
+              await storage.updatePendingConversionStatus(pending.id, 'cancelled', { cancelReason: 'Bulk fraud review rejected' });
+            }
+            if (order.phone) {
+              await recordFraudSignal(
+                order.phone,
+                order.email,
+                order.ipAddress || undefined,
+                order.address && order.zipCode && order.city
+                  ? computeAddressHash(order.address, order.zipCode, order.city) : '',
+                'admin_rejected',
+                'high',
+                'admin_review',
+                order.wooOrderId || undefined,
+                `Bulk reject order ${order.id}`,
+              );
+            }
+            results.push({ orderId, success: true });
+          } else if (action === "retry") {
+            if (order.status !== "woo_failed" && order.status !== "woo_failed_permanent") {
+              results.push({ orderId, success: false, error: "Ordre har ikke feilet WooCommerce-status" });
+              continue;
+            }
+            const orderData = {
+              firstName: order.firstName,
+              lastName: order.lastName,
+              address: order.address || "",
+              zipCode: order.zipCode || "",
+              city: order.city || "",
+              email: order.email,
+              phone: order.phone,
+              utmSource: order.utmSource,
+              utmMedium: order.utmMedium,
+              utmCampaign: order.utmCampaign,
+              utmTerm: order.utmTerm,
+              utmContent: order.utmContent,
+              referrer: order.referrer,
+              landingPage: order.landingPage,
+              gclid: order.gclid,
+              fbclid: order.fbclid,
+            };
+            const wooResult = await createSubscriptionOrder(orderData);
+            if (wooResult.success && wooResult.orderId) {
+              await storage.updateOrderStatus(order.id, "woo_created");
+              await storage.updateOrderWooId(order.id, wooResult.orderId.toString());
+              const baseUrl = `https://${req.headers.host}`;
+              await createPendingConversionFn({
+                orderId: order.id,
+                wooOrderId: wooResult.orderId.toString(),
+                eventSourceUrl: `${baseUrl}/bestill`,
+                email: order.email,
+                phone: order.phone,
+                firstName: order.firstName,
+                lastName: order.lastName,
+                city: order.city || undefined,
+                zipCode: order.zipCode || undefined,
+                clientIpAddress: order.ipAddress || undefined,
+                clientUserAgent: order.userAgent || undefined,
+                orderValue: order.orderValue || 228,
+                fraudScore: order.fraudScore || 0,
+                fraudBlocked: false,
+              });
+              results.push({ orderId, success: true });
+            } else {
+              results.push({ orderId, success: false, error: wooResult.error || "WooCommerce feilet" });
+            }
+          }
+        } catch (err: any) {
+          console.error(`Bulk action error for order ${orderId}:`, err);
+          results.push({ orderId, success: false, error: err.message || "Ukjent feil" });
+        }
+      }
+
+      const successCount = results.filter(r => r.success).length;
+      const failCount = results.filter(r => !r.success).length;
+      res.json({ success: true, results, summary: { total: orderIds.length, succeeded: successCount, failed: failCount } });
+    } catch (error) {
+      console.error("Bulk order action error:", error);
+      res.status(500).json({ error: "Kunne ikke utføre bulk-handling" });
+    }
+  });
+
   app.post("/api/admin/fraud/deactivate/:id", requireAdmin, async (req, res) => {
     try {
       await storage.deactivateFraudProfile(req.params.id);

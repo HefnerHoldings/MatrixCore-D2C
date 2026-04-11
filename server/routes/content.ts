@@ -359,6 +359,16 @@ export function registerContentRoutes(app: Express) {
     }
   });
 
+  app.get("/api/articles/deleted", requireAdmin, async (_req, res) => {
+    try {
+      const deletedArticles = await storage.getDeletedArticles();
+      res.json(deletedArticles);
+    } catch (error) {
+      console.error("Kunne ikke hente slettede artikler:", error);
+      res.status(500).json({ error: "Kunne ikke hente slettede artikler" });
+    }
+  });
+
   app.get("/api/articles/by-category/:categorySlug", async (req, res) => {
     try {
       const articles = await storage.getArticlesByCategory(req.params.categorySlug);
@@ -540,14 +550,45 @@ export function registerContentRoutes(app: Express) {
     try {
       const existing = await storage.getArticleById(req.params.id);
       await storage.deleteArticle(req.params.id);
-      logAudit(req, "delete", "article", req.params.id, { title: existing?.title });
+      logAudit(req, "soft_delete", "article", req.params.id, { title: existing?.title });
       if (existing?.slug && (existing.status === 'published' || existing.publishedAt)) {
+        invalidateSitemapCache();
         notifyContentChange([existing.slug], 'delete').catch(e => console.error('[IndexNow] delete notify error:', e));
       }
-      res.status(204).send();
+      res.json({ success: true, deletedAt: new Date().toISOString() });
     } catch (error) {
       console.error("Kunne ikke slette artikkel:", error);
       res.status(500).json({ error: "Kunne ikke slette artikkel" });
+    }
+  });
+
+  app.post("/api/articles/:id/restore", requireAdmin, async (req, res) => {
+    try {
+      const restored = await storage.restoreArticle(req.params.id);
+      if (!restored) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+      logAudit(req, "restore", "article", req.params.id, { title: restored.title });
+      if (restored.status === 'published' && restored.slug) {
+        invalidateSitemapCache();
+        notifyContentChange([restored.slug], 'publish').catch(e => console.error('[IndexNow] restore notify error:', e));
+      }
+      res.json(restored);
+    } catch (error) {
+      console.error("Kunne ikke gjenopprette artikkel:", error);
+      res.status(500).json({ error: "Kunne ikke gjenopprette artikkel" });
+    }
+  });
+
+  app.delete("/api/articles/:id/permanent", requireAdmin, async (req, res) => {
+    try {
+      const existing = await storage.getArticleById(req.params.id);
+      await storage.permanentlyDeleteArticle(req.params.id);
+      logAudit(req, "permanent_delete", "article", req.params.id, { title: existing?.title });
+      res.status(204).send();
+    } catch (error) {
+      console.error("Kunne ikke permanent slette artikkel:", error);
+      res.status(500).json({ error: "Kunne ikke permanent slette artikkel" });
     }
   });
 
