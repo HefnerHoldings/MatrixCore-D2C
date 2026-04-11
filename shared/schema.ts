@@ -2872,6 +2872,27 @@ export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
 export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
 export type AlertEvent = typeof alertEvents.$inferSelect;
 
+export const partners = pgTable("partners", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  utmSources: text("utm_sources").array().default(sql`'{}'::text[]`).notNull(),
+  campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("partners_email_idx").on(table.email),
+  index("partners_active_idx").on(table.isActive),
+]);
+
+export const insertPartnerSchema = createInsertSchema(partners).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPartner = z.infer<typeof insertPartnerSchema>;
+export type Partner = typeof partners.$inferSelect;
+
 export const adminNotifications = pgTable("admin_notifications", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   type: text("type").notNull(),

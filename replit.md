@@ -90,6 +90,7 @@ Preferred communication style: Simple, everyday language.
 - **PDF Report Export**: Server-side PDF generation (pdfkit) for dashboard, orders, and campaign reports with branded formatting.
 - **Tooltip Documentation System**: Central tooltip definitions (`client/src/lib/admin-tooltips.ts`) with ⓘ info icons at section headings.
 - **Welcome Modal**: First-visit onboarding modal with overview of main admin features.
+- **Partner KPI Dashboard**: External partner dashboard at `/partner` for collaboration partners (e.g., VG Native, influencers, agencies). Partners log in with email/password and see KPI metrics filtered by their assigned UTM sources: visitors, page views, conversions, conversion rate, revenue, pages/session, time on page, bounce rate. Includes daily trend chart, conversion funnel, top landing/content pages, and campaign overview. Admin manages partners in Markedsføring → Partnere with UTM source assignment. Dark/gold Royal Tan theme, responsive design.
 
 ## External Dependencies
 

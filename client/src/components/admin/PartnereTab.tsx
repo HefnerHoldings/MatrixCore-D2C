@@ -1,0 +1,382 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Handshake, Plus, Edit2, Trash2, Check, X, ExternalLink, Copy } from "lucide-react";
+
+interface Partner {
+  id: string;
+  name: string;
+  email: string;
+  utmSources: string[];
+  campaignIds: string[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+interface PartnerForm {
+  name: string;
+  email: string;
+  password: string;
+  utmSources: string;
+  isActive: boolean;
+}
+
+export function PartnereTab() {
+  const queryClient = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<PartnerForm>({
+    name: "", email: "", password: "", utmSources: "", isActive: true,
+  });
+  const [error, setError] = useState("");
+
+  const { data: partnerList = [], isLoading } = useQuery<Partner[]>({
+    queryKey: ["admin-partners"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/partners");
+      if (!res.ok) throw new Error("Feil");
+      return res.json();
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async (data: any) => {
+      const res = await fetch("/api/admin/partners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Kunne ikke opprette");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+      resetForm();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: any }) => {
+      const res = await fetch(`/api/admin/partners/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Kunne ikke oppdatere");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+      resetForm();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/admin/partners/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Kunne ikke slette");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+    },
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: async ({ id, isActive }: { id: string; isActive: boolean }) => {
+      const res = await fetch(`/api/admin/partners/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive }),
+      });
+      if (!res.ok) throw new Error("Kunne ikke oppdatere");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-partners"] });
+    },
+  });
+
+  function resetForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm({ name: "", email: "", password: "", utmSources: "", isActive: true });
+    setError("");
+  }
+
+  function startEdit(p: Partner) {
+    setEditingId(p.id);
+    setForm({
+      name: p.name,
+      email: p.email,
+      password: "",
+      utmSources: (p.utmSources || []).join(", "),
+      isActive: p.isActive,
+    });
+    setShowForm(true);
+    setError("");
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    const utmSources = form.utmSources
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (editingId) {
+      const data: any = {
+        name: form.name,
+        email: form.email,
+        utmSources,
+        isActive: form.isActive,
+      };
+      if (form.password) data.password = form.password;
+      updateMutation.mutate({ id: editingId, data });
+    } else {
+      createMutation.mutate({
+        name: form.name,
+        email: form.email,
+        password: form.password,
+        utmSources,
+        isActive: form.isActive,
+      });
+    }
+  }
+
+  const baseUrl = window.location.origin;
+
+  return (
+    <div className="space-y-4" data-testid="panel-partnere">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Handshake size={18} className="text-[#D4AF37]" />
+          <h2 className="text-sm font-bold text-stone-800">Samarbeidspartnere</h2>
+          <span className="text-[10px] bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded">
+            {partnerList.length} partnere
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <a
+            href="/partner"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 text-[10px] text-stone-400 hover:text-stone-600"
+            data-testid="link-partner-dashboard"
+          >
+            <ExternalLink size={10} />
+            Se dashboard
+          </a>
+          <button
+            onClick={() => { resetForm(); setShowForm(true); }}
+            className="flex items-center gap-1 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black px-3 py-1.5 rounded font-medium"
+            data-testid="button-add-partner"
+          >
+            <Plus size={14} />
+            Ny partner
+          </button>
+        </div>
+      </div>
+
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white border border-stone-200 rounded-lg p-4 space-y-3"
+          data-testid="form-partner"
+        >
+          <h3 className="text-xs font-bold text-stone-700">
+            {editingId ? "Rediger partner" : "Opprett ny partner"}
+          </h3>
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-600 text-xs rounded px-3 py-2" data-testid="text-form-error">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-medium text-stone-500 mb-1">Navn</label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
+                className="w-full border border-stone-200 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-[#D4AF37]"
+                placeholder="VG Native"
+                required
+                data-testid="input-partner-name"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-stone-500 mb-1">E-post</label>
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm(f => ({ ...f, email: e.target.value }))}
+                className="w-full border border-stone-200 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-[#D4AF37]"
+                placeholder="partner@firma.no"
+                required
+                data-testid="input-partner-email"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-stone-500 mb-1">
+                Passord {editingId && "(la tomt for å beholde)"}
+              </label>
+              <input
+                type="password"
+                value={form.password}
+                onChange={(e) => setForm(f => ({ ...f, password: e.target.value }))}
+                className="w-full border border-stone-200 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-[#D4AF37]"
+                placeholder="••••••••"
+                required={!editingId}
+                minLength={6}
+                data-testid="input-partner-password"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-medium text-stone-500 mb-1">
+                UTM-kilder (kommaseparert)
+              </label>
+              <input
+                type="text"
+                value={form.utmSources}
+                onChange={(e) => setForm(f => ({ ...f, utmSources: e.target.value }))}
+                className="w-full border border-stone-200 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-[#D4AF37]"
+                placeholder="vg, vg-native, influencer-anna"
+                data-testid="input-partner-utm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={form.isActive}
+              onChange={(e) => setForm(f => ({ ...f, isActive: e.target.checked }))}
+              className="rounded border-stone-300"
+              data-testid="input-partner-active"
+            />
+            <label className="text-xs text-stone-600">Aktiv</label>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="submit"
+              disabled={createMutation.isPending || updateMutation.isPending}
+              className="flex items-center gap-1 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black px-4 py-1.5 rounded font-medium disabled:opacity-50"
+              data-testid="button-save-partner"
+            >
+              <Check size={12} />
+              {editingId ? "Oppdater" : "Opprett"}
+            </button>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="flex items-center gap-1 text-xs text-stone-500 hover:text-stone-700 px-3 py-1.5"
+              data-testid="button-cancel-partner"
+            >
+              <X size={12} />
+              Avbryt
+            </button>
+          </div>
+        </form>
+      )}
+
+      {isLoading ? (
+        <div className="space-y-2">
+          {[1, 2, 3].map(i => (
+            <div key={i} className="bg-white border border-stone-200 rounded-lg p-4 animate-pulse">
+              <div className="h-3 bg-stone-100 rounded w-32 mb-2" />
+              <div className="h-2 bg-stone-100 rounded w-48" />
+            </div>
+          ))}
+        </div>
+      ) : partnerList.length === 0 ? (
+        <div className="bg-white border border-stone-200 rounded-lg p-8 text-center">
+          <Handshake size={32} className="mx-auto text-stone-300 mb-3" />
+          <p className="text-sm text-stone-600 font-medium">Ingen partnere ennå</p>
+          <p className="text-xs text-stone-400 mt-1">Opprett en partner for å gi dem tilgang til KPI-dashboardet.</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {partnerList.map(p => (
+            <div
+              key={p.id}
+              className={`bg-white border rounded-lg p-4 flex items-center justify-between ${p.isActive ? "border-stone-200" : "border-stone-200 opacity-60"}`}
+              data-testid={`partner-card-${p.id}`}
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-stone-800">{p.name}</span>
+                  <span className={`text-[9px] px-1.5 py-0.5 rounded ${p.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
+                    {p.isActive ? "Aktiv" : "Inaktiv"}
+                  </span>
+                </div>
+                <p className="text-[10px] text-stone-400 mt-0.5">{p.email}</p>
+                {p.utmSources && p.utmSources.length > 0 && (
+                  <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+                    {p.utmSources.map((s, i) => (
+                      <span key={i} className="text-[9px] bg-[#D4AF37]/10 text-[#B8941F] px-1.5 py-0.5 rounded font-mono">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 ml-3 shrink-0">
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(`${baseUrl}/partner`);
+                  }}
+                  className="p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-50 rounded"
+                  title="Kopier dashboard-lenke"
+                  data-testid={`button-copy-link-${p.id}`}
+                >
+                  <Copy size={12} />
+                </button>
+                <button
+                  onClick={() => toggleMutation.mutate({ id: p.id, isActive: !p.isActive })}
+                  className={`p-1.5 rounded ${p.isActive ? "text-stone-400 hover:text-red-500 hover:bg-red-50" : "text-stone-400 hover:text-emerald-500 hover:bg-emerald-50"}`}
+                  title={p.isActive ? "Deaktiver" : "Aktiver"}
+                  data-testid={`button-toggle-${p.id}`}
+                >
+                  {p.isActive ? <X size={12} /> : <Check size={12} />}
+                </button>
+                <button
+                  onClick={() => startEdit(p)}
+                  className="p-1.5 text-stone-400 hover:text-stone-600 hover:bg-stone-50 rounded"
+                  title="Rediger"
+                  data-testid={`button-edit-${p.id}`}
+                >
+                  <Edit2 size={12} />
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm(`Slett partner "${p.name}"?`)) {
+                      deleteMutation.mutate(p.id);
+                    }
+                  }}
+                  className="p-1.5 text-stone-400 hover:text-red-500 hover:bg-red-50 rounded"
+                  title="Slett"
+                  data-testid={`button-delete-${p.id}`}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

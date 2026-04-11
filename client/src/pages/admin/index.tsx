@@ -27,6 +27,7 @@ import {
   Webhook,
   Settings,
   Sparkles,
+  Handshake,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -110,6 +111,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "ab-testing", label: "AB-Testing", icon: BarChart2 },
     { key: "malgrupper", label: "Målgrupper", icon: Users },
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
+    { key: "partnere", label: "Partnere", icon: Handshake },
   ],
   analyse: [
     { key: "trafikk", label: "Trafikk", icon: TrendingUp },
@@ -165,6 +167,7 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     malgrupper: "markedsforing",
     newsletter: "markedsforing",
     nyhetsbrev: "markedsforing",
+    partnere: "markedsforing",
     ytelse: "analyse",
     "content-analytics": "analyse",
     "content-budget": "analyse",
@@ -358,6 +361,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       malgrupper: "markedsforing",
       newsletter: "markedsforing",
       nyhetsbrev: "markedsforing",
+      partnere: "markedsforing",
       annonsestudio: "markedsforing",
       "content-analytics": "analyse",
       "content-budget": "analyse",

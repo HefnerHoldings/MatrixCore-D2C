@@ -172,3 +172,26 @@ export async function ensurePortalTables(): Promise<void> {
     console.error('[Database] Failed to ensure portal tables:', message);
   }
 }
+
+export async function ensurePartnersTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "partners" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "email" text NOT NULL UNIQUE,
+        "password_hash" text NOT NULL,
+        "utm_sources" text[] NOT NULL DEFAULT '{}',
+        "campaign_ids" text[] DEFAULT '{}',
+        "is_active" boolean NOT NULL DEFAULT true,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "partners_email_idx" ON "partners" ("email");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "partners_active_idx" ON "partners" ("is_active");`);
+    console.log('[Database] Partners table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure partners table:', message);
+  }
+}
