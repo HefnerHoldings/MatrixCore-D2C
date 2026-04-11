@@ -12,10 +12,13 @@ import {
   downloadImageBuffer,
   getDimensionsForFormat,
 } from "../creative-studio";
-import { insertCreativeProjectSchema, PLATFORM_FORMATS } from "@shared/schema";
+import { insertCreativeProjectSchema, PLATFORM_FORMATS, adCreatives, adCreativeVariants } from "@shared/schema";
 import type { PlatformFormat } from "@shared/schema";
 import crypto from "crypto";
 import sharp from "sharp";
+import archiver from "archiver";
+import { db } from "../db";
+import { eq } from "drizzle-orm";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
@@ -308,5 +311,248 @@ export function registerCreativeStudioRoutes(app: Express) {
 
   app.get("/api/admin/studio/formats", requireAdmin, (_req, res) => {
     res.json(PLATFORM_FORMATS);
+  });
+
+  function buildUtmUrl(baseUrl: string, platform: string, utmId: string, utmContent: string, campaignName: string): string {
+    const url = new URL(baseUrl.startsWith("http") ? baseUrl : `https://${baseUrl}`);
+    const slug = campaignName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+    const platformMap: Record<string, { source: string; medium: string }> = {
+      vg: { source: "vg", medium: "native" },
+      facebook: { source: "facebook", medium: "paid_social" },
+      meta: { source: "facebook", medium: "paid_social" },
+      instagram: { source: "instagram", medium: "paid_social" },
+      google: { source: "google", medium: "cpc" },
+      google_display: { source: "google", medium: "display" },
+      tiktok: { source: "tiktok", medium: "paid_social" },
+      snapchat: { source: "snapchat", medium: "paid_social" },
+    };
+    const pm = platformMap[platform] || { source: platform || "custom", medium: "paid" };
+    url.searchParams.set("utm_source", pm.source);
+    url.searchParams.set("utm_medium", pm.medium);
+    url.searchParams.set("utm_campaign", slug);
+    if (utmId) url.searchParams.set("utm_id", utmId);
+    url.searchParams.set("utm_content", utmContent);
+    return url.toString();
+  }
+
+  app.post("/api/admin/studio/save-to-campaign", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        projectId: z.string().min(1),
+        campaignId: z.string().min(1),
+        assetIds: z.array(z.string()).min(1),
+      });
+      const { projectId, campaignId, assetIds } = schema.parse(req.body);
+
+      const project = await storage.getCreativeProject(projectId);
+      if (!project) return res.status(404).json({ error: "Prosjekt ikke funnet" });
+
+      const campaign = await storage.getAdCampaign(campaignId);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      const assets = await storage.getCreativeAssets(projectId);
+      const selectedAssets = assets.filter(a => assetIds.includes(a.id));
+      if (selectedAssets.length === 0) return res.status(400).json({ error: "Ingen gyldige assets valgt" });
+
+      const createdVariants: any[] = [];
+      const labels = "ABCDEFGHIJ";
+
+      for (let i = 0; i < selectedAssets.length; i++) {
+        const asset = selectedAssets[i];
+        const content = (asset.content || {}) as Record<string, any>;
+        const variantLabel = `Studio-${labels[i] || String(i + 1)}`;
+        const shortHash = crypto.randomBytes(3).toString("hex");
+        const utmContent = `studio-${projectId.substring(0, 6)}-${shortHash}`;
+        const platform = asset.platform || campaign.platform || "custom";
+        const platformLabel = platform === "meta_feed" ? "facebook"
+          : platform === "stories" ? "instagram"
+          : platform === "vg_native" ? "vg"
+          : platform;
+        const trackingUrl = buildUtmUrl(
+          "https://betakaroten.plus",
+          platformLabel,
+          "",
+          utmContent,
+          campaign.name
+        );
+
+        const creative = await storage.createAdCreative({
+          campaignId,
+          name: `${project.name} — ${variantLabel}`,
+          primaryText: content.primaryText || null,
+          headline: content.headline || null,
+          description: content.description || null,
+          callToAction: content.callToAction || "SHOP_NOW",
+          imageUrl: asset.fileUrl || null,
+          imagePath: asset.filePath || null,
+          landingPageUrl: "https://betakaroten.plus",
+          status: "active",
+          aiGenerated: true,
+          generationContext: { studioProject: projectId, angleIndex: asset.angleIndex },
+          studioProjectId: projectId,
+        });
+
+        const platformUtm = buildUtmUrl("https://x.com", platformLabel, "", "", "x");
+        const parsedUtm = new URL(platformUtm);
+        const utmSource = parsedUtm.searchParams.get("utm_source") || platformLabel;
+        const utmMedium = parsedUtm.searchParams.get("utm_medium") || "paid";
+
+        const variant = await storage.createAdVariant({
+          creativeId: creative.id,
+          campaignId,
+          variantLabel,
+          utmContent,
+          utmSource,
+          utmMedium,
+          primaryText: content.primaryText || null,
+          headline: content.headline || null,
+          description: content.description || null,
+          callToAction: content.callToAction || "SHOP_NOW",
+          imageUrl: asset.fileUrl || null,
+          imagePath: asset.filePath || null,
+          trackingUrl,
+          status: "active",
+        });
+
+        createdVariants.push({ creative, variant, trackingUrl });
+      }
+
+      res.status(201).json({
+        message: `${createdVariants.length} varianter lagret til kampanje`,
+        variants: createdVariants,
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to save to campaign:", error);
+      res.status(500).json({ error: "Kunne ikke lagre til kampanje" });
+    }
+  });
+
+  app.post("/api/admin/studio/export-zip", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        projectId: z.string().min(1),
+        assetIds: z.array(z.string()).optional(),
+      });
+      const { projectId, assetIds } = schema.parse(req.body);
+
+      const project = await storage.getCreativeProject(projectId);
+      if (!project) return res.status(404).json({ error: "Prosjekt ikke funnet" });
+
+      const allAssets = await storage.getCreativeAssets(projectId);
+      const assets = assetIds && assetIds.length > 0
+        ? allAssets.filter(a => assetIds.includes(a.id))
+        : allAssets.filter(a => a.status === "approved" || a.fileUrl);
+
+      if (assets.length === 0) {
+        return res.status(400).json({ error: "Ingen assets å eksportere" });
+      }
+
+      const platformFolders: Record<string, string> = {
+        meta_feed: "meta",
+        facebook: "meta",
+        stories: "meta",
+        vg_native: "vg",
+        vg: "vg",
+        google_display: "google",
+        google: "google",
+        tiktok: "tiktok",
+        snapchat: "snapchat",
+      };
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${project.name.replace(/[^a-zA-Z0-9æøåÆØÅ\- ]/g, "")}-assets.zip"`);
+
+      const archive = archiver("zip", { zlib: { level: 6 } });
+      archive.pipe(res);
+
+      let copyText = `# ${project.name}\n# Eksportert: ${new Date().toISOString()}\n\n`;
+
+      for (const asset of assets) {
+        const folder = platformFolders[asset.platform || ""] || "andre";
+        const content = (asset.content || {}) as Record<string, any>;
+
+        if (asset.fileUrl) {
+          try {
+            const response = await fetch(
+              asset.fileUrl.startsWith("/")
+                ? `${req.protocol}://${req.get("host")}${asset.fileUrl}`
+                : asset.fileUrl
+            );
+            if (response.ok) {
+              const buffer = Buffer.from(await response.arrayBuffer());
+              const ext = asset.fileUrl.split(".").pop()?.split("?")[0] || "png";
+              const filename = `${asset.variantLabel || asset.id}.${ext}`;
+              archive.append(buffer, { name: `${folder}/${filename}` });
+            }
+          } catch (dlErr) {
+            console.warn(`[ZIP] Could not download asset ${asset.id}:`, dlErr);
+          }
+        }
+
+        if (content.primaryText || content.headline || content.description) {
+          copyText += `## ${folder.toUpperCase()} — ${asset.variantLabel || asset.id}\n`;
+          if (content.headline) copyText += `Overskrift: ${content.headline}\n`;
+          if (content.primaryText) copyText += `Tekst: ${content.primaryText}\n`;
+          if (content.description) copyText += `Beskrivelse: ${content.description}\n`;
+          if (content.callToAction) copyText += `CTA: ${content.callToAction}\n`;
+          copyText += "\n";
+        }
+      }
+
+      const linkedCreatives = await db.select().from(adCreatives).where(eq(adCreatives.studioProjectId, projectId));
+      if (linkedCreatives.length > 0) {
+        copyText += "---\n# Tracking-URLer\n\n";
+        for (const cr of linkedCreatives) {
+          const variants = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.creativeId, cr.id));
+          for (const v of variants) {
+            if (v.trackingUrl) {
+              copyText += `${v.variantLabel}: ${v.trackingUrl}\n`;
+            }
+          }
+        }
+      }
+
+      archive.append(copyText, { name: "copy.txt" });
+      await archive.finalize();
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to export ZIP:", error);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Kunne ikke eksportere ZIP" });
+      }
+    }
+  });
+
+  app.get("/api/admin/studio/projects/:id/details", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const project = await storage.getCreativeProject(id);
+      if (!project) return res.status(404).json({ error: "Prosjekt ikke funnet" });
+
+      const assets = await storage.getCreativeAssets(id);
+
+      const linkedCreatives = await db.select().from(adCreatives).where(eq(adCreatives.studioProjectId, id));
+      const campaignIds = [...new Set(linkedCreatives.map(c => c.campaignId))];
+      const campaigns = await Promise.all(
+        campaignIds.map(cId => storage.getAdCampaign(cId))
+      );
+
+      res.json({
+        project,
+        assets,
+        linkedCampaigns: campaigns.filter(Boolean),
+        linkedCreativeCount: linkedCreatives.length,
+      });
+    } catch (error) {
+      console.error("Failed to get project details:", error);
+      res.status(500).json({ error: "Kunne ikke hente prosjektdetaljer" });
+    }
   });
 }

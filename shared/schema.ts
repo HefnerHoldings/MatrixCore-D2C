@@ -1830,6 +1830,7 @@ export const adCreatives = pgTable("ad_creatives", {
   aiGenerated: boolean("ai_generated").default(false),
   generationPrompt: text("generation_prompt"),
   generationContext: jsonb("generation_context"),
+  studioProjectId: varchar("studio_project_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
