@@ -1041,13 +1041,73 @@ function VGNativePreview({ imageUrl, headline }: { imageUrl?: string | null; hea
   );
 }
 
-function ImageUploader({ value, onChange, compact = false }: { value: string; onChange: (url: string) => void; compact?: boolean }) {
+type SchibstedValidation =
+  | { status: "idle" }
+  | { status: "valid" }
+  | { status: "invalid"; errors: string[] };
+
+function validateImageDimensions(
+  file: File,
+  requiredWidth: number,
+  requiredHeight: number,
+  maxSizeKb: number,
+  allowNonSquareRatio: boolean = true
+): Promise<SchibstedValidation> {
+  return new Promise((resolve) => {
+    const errors: string[] = [];
+    const sizeKb = file.size / 1024;
+    if (sizeKb > maxSizeKb) {
+      errors.push(`Filstørrelse er ${sizeKb.toFixed(0)} KB — maks er ${maxSizeKb} KB`);
+    }
+    const url = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      if (img.width !== requiredWidth || img.height !== requiredHeight) {
+        errors.push(`Dimensjoner er ${img.width}×${img.height}px — krever ${requiredWidth}×${requiredHeight}px`);
+      }
+      if (!allowNonSquareRatio) {
+        if (img.width !== img.height) {
+          errors.push(`Bildet må ha 1:1-ratio (kvadratisk) — er ${img.width}×${img.height}px`);
+        }
+      }
+      resolve(errors.length === 0 ? { status: "valid" } : { status: "invalid", errors });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve({ status: "invalid", errors: ["Kunne ikke lese bildet"] });
+    };
+    img.src = url;
+  });
+}
+
+function ImageUploader({ value, onChange, compact = false, schibstedValidation = false, imageType = "main" }: {
+  value: string;
+  onChange: (url: string) => void;
+  compact?: boolean;
+  schibstedValidation?: boolean;
+  imageType?: "main" | "logo";
+}) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [validation, setValidation] = useState<SchibstedValidation>({ status: "idle" });
+
+  const requiredWidth = imageType === "logo" ? 150 : 1200;
+  const requiredHeight = imageType === "logo" ? 150 : 627;
+  const maxSizeKb = imageType === "logo" ? 50 : 100;
+  const requireSquare = imageType === "logo";
 
   const handleFile = async (file: File) => {
-    setUploading(true);
     setUploadError("");
+    setValidation({ status: "idle" });
+
+    if (schibstedValidation) {
+      const result = await validateImageDimensions(file, requiredWidth, requiredHeight, maxSizeKb, !requireSquare);
+      setValidation(result);
+      if (result.status === "invalid") return;
+    }
+
+    setUploading(true);
     try {
       const { uploadURL, imageUrl } = await apiRequest<{ uploadURL: string; imageUrl: string }>("/api/admin/ads/upload-image", { method: "POST" });
       const resp = await fetch(uploadURL, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
@@ -1062,22 +1122,56 @@ function ImageUploader({ value, onChange, compact = false }: { value: string; on
 
   return (
     <div className="flex flex-col gap-1.5">
+      {schibstedValidation && (
+        <div className="text-[10px] text-stone-500 bg-stone-50 border border-stone-200 px-2 py-1.5 rounded-sm flex flex-col gap-0.5">
+          <span className="font-medium text-stone-600">Schibsted krav ({imageType === "logo" ? "logo" : "hovedbilde"}):</span>
+          {imageType === "main" ? (
+            <>
+              <span>• Dimensjoner: 1200×627 px</span>
+              <span>• Maks filstørrelse: 100 KB</span>
+            </>
+          ) : (
+            <>
+              <span>• Dimensjoner: 150×150 px (1:1-ratio)</span>
+              <span>• Maks filstørrelse: 50 KB</span>
+            </>
+          )}
+        </div>
+      )}
       <div className="flex items-center gap-2">
         {value && (
           <div className="relative shrink-0">
             <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt="Forhåndsvisning" />
-            <button onClick={() => onChange("")} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-red-500" title="Fjern bilde">
+            <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-red-500" title="Fjern bilde">
               <X size={7} />
             </button>
           </div>
         )}
-        <label className={`cursor-pointer flex items-center gap-1 ${compact ? "text-[10px] px-2 py-1" : "text-[10px] px-2.5 py-1.5"} border border-stone-200 text-stone-600 hover:border-stone-400 bg-white transition-colors`}>
+        <label
+          className={`cursor-pointer flex items-center gap-1 ${compact ? "text-[10px] px-2 py-1" : "text-[10px] px-2.5 py-1.5"} border text-stone-600 hover:border-stone-400 bg-white transition-colors ${
+            validation.status === "valid" ? "border-emerald-400" :
+            validation.status === "invalid" ? "border-red-400" :
+            "border-stone-200"
+          }`}
+          data-testid="label-image-uploader"
+        >
           <input type="file" accept="image/*" className="hidden"
             onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
           {uploading ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
           <span>{uploading ? "Laster opp…" : value ? "Bytt bilde" : "Last opp bilde"}</span>
         </label>
+        {validation.status === "valid" && (
+          <span className="text-[10px] text-emerald-600 flex items-center gap-0.5" data-testid="status-image-valid">
+            <Check size={10} /> Godkjent
+          </span>
+        )}
       </div>
+      {validation.status === "invalid" && (
+        <div className="text-[10px] text-red-600 bg-red-50 border border-red-200 px-2 py-1 rounded-sm flex flex-col gap-0.5" data-testid="status-image-invalid">
+          <span className="font-medium">Bildet oppfyller ikke kravene:</span>
+          {validation.errors.map((e, i) => <span key={i}>• {e}</span>)}
+        </div>
+      )}
       <input
         type="text"
         placeholder="eller lim inn bilde-URL"
@@ -1091,11 +1185,21 @@ function ImageUploader({ value, onChange, compact = false }: { value: string; on
   );
 }
 
+function LogoUploader({ value, onChange }: { value: string; onChange: (url: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[10px] font-medium text-stone-600">Logo (Schibsted)</span>
+      <ImageUploader value={value} onChange={onChange} schibstedValidation imageType="logo" />
+    </div>
+  );
+}
+
 function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: string; existingCount: number; onDone: () => void }) {
   const queryClient = useQueryClient();
   const [headline, setHeadline] = useState("");
   const [urlText, setUrlText] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
   const [parsedUtm, setParsedUtm] = useState<{ utmId: string; utmContent: string; utmSource: string; utmMedium: string; utmCampaign: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -1146,6 +1250,7 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
           utmCampaign: v.utmCampaign || undefined,
           landingPageUrl: v.landingPageUrl || urlText.trim(),
           imageUrl: imageUrl.trim() || undefined,
+          logoUrl: logoUrl.trim() || undefined,
           status: "draft",
         }),
         headers: { "Content-Type": "application/json" },
@@ -1181,9 +1286,10 @@ function AddVariantInline({ campaignId, existingCount, onDone }: { campaignId: s
           data-testid="input-add-variant-url"
         />
         <div>
-          <p className="text-[10px] text-stone-400 mb-1">Annonsebilde</p>
-          <ImageUploader value={imageUrl} onChange={setImageUrl} />
+          <p className="text-[10px] text-stone-400 mb-1">Annonsebilde (Schibsted native)</p>
+          <ImageUploader value={imageUrl} onChange={setImageUrl} schibstedValidation />
         </div>
+        <LogoUploader value={logoUrl} onChange={setLogoUrl} />
         {(imageUrl || headline.trim()) && (
           <div className="mt-1">
             <p className="text-[10px] text-stone-400 mb-2">Forhåndsvisning — VG Native</p>
@@ -1561,6 +1667,7 @@ function StudioOverview() {
                       value={v.imageUrl}
                       onChange={url => setParsedVariants(prev => prev.map((p, i) => i === vi ? { ...p, imageUrl: url } : p))}
                       compact
+                      schibstedValidation
                     />
                   </div>
                 ))}

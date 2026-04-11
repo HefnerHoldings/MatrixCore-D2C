@@ -1860,6 +1860,7 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   callToAction: text("call_to_action").default("SHOP_NOW"),
   imageUrl: text("image_url"),
   imagePath: text("image_path"),
+  logoUrl: text("logo_url"),
   trackingUrl: text("tracking_url"),
   status: text("status").notNull().default("active"),
   impressions: integer("impressions").default(0),
