@@ -1,0 +1,219 @@
+34 potential vulnerabilities found.
+Last ran on
+ 
+4:42 pm, Apr 11, 2026
+Security
+Outdated dependencies have known vulnerabilities
+
+There are dependencies that have vulnerabilities and may need to be updated.
+These dependencies can be updated automatically.
+lodash@4.17.23 -> 4.18.0
+vite@7.3.1 -> 7.3.2
+vite@7.3.1 -> 7.3.2
+axios@1.13.5 -> 1.15.0
+axios@1.13.5 -> 1.15.0
+basic-ftp@5.2.1 -> 5.2.2
+drizzle-orm@0.39.3 -> 0.45.2
+express-rate-limit@8.2.1 -> 8.2.2
+fast-xml-parser@5.3.7 -> 5.5.6
+minimatch@10.2.1 -> 10.2.3
+minimatch@10.2.1 -> 10.2.3
+path-to-regexp@0.1.12 -> 0.1.13
+picomatch@4.0.3 -> 4.0.4
+rollup@4.52.5 -> 4.59.0
+vite@7.1.12 -> 7.3.2
+vite@7.1.12 -> 7.3.2
+
+Hide
+
+Update automatically
+
+Fix with Agent
+Security
+Dependency has known vulnerabilities
+
+This dependency has known vulnerabilities and may need to be replaced with something else. You can have the Agent update them for you and make any necessary changes.
+xlsx@0.18.5
+
+Hide
+
+Fix with Agent
+Security
+Dependency has known vulnerabilities
+
+This dependency has known vulnerabilities and may need to be replaced with something else. You can have the Agent update them for you and make any necessary changes.
+xlsx@0.18.5
+
+Hide
+
+Fix with Agent
+Security
+Google OAuth detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+
+Google OAuth detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+.replit
+GOOGLE_ADS_CLIENT_ID = "491275156808-kcltnn9d224fks6ib8asirq9dameogpk.apps.googleusercontent.com"
+
+Hide
+
+Fix with Agent
+Security
+Generic API Key detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+
+Generic API Key detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+.replit
+INDEXNOW_API_KEY = "67e41b36bff1c1e91956120cb55bcc5f"
+
+Hide
+
+Fix with Agent
+Security
+Google OAuth detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+
+Google OAuth detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+docs/matrixcore-package/modules/core/.replit
+GOOGLE_ADS_CLIENT_ID = "491275156808-kcltnn9d224fks6ib8asirq9dameogpk.apps.googleusercontent.com"
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+docs/matrixcore-package/modules/kaptein-ai/server/kaptein-tools.ts
+        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+docs/matrixcore-package/modules/kaptein-ai/server/kaptein-tools.ts
+        FROM page_views WHERE viewed_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+docs/matrixcore-package/modules/kaptein-ai/server/kaptein-tools.ts
+        SELECT COUNT(*)::int as conversions FROM conversions WHERE converted_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+docs/matrixcore-package/modules/kaptein-ai/server/kaptein-tools.ts
+        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Bcrypt Hash detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+
+Bcrypt Hash detected. Avoid hardcoding credentials directly in connection strings as this creates security risks. Instead, use environment variables to store and access credentials at runtime. If you need the actual credential values to make this work properly, ask me to provide them through Replit's secret system.
+docs/matrixcore-package/seed-data.sql
+  '$2a$12$LJ3m4yv3Gp1k7a6QjKdOYOQz0h0W0NpF3vX2Pq8R5tUwY1sZ9xG2y',
+
+Hide
+
+Fix with Agent
+Security
+Vite version detected is vulnerable to CVE-2025-30208. The vulnerability is patched in versions: 6.2.3, 6.1.2, 6.0.12, 5.4.15, and 4.5.10. Please upgrade to a patched version.
+
+Vite version detected is vulnerable to CVE-2025-30208. The vulnerability is patched in versions: 6.2.3, 6.1.2, 6.0.12, 5.4.15, and 4.5.10. Please upgrade to a patched version.
+portal-app/package.json
+    "vite": "^6.0.7"
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/command-tools.ts
+  return sql.raw(`INTERVAL '${d} days'`);
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/kaptein-tools.ts
+        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/kaptein-tools.ts
+        FROM page_views WHERE viewed_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/kaptein-tools.ts
+        SELECT COUNT(*)::int as conversions FROM conversions WHERE converted_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/kaptein-tools.ts
+        FROM orders WHERE created_at > NOW() - ${sql.raw(`INTERVAL '${days} days'`)}
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/orb-tools.ts
+  return sql.raw(`INTERVAL '${d} days'`);
+
+Hide
+
+Fix with Agent
+Security
+Bracket object notation with user input is present, this might allow an attacker to access all properties of the object and even it's prototype. Use literal values for object properties.
+
+Bracket object notation with user input is present, this might allow an attacker to access all properties of the object and even it's prototype. Use literal values for object properties.
+server/routes/admin.ts
+          settings[key] = body[key] === "" ? null : body[key];
+
+Hide
+
+Fix with Agent
+Security
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+
+Replace pool.query(), db.execute() and sql.raw() calls with Drizzle's recommended sql`...` template literals or Drizzle's query builders. This is a required coding standard for all Drizzle projects regardless of context (including migrations). Raw string queries violate framework conventions and must be converted to maintain codebase consistency and type safety.
+server/routes/command-chat.ts
+        const setClauses = keys.map(k => sql`${sql.raw(`"${k}"`)} = ${safeUpdates[k]}`);
+
+Hide
+
+Fix with Agent
