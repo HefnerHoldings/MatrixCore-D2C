@@ -38,7 +38,7 @@ Preferred communication style: Simple, everyday language.
 - **Comprehensive Analytics**: Tracking of page views, sessions, conversions, UTM parameters, visitor profiles (device, browser, OS, IP geolocation). Includes funnel tracking, customer journey visualization, cohort analysis, geographic distribution, and multi-touch attribution.
 - **E-Commerce Intelligence**: Fraud engine (risk scoring, IP velocity, address alias detection), CLV/RFM analysis, behavioral tracking (scroll depth, CTA clicks, exit intent). WooCommerce integration with webhook-based sync and conversion gating for high-risk customers.
 - **Google Ads & GA4 Tracking**: Client-side (purchase, checkout, view_item) and server-side (Enhanced Conversions) tracking.
-- **Admin Panel**: Secure, role-based access control (RBAC) with five predefined roles, dashboards, content management, order management, customer intelligence, fraud review, and marketing tools.
+- **Admin Panel**: Secure, role-based access control (RBAC) with five predefined roles, dashboards, content management, order management, customer intelligence, fraud review, and marketing tools. Includes a notification center (varslingssentral) in the sidebar header with bell icon, unread badge, and dropdown panel for fraud flags, WooCommerce errors, article reviews, and other system events.
 - **Scheduled Content Production**: Full-auto pipeline with monthly planning, keyword research, auto-generation, AI feedback rules, and budget/ROI tracking per article.
 - **AI Memory System**: Continuous learning from feedback rules stored in `ai_feedback_rules` table.
 - **A/B Testing**: System for headline/CTA variants, impression tracking, and conversion tracking with admin UI.

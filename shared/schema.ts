@@ -2869,3 +2869,24 @@ export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
 });
 export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
 export type AlertEvent = typeof alertEvents.$inferSelect;
+
+export const adminNotifications = pgTable("admin_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  link: text("link"),
+  isRead: boolean("is_read").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("admin_notif_read_idx").on(table.isRead),
+  index("admin_notif_created_idx").on(table.createdAt),
+  index("admin_notif_type_idx").on(table.type),
+]);
+
+export const insertAdminNotificationSchema = createInsertSchema(adminNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
+export type AdminNotification = typeof adminNotifications.$inferSelect;

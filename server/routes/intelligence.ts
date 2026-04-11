@@ -138,6 +138,15 @@ export function registerIntelligenceRoutes(app: Express) {
           });
         } else {
           await storage.updateOrderStatus(order.id, 'woo_failed');
+          try {
+            const { createAdminNotification } = await import('../notifications');
+            await createAdminNotification(
+              'woo_error',
+              `WooCommerce-feil ved godkjenning: ordre ${order.id}`,
+              `Kunne ikke opprette ordre i WooCommerce etter svindelgodkjenning: ${wooResult.error || 'ukjent feil'}`,
+              '/admin/system?sub=drift',
+            );
+          } catch {}
           return res.status(500).json({ error: wooResult.error || "WooCommerce-opprettelse feilet ved godkjenning" });
         }
         res.json({ success: true, action: 'approved' });

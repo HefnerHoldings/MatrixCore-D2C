@@ -291,6 +291,16 @@ export function registerOrderRoutes(app: Express) {
         console.log(`[Order] Fraud hold: order ${localOrder.id}, score=${fraudResult.score}, flags=${fraudResult.flags.join(', ')}`);
 
         try {
+          const { createAdminNotification } = await import('../notifications');
+          await createAdminNotification(
+            'fraud_flag',
+            `Svindel-flagg: ordre ${localOrder.id}`,
+            `Score ${fraudResult.score} — ${fraudResult.flags.join(', ')}. ${parsed.data.firstName} ${parsed.data.lastName}`,
+            '/admin/salg?sub=svindel',
+          );
+        } catch {}
+
+        try {
           if (parsed.data.email) {
             const { sendOrderPendingEmail } = await import('../email');
             await sendOrderPendingEmail(parsed.data.email, parsed.data.firstName);
@@ -308,6 +318,16 @@ export function registerOrderRoutes(app: Express) {
       } else if (!wooResult.success) {
         const failedOrder = await storage.updateOrderStatus(localOrder.id, 'woo_failed');
         console.error(`[Order] WooCommerce failed for order ${localOrder.id}: ${wooResult.error}`);
+
+        try {
+          const { createAdminNotification } = await import('../notifications');
+          await createAdminNotification(
+            'woo_error',
+            `WooCommerce-feil: ordre ${localOrder.id}`,
+            `Kunne ikke opprette ordre i WooCommerce: ${wooResult.error || 'ukjent feil'}`,
+            '/admin/system?sub=drift',
+          );
+        } catch {}
         res.json({
           success: true,
           localOrderId: localOrder.id,

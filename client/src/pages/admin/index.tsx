@@ -43,6 +43,7 @@ import { OrbWidget } from "@/components/admin/OrbWidget";
 import { WelcomeModal } from "@/components/admin/WelcomeModal";
 import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
 import { GlobalSearch } from "@/components/admin/GlobalSearch";
+import { NotificationBell } from "@/components/admin/NotificationBell";
 import { apiRequest } from "@/lib/admin-utils";
 import { usePermissions } from "@/hooks/usePermissions";
 import { type Section } from "@shared/permissions";
@@ -503,13 +504,14 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         )}
 
         <aside className={`w-64 bg-[#1C1C1C] h-screen fixed flex flex-col overflow-hidden z-40 transition-transform duration-200 ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-          <div className="p-5 pb-3 border-b border-white/5">
+          <div className="p-5 pb-3 border-b border-white/5 flex items-center justify-between">
             <Link href="/">
               <h1 className="text-lg font-serif text-white flex items-center gap-2">
                 <span className="text-[#D4AF37]">Royal Tan</span> 
                 <span className="text-xs font-sans text-stone-500 bg-white/5 px-1.5 py-0.5 rounded">MatrixCORE</span>
               </h1>
             </Link>
+            <NotificationBell onNavigate={handleNavigate} />
           </div>
           
           <nav className="flex-1 overflow-y-auto py-2 px-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#333 transparent' }}>

@@ -627,6 +627,16 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           reviewStatus: "pending_review",
         });
 
+        try {
+          const { createAdminNotification } = await import("../notifications");
+          await createAdminNotification(
+            'article_review',
+            `Artikkel klar for review`,
+            `«${fullArticle.title}» er generert og venter på gjennomgang.`,
+            '/admin/innhold?sub=bibliotek',
+          );
+        } catch {}
+
         if (fullArticle.usage) {
           await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Innholdsplan auto-generering (kombinert artikkel + CTA)");
         }
@@ -1001,6 +1011,16 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       reviewStatus: "pending_review",
     });
 
+    try {
+      const { createAdminNotification } = await import("../notifications");
+      await createAdminNotification(
+        'article_review',
+        `Artikkel klar for review`,
+        `«${fullArticle.title}» er generert og venter på gjennomgang.`,
+        '/admin/innhold?sub=bibliotek',
+      );
+    } catch {}
+
     if (fullArticle.usage) {
       await recordContentCost(article.id, "ai_generation", fullArticle.usage, "Manuell generering fra innholdsplan (kombinert artikkel + CTA)");
     }
@@ -1282,6 +1302,16 @@ export async function processContentRefresh(): Promise<void> {
           refreshCount: sql`COALESCE(${articles.refreshCount}, 0) + 1`,
           updatedAt: now,
         }).where(eq(articles.id, article.id));
+
+        try {
+          const { createAdminNotification } = await import("../notifications");
+          await createAdminNotification(
+            'article_review',
+            `Artikkel oppdatert — klar for review`,
+            `«${article.title}» er fornyet og venter på gjennomgang.`,
+            '/admin/innhold?sub=bibliotek',
+          );
+        } catch {}
 
         if (refreshResult.usage) {
           await recordContentCost(article.id, "ai_refresh", refreshResult.usage, "Automatisk artikkelfornyelse");

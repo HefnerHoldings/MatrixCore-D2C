@@ -48,6 +48,7 @@ import { registerSeoToolsRoutes } from "./routes/seo-tools";
 import { registerOrbRoutes } from "./routes/orb";
 import { registerOrbTtsRoutes } from "./routes/orb-tts";
 import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
+import { registerNotificationRoutes } from "./routes/notifications";
 import { registerPortalRoutes } from "./routes/portal";
 
 function csrfProtection(req: any, res: any, next: any) {
@@ -504,6 +505,7 @@ export async function registerRoutes(
   registerOrbTtsRoutes(app);
   registerOrbTranscribeRoutes(app);
   registerPortalRoutes(app);
+  registerNotificationRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

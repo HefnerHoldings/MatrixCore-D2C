@@ -55,6 +55,7 @@ import {
   type SiteSetting, siteSettings,
   type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
   type ImpressionEvent, type InsertImpressionEvent, impressionEvents,
+  type AdminNotification, type InsertAdminNotification, adminNotifications,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -454,6 +455,12 @@ export interface IStorage {
   getSiteSetting(key: string): Promise<string | null>;
   upsertSiteSetting(key: string, value: string | null): Promise<SiteSetting>;
   upsertSiteSettings(settings: Record<string, string | null>): Promise<void>;
+
+  getAdminNotifications(limit?: number): Promise<AdminNotification[]>;
+  getAdminNotificationUnreadCount(): Promise<number>;
+  markAdminNotificationRead(id: string): Promise<AdminNotification | undefined>;
+  markAllAdminNotificationsRead(): Promise<void>;
+  createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -3011,6 +3018,29 @@ export class DatabaseStorage implements IStorage {
     for (const [key, value] of Object.entries(settings)) {
       await this.upsertSiteSetting(key, value);
     }
+  }
+
+  async getAdminNotifications(limit: number = 50): Promise<AdminNotification[]> {
+    return db.select().from(adminNotifications).orderBy(desc(adminNotifications.createdAt)).limit(limit);
+  }
+
+  async getAdminNotificationUnreadCount(): Promise<number> {
+    const [result] = await db.select({ count: count() }).from(adminNotifications).where(eq(adminNotifications.isRead, false));
+    return result?.count || 0;
+  }
+
+  async markAdminNotificationRead(id: string): Promise<AdminNotification | undefined> {
+    const [updated] = await db.update(adminNotifications).set({ isRead: true }).where(eq(adminNotifications.id, id)).returning();
+    return updated;
+  }
+
+  async markAllAdminNotificationsRead(): Promise<void> {
+    await db.update(adminNotifications).set({ isRead: true }).where(eq(adminNotifications.isRead, false));
+  }
+
+  async createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification> {
+    const [notif] = await db.insert(adminNotifications).values(data).returning();
+    return notif;
   }
 }
 
