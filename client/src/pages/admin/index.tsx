@@ -480,9 +480,23 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       aktivitetslogg: "innstillinger",
     };
 
+    if (filter?.articleId) {
+      setReviewArticleId(filter.articleId);
+      setActiveTab("content-review");
+      setTabFilter(null);
+      setSubSection(null);
+      return;
+    }
+
     const mapped = tabMap[tab] || "dashboard";
     setActiveTab(mapped);
-    setTabFilter(filter || null);
+
+    if (filter?.orderId) {
+      setTabFilter({ search: filter.orderId, ...filter });
+    } else {
+      setTabFilter(filter || null);
+    }
+
     setSubSection(subSectionMap[tab] || null);
     if (briefData && typeof briefData === "object") {
       setStudioBriefData(briefData as Record<string, unknown>);
@@ -744,6 +758,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           {activeTab === "system" && permissions.hasAccess("system") && (
             <SystemSeksjon
               initialSection={subSection || undefined}
+              initialSearch={tabFilter?.search}
               isSuperAdmin={isSuperAdmin}
               onNavigate={(tab, filter) => handleNavigate(tab, filter)}
             />

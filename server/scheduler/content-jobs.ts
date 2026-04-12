@@ -637,7 +637,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
             'article_review',
             `Artikkel klar for review`,
             `«${fullArticle.title}» er generert og venter på gjennomgang.`,
-            '/admin/innhold?sub=bibliotek',
+            `/admin/innhold?sub=bibliotek&articleId=${article.id}`,
           );
         } catch {}
 
@@ -1021,7 +1021,7 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
         'article_review',
         `Artikkel klar for review`,
         `«${fullArticle.title}» er generert og venter på gjennomgang.`,
-        '/admin/innhold?sub=bibliotek',
+        `/admin/innhold?sub=bibliotek&articleId=${article.id}`,
       );
     } catch {}
 
@@ -1313,7 +1313,7 @@ export async function processContentRefresh(): Promise<void> {
             'article_review',
             `Artikkel oppdatert — klar for review`,
             `«${article.title}» er fornyet og venter på gjennomgang.`,
-            '/admin/innhold?sub=bibliotek',
+            `/admin/innhold?sub=bibliotek&articleId=${article.id}`,
           );
         } catch {}
 

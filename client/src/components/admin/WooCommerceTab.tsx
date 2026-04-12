@@ -85,9 +85,10 @@ function formatDuration(seconds: number | null) {
 
 interface WooCommerceTabProps {
   onBack?: () => void;
+  highlightOrderId?: string;
 }
 
-export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
+export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps = {}) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [conversionsPage, setConversionsPage] = useState(1);
   const [syncPage, setSyncPage] = useState(1);
@@ -261,7 +262,7 @@ export function WooCommerceTab({ onBack }: WooCommerceTabProps = {}) {
               {filteredConversions.slice((conversionsPage - 1) * PAGE_SIZE, conversionsPage * PAGE_SIZE).map((conv) => {
                 const statusCfg = conversionStatusConfig[conv.status || "pending"] || conversionStatusConfig.pending;
                 return (
-                  <tr key={conv.id} className="hover:bg-stone-50 transition-colors" data-testid={`row-conversion-${conv.id}`}>
+                  <tr key={conv.id} className={`transition-colors ${highlightOrderId && (conv.orderId === highlightOrderId || conv.wooOrderId === highlightOrderId) ? "bg-amber-50 ring-1 ring-inset ring-amber-300" : "hover:bg-stone-50"}`} data-testid={`row-conversion-${conv.id}`}>
                     <td className="py-2.5 px-4 font-medium text-stone-800">#{conv.wooOrderId || conv.orderId?.slice(0, 8) || "—"}</td>
                     <td className="py-2.5 px-4 text-center">
                       <span className={`px-2 py-0.5 text-[10px] font-semibold ${statusCfg.bg} ${statusCfg.color}`}>
