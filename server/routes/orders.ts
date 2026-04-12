@@ -309,7 +309,7 @@ export function registerOrderRoutes(app: Express) {
             'fraud_flag',
             `Svindel-flagg: ordre ${localOrder.id}`,
             `Score ${fraudResult.score} — ${fraudResult.flags.join(', ')}. ${parsed.data.firstName} ${parsed.data.lastName}`,
-            '/admin/salg?sub=svindel',
+            `/admin/salg?sub=svindel&orderId=${localOrder.id}`,
           );
         } catch {}
 
@@ -338,7 +338,7 @@ export function registerOrderRoutes(app: Express) {
             'woo_error',
             `WooCommerce-feil: ordre ${localOrder.id}`,
             `Kunne ikke opprette ordre i WooCommerce: ${wooResult.error || 'ukjent feil'}`,
-            '/admin/system?sub=drift',
+            `/admin/system?sub=drift&orderId=${localOrder.id}`,
           );
         } catch {}
 

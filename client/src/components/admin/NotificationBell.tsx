@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck } from "lucide-react";
+import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck, ChevronRight } from "lucide-react";
 
 interface AdminNotification {
   id: string;
@@ -13,13 +13,13 @@ interface AdminNotification {
   createdAt: string;
 }
 
-const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: string }> = {
-  fraud_flag: { icon: ShieldAlert, color: "text-red-500", label: "Svindel" },
-  woo_error: { icon: AlertTriangle, color: "text-orange-500", label: "WooCommerce" },
-  order_approval: { icon: AlertTriangle, color: "text-yellow-600", label: "Ordre" },
-  article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel" },
-  goal_reached: { icon: Target, color: "text-green-500", label: "Mål" },
-  pipeline_stop: { icon: XCircle, color: "text-red-400", label: "Pipeline" },
+const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: string; actionText: string }> = {
+  fraud_flag: { icon: ShieldAlert, color: "text-red-500", label: "Svindel", actionText: "Se ordre" },
+  woo_error: { icon: AlertTriangle, color: "text-orange-500", label: "WooCommerce", actionText: "Se detaljer" },
+  order_approval: { icon: AlertTriangle, color: "text-yellow-600", label: "Ordre", actionText: "Se ordre" },
+  article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel", actionText: "Gjennomgå" },
+  goal_reached: { icon: Target, color: "text-green-500", label: "Mål", actionText: "Se detaljer" },
+  pipeline_stop: { icon: XCircle, color: "text-red-400", label: "Pipeline", actionText: "Se detaljer" },
 };
 
 function timeAgo(dateStr: string): string {
@@ -32,6 +32,37 @@ function timeAgo(dateStr: string): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d siden`;
   return new Date(dateStr).toLocaleDateString("nb-NO", { day: "numeric", month: "short" });
+}
+
+function parseNotificationLink(link: string | null): { tab: string; filter?: Record<string, string> } | null {
+  if (!link) return null;
+  try {
+    const url = new URL(link, window.location.origin);
+    const path = url.pathname.replace("/admin/", "").replace("/admin", "");
+    const sub = url.searchParams.get("sub");
+    const tabParam = url.searchParams.get("tab");
+    const filter: Record<string, string> = {};
+
+    const articleId = url.searchParams.get("articleId");
+    const orderId = url.searchParams.get("orderId");
+    if (articleId) filter.articleId = articleId;
+    if (orderId) filter.orderId = orderId;
+
+    const tab = sub || (path && path.length > 0 ? path : null) || tabParam || null;
+    if (!tab) return null;
+    const hasFilter = Object.keys(filter).length > 0;
+    return { tab, filter: hasFilter ? filter : undefined };
+  } catch {
+    return null;
+  }
+}
+
+function extractContext(notif: AdminNotification): string | null {
+  if (notif.type === "article_review") {
+    const match = notif.message.match(/«(.+?)»/);
+    if (match) return match[1];
+  }
+  return null;
 }
 
 export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, filter?: any) => void }) {
@@ -113,15 +144,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
   function handleNotificationClick(notif: AdminNotification) {
     if (!notif.isRead) markRead(notif.id);
     setOpen(false);
-    if (notif.link) {
-      const url = new URL(notif.link, window.location.origin);
-      const path = url.pathname.replace("/admin/", "").replace("/admin", "");
-      const sub = url.searchParams.get("sub");
-      if (sub) {
-        onNavigate(sub);
-      } else if (path) {
-        onNavigate(path);
-      }
+    const parsed = parseNotificationLink(notif.link);
+    if (parsed) {
+      onNavigate(parsed.tab, parsed.filter);
     }
   }
 
@@ -172,8 +197,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
               </div>
             ) : (
               notifications.map((notif) => {
-                const config = TYPE_CONFIG[notif.type] || { icon: Bell, color: "text-stone-500", label: "Varsel" };
+                const config = TYPE_CONFIG[notif.type] || { icon: Bell, color: "text-stone-500", label: "Varsel", actionText: "Se detaljer" };
                 const Icon = config.icon;
+                const context = extractContext(notif);
                 return (
                   <button
                     key={notif.id}
@@ -193,6 +219,11 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
                         <span className={`text-[10px] uppercase tracking-wide ${config.color}`}>
                           {config.label}
                         </span>
+                        {context && (
+                          <span className="text-[10px] text-stone-500 truncate max-w-[120px]" title={context}>
+                            {context}
+                          </span>
+                        )}
                         <span className="text-[10px] text-stone-600">{timeAgo(notif.createdAt)}</span>
                         {!notif.isRead && (
                           <span className="w-1.5 h-1.5 bg-[#D4AF37] flex-shrink-0 ml-auto" />
@@ -203,6 +234,15 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
                       }`}>
                         {notif.message}
                       </p>
+                      {notif.link && (
+                        <span
+                          className="inline-flex items-center gap-0.5 mt-1 text-[11px] text-[#D4AF37] hover:text-[#E5C76B] transition-colors"
+                          data-testid={`action-button-${notif.id}`}
+                        >
+                          {config.actionText}
+                          <ChevronRight size={10} />
+                        </span>
+                      )}
                     </div>
                   </button>
                 );

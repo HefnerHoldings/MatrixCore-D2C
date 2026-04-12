@@ -53,7 +53,7 @@ export async function handleFraudReviewApprove(order: any, baseUrl: string) {
         'woo_error',
         `WooCommerce-feil ved godkjenning: ordre ${order.id}`,
         `Kunne ikke opprette ordre i WooCommerce etter svindelgodkjenning: ${wooResult.error || 'ukjent feil'}`,
-        '/admin/system?sub=drift',
+        `/admin/system?sub=drift&orderId=${order.id}`,
       );
     } catch {}
     throw { statusCode: 500, message: wooResult.error || "WooCommerce-opprettelse feilet ved godkjenning" };

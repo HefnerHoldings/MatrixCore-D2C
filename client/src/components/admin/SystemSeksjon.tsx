@@ -22,11 +22,12 @@ const sectionMap: Record<string, SystemSection> = {
 
 interface SystemSeksjonProps {
   initialSection?: string;
+  initialSearch?: string;
   isSuperAdmin?: boolean;
   onNavigate?: (tab: string, filter?: any) => void;
 }
 
-export function SystemSeksjon({ initialSection, isSuperAdmin, onNavigate }: SystemSeksjonProps) {
+export function SystemSeksjon({ initialSection, initialSearch, isSuperAdmin, onNavigate }: SystemSeksjonProps) {
   const resolveSection = (s?: string): SystemSection => {
     if (!s) return "drift";
     return sectionMap[s] ?? "drift";
@@ -45,7 +46,7 @@ export function SystemSeksjon({ initialSection, isSuperAdmin, onNavigate }: Syst
   return (
     <div data-testid="panel-system-seksjon">
       {activeSection === "drift" && (
-        <DriftTab onNavigate={onNavigate} initialSection={driftInitialSection} />
+        <DriftTab onNavigate={onNavigate} initialSection={driftInitialSection} initialSearch={initialSearch} />
       )}
 
       {activeSection === "innstillinger" && (
