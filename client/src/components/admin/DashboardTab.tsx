@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, useIsFetching } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { dashboardQueryOptions, DASHBOARD_STALE_TIME } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
 import {
@@ -24,6 +25,7 @@ import {
   Search,
   Repeat,
   RotateCcw,
+  RefreshCw,
 } from "lucide-react";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { Button } from "@/components/ui/button";
@@ -170,37 +172,59 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     }
   };
 
-  const { data: overview, isLoading, error } = useQuery<AnalyticsOverview>({
+  const overviewQuery = useQuery<AnalyticsOverview>({
     queryKey: ["dashboard-overview", queryParams],
     queryFn: () => apiRequest<AnalyticsOverview>(`/api/analytics/overview?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
-  const { data: orderStats } = useQuery<OrderStats>({
+  const { data: overview, isLoading, error } = overviewQuery;
+
+  const orderStatsQuery = useQuery<OrderStats>({
     queryKey: ["dashboard-orders", queryParams],
     queryFn: () => apiRequest<OrderStats>(`/api/orders/stats?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
-  const { data: comparison } = useQuery<ComparisonStats>({
+  const { data: orderStats } = orderStatsQuery;
+
+  const comparisonQuery = useQuery<ComparisonStats>({
     queryKey: ["dashboard-comparison", queryParams],
     queryFn: () => apiRequest<ComparisonStats>(`/api/analytics/comparison?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
+  const { data: comparison } = comparisonQuery;
+
   const { data: dailyTrends } = useQuery<DailyTrend[]>({
     queryKey: ["daily-trends", queryParams],
     queryFn: () => apiRequest<DailyTrend[]>(`/api/analytics/daily-trends?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
   const { data: funnelStats } = useQuery<FunnelStats>({
     queryKey: ["dashboard-funnel", queryParams],
     queryFn: () => apiRequest<FunnelStats>(`/api/analytics/funnel?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
   const { data: sourceAttribution } = useQuery<SourceAttribution>({
     queryKey: ["source-attribution", queryParams],
     queryFn: () => apiRequest<SourceAttribution>(`/api/analytics/source-attribution?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
   const { data: pagePerformance } = useQuery<PagePerformance>({
     queryKey: ["page-performance", queryParams],
     queryFn: () => apiRequest<PagePerformance>(`/api/analytics/page-performance?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
   const { data: purchaseJourneys } = useQuery<PurchaseJourneys>({
     queryKey: ["purchase-journeys", queryParams],
     queryFn: () => apiRequest<PurchaseJourneys>(`/api/analytics/purchase-journeys?${queryParams}`),
+    ...dashboardQueryOptions,
+    placeholderData: (prev) => prev,
   });
 
   const { articles } = useArticleSummary();
@@ -347,6 +371,48 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     },
   });
 
+  const isDashboardRefreshing = useIsFetching({
+    predicate: (query) => {
+      const key = query.queryKey[0] as string;
+      return [
+        "dashboard-overview", "dashboard-orders", "dashboard-comparison",
+        "daily-trends", "dashboard-funnel", "source-attribution",
+        "page-performance", "purchase-journeys",
+      ].includes(key);
+    },
+  }) > 0;
+
+  const refreshAllDashboard = useCallback(() => {
+    const dashboardKeys = [
+      "dashboard-overview", "dashboard-orders", "dashboard-comparison",
+      "daily-trends", "dashboard-funnel", "source-attribution",
+      "page-performance", "purchase-journeys", "system-health",
+      "system-events", "dashboard-goals", "ai-recommendations",
+    ];
+    dashboardKeys.forEach((key) => {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    });
+  }, [queryClient]);
+
+  const kpiLastUpdated = useMemo(() => {
+    const timestamps = [
+      overviewQuery.dataUpdatedAt,
+      orderStatsQuery.dataUpdatedAt,
+      comparisonQuery.dataUpdatedAt,
+    ].filter(Boolean);
+    if (timestamps.length === 0) return null;
+    const oldest = Math.min(...timestamps);
+    return oldest > 0 ? new Date(oldest) : null;
+  }, [overviewQuery.dataUpdatedAt, orderStatsQuery.dataUpdatedAt, comparisonQuery.dataUpdatedAt]);
+
+  const kpiIsStale = useMemo(() => {
+    if (!kpiLastUpdated) return false;
+    return Date.now() - kpiLastUpdated.getTime() > DASHBOARD_STALE_TIME;
+  }, [kpiLastUpdated]);
+
+  const kpiHasError = overviewQuery.isError || orderStatsQuery.isError || comparisonQuery.isError;
+  const kpiIsCachedFallback = kpiHasError && (!!overview || !!orderStats || !!comparison);
+
   const convTrend = dailyTrends?.map((d) => d.conversions) || [];
   const sessionTrend = dailyTrends?.map((d) => d.sessions) || [];
   const publishedCount = articles?.filter((a) => a.status === "published").length || 0;
@@ -398,8 +464,16 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     );
   }
 
-  if (error) {
-    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+  if (error && !overview && !orderStats) {
+    return (
+      <div className="text-center py-8 space-y-3">
+        <p className="text-sm text-red-500">Kunne ikke laste data</p>
+        <Button variant="outline" size="sm" onClick={refreshAllDashboard} data-testid="button-retry-load">
+          <RefreshCw size={14} className="mr-1.5" />
+          Prøv igjen
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -413,6 +487,23 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
           <LiveIndicator isConnected={isConnected} />
         </div>
         <div className="flex items-center gap-2">
+          {kpiIsStale && (
+            <Button variant="outline" size="sm" onClick={refreshAllDashboard} className="h-7 text-xs text-amber-600 border-amber-200 hover:bg-amber-50 gap-1" data-testid="button-stale-refresh">
+              <RefreshCw size={12} />
+              Oppdater
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={refreshAllDashboard}
+            disabled={isDashboardRefreshing}
+            className="h-7 text-xs text-stone-400 hover:text-stone-600 gap-1"
+            data-testid="button-refresh-all"
+          >
+            <RefreshCw size={12} className={isDashboardRefreshing ? "animate-spin" : ""} />
+            Oppdater alt
+          </Button>
           {layoutEditMode && (
             <div className="flex items-center gap-1 mr-2 border border-stone-200 bg-stone-50 p-1" data-testid="panel-layout-controls">
               <Button variant="ghost" size="sm" onClick={resetLayout} className="h-7 text-xs text-stone-500 gap-1" data-testid="button-reset-layout">
@@ -537,11 +628,11 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                   return (
                     <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
                       <KPIGrid cols={5} data-testid="panel-kpi-cards">
-                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} />
-                        <KPICard icon={<Search size={15} />} iconBg="bg-emerald-50" iconColor="text-emerald-600" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" orbId="orb-kpi-organic" onClick={() => nav("analytics")} />
-                        <KPICard icon={<TrendingUp size={15} />} iconBg="bg-stone-100" iconColor="text-stone-600" label="Konvertering" value={`${overview?.conversionRate || 0}%`} subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`} current={comparison?.current.conversionRate} previous={comparison?.previous.conversionRate} tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />} delay={0.15} testId="card-kpi-conversions" orbId="orb-kpi-conversion" onClick={() => nav("advanced-analytics")} />
-                        <KPICard icon={<AlertCircle size={15} />} iconBg="bg-red-50" iconColor="text-red-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" orbId="orb-kpi-cancellation" onClick={() => nav("orders")} />
-                        <KPICard icon={<Repeat size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Abonnement" value={fmt(orderStats?.completedOrders || 0)} subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`} tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." delay={0.25} testId="card-kpi-subscriptions" orbId="orb-kpi-subscriptions" onClick={() => nav("woocommerce")} />
+                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<Search size={15} />} iconBg="bg-emerald-50" iconColor="text-emerald-600" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" orbId="orb-kpi-organic" onClick={() => nav("analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<TrendingUp size={15} />} iconBg="bg-stone-100" iconColor="text-stone-600" label="Konvertering" value={`${overview?.conversionRate || 0}%`} subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`} current={comparison?.current.conversionRate} previous={comparison?.previous.conversionRate} tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />} delay={0.15} testId="card-kpi-conversions" orbId="orb-kpi-conversion" onClick={() => nav("advanced-analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<AlertCircle size={15} />} iconBg="bg-red-50" iconColor="text-red-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" orbId="orb-kpi-cancellation" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<Repeat size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Abonnement" value={fmt(orderStats?.completedOrders || 0)} subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`} tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." delay={0.25} testId="card-kpi-subscriptions" orbId="orb-kpi-subscriptions" onClick={() => nav("woocommerce")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                       </KPIGrid>
                     </div>
                   );

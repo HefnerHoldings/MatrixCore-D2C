@@ -41,6 +41,14 @@ export const getQueryFn: <T>(options: {
     return await res.json();
   };
 
+export const DASHBOARD_STALE_TIME = 5 * 60 * 1000;
+
+export const dashboardQueryOptions = {
+  staleTime: DASHBOARD_STALE_TIME,
+  retry: 3,
+  retryDelay: (attemptIndex: number) => Math.min(1000 * 2 ** attemptIndex, 8000),
+};
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

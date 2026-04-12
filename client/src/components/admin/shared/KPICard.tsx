@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { motion } from "framer-motion";
-import { ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { ArrowUpRight, ArrowDownRight, AlertTriangle } from "lucide-react";
 import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { pctChange } from "./formatters";
 
@@ -20,6 +20,10 @@ interface KPICardProps {
   delay?: number;
   testId?: string;
   orbId?: string;
+  lastUpdated?: Date | null;
+  isStale?: boolean;
+  isError?: boolean;
+  isCachedFallback?: boolean;
 }
 
 export function KPICard({
@@ -38,17 +42,25 @@ export function KPICard({
   delay = 0,
   testId,
   orbId,
+  lastUpdated,
+  isStale,
+  isError,
+  isCachedFallback,
 }: KPICardProps) {
   const change = current !== undefined && previous !== undefined ? pctChange(current, previous) : null;
   const positive = change !== null ? (invert ? change < 0 : change > 0) : false;
   const neutral = change === 0;
+
+  const timeStr = lastUpdated
+    ? `Sist oppdatert kl. ${lastUpdated.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}`
+    : null;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay }}
-      className={`bg-white p-5 ${onClick ? "cursor-pointer hover:bg-stone-50 transition-colors" : ""}`}
+      className={`bg-white p-5 ${onClick ? "cursor-pointer hover:bg-stone-50 transition-colors" : ""} ${isCachedFallback ? "ring-1 ring-inset ring-amber-200" : ""}`}
       onClick={onClick}
       data-testid={testId}
       {...(orbId ? { "data-orb-id": orbId } : {})}
@@ -80,6 +92,17 @@ export function KPICard({
         <div>
           <p className="text-2xl font-bold text-stone-900 tracking-tight">{value}</p>
           {subValue && <p className="text-[10px] text-stone-400 mt-0.5">{subValue}</p>}
+          {isCachedFallback && (
+            <p className="flex items-center gap-1 text-[10px] text-amber-600 mt-1" data-testid="indicator-cached-fallback">
+              <AlertTriangle size={10} />
+              Feilet — bruker cached data
+            </p>
+          )}
+          {timeStr && (
+            <p className={`text-[9px] mt-1 ${isStale ? "text-amber-500" : "text-stone-300"}`} data-testid="text-last-updated">
+              {timeStr}
+            </p>
+          )}
         </div>
         {sparkline && <div className="w-20 h-6 opacity-60">{sparkline}</div>}
       </div>
@@ -98,12 +121,16 @@ export function KPIGrid({ children, cols = 5 }: { children: ReactNode; cols?: nu
 
 export function KPISkeleton() {
   return (
-    <div className="bg-white p-5 animate-pulse">
+    <div className="bg-white p-5" data-testid="skeleton-kpi">
       <div className="flex items-center gap-1.5 mb-3">
-        <div className="w-8 h-8 bg-stone-100" />
-        <div className="h-3 w-16 bg-stone-100" />
+        <div className="w-8 h-8 bg-stone-100 animate-pulse rounded" />
+        <div className="h-3 w-16 bg-stone-100 animate-pulse rounded" />
       </div>
-      <div className="h-7 w-20 bg-stone-200" />
+      <div className="space-y-2">
+        <div className="h-7 w-20 bg-stone-200 animate-pulse rounded" />
+        <div className="h-3 w-28 bg-stone-100 animate-pulse rounded" />
+        <div className="h-2 w-16 bg-stone-50 animate-pulse rounded" />
+      </div>
     </div>
   );
 }
