@@ -3,6 +3,11 @@ type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 export const modules: ModuleMap = {
   "./components/mockups/review-email/ReviewEmail.tsx": () => import("../components/mockups/review-email/ReviewEmail.tsx"),
   "./components/mockups/review-page/ReviewPage.tsx": () => import("../components/mockups/review-page/ReviewPage.tsx"),
+  "./components/mockups/review-page-variants/CommunityWall.tsx": () => import("../components/mockups/review-page-variants/CommunityWall.tsx"),
+  "./components/mockups/review-page-variants/ImmersiveShowcase.tsx": () => import("../components/mockups/review-page-variants/ImmersiveShowcase.tsx"),
+  "./components/mockups/review-page-variants/MagazineEditorial.tsx": () => import("../components/mockups/review-page-variants/MagazineEditorial.tsx"),
+  "./components/mockups/review-page-variants/ProgressiveReveal.tsx": () => import("../components/mockups/review-page-variants/ProgressiveReveal.tsx"),
+  "./components/mockups/review-page-variants/SocialProofFirst.tsx": () => import("../components/mockups/review-page-variants/SocialProofFirst.tsx"),
   "./components/mockups/vg-artikel-variations/InfluencerStory.tsx": () => import("../components/mockups/vg-artikel-variations/InfluencerStory.tsx"),
   "./components/mockups/vg-artikel-variations/QuizFunnel.tsx": () => import("../components/mockups/vg-artikel-variations/QuizFunnel.tsx"),
   "./components/mockups/vg-artikel-variations/ScienceReport.tsx": () => import("../components/mockups/vg-artikel-variations/ScienceReport.tsx"),
