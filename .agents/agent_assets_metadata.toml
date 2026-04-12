@@ -12,6 +12,18 @@ uri = "file://artifacts/mockup-sandbox/public/images/review-hero-sunbathing.png"
 type = "image"
 title = "generated_image"
 
+[[generated]]
+id = "6nWsY_DVt_ZpwR2CX79W5"
+uri = "file://artifacts/mockup-sandbox/public/images/summer-poolside-luxury.png"
+type = "image"
+title = "generated_image"
+
+[[generated]]
+id = "HJ1bNGrmUHpuZ4xa1x5dV"
+uri = "file://artifacts/mockup-sandbox/public/images/golden-skin-closeup.png"
+type = "image"
+title = "generated_image"
+
 [[outputs]]
 id = "UPKg4M0UEGj4qPmqmD_Oj"
 uri = "file://.local/matrixcore-audit-report.md"
