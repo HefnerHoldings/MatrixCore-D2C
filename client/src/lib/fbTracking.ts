@@ -58,9 +58,6 @@ async function trackFacebookEvent(eventName: string, options: TrackOptions = {})
 
     const result = await response.json();
     
-    if (result.success) {
-      console.log(`[FB] ${eventName} tracked successfully`, eventId);
-    }
     
     return { ...result, eventId };
   } catch (error) {

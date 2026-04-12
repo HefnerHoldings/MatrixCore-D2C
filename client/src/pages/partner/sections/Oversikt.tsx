@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Users, Eye, ShoppingCart, DollarSign, MousePointerClick,
-  TrendingUp, Layers, ArrowRight, Target, BarChart3
+  TrendingUp, Layers, ArrowRight, Target, BarChart3, Megaphone
 } from "lucide-react";
 
 import type { PartnerInfo } from "../PartnerPortal";
