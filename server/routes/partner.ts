@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
-import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns } from "@shared/schema";
+import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages } from "@shared/schema";
 import { eq, and, desc, gte, sql, count, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
@@ -92,6 +92,8 @@ export function registerPartnerRoutes(app: Express) {
         name: partners.name,
         email: partners.email,
         utmSources: partners.utmSources,
+        campaignIds: partners.campaignIds,
+        campaignAccess: partners.campaignAccess,
       }).from(partners).where(and(eq(partners.id, req.session.partnerId), eq(partners.isActive, true))).limit(1);
       if (!partner) {
         req.session.destroy(() => {});
@@ -440,6 +442,335 @@ export function registerPartnerRoutes(app: Express) {
     }
   });
 
+  app.get("/api/partner/portal/campaigns", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (campaignIds.length === 0) return res.json([]);
+
+      const campaignList = await db.select().from(adCampaigns)
+        .where(inArray(adCampaigns.id, campaignIds))
+        .orderBy(desc(adCampaigns.createdAt));
+
+      const accessMap = new Map<string, string>();
+      const ca = partner.campaignAccess as Array<{ campaignId: string; accessLevel: string }> || [];
+      for (const a of ca) accessMap.set(a.campaignId, a.accessLevel);
+
+      const result = campaignList.map(c => ({
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        platform: c.platform,
+        pricingModel: c.pricingModel,
+        budget: c.budget,
+        totalSpend: c.totalSpend,
+        totalConversions: c.totalConversions,
+        totalRevenue: c.totalRevenue,
+        startDate: c.startDate,
+        endDate: c.endDate,
+        utmSource: c.utmSource,
+        utmMedium: c.utmMedium,
+        accessLevel: accessMap.get(c.id) || "read",
+      }));
+      res.json(result);
+    } catch (error) {
+      console.error("[Partner] Portal campaigns error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanjer" });
+    }
+  });
+
+  app.get("/api/partner/portal/campaigns/:campaignId", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const { campaignId } = req.params;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (!campaignIds.includes(campaignId)) return res.status(403).json({ error: "Ingen tilgang" });
+
+      const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      const sets = await db.select().from(adSets).where(eq(adSets.campaignId, campaignId)).orderBy(adSets.name);
+      const landingPages = await db.select().from(campaignLandingPages).where(eq(campaignLandingPages.campaignId, campaignId));
+
+      const ca = partner.campaignAccess as Array<{ campaignId: string; accessLevel: string }> || [];
+      const accessLevel = ca.find(a => a.campaignId === campaignId)?.accessLevel || "read";
+
+      res.json({ campaign, adSets: sets, landingPages, accessLevel });
+    } catch (error) {
+      console.error("[Partner] Campaign detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanjedetaljer" });
+    }
+  });
+
+  app.get("/api/partner/portal/adsets/:adSetId", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const { adSetId } = req.params;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const [adSet] = await db.select().from(adSets).where(eq(adSets.id, adSetId)).limit(1);
+      if (!adSet) return res.status(404).json({ error: "Adset ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (!campaignIds.includes(adSet.campaignId)) return res.status(403).json({ error: "Ingen tilgang" });
+
+      const variants = await db.select().from(adCreativeVariants)
+        .where(eq(adCreativeVariants.adSetId, adSetId))
+        .orderBy(adCreativeVariants.variantLabel);
+
+      const landingPages = await db.select().from(campaignLandingPages)
+        .where(eq(campaignLandingPages.campaignId, adSet.campaignId));
+
+      res.json({ adSet, variants, landingPages });
+    } catch (error) {
+      console.error("[Partner] Adset detail error:", error);
+      res.status(500).json({ error: "Kunne ikke hente adset-detaljer" });
+    }
+  });
+
+  app.get("/api/partner/portal/all-variants", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (campaignIds.length === 0) return res.json({ variants: [], campaigns: [], adSets: [] });
+
+      const [variants, campaigns, sets] = await Promise.all([
+        db.select().from(adCreativeVariants)
+          .where(inArray(adCreativeVariants.campaignId, campaignIds))
+          .orderBy(desc(adCreativeVariants.createdAt)),
+        db.select({ id: adCampaigns.id, name: adCampaigns.name }).from(adCampaigns)
+          .where(inArray(adCampaigns.id, campaignIds)),
+        db.select({ id: adSets.id, name: adSets.name, campaignId: adSets.campaignId }).from(adSets)
+          .where(inArray(adSets.campaignId, campaignIds)),
+      ]);
+
+      res.json({ variants, campaigns, adSets: sets });
+    } catch (error) {
+      console.error("[Partner] All variants error:", error);
+      res.status(500).json({ error: "Kunne ikke hente varianter" });
+    }
+  });
+
+  app.post("/api/partner/portal/variants", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const schema = z.object({
+        campaignId: z.string(),
+        adSetId: z.string(),
+        headline: z.string().optional(),
+        primaryText: z.string().optional(),
+        description: z.string().optional(),
+        callToAction: z.string().optional(),
+        imageUrl: z.string().optional(),
+        landingPageId: z.string().optional(),
+        adFormat: z.string().optional(),
+        bannerSize: z.string().optional(),
+        placementType: z.string().optional(),
+      });
+      const parsed = schema.parse(req.body);
+
+      const ca = partner.campaignAccess as Array<{ campaignId: string; accessLevel: string }> || [];
+      const access = ca.find(a => a.campaignId === parsed.campaignId);
+      if (!access || access.accessLevel !== "write") {
+        return res.status(403).json({ error: "Ingen skrivetilgang til denne kampanjen" });
+      }
+
+      const campaignIds = partner.campaignIds || [];
+      if (!campaignIds.includes(parsed.campaignId)) return res.status(403).json({ error: "Ingen tilgang" });
+
+      const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, parsed.campaignId)).limit(1);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      const [adSet] = await db.select().from(adSets).where(eq(adSets.id, parsed.adSetId)).limit(1);
+      if (!adSet || adSet.campaignId !== parsed.campaignId) {
+        return res.status(400).json({ error: "Adset tilhorer ikke denne kampanjen" });
+      }
+
+      const existingCreatives = await db.select().from(adCreatives)
+        .where(eq(adCreatives.campaignId, parsed.campaignId)).limit(1);
+      let creativeId: string;
+      if (existingCreatives.length > 0) {
+        creativeId = existingCreatives[0].id;
+      } else {
+        const [newCreative] = await db.insert(adCreatives).values({
+          campaignId: parsed.campaignId,
+          name: `${campaign.name} - Creative`,
+        }).returning();
+        creativeId = newCreative.id;
+      }
+
+      const existingCount = await db.select({ count: count() }).from(adCreativeVariants)
+        .where(eq(adCreativeVariants.adSetId, parsed.adSetId));
+      const variantNum = Number(existingCount[0]?.count || 0) + 1;
+      const variantLabel = String.fromCharCode(64 + variantNum);
+
+      const utmContent = `${parsed.adSetId}-${variantLabel}-${Date.now()}`.slice(0, 50);
+      const baseUrl = campaign.utmSource ? `https://vitapura.no` : `https://vitapura.no`;
+      const trackingUrl = `${baseUrl}?utm_source=${campaign.utmSource || "partner"}&utm_medium=${campaign.utmMedium || "cpc"}&utm_campaign=${encodeURIComponent(campaign.name)}&utm_content=${utmContent}`;
+
+      const [variant] = await db.insert(adCreativeVariants).values({
+        creativeId,
+        campaignId: parsed.campaignId,
+        adSetId: parsed.adSetId,
+        variantLabel,
+        utmContent,
+        utmSource: campaign.utmSource,
+        utmMedium: campaign.utmMedium,
+        headline: parsed.headline,
+        primaryText: parsed.primaryText,
+        description: parsed.description,
+        callToAction: parsed.callToAction,
+        imageUrl: parsed.imageUrl,
+        trackingUrl,
+        landingPageId: parsed.landingPageId,
+        adFormat: parsed.adFormat,
+        bannerSize: parsed.bannerSize,
+        placementType: parsed.placementType,
+        status: "active",
+      }).returning();
+
+      res.status(201).json(variant);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Partner] Create variant error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette variant" });
+    }
+  });
+
+  app.get("/api/partner/portal/ai-analysis", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (campaignIds.length === 0) return res.json({ campaigns: [], recommendations: [] });
+
+      const [campaigns, sets, variants] = await Promise.all([
+        db.select().from(adCampaigns).where(inArray(adCampaigns.id, campaignIds)),
+        db.select().from(adSets).where(inArray(adSets.campaignId, campaignIds)),
+        db.select().from(adCreativeVariants).where(inArray(adCreativeVariants.campaignId, campaignIds)),
+      ]);
+
+      const analysis = campaigns.map(c => {
+        const cVariants = variants.filter(v => v.campaignId === c.id);
+        const cSets = sets.filter(s => s.campaignId === c.id);
+
+        const totalImpressions = cVariants.reduce((s, v) => s + (v.impressions || 0), 0);
+        const totalClicks = cVariants.reduce((s, v) => s + (v.clicks || 0), 0);
+        const totalConversions = cVariants.reduce((s, v) => s + (v.conversions || 0), 0);
+        const totalSpend = cVariants.reduce((s, v) => s + (v.spend || 0), 0);
+        const totalRevenue = cVariants.reduce((s, v) => s + (v.revenue || 0), 0);
+        const ctr = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : 0;
+        const convRate = totalClicks > 0 ? (totalConversions / totalClicks) * 100 : 0;
+        const roas = totalSpend > 0 ? totalRevenue / totalSpend : 0;
+
+        let score = 50;
+        if (ctr > 2) score += 15;
+        else if (ctr > 1) score += 8;
+        else if (ctr < 0.5 && totalImpressions > 100) score -= 10;
+        if (convRate > 5) score += 15;
+        else if (convRate > 2) score += 8;
+        else if (convRate < 1 && totalClicks > 50) score -= 10;
+        if (roas > 3) score += 20;
+        else if (roas > 1) score += 10;
+        else if (roas < 1 && totalSpend > 0) score -= 15;
+        score = Math.max(0, Math.min(100, score));
+
+        const recommendations: string[] = [];
+        if (ctr < 1 && totalImpressions > 100) recommendations.push("CTR er lav — vurder å teste nye overskrifter og bilder");
+        if (convRate < 2 && totalClicks > 50) recommendations.push("Konverteringsraten er lav — optimaliser landingssider");
+        if (roas < 1 && totalSpend > 0) recommendations.push("ROAS er under 1 — vurder å justere målgruppe eller bud");
+        if (cVariants.length < 2) recommendations.push("Opprett flere varianter for A/B-testing");
+        if (cVariants.length > 0 && ctr > 2) recommendations.push("God CTR — vurder å skalere budsjettet");
+        if (roas > 3) recommendations.push("Utmerket ROAS — kampanjen presterer bra");
+
+        const variantScores = cVariants.map(v => {
+          const vCtr = (v.impressions || 0) > 0 ? ((v.clicks || 0) / (v.impressions || 1)) * 100 : 0;
+          const vConvRate = (v.clicks || 0) > 0 ? ((v.conversions || 0) / (v.clicks || 1)) * 100 : 0;
+          const vRoas = (v.spend || 0) > 0 ? (v.revenue || 0) / (v.spend || 1) : 0;
+          let vScore = 50;
+          if (vCtr > 2) vScore += 15; else if (vCtr < 0.5) vScore -= 10;
+          if (vConvRate > 5) vScore += 15; else if (vConvRate < 1) vScore -= 10;
+          if (vRoas > 3) vScore += 20; else if (vRoas < 1 && (v.spend || 0) > 0) vScore -= 15;
+          vScore = Math.max(0, Math.min(100, vScore));
+          return { id: v.id, label: v.variantLabel, score: vScore, ctr: vCtr, convRate: vConvRate, roas: vRoas };
+        }).sort((a, b) => b.score - a.score);
+
+        const adSetScores = cSets.map(s => {
+          const sVariants = cVariants.filter(v => v.adSetId === s.id);
+          const sImpressions = sVariants.reduce((sum, v) => sum + (v.impressions || 0), 0);
+          const sClicks = sVariants.reduce((sum, v) => sum + (v.clicks || 0), 0);
+          const sConversions = sVariants.reduce((sum, v) => sum + (v.conversions || 0), 0);
+          const sCtr = sImpressions > 0 ? (sClicks / sImpressions) * 100 : 0;
+          let sScore = 50;
+          if (sCtr > 2) sScore += 15;
+          if (sConversions > 0) sScore += 10;
+          sScore = Math.max(0, Math.min(100, sScore));
+          return { id: s.id, name: s.name, score: sScore, format: s.format };
+        }).sort((a, b) => b.score - a.score);
+
+        const lpMap = new Map<string, { pageId: string; clicks: number; conversions: number }>();
+        for (const v of cVariants) {
+          const lpKey = v.landingPageId || "default";
+          if (!lpMap.has(lpKey)) lpMap.set(lpKey, { pageId: lpKey, clicks: 0, conversions: 0 });
+          const entry = lpMap.get(lpKey)!;
+          entry.clicks += v.clicks || 0;
+          entry.conversions += v.conversions || 0;
+        }
+
+        const landingPageAnalysis = Array.from(lpMap.values()).map(lp => {
+          const lpConvRate = lp.clicks > 0 ? (lp.conversions / lp.clicks) * 100 : 0;
+          let recommendation = "";
+          if (lpConvRate > 5) recommendation = "God konverteringsrate — behold denne landingssiden";
+          else if (lpConvRate > 2) recommendation = "Akseptabel konverteringsrate — test forbedringer";
+          else if (lp.clicks > 20) recommendation = "Lav konverteringsrate — vurder redesign eller bytte av landingsside";
+          else recommendation = "For lite data til a gi en anbefaling";
+          return { pageId: lp.pageId, clicks: lp.clicks, conversions: lp.conversions, convRate: lpConvRate, recommendation };
+        });
+
+        return {
+          campaignId: c.id,
+          campaignName: c.name,
+          score,
+          ctr: Math.round(ctr * 100) / 100,
+          convRate: Math.round(convRate * 100) / 100,
+          roas: Math.round(roas * 100) / 100,
+          totalImpressions,
+          totalClicks,
+          totalConversions,
+          totalSpend,
+          totalRevenue,
+          recommendations,
+          variantScores,
+          adSetScores,
+          landingPageAnalysis,
+          pricingModel: c.pricingModel || "cpm",
+        };
+      }).sort((a, b) => b.score - a.score);
+
+      res.json({ campaigns: analysis });
+    } catch (error) {
+      console.error("[Partner] AI analysis error:", error);
+      res.status(500).json({ error: "Kunne ikke generere AI-analyse" });
+    }
+  });
+
   // === Admin endpoints for managing partners ===
   app.get("/api/admin/partners", requireAdmin, async (_req, res) => {
     try {
@@ -497,11 +828,11 @@ export function registerPartnerRoutes(app: Express) {
       });
 
       res.status(201).json(created);
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
       }
-      if (error?.code === "23505") {
+      if (error instanceof Error && 'code' in error && (error as Record<string, unknown>).code === "23505") {
         return res.status(400).json({ error: "En partner med denne e-posten finnes allerede" });
       }
       console.error("[Partner] Create error:", error);
@@ -550,7 +881,7 @@ export function registerPartnerRoutes(app: Express) {
 
       if (!updated) return res.status(404).json({ error: "Partner ikke funnet" });
       res.json(updated);
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
       }

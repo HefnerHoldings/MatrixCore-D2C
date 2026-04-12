@@ -199,6 +199,7 @@ export async function ensurePartnersTable(): Promise<void> {
     `);
     await pool.query(`CREATE INDEX IF NOT EXISTS "partners_email_idx" ON "partners" ("email");`);
     await pool.query(`CREATE INDEX IF NOT EXISTS "partners_active_idx" ON "partners" ("is_active");`);
+    await pool.query(`ALTER TABLE "partners" ADD COLUMN IF NOT EXISTS "campaign_access" jsonb DEFAULT '[]'::jsonb`);
     console.log('[Database] Partners table ready');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
