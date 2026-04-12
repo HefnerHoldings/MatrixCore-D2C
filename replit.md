@@ -44,6 +44,7 @@ Preferred communication style: Simple, everyday language.
 - **SEO & Search Integration**: Includes dynamic sitemap index and `robots.txt`, JSON-LD structured data, SEO tools (keyword tracking, Core Web Vitals, audit engine with auto-fix), Google Search Console integration, IndexNow, and `llms.txt`.
 - **Image Pipeline**: AI-first image generation via Claude-prompted gpt-image-1, with Pexels API fallback.
 - **Hypothesis-Driven Cross-Platform Retargeting System**: A closed-loop system for optimizing retargeting based on drop-off reasons, including Google Enhanced Conversions, Meta Custom Audiences, and an Exit-Intent AI Chat.
+- **Rapportverkstedet (AI Report Builder)**: Admin writes a natural language request and a Claude-powered agent autonomously collects data using 10 specialized tools, then generates a visual report with KPI cards, charts (line/bar/pie via Recharts), tables, callouts, and written analysis. Reports are saved, can be refreshed, and streamed progressively via SSE. Located in Analyse → Rapporter. Backend: `server/routes/reports.ts`, Frontend: `client/src/components/admin/ReportBuilder.tsx`.
 
 ## External Dependencies
 ### Third-Party Services

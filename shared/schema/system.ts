@@ -816,3 +816,24 @@ export const insertGa4DailyCacheSchema = createInsertSchema(ga4DailyCache).omit(
 });
 export type InsertGa4DailyCache = z.infer<typeof insertGa4DailyCacheSchema>;
 export type Ga4DailyCache = typeof ga4DailyCache.$inferSelect;
+
+export const reports = pgTable("reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  prompt: text("prompt").notNull(),
+  blocks: jsonb("blocks").default(sql`'[]'::jsonb`),
+  status: text("status").notNull().default("generating"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("reports_status_idx").on(table.status),
+  index("reports_created_at_idx").on(table.createdAt),
+]);
+
+export const insertReportSchema = createInsertSchema(reports).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertReport = z.infer<typeof insertReportSchema>;
+export type Report = typeof reports.$inferSelect;
