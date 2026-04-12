@@ -1,0 +1,469 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, boolean, integer, index } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+export const customers = pgTable("customers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull().unique(),
+  email: text("email"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  totalOrders: integer("total_orders").default(0),
+  totalRevenue: integer("total_revenue").default(0),
+  cancelledOrders: integer("cancelled_orders").default(0),
+  clv: integer("clv").default(0),
+  fraudScore: integer("fraud_score").default(0),
+  fraudFlags: text("fraud_flags"),
+  isBlocked: boolean("is_blocked").default(false),
+  firstUtmSource: text("first_utm_source"),
+  firstUtmMedium: text("first_utm_medium"),
+  firstUtmCampaign: text("first_utm_campaign"),
+  firstLandingPage: text("first_landing_page"),
+  firstReferrer: text("first_referrer"),
+  lastUtmSource: text("last_utm_source"),
+  lastUtmMedium: text("last_utm_medium"),
+  lastUtmCampaign: text("last_utm_campaign"),
+  rfmRecency: integer("rfm_recency"),
+  rfmFrequency: integer("rfm_frequency"),
+  rfmMonetary: integer("rfm_monetary"),
+  rfmSegment: text("rfm_segment"),
+  subscriptionStatus: text("subscription_status"),
+  subscriptionStartDate: timestamp("subscription_start_date"),
+  subscriptionCancelledDate: timestamp("subscription_cancelled_date"),
+  subscriptionDurationDays: integer("subscription_duration_days"),
+  totalRenewals: integer("total_renewals").default(0),
+  nextPaymentDate: timestamp("next_payment_date"),
+  firstOrderAt: timestamp("first_order_at"),
+  lastOrderAt: timestamp("last_order_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("customers_email_idx").on(table.email),
+  index("customers_fraud_score_idx").on(table.fraudScore),
+  index("customers_rfm_segment_idx").on(table.rfmSegment),
+  index("customers_sub_status_idx").on(table.subscriptionStatus),
+]);
+
+export const insertCustomerSchema = createInsertSchema(customers).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertCustomer = z.infer<typeof insertCustomerSchema>;
+export type Customer = typeof customers.$inferSelect;
+export type UpdateCustomer = Partial<InsertCustomer> & { updatedAt?: Date };
+
+export const subscriptions = pgTable("subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").references(() => customers.id),
+  wooSubscriptionId: text("woo_subscription_id").unique(),
+  phone: text("phone"),
+  status: text("status").notNull(),
+  startDate: timestamp("start_date"),
+  endDate: timestamp("end_date"),
+  cancelledDate: timestamp("cancelled_date"),
+  nextPaymentDate: timestamp("next_payment_date"),
+  billingPeriod: text("billing_period"),
+  billingInterval: integer("billing_interval").default(1),
+  totalRenewals: integer("total_renewals").default(0),
+  recurringAmount: integer("recurring_amount").default(0),
+  relatedOrderIds: text("related_order_ids").array().default(sql`'{}'::text[]`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("subscriptions_customer_idx").on(table.customerId),
+  index("subscriptions_woo_id_idx").on(table.wooSubscriptionId),
+  index("subscriptions_status_idx").on(table.status),
+  index("subscriptions_phone_idx").on(table.phone),
+]);
+
+export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSubscription = z.infer<typeof insertSubscriptionSchema>;
+export type Subscription = typeof subscriptions.$inferSelect;
+
+export const customerAddresses = pgTable("customer_addresses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  customerId: varchar("customer_id").references(() => customers.id),
+  phone: text("phone").notNull(),
+  address: text("address").notNull(),
+  zipCode: text("zip_code").notNull(),
+  city: text("city").notNull(),
+  normalizedAddress: text("normalized_address"),
+  addressHash: text("address_hash"),
+  timesUsed: integer("times_used").default(1),
+  lastUsedAt: timestamp("last_used_at").defaultNow(),
+  names: text("names"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_addresses_phone_idx").on(table.phone),
+  index("customer_addresses_hash_idx").on(table.addressHash),
+  index("customer_addresses_zip_idx").on(table.zipCode),
+  index("cust_addr_hash_phone_idx").on(table.addressHash, table.phone),
+]);
+
+export const insertCustomerAddressSchema = createInsertSchema(customerAddresses).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCustomerAddress = z.infer<typeof insertCustomerAddressSchema>;
+export type CustomerAddress = typeof customerAddresses.$inferSelect;
+
+export const orders = pgTable("orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wooOrderId: text("woo_order_id"),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  address: text("address"),
+  zipCode: text("zip_code"),
+  city: text("city"),
+  orderValue: integer("order_value"),
+  currency: text("currency").default("NOK"),
+  status: text("status").default("pending"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  utmId: text("utm_id"),
+  referrer: text("referrer"),
+  landingPage: text("landing_page"),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id"),
+  gclid: text("gclid"),
+  fbclid: text("fbclid"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  deviceType: text("device_type"),
+  fraudScore: integer("fraud_score").default(0),
+  fraudFlags: text("fraud_flags"),
+  fraudReviewed: boolean("fraud_reviewed").default(false),
+  fraudReviewedBy: text("fraud_reviewed_by"),
+  fraudReviewedAt: timestamp("fraud_reviewed_at"),
+  wooStatus: text("woo_status"),
+  wooSyncedAt: timestamp("woo_synced_at"),
+  wooNotes: text("woo_notes"),
+  sessionPages: integer("session_pages"),
+  sessionEntry: text("session_entry"),
+  sessionDuration: integer("session_duration"),
+  screenWidth: integer("screen_width"),
+  scrollDepthOnCheckout: integer("scroll_depth_checkout"),
+  fbEventId: text("fb_event_id"),
+  fbPurchaseFired: boolean("fb_purchase_fired").default(false),
+  fbPurchaseFiredAt: timestamp("fb_purchase_fired_at"),
+  customerId: varchar("customer_id"),
+  retryCount: integer("retry_count").default(0),
+  reviewRequestSentAt: timestamp("review_request_sent_at"),
+  processingStartedAt: timestamp("processing_started_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("orders_created_at_idx").on(table.createdAt),
+  index("orders_status_idx").on(table.status),
+  index("orders_utm_source_idx").on(table.utmSource),
+  index("orders_customer_idx").on(table.customerId),
+  index("orders_woo_status_idx").on(table.wooStatus),
+  index("orders_fraud_score_idx").on(table.fraudScore),
+  index("orders_phone_idx").on(table.phone),
+  index("orders_woo_order_id_idx").on(table.wooOrderId),
+  index("orders_visitor_id_idx").on(table.visitorId),
+  index("orders_phone_created_idx").on(table.phone, table.createdAt),
+]);
+
+export const insertOrderSchema = createInsertSchema(orders).omit({
+  id: true,
+  createdAt: true,
+  fraudReviewedAt: true,
+  wooSyncedAt: true,
+  fbPurchaseFiredAt: true,
+});
+
+export type InsertOrder = z.infer<typeof insertOrderSchema>;
+export type Order = typeof orders.$inferSelect;
+
+export const pendingConversions = pgTable("pending_conversions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").references(() => orders.id),
+  wooOrderId: text("woo_order_id").unique(),
+  eventId: text("event_id").notNull(),
+  eventSourceUrl: text("event_source_url").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  city: text("city"),
+  zipCode: text("zip_code"),
+  externalId: text("external_id"),
+  clientIpAddress: text("client_ip_address"),
+  clientUserAgent: text("client_user_agent"),
+  fbc: text("fbc"),
+  fbp: text("fbp"),
+  orderValue: integer("order_value").notNull(),
+  currency: text("currency").default("NOK"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  status: text("status").default("pending"),
+  firedAt: timestamp("fired_at"),
+  cancelledAt: timestamp("cancelled_at"),
+  cancelReason: text("cancel_reason"),
+  fraudScore: integer("fraud_score").default(0),
+  fraudBlocked: boolean("fraud_blocked").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("pending_conv_status_idx").on(table.status),
+  index("pending_conv_woo_idx").on(table.wooOrderId),
+  index("pending_conv_order_idx").on(table.orderId),
+  index("pending_conv_status_created_idx").on(table.status, table.createdAt),
+]);
+
+export const insertPendingConversionSchema = createInsertSchema(pendingConversions).omit({
+  id: true,
+  createdAt: true,
+  firedAt: true,
+  cancelledAt: true,
+});
+
+export type InsertPendingConversion = z.infer<typeof insertPendingConversionSchema>;
+export type PendingConversion = typeof pendingConversions.$inferSelect;
+
+export const fraudProfiles = pgTable("fraud_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone"),
+  email: text("email"),
+  ipAddress: text("ip_address"),
+  addressHash: text("address_hash"),
+  source: text("source").notNull(),
+  wooOrderId: text("woo_order_id"),
+  riskType: text("risk_type").notNull(),
+  severity: text("severity").default("medium"),
+  details: text("details"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+}, (table) => [
+  index("fraud_profiles_phone_idx").on(table.phone),
+  index("fraud_profiles_email_idx").on(table.email),
+  index("fraud_profiles_ip_idx").on(table.ipAddress),
+  index("fraud_profiles_hash_idx").on(table.addressHash),
+  index("fraud_profiles_active_idx").on(table.isActive),
+]);
+
+export const insertFraudProfileSchema = createInsertSchema(fraudProfiles).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFraudProfile = z.infer<typeof insertFraudProfileSchema>;
+export type FraudProfile = typeof fraudProfiles.$inferSelect;
+
+export const wooSyncLog = pgTable("woo_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  syncType: text("sync_type").notNull(),
+  status: text("status").notNull(),
+  recordsProcessed: integer("records_processed").default(0),
+  recordsCreated: integer("records_created").default(0),
+  recordsUpdated: integer("records_updated").default(0),
+  errors: text("errors"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  duration: integer("duration"),
+});
+
+export const insertWooSyncLogSchema = createInsertSchema(wooSyncLog).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+export type InsertWooSyncLog = z.infer<typeof insertWooSyncLogSchema>;
+export type WooSyncLog = typeof wooSyncLog.$inferSelect;
+
+export const visitorProfiles = pgTable("visitor_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  language: text("language"),
+  languages: text("languages"),
+  timezone: text("timezone"),
+  os: text("os"),
+  platform: text("platform"),
+  screenWidth: integer("screen_width"),
+  screenHeight: integer("screen_height"),
+  screenColorDepth: integer("screen_color_depth"),
+  viewportWidth: integer("viewport_width"),
+  viewportHeight: integer("viewport_height"),
+  devicePixelRatio: text("device_pixel_ratio"),
+  connectionType: text("connection_type"),
+  connectionDownlink: text("connection_downlink"),
+  connectionRtt: integer("connection_rtt"),
+  cpuCores: integer("cpu_cores"),
+  deviceMemory: text("device_memory"),
+  touchSupport: boolean("touch_support"),
+  maxTouchPoints: integer("max_touch_points"),
+  cookiesEnabled: boolean("cookies_enabled"),
+  doNotTrack: boolean("do_not_track"),
+  gpuVendor: text("gpu_vendor"),
+  gpuRenderer: text("gpu_renderer"),
+  adBlocker: boolean("ad_blocker"),
+  visitCount: integer("visit_count").default(0),
+  pluginCount: integer("plugin_count"),
+  ipAddress: text("ip_address"),
+  ipCity: text("ip_city"),
+  ipRegion: text("ip_region"),
+  ipCountry: text("ip_country"),
+  ipIsp: text("ip_isp"),
+  ipTimezone: text("ip_timezone"),
+  ipLat: text("ip_lat"),
+  ipLon: text("ip_lon"),
+  browserName: text("browser_name"),
+  browserVersion: text("browser_version"),
+  osVersion: text("os_version"),
+  deviceBrand: text("device_brand"),
+  deviceModel: text("device_model"),
+  userAgent: text("user_agent"),
+  vpnSuspected: boolean("vpn_suspected").default(false),
+  vpnReason: text("vpn_reason"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("visitor_profiles_visitor_idx").on(table.visitorId),
+]);
+
+export const insertVisitorProfileSchema = createInsertSchema(visitorProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertVisitorProfile = z.infer<typeof insertVisitorProfileSchema>;
+export type VisitorProfile = typeof visitorProfiles.$inferSelect;
+
+export const abandonedCarts = pgTable("abandoned_carts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id"),
+  sessionId: text("session_id"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  email: text("email"),
+  phone: text("phone"),
+  address: text("address"),
+  zipCode: text("zip_code"),
+  city: text("city"),
+  recoveryToken: text("recovery_token").notNull().unique(),
+  emailSent: boolean("email_sent").default(false),
+  emailSentAt: timestamp("email_sent_at"),
+  smsSent: boolean("sms_sent").default(false),
+  smsSentAt: timestamp("sms_sent_at"),
+  recovered: boolean("recovered").default(false),
+  recoveredAt: timestamp("recovered_at"),
+  convertedOrderId: text("converted_order_id"),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("abandoned_carts_email_idx").on(table.email),
+  index("abandoned_carts_phone_idx").on(table.phone),
+  index("abandoned_carts_token_idx").on(table.recoveryToken),
+  index("abandoned_carts_visitor_idx").on(table.visitorId),
+]);
+
+export const insertAbandonedCartSchema = createInsertSchema(abandonedCarts).omit({
+  id: true,
+  emailSent: true,
+  emailSentAt: true,
+  smsSent: true,
+  smsSentAt: true,
+  recovered: true,
+  recoveredAt: true,
+  convertedOrderId: true,
+  createdAt: true,
+});
+
+export type InsertAbandonedCart = z.infer<typeof insertAbandonedCartSchema>;
+export type AbandonedCart = typeof abandonedCarts.$inferSelect;
+
+export const customerHistory = pgTable("customer_history", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull().unique(),
+  email: text("email"),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  totalWooOrders: integer("total_woo_orders").default(0),
+  completedOrders: integer("completed_orders").default(0),
+  cancelledOrders: integer("cancelled_orders").default(0),
+  refundedOrders: integer("refunded_orders").default(0),
+  failedOrders: integer("failed_orders").default(0),
+  totalSpent: integer("total_spent").default(0),
+  cancellationRate: integer("cancellation_rate").default(0),
+  firstOrderDate: timestamp("first_order_date"),
+  lastOrderDate: timestamp("last_order_date"),
+  subscriptionStatus: text("subscription_status"),
+  subscriptionCancelCount: integer("subscription_cancel_count").default(0),
+  subscriptionRestartCount: integer("subscription_restart_count").default(0),
+  shortestSubscriptionDays: integer("shortest_subscription_days"),
+  riskLevel: text("risk_level").default("low"),
+  riskScore: integer("risk_score").default(0),
+  riskFlags: text("risk_flags"),
+  lastSyncedAt: timestamp("last_synced_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("customer_history_phone_idx").on(table.phone),
+  index("customer_history_risk_idx").on(table.riskLevel),
+  index("customer_history_risk_score_idx").on(table.riskScore),
+]);
+
+export type CustomerHistory = typeof customerHistory.$inferSelect;
+
+export const fbEventLog = pgTable("fb_event_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventName: text("event_name").notNull(),
+  eventId: text("event_id").notNull(),
+  eventTime: integer("event_time").notNull(),
+  eventSourceUrl: text("event_source_url"),
+  actionSource: text("action_source").default("website"),
+  hasEmail: boolean("has_email").default(false),
+  hasPhone: boolean("has_phone").default(false),
+  hasFirstName: boolean("has_fn").default(false),
+  hasLastName: boolean("has_ln").default(false),
+  hasExternalId: boolean("has_external_id").default(false),
+  hasFbp: boolean("has_fbp").default(false),
+  hasFbc: boolean("has_fbc").default(false),
+  hasIp: boolean("has_ip").default(false),
+  hasUserAgent: boolean("has_ua").default(false),
+  hasCity: boolean("has_city").default(false),
+  hasZip: boolean("has_zip").default(false),
+  hasCountry: boolean("has_country").default(false),
+  hasContents: boolean("has_contents").default(false),
+  paramCount: integer("param_count").default(0),
+  success: boolean("success").default(false),
+  errorMessage: text("error_message"),
+  fbResponseId: text("fb_response_id"),
+  orderId: text("order_id"),
+  wooOrderId: text("woo_order_id"),
+  visitorId: text("visitor_id"),
+  isDelayed: boolean("is_delayed").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("fb_event_log_event_name_idx").on(table.eventName),
+  index("fb_event_log_created_idx").on(table.createdAt),
+  index("fb_event_log_order_idx").on(table.orderId),
+  index("fb_event_log_success_idx").on(table.success),
+  index("fb_log_event_created_idx").on(table.eventName, table.createdAt),
+]);
+
+export const insertFbEventLogSchema = createInsertSchema(fbEventLog).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFbEventLog = z.infer<typeof insertFbEventLogSchema>;
+export type FbEventLog = typeof fbEventLog.$inferSelect;

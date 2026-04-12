@@ -1,0 +1,478 @@
+import React from "react";
+import { Mic, MicOff, Send, X, Minimize2, Maximize2, Volume2, VolumeX, Check, XCircle, Loader2, Bell, Radio, MessageSquare } from "lucide-react";
+import { OrbCanvas } from "./OrbWidget-canvas";
+import type { OrbState, OrbMode, ChatMessage } from "./OrbWidget-types";
+import { ORB_SIZE, STATE_CFG } from "./OrbWidget-types";
+
+export const OrbStyles = () => (
+  <style>{`
+    @keyframes orbPulse {
+      0%, 100% { opacity: 0.85; }
+      50% { opacity: 1; }
+    }
+    @keyframes orbListenPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.6); }
+      50% { transform: scale(1.12); box-shadow: 0 0 0 12px rgba(59, 130, 246, 0); }
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes liveGlow {
+      0%, 100% { box-shadow: 0 0 4px rgba(34, 197, 94, 0.4); }
+      50% { box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    }
+
+    .orb-container { position: relative; display: flex; align-items: center; justify-content: center; }
+
+    .orb-panel {
+      background: rgba(15, 15, 20, 0.96); backdrop-filter: blur(20px);
+      border: 1px solid rgba(245, 200, 66, 0.2); border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05);
+    }
+    .orb-message-user {
+      background: rgba(245, 200, 66, 0.12); border: 1px solid rgba(245, 200, 66, 0.2);
+      border-radius: 12px 12px 4px 12px; color: #f5e8c0; padding: 10px 14px; max-width: 85%; align-self: flex-end;
+    }
+    .orb-message-assistant {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 4px 12px 12px 12px; color: #e2e8f0; padding: 10px 14px; max-width: 90%; align-self: flex-start;
+    }
+    .orb-transcript {
+      background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3);
+      border-radius: 8px; color: #93c5fd; font-style: italic;
+    }
+    .orb-input {
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 10px; color: #e2e8f0; resize: none; outline: none;
+      transition: border-color 0.2s;
+    }
+    .orb-input:focus { border-color: rgba(245, 200, 66, 0.4); }
+    .orb-input::placeholder { color: rgba(255,255,255,0.3); }
+    .orb-btn {
+      border-radius: 8px; border: none; cursor: pointer; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .orb-btn-gold {
+      background: linear-gradient(135deg, #f5c842, #c8a200);
+      color: #1a0f00; font-weight: 600;
+    }
+    .orb-btn-gold:hover { background: linear-gradient(135deg, #ffd44d, #dbb300); }
+    .orb-btn-ghost {
+      background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7);
+    }
+    .orb-btn-ghost:hover { background: rgba(255,255,255,0.15); color: #fff; }
+    .orb-btn-voice-active {
+      background: rgba(59, 130, 246, 0.25); color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+      animation: orbListenPulse 1s ease-in-out infinite;
+    }
+    .orb-mode-live {
+      background: rgba(34, 197, 94, 0.15); color: #22c55e;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      animation: liveGlow 2s ease-in-out infinite;
+    }
+    .orb-mode-text {
+      background: rgba(148, 163, 184, 0.15); color: #94a3b8;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .notification-dot {
+      position: absolute; top: -3px; right: -3px; width: 14px; height: 14px;
+      background: #ef4444; border-radius: 50%; border: 2px solid #0f0f14;
+      animation: orbPulse 2s ease-in-out infinite;
+    }
+    .live-indicator {
+      position: absolute; top: -2px; left: -2px; width: 10px; height: 10px;
+      background: #22c55e; border-radius: 50%; border: 2px solid #0f0f14;
+      animation: orbPulse 1.5s ease-in-out infinite;
+    }
+  `}</style>
+);
+
+export interface OrbChatPanelProps {
+  orbState: OrbState;
+  orbMode: OrbMode;
+  realtimeConnected: boolean;
+  realtimeConnecting: boolean;
+  isMinimized: boolean;
+  messages: ChatMessage[];
+  input: string;
+  setInput: (v: string) => void;
+  transcript: string;
+  voiceMode: boolean;
+  setVoiceMode: (v: boolean) => void;
+  showNotifications: boolean;
+  notifications: Array<{ id: string; title: string; message: string; severity: string }>;
+  showNotificationDot: boolean;
+  isPending: boolean;
+  panelStyle: React.CSSProperties;
+  messagesEndRef: React.RefObject<HTMLDivElement>;
+  inputRef: React.RefObject<HTMLTextAreaElement>;
+  onSend: () => void;
+  onClose: () => void;
+  onMinimize: () => void;
+  onToggleMode: () => void;
+  onNotificationsClick: () => void;
+  onVoiceStart: () => void;
+  onVoiceStop: () => void;
+  onConfirmAction: (msgIdx: number, actionIdx: number, approved: boolean) => void;
+  disconnectRealtime: () => void;
+}
+
+export function OrbChatPanel({
+  orbState,
+  orbMode,
+  realtimeConnected,
+  realtimeConnecting,
+  isMinimized,
+  messages,
+  input,
+  setInput,
+  transcript,
+  voiceMode,
+  setVoiceMode,
+  showNotifications,
+  notifications,
+  showNotificationDot,
+  isPending,
+  panelStyle,
+  messagesEndRef,
+  inputRef,
+  onSend,
+  onClose,
+  onMinimize,
+  onToggleMode,
+  onNotificationsClick,
+  onVoiceStart,
+  onVoiceStop,
+  onConfirmAction,
+  disconnectRealtime,
+}: OrbChatPanelProps) {
+  return (
+    <div
+      className="orb-panel"
+      style={{ ...panelStyle, display: "flex", flexDirection: "column", overflow: "hidden" }}
+      data-testid="orb-panel"
+    >
+      <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="orb-container" style={{ position: "relative" }}>
+          <OrbCanvas state={orbState} size={32} />
+          {orbMode === "live" && realtimeConnected && <div className="live-indicator" />}
+        </div>
+        <div style={{ flex: 1 }}>
+          <div style={{ color: "#f5c842", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
+          <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>
+            {orbMode === "live" && realtimeConnected
+              ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
+              : orbMode === "live" && realtimeConnecting
+              ? "Kobler til..."
+              : (orbState === "idle" ? "Tekst — klar" : orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker...")
+            }
+          </div>
+        </div>
+        <button
+          className="orb-btn orb-btn-ghost"
+          style={{ width: 28, height: 28 }}
+          onClick={onNotificationsClick}
+          data-testid="orb-notifications-btn"
+          title="Varsler"
+        >
+          <div style={{ position: "relative" }}>
+            <Bell size={14} />
+            {showNotificationDot && <div className="notification-dot" />}
+          </div>
+        </button>
+        <button
+          className={`orb-btn ${orbMode === "live" ? "orb-mode-live" : "orb-mode-text"}`}
+          style={{ width: 28, height: 28 }}
+          onClick={onToggleMode}
+          title={orbMode === "live" ? "Bytt til tekst-modus" : "Bytt til live-modus"}
+          data-testid="orb-mode-toggle"
+        >
+          {orbMode === "live" ? <Radio size={14} /> : <MessageSquare size={14} />}
+        </button>
+        <button
+          className="orb-btn orb-btn-ghost"
+          style={{ width: 28, height: 28 }}
+          onClick={() => setVoiceMode(!voiceMode)}
+          title={voiceMode ? "Demp stemme" : "Aktiver stemme"}
+          data-testid="orb-voice-toggle"
+        >
+          {voiceMode ? <Volume2 size={14} /> : <VolumeX size={14} />}
+        </button>
+        <button className="orb-btn orb-btn-ghost" style={{ width: 28, height: 28 }} onClick={onMinimize} title="Minimer">
+          <Minimize2 size={14} />
+        </button>
+        <button className="orb-btn orb-btn-ghost" style={{ width: 28, height: 28 }} onClick={onClose} title="Lukk" data-testid="orb-close-btn">
+          <X size={14} />
+        </button>
+      </div>
+
+      {showNotifications && notifications.length > 0 && (
+        <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,0.08)", maxHeight: 140, overflowY: "auto" }}>
+          <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>Proaktive varsler</div>
+          {notifications.map((n, i) => (
+            <div key={i} style={{ marginBottom: 6, padding: "8px 10px", background: n.severity === "error" ? "rgba(239,68,68,0.1)" : n.severity === "warning" ? "rgba(245,158,11,0.1)" : "rgba(59,130,246,0.1)", border: `1px solid ${n.severity === "error" ? "rgba(239,68,68,0.3)" : n.severity === "warning" ? "rgba(245,158,11,0.3)" : "rgba(59,130,246,0.3)"}`, borderRadius: 8 }}>
+              <div style={{ color: "#f1f5f9", fontSize: 12, fontWeight: 600 }}>{n.title}</div>
+              <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11 }}>{n.message}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {messages.map((msg, i) => (
+          <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: msg.role === "user" ? "flex-end" : "flex-start" }}>
+            <div className={msg.role === "user" ? "orb-message-user" : "orb-message-assistant"} style={{ fontSize: 13, lineHeight: 1.55 }}>
+              <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 }}>{msg.content}</pre>
+            </div>
+
+            {msg.toolsUsed && msg.toolsUsed.length > 0 && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                {msg.toolsUsed.slice(0, 4).map((t, j) => (
+                  <span key={j} style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.06)", padding: "2px 6px", borderRadius: 4 }}>
+                    {t.replace(/_/g, " ")}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {msg.confirmActions?.map((action, j) => (
+              <div key={j} style={{ marginTop: 8, padding: "10px 12px", background: "rgba(245,200,66,0.08)", border: "1px solid rgba(245,200,66,0.25)", borderRadius: 10, maxWidth: "90%" }}>
+                <div style={{ color: "#f5e8c0", fontSize: 12, marginBottom: 8 }}>{action.message}</div>
+                {action.status === "pending" && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button className="orb-btn orb-btn-gold" style={{ padding: "4px 12px", fontSize: 12, gap: 4 }} onClick={() => onConfirmAction(i, j, true)} data-testid={`orb-confirm-approve-${i}-${j}`}>
+                      <Check size={12} /> Bekreft
+                    </button>
+                    <button className="orb-btn orb-btn-ghost" style={{ padding: "4px 12px", fontSize: 12, gap: 4 }} onClick={() => onConfirmAction(i, j, false)} data-testid={`orb-confirm-reject-${i}-${j}`}>
+                      <XCircle size={12} /> Avbryt
+                    </button>
+                  </div>
+                )}
+                {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>Utført</span>}
+                {action.status === "rejected" && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Avbrutt</span>}
+              </div>
+            ))}
+          </div>
+        ))}
+
+        {orbMode === "live" && realtimeConnected && (
+          <div style={{ padding: "6px 14px", background: "rgba(34, 197, 94, 0.06)", borderBottom: "1px solid rgba(34, 197, 94, 0.15)", display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", animation: "orbPulse 1.5s ease-in-out infinite" }} />
+            <span style={{ color: "#22c55e", fontSize: 11, fontWeight: 500 }}>Sanntids voice-to-voice aktiv</span>
+            <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 10, marginLeft: "auto" }}>Snakk fritt — Orb lytter</span>
+          </div>
+        )}
+
+        {isPending && (
+          <div className="orb-message-assistant" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.5)" }}>
+            <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} /> Tenker...
+          </div>
+        )}
+
+        {transcript && (
+          <div className="orb-transcript" style={{ padding: "8px 12px", fontSize: 13, alignSelf: orbMode === "live" ? "flex-start" : "flex-end" }}>
+            {orbMode === "live" && orbState === "speaking" ? "🔊 " : "🎤 "}{transcript}
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div style={{ padding: "12px 14px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+        {orbMode === "live" && realtimeConnected && (
+          <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(34,197,94,0.6)", fontSize: 11 }}>
+            Sanntidsmodus — snakk direkte med Orb
+          </div>
+        )}
+        {orbMode === "text" && voiceMode && (
+          <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
+            Hold mellomrom for å snakke
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+          <textarea
+            ref={inputRef}
+            className="orb-input"
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                onSend();
+              }
+            }}
+            placeholder={orbMode === "live" && realtimeConnected ? "Skriv eller snakk..." : "Skriv til Orb..."}
+            style={{ flex: 1, padding: "9px 12px", fontSize: 13, minHeight: 40, maxHeight: 100 }}
+            rows={1}
+            data-testid="orb-input"
+          />
+          {orbMode === "text" && voiceMode && (
+            <button
+              className={`orb-btn ${orbState === "listening" ? "orb-btn-voice-active" : "orb-btn-ghost"}`}
+              style={{ width: 40, height: 40, flexShrink: 0 }}
+              onMouseDown={onVoiceStart}
+              onMouseUp={onVoiceStop}
+              onTouchStart={onVoiceStart}
+              onTouchEnd={onVoiceStop}
+              disabled={orbState === "thinking" || orbState === "speaking"}
+              title="Hold for å snakke"
+              data-testid="orb-voice-btn"
+            >
+              {orbState === "listening" ? <MicOff size={16} /> : <Mic size={16} />}
+            </button>
+          )}
+          <button
+            className="orb-btn orb-btn-gold"
+            style={{ width: 40, height: 40, flexShrink: 0 }}
+            onClick={onSend}
+            disabled={isPending || !input.trim()}
+            data-testid="orb-send-btn"
+          >
+            {isPending ? <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> : <Send size={16} />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export interface OrbMinimizedBarProps {
+  orbState: OrbState;
+  orbMode: OrbMode;
+  realtimeConnected: boolean;
+  minimizedStyle: React.CSSProperties;
+  onExpand: () => void;
+}
+
+export function OrbMinimizedBar({ orbState, orbMode, realtimeConnected, minimizedStyle, onExpand }: OrbMinimizedBarProps) {
+  return (
+    <div
+      style={{ ...minimizedStyle, padding: "8px 14px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}
+      className="orb-panel"
+      onClick={onExpand}
+      data-testid="orb-minimized-bar"
+    >
+      <OrbCanvas state={orbState} size={24} />
+      <span style={{ color: "#f5c842", fontSize: 13, fontWeight: 600 }}>Orb AI</span>
+      {orbMode === "live" && realtimeConnected && (
+        <span style={{ color: "#22c55e", fontSize: 10, fontWeight: 500 }}>LIVE</span>
+      )}
+      <Maximize2 size={13} style={{ color: "rgba(255,255,255,0.4)" }} />
+    </div>
+  );
+}
+
+export interface OrbButtonProps {
+  orbState: OrbState;
+  orbMode: OrbMode;
+  realtimeConnected: boolean;
+  isOpen: boolean;
+  position: { x: number; y: number };
+  isDragging: boolean;
+  showNotificationDot: boolean;
+  glowColor: string;
+  audioLevelRef: React.MutableRefObject<number>;
+  dragDeltaRef: React.MutableRefObject<{ x: number; y: number }>;
+  onPointerDown: (e: React.PointerEvent) => void;
+  onPointerMove: (e: React.PointerEvent) => void;
+  onPointerUp: () => void;
+  onPointerCancel: (e: React.PointerEvent) => void;
+}
+
+export function OrbButton({
+  orbState,
+  orbMode,
+  realtimeConnected,
+  isOpen,
+  position,
+  isDragging,
+  showNotificationDot,
+  glowColor,
+  audioLevelRef,
+  dragDeltaRef,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+}: OrbButtonProps) {
+  return (
+    <div
+      style={{
+        position: "fixed",
+        left: position.x - ORB_SIZE / 2 - 16,
+        top: position.y - ORB_SIZE / 2 - 30,
+        zIndex: 9999,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 6,
+        cursor: isDragging ? "grabbing" : "grab",
+        touchAction: "none",
+        userSelect: "none",
+        transition: isDragging ? "none" : "left 0.05s, top 0.05s",
+      }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onPointerCancel}
+      data-testid="orb-widget-container"
+    >
+      {orbState !== "idle" && (
+        <div style={{
+          background: "rgba(10,10,15,0.85)",
+          border: "1px solid rgba(255,255,255,0.1)",
+          borderRadius: 6,
+          padding: "3px 10px",
+          fontSize: 11,
+          color: orbState === "listening" ? "#60a5fa" : orbState === "thinking" ? "#c084fc" : "#34d399",
+          letterSpacing: 0.5,
+          whiteSpace: "nowrap",
+        }}>
+          {orbMode === "live" && realtimeConnected
+            ? (orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
+            : (orbState === "listening" ? "Lytter..." : orbState === "thinking" ? "Tenker..." : "Snakker...")
+          }
+        </div>
+      )}
+      {orbState === "idle" && !isOpen && (
+        <div style={{
+          background: "rgba(10,10,15,0.70)",
+          border: "1px solid rgba(255,255,255,0.07)",
+          borderRadius: 6,
+          padding: "2px 8px",
+          fontSize: 10,
+          color: "rgba(255,255,255,0.3)",
+          letterSpacing: 0.3,
+          whiteSpace: "nowrap",
+        }}>
+          trykk · hold · ×2 chat
+        </div>
+      )}
+      <div style={{ position: "relative" }} className="orb-container">
+        {showNotificationDot && !isOpen && (
+          <div className="notification-dot" />
+        )}
+        {orbMode === "live" && realtimeConnected && (
+          <div className="live-indicator" />
+        )}
+        <div style={{
+          borderRadius: "50%",
+          boxShadow: `0 0 ${20 + (audioLevelRef.current ?? 0) * 30}px ${glowColor}44, 0 0 ${40 + (audioLevelRef.current ?? 0) * 50}px ${glowColor}22`,
+          transition: "box-shadow 0.5s ease",
+        }}>
+          <OrbCanvas
+            state={orbState}
+            size={ORB_SIZE}
+            dragDeltaRef={dragDeltaRef}
+            audioLevelRef={audioLevelRef}
+            title={orbMode === "live" && realtimeConnected ? "Live voice-to-voice aktiv" : "Trykk: tale | Hold: ta opp til du slipper | Dobbelklikk: tekstchat"}
+            data-testid="orb-sphere"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

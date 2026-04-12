@@ -1,0 +1,389 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+export const users = pgTable("users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  username: text("username").notNull().unique(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  role: text("role").notNull().default("admin"),
+  displayName: text("display_name"),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  lastLoginAt: true,
+  createdAt: true,
+});
+
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type User = typeof users.$inferSelect;
+
+export const categories = pgTable("categories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  content: text("content"),
+  parentId: varchar("parent_id"),
+  sortOrder: integer("sort_order").default(0),
+  showInNav: boolean("show_in_nav").default(true),
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  ogImage: text("og_image"),
+  template: text("template").default("default"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertCategorySchema = createInsertSchema(categories).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertCategory = z.infer<typeof insertCategorySchema>;
+export type Category = typeof categories.$inferSelect;
+
+export const articles = pgTable("articles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  slug: text("slug").notNull().unique(),
+  excerpt: text("excerpt"),
+  content: text("content").notNull(),
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  keywords: text("keywords"),
+  categoryId: varchar("category_id").references(() => categories.id),
+  status: text("status").notNull().default("draft"),
+  publishedAt: timestamp("published_at"),
+  scheduledAt: timestamp("scheduled_at"),
+  unpublishAt: timestamp("unpublish_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  views: integer("views").default(0).notNull(),
+  authorId: varchar("author_id").references(() => users.id),
+  editedBy: varchar("edited_by").references(() => users.id),
+  version: integer("version").default(1).notNull(),
+  ctaHeadline: text("cta_headline"),
+  ctaSubheadline: text("cta_subheadline"),
+  ctaCallToAction: text("cta_call_to_action"),
+  featuredImageUrl: text("featured_image_url"),
+  featuredImageAlt: text("featured_image_alt"),
+  canonicalUrl: text("canonical_url"),
+  noIndex: boolean("no_index").default(false),
+  noFollow: boolean("no_follow").default(false),
+  ogTitle: text("og_title"),
+  ogDescription: text("og_description"),
+  ogImage: text("og_image"),
+  twitterTitle: text("twitter_title"),
+  twitterDescription: text("twitter_description"),
+  twitterImage: text("twitter_image"),
+  reviewStatus: text("review_status"),
+  reviewToken: text("review_token"),
+  reviewTokenExpires: timestamp("review_token_expires"),
+  aiQualityScore: integer("ai_quality_score"),
+  contentCostTokens: integer("content_cost_tokens").default(0),
+  planItemId: varchar("plan_item_id"),
+  searchPhrase: text("search_phrase"),
+  faqSchema: jsonb("faq_schema"),
+  shortAnswer: text("short_answer"),
+  definitions: jsonb("definitions"),
+  howToSteps: jsonb("how_to_steps"),
+  citations: jsonb("citations"),
+  articleInternalLinks: jsonb("article_internal_links"),
+  articleExternalLinks: jsonb("article_external_links"),
+  seoScore: integer("seo_score"),
+  readabilityScore: integer("readability_score"),
+  llmScore: integer("llm_score"),
+  seoDetails: jsonb("seo_details"),
+  llmDetails: jsonb("llm_details"),
+  lastScoredAt: timestamp("last_scored_at"),
+  refreshedAt: timestamp("refreshed_at"),
+  refreshCount: integer("refresh_count").default(0),
+  imageStatus: text("image_status").default("pending"),
+  deletedAt: timestamp("deleted_at"),
+}, (table) => [
+  index("articles_status_idx").on(table.status),
+  index("articles_category_idx").on(table.categoryId),
+  index("articles_published_at_idx").on(table.publishedAt),
+]);
+
+export const insertArticleSchema = createInsertSchema(articles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  views: true,
+  version: true,
+});
+
+export type InsertArticle = z.infer<typeof insertArticleSchema>;
+export type Article = typeof articles.$inferSelect;
+
+export const keywordSuggestions = pgTable("keyword_suggestions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  searchVolume: integer("search_volume"),
+  difficulty: integer("difficulty"),
+  trend: text("trend"),
+  suggested: boolean("suggested").default(true),
+  used: boolean("used").default(false),
+  relevanceScore: integer("relevance_score"),
+  categoryId: varchar("category_id").references(() => categories.id),
+  searchIntent: text("search_intent"),
+  estimatedTraffic: integer("estimated_traffic"),
+  isLongTail: boolean("is_long_tail").default(false),
+  source: text("source").default("ai_generated"),
+  approved: boolean("approved").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertKeywordSuggestionSchema = createInsertSchema(keywordSuggestions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertKeywordSuggestion = z.infer<typeof insertKeywordSuggestionSchema>;
+export type KeywordSuggestion = typeof keywordSuggestions.$inferSelect;
+
+export const sessions = pgTable("sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmTerm: text("utm_term"),
+  utmContent: text("utm_content"),
+  utmId: text("utm_id"),
+  referrer: text("referrer"),
+  landingPage: text("landing_page"),
+  device: text("device"),
+  browser: text("browser"),
+  country: text("country"),
+  trafficType: text("traffic_type"),
+  firstSeen: timestamp("first_seen").defaultNow().notNull(),
+  lastSeen: timestamp("last_seen").defaultNow().notNull(),
+}, (table) => [
+  index("sessions_visitor_idx").on(table.visitorId),
+  index("sessions_traffic_type_idx").on(table.trafficType),
+]);
+
+export const insertSessionSchema = createInsertSchema(sessions).omit({
+  id: true,
+  firstSeen: true,
+  lastSeen: true,
+});
+
+export type InsertSession = z.infer<typeof insertSessionSchema>;
+export type Session = typeof sessions.$inferSelect;
+
+export const pageViews = pgTable("page_views", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").references(() => sessions.id),
+  visitorId: text("visitor_id").notNull(),
+  url: text("url").notNull(),
+  title: text("title"),
+  referrer: text("referrer"),
+  duration: integer("duration"),
+  trafficType: text("traffic_type"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("page_views_session_idx").on(table.sessionId),
+  index("page_views_created_at_idx").on(table.createdAt),
+  index("page_views_url_idx").on(table.url),
+  index("page_views_traffic_type_idx").on(table.trafficType),
+]);
+
+export const insertPageViewSchema = createInsertSchema(pageViews).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPageView = z.infer<typeof insertPageViewSchema>;
+export type PageView = typeof pageViews.$inferSelect;
+
+export const conversions = pgTable("conversions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id").references(() => sessions.id),
+  visitorId: text("visitor_id").notNull(),
+  orderId: text("order_id"),
+  value: integer("value"),
+  currency: text("currency").default("NOK"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  landingPage: text("landing_page"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("conversions_created_at_idx").on(table.createdAt),
+]);
+
+export const insertConversionSchema = createInsertSchema(conversions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertConversion = z.infer<typeof insertConversionSchema>;
+export type Conversion = typeof conversions.$inferSelect;
+
+export const pageSeo = pgTable("page_seo", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  path: text("path").notNull().unique(),
+  title: text("title"),
+  content: text("content"),
+  metaTitle: text("meta_title"),
+  metaDescription: text("meta_description"),
+  keywords: text("keywords"),
+  canonicalUrl: text("canonical_url"),
+  ogTitle: text("og_title"),
+  ogDescription: text("og_description"),
+  ogImage: text("og_image"),
+  seoScore: integer("seo_score"),
+  lastAnalyzed: timestamp("last_analyzed"),
+  issues: text("issues"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPageSeoSchema = createInsertSchema(pageSeo).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertPageSeo = z.infer<typeof insertPageSeoSchema>;
+export type PageSeo = typeof pageSeo.$inferSelect;
+
+export const keywordRankings = pgTable("keyword_rankings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keywordId: varchar("keyword_id").references(() => keywordSuggestions.id),
+  keyword: text("keyword").notNull(),
+  position: integer("position"),
+  previousPosition: integer("previous_position"),
+  searchVolume: integer("search_volume"),
+  difficulty: integer("difficulty"),
+  url: text("url"),
+  articleId: varchar("article_id"),
+  serpSnapshot: jsonb("serp_snapshot"),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+}, (table) => [
+  index("keyword_rankings_article_idx").on(table.articleId),
+  index("keyword_rankings_checked_at_idx").on(table.checkedAt),
+]);
+
+export const insertKeywordRankingSchema = createInsertSchema(keywordRankings).omit({
+  id: true,
+  checkedAt: true,
+});
+
+export type InsertKeywordRanking = z.infer<typeof insertKeywordRankingSchema>;
+export type KeywordRanking = typeof keywordRankings.$inferSelect;
+
+export const funnelEvents = pgTable("funnel_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id").notNull(),
+  step: text("step").notNull(),
+  page: text("page"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("funnel_events_visitor_idx").on(table.visitorId),
+  index("funnel_events_created_at_idx").on(table.createdAt),
+]);
+
+export const insertFunnelEventSchema = createInsertSchema(funnelEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertFunnelEvent = z.infer<typeof insertFunnelEventSchema>;
+export type FunnelEvent = typeof funnelEvents.$inferSelect;
+
+export const aiRecommendations = pgTable("ai_recommendations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  section: text("section").notNull(),
+  type: text("type").notNull(),
+  priority: text("priority").default("medium"),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  actionType: text("action_type"),
+  actionData: text("action_data"),
+  status: text("status").default("pending"),
+  impact: text("impact"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  appliedAt: timestamp("applied_at"),
+});
+
+export const insertAiRecommendationSchema = createInsertSchema(aiRecommendations).omit({
+  id: true,
+  createdAt: true,
+  appliedAt: true,
+});
+
+export type InsertAiRecommendation = z.infer<typeof insertAiRecommendationSchema>;
+export type AiRecommendation = typeof aiRecommendations.$inferSelect;
+
+export const articleSeoAnalysis = pgTable("article_seo_analysis", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").references(() => articles.id),
+  overallScore: integer("overall_score"),
+  titleScore: integer("title_score"),
+  metaScore: integer("meta_score"),
+  contentScore: integer("content_score"),
+  readabilityScore: integer("readability_score"),
+  keywordDensity: integer("keyword_density"),
+  wordCount: integer("word_count"),
+  headingCount: integer("heading_count"),
+  internalLinks: integer("internal_links"),
+  externalLinks: integer("external_links"),
+  imageCount: integer("image_count"),
+  issues: text("issues"),
+  suggestions: text("suggestions"),
+  analyzedAt: timestamp("analyzed_at").defaultNow().notNull(),
+});
+
+export const insertArticleSeoAnalysisSchema = createInsertSchema(articleSeoAnalysis).omit({
+  id: true,
+  analyzedAt: true,
+});
+
+export type InsertArticleSeoAnalysis = z.infer<typeof insertArticleSeoAnalysisSchema>;
+export type ArticleSeoAnalysis = typeof articleSeoAnalysis.$inferSelect;
+
+export const touchpoints = pgTable("touchpoints", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: varchar("session_id"),
+  visitorId: text("visitor_id").notNull(),
+  page: text("page").notNull(),
+  scrollDepthMax: integer("scroll_depth_max"),
+  scrollDepthAvg: integer("scroll_depth_avg"),
+  timeOnPageMs: integer("time_on_page_ms"),
+  ctaClicks: text("cta_clicks"),
+  ctaClickCount: integer("cta_click_count").default(0),
+  formInteractions: integer("form_interactions").default(0),
+  exitIntent: boolean("exit_intent").default(false),
+  exitIntentCount: integer("exit_intent_count").default(0),
+  bounced: boolean("bounced").default(false),
+  screenWidth: integer("screen_width"),
+  screenHeight: integer("screen_height"),
+  deviceType: text("device_type"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("touchpoints_visitor_idx").on(table.visitorId),
+  index("touchpoints_session_idx").on(table.sessionId),
+  index("touchpoints_page_idx").on(table.page),
+]);
+
+export const insertTouchpointSchema = createInsertSchema(touchpoints).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertTouchpoint = z.infer<typeof insertTouchpointSchema>;
+export type Touchpoint = typeof touchpoints.$inferSelect;

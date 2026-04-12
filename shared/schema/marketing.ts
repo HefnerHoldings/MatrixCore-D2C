@@ -1,0 +1,659 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, uniqueIndex, real } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+
+export const adPlatformConnections = pgTable("ad_platform_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  accountId: text("account_id"),
+  accountName: text("account_name"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  tokenExpiresAt: timestamp("token_expires_at"),
+  status: text("status").notNull().default("disconnected"),
+  lastSyncAt: timestamp("last_sync_at"),
+  lastSuccessfulSync: timestamp("last_successful_sync"),
+  consecutiveErrors: integer("consecutive_errors").default(0),
+  syncFrequency: text("sync_frequency").default("3x_daily"),
+  syncError: text("sync_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdPlatformConnectionSchema = createInsertSchema(adPlatformConnections).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdPlatformConnection = z.infer<typeof insertAdPlatformConnectionSchema>;
+export type AdPlatformConnection = typeof adPlatformConnections.$inferSelect;
+
+export const adSpend = pgTable("ad_spend", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adsetName: text("adset_name"),
+  date: timestamp("date").notNull(),
+  spend: integer("spend").notNull().default(0),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions_count").default(0),
+  reach: integer("reach").default(0),
+  cpm: integer("cpm").default(0),
+  cpc: integer("cpc").default(0),
+  ctr: integer("ctr").default(0),
+  currency: text("currency").default("NOK"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_spend_platform_date_idx").on(table.platform, table.date),
+  index("ad_spend_campaign_idx").on(table.campaignId),
+  uniqueIndex("ad_spend_platform_campaign_date_uniq").on(table.platform, table.campaignId, table.date),
+]);
+
+export const insertAdSpendSchema = createInsertSchema(adSpend).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdSpend = z.infer<typeof insertAdSpendSchema>;
+export type AdSpend = typeof adSpend.$inferSelect;
+
+export const adCampaigns = pgTable("ad_campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  objective: text("objective").notNull().default("conversions"),
+  status: text("status").notNull().default("draft"),
+  platform: text("platform").default("custom"),
+  targetAudience: jsonb("target_audience"),
+  budget: integer("budget"),
+  budgetType: text("budget_type").default("daily"),
+  startDate: timestamp("start_date"),
+  endDate: timestamp("end_date"),
+  notes: text("notes"),
+  totalSpend: integer("total_spend").default(0),
+  totalConversions: integer("total_conversions").default(0),
+  totalRevenue: integer("total_revenue").default(0),
+  goalType: text("goal_type").default("conversions"),
+  goalValue: integer("goal_value"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  shareToken: varchar("share_token").unique(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCampaign = z.infer<typeof insertAdCampaignSchema>;
+export type AdCampaign = typeof adCampaigns.$inferSelect;
+
+export const adCreatives = pgTable("ad_creatives", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  name: text("name").notNull(),
+  copyFramework: text("copy_framework").default("benefit_focused"),
+  primaryText: text("primary_text"),
+  headline: text("headline"),
+  description: text("description"),
+  callToAction: text("call_to_action").default("SHOP_NOW"),
+  imageUrl: text("image_url"),
+  imagePath: text("image_path"),
+  landingPageUrl: text("landing_page_url").default("https://betakaroten.plus"),
+  status: text("status").notNull().default("draft"),
+  aiGenerated: boolean("ai_generated").default(false),
+  generationPrompt: text("generation_prompt"),
+  generationContext: jsonb("generation_context"),
+  studioProjectId: varchar("studio_project_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_creatives_campaign_idx").on(table.campaignId),
+]);
+
+export const insertAdCreativeSchema = createInsertSchema(adCreatives).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCreative = z.infer<typeof insertAdCreativeSchema>;
+export type AdCreative = typeof adCreatives.$inferSelect;
+
+export const adCreativeVariants = pgTable("ad_creative_variants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  creativeId: varchar("creative_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  variantLabel: text("variant_label").notNull().default("A"),
+  utmId: text("utm_id"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmContent: text("utm_content").notNull(),
+  primaryText: text("primary_text"),
+  headline: text("headline"),
+  description: text("description"),
+  callToAction: text("call_to_action").default("SHOP_NOW"),
+  imageUrl: text("image_url"),
+  imagePath: text("image_path"),
+  logoUrl: text("logo_url"),
+  trackingUrl: text("tracking_url"),
+  status: text("status").notNull().default("active"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  spend: integer("spend").default(0),
+  conversions: integer("conversions").default(0),
+  revenue: integer("revenue").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  ctr: text("ctr").default("0"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_variants_creative_idx").on(table.creativeId),
+  index("ad_variants_campaign_idx").on(table.campaignId),
+  index("ad_variants_utm_idx").on(table.utmContent),
+]);
+
+export const insertAdCreativeVariantSchema = createInsertSchema(adCreativeVariants).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAdCreativeVariant = z.infer<typeof insertAdCreativeVariantSchema>;
+export type AdCreativeVariant = typeof adCreativeVariants.$inferSelect;
+
+export const adPerformanceSnapshots = pgTable("ad_performance_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  platform: text("platform").default("internal"),
+  date: timestamp("date").notNull(),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  spend: integer("spend").default(0),
+  conversions: integer("conversions").default(0),
+  revenue: integer("revenue").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  ctr: text("ctr").default("0"),
+  frequency: text("frequency").default("0"),
+  cpm: integer("cpm").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_perf_variant_date_idx").on(table.variantId, table.date),
+]);
+
+export const insertAdPerformanceSnapshotSchema = createInsertSchema(adPerformanceSnapshots).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdPerformanceSnapshot = z.infer<typeof insertAdPerformanceSnapshotSchema>;
+export type AdPerformanceSnapshot = typeof adPerformanceSnapshots.$inferSelect;
+
+export const admarketSyncLog = pgTable("admarket_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"),
+  campaignsFound: integer("campaigns_found").default(0),
+  campaignsMatched: integer("campaigns_matched").default(0),
+  snapshotsCreated: integer("snapshots_created").default(0),
+  errorMessage: text("error_message"),
+  syncData: jsonb("sync_data"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAdmarketSyncLogSchema = createInsertSchema(admarketSyncLog).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAdmarketSyncLog = z.infer<typeof insertAdmarketSyncLogSchema>;
+export type AdmarketSyncLog = typeof admarketSyncLog.$inferSelect;
+
+export const adSearchTerms = pgTable("ad_search_terms", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull().default("google"),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adGroupId: text("ad_group_id"),
+  adGroupName: text("ad_group_name"),
+  searchTerm: text("search_term").notNull(),
+  matchType: text("match_type"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions").default(0),
+  spend: integer("spend").default(0),
+  ctr: text("ctr").default("0"),
+  conversionRate: text("conversion_rate").default("0"),
+  date: timestamp("date").notNull(),
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_search_terms_term_date_idx").on(table.searchTerm, table.date),
+  index("ad_search_terms_campaign_date_idx").on(table.campaignId, table.date),
+  uniqueIndex("ad_search_terms_term_campaign_date_uniq").on(table.searchTerm, table.campaignId, table.date),
+]);
+
+export const insertAdSearchTermSchema = createInsertSchema(adSearchTerms).omit({
+  id: true,
+  syncedAt: true,
+});
+
+export type InsertAdSearchTerm = z.infer<typeof insertAdSearchTermSchema>;
+export type AdSearchTerm = typeof adSearchTerms.$inferSelect;
+
+export const adLevelPerformance = pgTable("ad_level_performance", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adsetId: text("adset_id"),
+  adsetName: text("adset_name"),
+  adId: text("ad_id").notNull(),
+  adName: text("ad_name"),
+  headline: text("headline"),
+  primaryText: text("primary_text"),
+  description: text("description"),
+  imageUrl: text("image_url"),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions").default(0),
+  spend: integer("spend").default(0),
+  ctr: text("ctr").default("0"),
+  cpc: integer("cpc").default(0),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  reach: integer("reach").default(0),
+  frequency: text("frequency").default("0"),
+  date: timestamp("date").notNull(),
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_level_perf_platform_ad_date_idx").on(table.platform, table.adId, table.date),
+  index("ad_level_perf_campaign_date_idx").on(table.campaignId, table.date),
+  uniqueIndex("ad_level_perf_platform_ad_date_uniq").on(table.platform, table.adId, table.date),
+]);
+
+export const insertAdLevelPerformanceSchema = createInsertSchema(adLevelPerformance).omit({
+  id: true,
+  syncedAt: true,
+});
+
+export type InsertAdLevelPerformance = z.infer<typeof insertAdLevelPerformanceSchema>;
+export type AdLevelPerformance = typeof adLevelPerformance.$inferSelect;
+
+export const adOptimizationReports = pgTable("ad_optimization_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reportJson: jsonb("report_json").notNull(),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type AdOptimizationReport = typeof adOptimizationReports.$inferSelect;
+
+export const marketingWebhookKeys = pgTable("marketing_webhook_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  label: text("label").notNull(),
+  keyHash: text("key_hash").notNull(),
+  keyPrefix: text("key_prefix").notNull(),
+  platform: text("platform").default("all"),
+  isActive: boolean("is_active").default(true).notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+  requestCount: integer("request_count").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type MarketingWebhookKey = typeof marketingWebhookKeys.$inferSelect;
+
+export const webhookSyncLog = pgTable("webhook_sync_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyId: varchar("key_id"),
+  platform: text("platform").notNull(),
+  entriesImported: integer("entries_imported").default(0).notNull(),
+  entriesUpdated: integer("entries_updated").default(0).notNull(),
+  entriesErrored: integer("entries_errored").default(0).notNull(),
+  errorDetails: jsonb("error_details"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("webhook_sync_log_created_idx").on(table.createdAt),
+]);
+
+export type WebhookSyncLog = typeof webhookSyncLog.$inferSelect;
+
+export const impressionEvents = pgTable("impression_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  utmId: text("utm_id"),
+  utmContent: text("utm_content"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  referer: text("referer"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("impression_events_variant_idx").on(table.variantId),
+  index("impression_events_campaign_idx").on(table.campaignId),
+  index("impression_events_created_idx").on(table.createdAt),
+]);
+
+export const insertImpressionEventSchema = createInsertSchema(impressionEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertImpressionEvent = z.infer<typeof insertImpressionEventSchema>;
+export type ImpressionEvent = typeof impressionEvents.$inferSelect;
+
+export const marketingExperiments = pgTable("marketing_experiments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("planned"),
+  productSlug: text("product_slug"),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  landingPages: text("landing_pages").array().default(sql`'{}'::text[]`),
+  adTypes: text("ad_types").array().default(sql`'{}'::text[]`),
+  weeklyBudget: integer("weekly_budget"),
+  totalBudget: integer("total_budget"),
+  utmCampaign: text("utm_campaign"),
+  startDate: timestamp("start_date"),
+  endDate: timestamp("end_date"),
+  plannedDurationWeeks: integer("planned_duration_weeks"),
+  goalDescription: text("goal_description"),
+  goalMetric: text("goal_metric"),
+  goalTarget: real("goal_target"),
+  createdBy: text("created_by").default("human"),
+  aiProposalId: varchar("ai_proposal_id"),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("mkt_experiments_status_idx").on(table.status),
+  index("mkt_experiments_product_idx").on(table.productSlug),
+]);
+
+export const insertMarketingExperimentSchema = createInsertSchema(marketingExperiments).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  approvedAt: true,
+});
+export type InsertMarketingExperiment = z.infer<typeof insertMarketingExperimentSchema>;
+export type MarketingExperiment = typeof marketingExperiments.$inferSelect;
+
+export const experimentResults = pgTable("experiment_results", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  experimentId: varchar("experiment_id").references(() => marketingExperiments.id).notNull(),
+  date: timestamp("date").notNull(),
+  landingPage: text("landing_page"),
+  adType: text("ad_type"),
+  platform: text("platform"),
+  visits: integer("visits").default(0),
+  conversions: integer("conversions_count").default(0),
+  spend: integer("spend").default(0),
+  revenue: integer("revenue").default(0),
+  conversionRate: real("conversion_rate"),
+  cpa: real("cpa"),
+  roas: real("roas"),
+}, (table) => [
+  index("exp_results_experiment_idx").on(table.experimentId),
+  index("exp_results_date_idx").on(table.date),
+]);
+
+export const insertExperimentResultSchema = createInsertSchema(experimentResults).omit({
+  id: true,
+});
+export type InsertExperimentResult = z.infer<typeof insertExperimentResultSchema>;
+export type ExperimentResult = typeof experimentResults.$inferSelect;
+
+export const experimentInsights = pgTable("experiment_insights", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  experimentId: varchar("experiment_id").references(() => marketingExperiments.id).notNull(),
+  insightType: text("insight_type").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  confidence: real("confidence"),
+  dataPoints: jsonb("data_points"),
+  actionRecommendation: text("action_recommendation"),
+  acknowledged: boolean("acknowledged").default(false),
+  appliedToExperiment: varchar("applied_to_experiment"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("exp_insights_experiment_idx").on(table.experimentId),
+  index("exp_insights_type_idx").on(table.insightType),
+]);
+
+export const insertExperimentInsightSchema = createInsertSchema(experimentInsights).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertExperimentInsight = z.infer<typeof insertExperimentInsightSchema>;
+export type ExperimentInsight = typeof experimentInsights.$inferSelect;
+
+export const marketingKnowledgeBase = pgTable("marketing_knowledge_base", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  category: text("category").notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  source: text("source").notNull(),
+  sourceUrl: text("source_url"),
+  sourceDate: timestamp("source_date"),
+  tags: text("tags").array().default(sql`'{}'::text[]`),
+  confidence: real("confidence").default(0.5),
+  validUntil: timestamp("valid_until"),
+  isActive: boolean("is_active").default(true).notNull(),
+  supersededBy: varchar("superseded_by"),
+  relatedEntries: integer("related_entries").array().default(sql`'{}'::int[]`),
+  hypothesisStatus: text("hypothesis_status"),
+  linkedExperimentId: varchar("linked_experiment_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("mkb_category_idx").on(table.category),
+  index("mkb_active_idx").on(table.isActive),
+  index("mkb_hypothesis_status_idx").on(table.hypothesisStatus),
+]);
+
+export const insertMarketingKnowledgeBaseSchema = createInsertSchema(marketingKnowledgeBase).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertMarketingKnowledgeBase = z.infer<typeof insertMarketingKnowledgeBaseSchema>;
+export type MarketingKnowledgeBase = typeof marketingKnowledgeBase.$inferSelect;
+
+export const aiStrategyProposals = pgTable("ai_strategy_proposals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  proposalType: text("proposal_type").notNull(),
+  title: text("title").notNull(),
+  rationale: text("rationale").notNull(),
+  proposedAction: jsonb("proposed_action"),
+  supportingEvidence: jsonb("supporting_evidence"),
+  priority: text("priority").notNull().default("medium"),
+  status: text("status").notNull().default("draft"),
+  feedback: text("feedback"),
+  proposedBy: text("proposed_by").default("ai_strategist"),
+  reviewedBy: text("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at"),
+  implementedExperimentId: varchar("implemented_experiment_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ai_proposals_status_idx").on(table.status),
+  index("ai_proposals_type_idx").on(table.proposalType),
+  index("ai_proposals_priority_idx").on(table.priority),
+]);
+
+export const insertAiStrategyProposalSchema = createInsertSchema(aiStrategyProposals).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  reviewedAt: true,
+});
+export type InsertAiStrategyProposal = z.infer<typeof insertAiStrategyProposalSchema>;
+export type AiStrategyProposal = typeof aiStrategyProposals.$inferSelect;
+
+export const marketingResearchLog = pgTable("marketing_research_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  researchDate: timestamp("research_date").notNull(),
+  topicsSearched: text("topics_searched").array().default(sql`'{}'::text[]`),
+  findingsSummary: text("findings_summary"),
+  newKnowledgeEntries: integer("new_knowledge_entries").default(0),
+  sourcesChecked: jsonb("sources_checked"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("mkr_research_date_idx").on(table.researchDate),
+]);
+
+export const insertMarketingResearchLogSchema = createInsertSchema(marketingResearchLog).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertMarketingResearchLog = z.infer<typeof insertMarketingResearchLogSchema>;
+export type MarketingResearchLog = typeof marketingResearchLog.$inferSelect;
+
+export const productEconomics = pgTable("product_economics", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productName: text("product_name").notNull(),
+  productSlug: text("product_slug").notNull().unique(),
+  introPrice: integer("intro_price").notNull(),
+  monthlyPrice: integer("monthly_price").notNull(),
+  shippingCostIntro: integer("shipping_cost_intro").notNull().default(0),
+  shippingCostRecurring: integer("shipping_cost_recurring").notNull().default(0),
+  cogsPerUnit: integer("cogs_per_unit").notNull().default(0),
+  platformFeePercent: real("platform_fee_percent").notNull().default(0),
+  expectedRetentionMonths: integer("expected_retention_months").notNull().default(1),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("product_economics_slug_idx").on(table.productSlug),
+]);
+
+export const insertProductEconomicsSchema = createInsertSchema(productEconomics).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductEconomics = z.infer<typeof insertProductEconomicsSchema>;
+export type ProductEconomics = typeof productEconomics.$inferSelect;
+
+export const CREATIVE_ASSET_TYPES = ["image", "video", "template", "text"] as const;
+export type CreativeAssetType = typeof CREATIVE_ASSET_TYPES[number];
+
+export const CREATIVE_PROJECT_STATUSES = ["draft", "brief", "angles_generated", "copy_generated", "in_progress", "review", "approved", "archived"] as const;
+export type CreativeProjectStatus = typeof CREATIVE_PROJECT_STATUSES[number];
+
+export const PLATFORM_FORMATS = {
+  meta_feed: { width: 1080, height: 1080, label: "Meta Feed (1080×1080)" },
+  stories: { width: 1080, height: 1920, label: "Stories/TikTok/Snapchat (1080×1920)" },
+  vg_native: { width: 1200, height: 627, label: "VG Native/Google Display (1200×627)" },
+} as const;
+export type PlatformFormat = keyof typeof PLATFORM_FORMATS;
+
+export const creativeProjects = pgTable("creative_projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  brief: jsonb("brief"),
+  objective: text("objective"),
+  targetAudience: text("target_audience"),
+  message: text("message"),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  mediaType: text("media_type").notNull().default("text"),
+  tone: text("tone").default("professional"),
+  numVariants: integer("num_variants").notNull().default(2),
+  angles: jsonb("angles"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_projects_status_idx").on(table.status),
+]);
+
+export const insertCreativeProjectSchema = createInsertSchema(creativeProjects).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCreativeProject = z.infer<typeof insertCreativeProjectSchema>;
+export type CreativeProject = typeof creativeProjects.$inferSelect;
+
+export const creativeAssets = pgTable("creative_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id"),
+  type: text("type").notNull().default("text"),
+  platform: text("platform"),
+  format: text("format"),
+  dimensions: jsonb("dimensions").$type<{ width: number; height: number }>(),
+  fileUrl: text("file_url"),
+  filePath: text("file_path"),
+  metadata: jsonb("metadata"),
+  angleIndex: integer("angle_index"),
+  variantLabel: text("variant_label"),
+  content: jsonb("content"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_assets_project_idx").on(table.projectId),
+  index("creative_assets_type_idx").on(table.type),
+  index("creative_assets_platform_idx").on(table.platform),
+]);
+
+export const insertCreativeAssetSchema = createInsertSchema(creativeAssets).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCreativeAsset = z.infer<typeof insertCreativeAssetSchema>;
+export type CreativeAsset = typeof creativeAssets.$inferSelect;
+
+export const productReferenceImages = pgTable("product_reference_images", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  angle: text("angle"),
+  originalUrl: text("original_url"),
+  transparentUrl: text("transparent_url"),
+  width: integer("width"),
+  height: integer("height"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_ref_images_angle_idx").on(table.angle),
+]);
+
+export const insertProductReferenceImageSchema = createInsertSchema(productReferenceImages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertProductReferenceImage = z.infer<typeof insertProductReferenceImageSchema>;
+export type ProductReferenceImage = typeof productReferenceImages.$inferSelect;
+
+export const videoRenderJobs = pgTable("video_render_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("pending"),
+  templateId: text("template_id").notNull(),
+  format: text("format").notNull().default("9:16"),
+  durationSec: integer("duration_sec").notNull().default(6),
+  props: jsonb("props").notNull(),
+  outputPath: text("output_path"),
+  outputUrl: text("output_url"),
+  mediaAssetId: varchar("media_asset_id"),
+  campaignId: varchar("campaign_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("video_render_status_idx").on(table.status),
+  index("video_render_campaign_idx").on(table.campaignId),
+]);
+
+export const insertVideoRenderJobSchema = createInsertSchema(videoRenderJobs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertVideoRenderJob = z.infer<typeof insertVideoRenderJobSchema>;
+export type VideoRenderJob = typeof videoRenderJobs.$inferSelect;

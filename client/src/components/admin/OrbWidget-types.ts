@@ -1,0 +1,179 @@
+import { createContext, useContext } from "react";
+
+export type OrbStateAnim = "idle" | "listening" | "thinking" | "speaking";
+export type OrbState = "idle" | "listening" | "thinking" | "speaking";
+export type OrbMode = "live" | "text";
+
+export const STATE_CFG: Record<OrbStateAnim, {
+  colors: string[];
+  speedMult: number;
+  spreadMult: number;
+  connectDist: number;
+  ringOut: boolean;
+  ringIn: boolean;
+  glow: string;
+  glowAlpha: number;
+  swirlDir: number;
+}> = {
+  idle: {
+    colors: ["#D4AF37", "#c8930a", "#f0d060", "#e8c030"],
+    speedMult: 0.55, spreadMult: 1.0, connectDist: 0,
+    ringOut: false, ringIn: false,
+    glow: "#D4AF37", glowAlpha: 0.14, swirlDir: 1,
+  },
+  listening: {
+    colors: ["#38bdf8", "#7dd3fc", "#0ea5e9", "#60a5fa"],
+    speedMult: 1.1, spreadMult: 0.70, connectDist: 0,
+    ringOut: false, ringIn: true,
+    glow: "#38bdf8", glowAlpha: 0.22, swirlDir: -1,
+  },
+  thinking: {
+    colors: ["#c084fc", "#a855f7", "#e879f9", "#d946ef"],
+    speedMult: 2.2, spreadMult: 1.28, connectDist: 999,
+    ringOut: false, ringIn: false,
+    glow: "#a855f7", glowAlpha: 0.30, swirlDir: 1,
+  },
+  speaking: {
+    colors: ["#34d399", "#6ee7b7", "#10b981", "#059669"],
+    speedMult: 1.3, spreadMult: 1.30, connectDist: 0,
+    ringOut: true, ringIn: false,
+    glow: "#34d399", glowAlpha: 0.28, swirlDir: -1,
+  },
+};
+
+export const DRAG_THRESHOLD = 10;
+export const EDGE_PADDING = 24;
+export const ORB_STORAGE_KEY = "orb_position";
+export const ORB_SIZE = 56;
+
+export interface OrbApiConfirmAction {
+  type: string;
+  message: string;
+  payload: unknown;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  navigation?: Array<{ tab: string; expandedView?: string; filter?: unknown }>;
+  confirmActions?: Array<OrbApiConfirmAction & { status: "pending" | "approved" | "rejected" }>;
+  toolsUsed?: string[];
+}
+
+export interface OrbWidgetProps {
+  activeTab?: string;
+  expandedView?: string;
+  onNavigate?: (tab: string, filter?: unknown, briefData?: unknown) => void;
+  snapToEdge?: boolean;
+  articleContext?: {
+    id?: string;
+    title?: string;
+    excerpt?: string | null;
+    status?: string;
+  };
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition: any;
+    webkitSpeechRecognition: any;
+  }
+}
+
+export const OrbControlContext = createContext<{ moveOrbTo: (x: number, y: number) => void }>({
+  moveOrbTo: () => {},
+});
+
+export function useOrbControls() {
+  return useContext(OrbControlContext);
+}
+
+export const orbControls = { moveOrbTo: (_x: number, _y: number) => {} };
+
+export function hexToHsl(hex: string): [number, number, number] {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h, s, l];
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1 / 3);
+  }
+  const toHex = (x: number) => Math.round(Math.max(0, Math.min(255, x * 255))).toString(16).padStart(2, "0");
+  return "#" + toHex(r) + toHex(g) + toHex(b);
+}
+
+export function lerpHsl(from: [number, number, number], to: [number, number, number], t: number): [number, number, number] {
+  let dh = to[0] - from[0];
+  if (dh > 0.5) dh -= 1;
+  if (dh < -0.5) dh += 1;
+  return [
+    ((from[0] + dh * t) % 1 + 1) % 1,
+    from[1] + (to[1] - from[1]) * t,
+    from[2] + (to[2] - from[2]) * t,
+  ];
+}
+
+export function floatTo16BitPCM(float32Array: Float32Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(float32Array.length * 2);
+  const view = new DataView(buffer);
+  for (let i = 0; i < float32Array.length; i++) {
+    const s = Math.max(-1, Math.min(1, float32Array[i]));
+    view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return buffer;
+}
+
+export function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+export function base64ToInt16Array(base64: string): Int16Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Int16Array(bytes.buffer);
+}
+
+export function getDefaultPosition() {
+  return {
+    x: (typeof window !== "undefined" ? window.innerWidth : 1200) - EDGE_PADDING - ORB_SIZE / 2,
+    y: (typeof window !== "undefined" ? window.innerHeight : 800) - EDGE_PADDING - ORB_SIZE / 2,
+  };
+}
