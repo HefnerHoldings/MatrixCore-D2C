@@ -24,6 +24,12 @@ uri = "file://artifacts/mockup-sandbox/public/images/golden-skin-closeup.png"
 type = "image"
 title = "generated_image"
 
+[[generated]]
+id = "aZfLeBNm3ziI_i22XEldi"
+uri = "file://artifacts/mockup-sandbox/public/images/editorial-hero.png"
+type = "image"
+title = "Luxury golden glowing skin editorial"
+
 [[outputs]]
 id = "UPKg4M0UEGj4qPmqmD_Oj"
 uri = "file://.local/matrixcore-audit-report.md"
