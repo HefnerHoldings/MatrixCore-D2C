@@ -46,6 +46,7 @@ Preferred communication style: Simple, everyday language.
 - **Image Pipeline**: AI-first image generation via Claude-prompted gpt-image-1, with Pexels API fallback.
 - **Hypothesis-Driven Cross-Platform Retargeting System**: A closed-loop system for optimizing retargeting based on drop-off reasons, including Google Enhanced Conversions, Meta Custom Audiences, and an Exit-Intent AI Chat.
 - **Rapportverkstedet (AI Report Builder)**: Admin writes a natural language request and a Claude-powered agent autonomously collects data using 10 specialized tools, then generates a visual report with KPI cards, charts (line/bar/pie via Recharts), tables, callouts, and written analysis. Reports are saved, can be refreshed, and streamed progressively via SSE. Located in Analyse → Rapporter. Backend: `server/routes/reports.ts`, Frontend: `client/src/components/admin/ReportBuilder.tsx`.
+- **Ads Partner Reports & AI Analysis**: Aggregated tracking reports for ad campaigns filtered by partner/campaign/adset/variant/landing page/period. Admin endpoints at `/api/ads-reports/*` and partner-restricted endpoints at `/api/partner/ads-reports/*`. Includes AI-powered analysis (OpenAI gpt-4o-mini) with scoring (0-100), ranking, and actionable recommendations. 15-minute cache. Backend: `server/routes/ads-partner-reports.ts`, `server/services/ads-partner-report-service.ts`, `server/services/ads-ai-analysis-service.ts`.
 
 ## External Dependencies
 ### Third-Party Services
