@@ -7,6 +7,7 @@ interface MiniKPIItem {
   value: string | number;
   trend?: number;
   icon?: ReactNode;
+  orbId?: string;
 }
 
 interface MiniKPIStripeProps {
@@ -25,7 +26,7 @@ export function MiniKPIStripe({ items, delay = 0 }: MiniKPIStripeProps) {
       data-testid="panel-kpi-stripe"
     >
       {items.map((item, i) => (
-        <div key={i} className="bg-white px-4 py-3">
+        <div key={i} className="bg-white px-4 py-3" {...(item.orbId ? { "data-orb-id": item.orbId } : {})}>
           <div className="flex items-center gap-1.5 mb-1">
             {item.icon && (
               <div className="text-[#D4AF37]">{item.icon}</div>

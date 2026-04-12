@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -1128,9 +1128,8 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                 const qBadge = getQualityBadge(ch.qualityScore);
                 const isExpanded = expandedSource === ch.source;
                 return (
-                  <>
+                  <React.Fragment key={ch.source}>
                     <tr
-                      key={ch.source}
                       className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
                       onClick={() => setExpandedSource(isExpanded ? null : ch.source)}
                       data-testid={`row-channel-${ch.source}`}
@@ -1201,7 +1200,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                         </td>
                       </tr>
                     )}
-                  </>
+                  </React.Fragment>
                 );
               })}
               {sortedChannels.length === 0 && (
@@ -1504,7 +1503,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
         </div>
       )}
 
-      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders">
+      <div className="bg-white border border-stone-200 overflow-hidden" data-testid="table-orders" data-orb-id="orb-table-orders">
         <div className="p-6 border-b border-stone-100 flex flex-col md:flex-row items-start md:items-center gap-3">
           <h3 className="font-medium text-[#1C1C1C] text-sm">Alle ordre</h3>
           <Button

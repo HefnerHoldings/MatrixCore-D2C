@@ -13,7 +13,363 @@ interface OrdersDaySummaryRow { count: number; revenue: string; fraud_flags: num
 interface ContentDaySummaryRow { published: number; generating: number; errors: number }
 interface VisitorsDaySummaryRow { unique_visitors: number; pageviews: number }
 
+interface CampaignRow {
+  id: string; name: string; status: string; platform: string; objective: string;
+  budget: number | null; budget_type: string; total_spend: number; total_conversions: number;
+  total_revenue: number; roas: number; cpa: number; created_at: Date;
+}
+interface CampaignDetailRow extends CampaignRow { start_date: Date | null; end_date: Date | null; notes: string | null }
+interface VariantRow {
+  id: string; variant_label: string; headline: string | null; primary_text: string | null;
+  status: string; impressions: number; clicks: number; spend: number;
+  conversions: number; revenue: number; cpa: number; roas: string; ctr: string;
+}
+interface StudioProjectRow {
+  id: string; name: string; status: string; objective: string | null;
+  target_audience: string | null; media_type: string; platforms: string[];
+  created_at: Date; asset_count: number;
+}
+interface OrderSearchRow {
+  id: string; first_name: string; last_name: string; email: string; phone: string;
+  order_value: number; status: string; utm_source: string | null;
+  utm_campaign: string | null; fraud_score: number; created_at: Date;
+}
+interface OrderDetailRow extends OrderSearchRow {
+  woo_order_id: string | null; address: string | null; zip_code: string | null;
+  city: string | null; currency: string; utm_medium: string | null;
+  utm_content: string | null; utm_id: string | null; referrer: string | null;
+  landing_page: string | null; fraud_flags: string | null; fraud_reviewed: boolean;
+  device_type: string | null; session_pages: number | null; session_duration: number | null;
+}
+interface TodayOrdersSummary {
+  total_orders: number; completed: number; pending: number; fraud_held: number;
+  total_revenue: number; avg_order_value: number; fraud_flags: number;
+}
+interface RecentOrderRow { id: string; first_name: string; last_name: string; order_value: number; status: string; created_at: Date }
+interface PartnerRow { id: string; name: string; email: string; utm_sources: string[]; campaign_ids: string[]; is_active: boolean; created_at: Date }
+interface PartnerDetailRow { id: string; name: string; email: string; utm_sources: string[]; is_active: boolean }
+interface SessionStatsRow { sessions: number; unique_visitors: number }
+interface ConvStatsRow { conversions: number }
+interface RevenueStatsRow { revenue: number; order_count: number }
+interface NewsletterStatsRow { total: number; active: number; unsubscribed: number; bounced: number }
+interface NewsletterSubscriberRow { id: string; email: string; first_name: string | null; last_name: string | null; status: string; source: string | null; created_at: Date }
+interface NewsletterSourceBreakdownRow { source: string; count: number }
+interface NewsletterSignupTrendRow { date: string; signups: number }
+interface TrafficSessionRow { total_sessions: number }
+interface BounceRow { single_page_sessions: number }
+interface DailyTrendRow { date: string; visitors: number; pageviews: number }
+interface SourceRow { source: string; sessions: number }
+interface FunnelStepRow { step: string; count: number }
+interface PageViewRow { page: string; views: number; unique_visitors: number }
+interface ConversionPageRow { page: string; conversions: number }
+interface FraudOrderRow { id: string; email: string; phone: string; total: number; status: string; fraud_score: number; created_at: Date }
+interface MediaRow {
+  id: string; type: string; filename: string; original_name: string | null;
+  title: string | null; description: string | null; alt_text: string | null;
+  tags: string | null; width: number | null; height: number | null;
+  url: string | null; ai_generated: boolean; created_at: Date;
+}
+
+const HIGHLIGHT_TOOL: OpenAI.Chat.Completions.ChatCompletionTool = {
+  type: "function",
+  function: {
+    name: "highlight_ui",
+    description: "Fremhev UI-elementer i admin-panelet med pulserende gull-ramme. Bruk dette for å visuelt peke på KPI-kort, grafer, navigasjon eller paneler mens du forklarer data. Orben beveger seg automatisk mot det fremhevede elementet.",
+    parameters: {
+      type: "object",
+      properties: {
+        elements: {
+          type: "array",
+          description: "Liste over elementer som skal fremheves sekvensielt",
+          items: {
+            type: "object",
+            properties: {
+              orbId: { type: "string", description: "data-orb-id verdien til elementet (f.eks. orb-kpi-revenue, orb-chart-trend)" },
+              delay: { type: "number", description: "Forsinkelse i ms før dette elementet fremheves (standard: 0 for første, 1200 for påfølgende)" },
+              duration: { type: "number", description: "Varighet i ms for fremhevingen (standard: 5000)" },
+            },
+            required: ["orbId"],
+          },
+        },
+      },
+      required: ["elements"],
+    },
+  },
+};
+
 const ORB_EXTRA_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+  // === KAMPANJEVERKTØY ===
+  {
+    type: "function",
+    function: {
+      name: "list_campaigns",
+      description: "Hent alle annonsekampanjer med ytelsesdata (forbruk, konverteringer, ROAS, CPA)",
+      parameters: {
+        type: "object",
+        properties: {
+          status: { type: "string", description: "Filtrer etter status: active, paused, draft, completed" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_campaign_details",
+      description: "Hent detaljert kampanjeinformasjon med varianter, ROAS, CPA og konverteringer",
+      parameters: {
+        type: "object",
+        properties: {
+          campaignId: { type: "string", description: "Kampanje-ID" },
+        },
+        required: ["campaignId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_campaign",
+      description: "Opprett en ny annonsekampanje. Krever bekreftelse.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Kampanjenavn" },
+          platform: { type: "string", description: "Plattform: facebook, instagram, google, vg, tiktok, snapchat" },
+          objective: { type: "string", description: "Mål: conversions, traffic, brand_awareness" },
+          budget: { type: "number", description: "Daglig budsjett i NOK" },
+        },
+        required: ["name"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_campaign_status",
+      description: "Endre status på en kampanje (pause/aktiver/arkiver). Krever bekreftelse.",
+      parameters: {
+        type: "object",
+        properties: {
+          campaignId: { type: "string", description: "Kampanje-ID" },
+          status: { type: "string", description: "Ny status: active, paused, completed, draft" },
+        },
+        required: ["campaignId", "status"],
+      },
+    },
+  },
+  // === KREATIVT VERKSTED-VERKTØY ===
+  {
+    type: "function",
+    function: {
+      name: "list_studio_projects",
+      description: "Hent alle kreative prosjekter med status og assets",
+      parameters: {
+        type: "object",
+        properties: {
+          status: { type: "string", description: "Filtrer etter status: draft, in_progress, review, approved, archived" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "start_studio_production",
+      description: "Navigerer til kreativt verksted med forhåndsfylt brief for en ny produksjon",
+      parameters: {
+        type: "object",
+        properties: {
+          platform: { type: "string", description: "Plattform: meta_feed, stories, vg_native" },
+          objective: { type: "string", description: "Kampanjemål / produktfokus" },
+          targetAudience: { type: "string", description: "Målgruppe" },
+          tone: { type: "string", description: "Tone: professional, playful, luxury, scientific" },
+        },
+        required: ["platform"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "generate_studio_angles",
+      description: "Trigger vinkelgenerering for et kreativt prosjekt",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Prosjekt-ID" },
+        },
+        required: ["projectId"],
+      },
+    },
+  },
+  // === ORDRE- OG KUNDEVERKTØY ===
+  {
+    type: "function",
+    function: {
+      name: "search_orders",
+      description: "Søk etter ordrer basert på ordre-ID, kundenavn, e-post, telefon eller dato",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Søketekst (ordre-ID, navn, e-post, telefon)" },
+          status: { type: "string", description: "Filtrer etter status" },
+          days: { type: "number", description: "Antall dager tilbake (default 30)" },
+          limit: { type: "number", description: "Maks antall resultater (default 20)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_order_details",
+      description: "Hent full ordreinfo med kunde, betaling, UTM-data og fraud-score",
+      parameters: {
+        type: "object",
+        properties: {
+          orderId: { type: "string", description: "Ordre-ID" },
+        },
+        required: ["orderId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_order_status",
+      description: "Endre status på en ordre. Krever bekreftelse.",
+      parameters: {
+        type: "object",
+        properties: {
+          orderId: { type: "string", description: "Ordre-ID" },
+          status: { type: "string", description: "Ny status: completed, processing, shipped, cancelled, refunded" },
+        },
+        required: ["orderId", "status"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_todays_orders",
+      description: "Hent oppsummering av dagens salg: antall ordrer, omsetning, snitt, fraud-flagg",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  // === PARTNER- OG NYHETSBREVVERKTØY ===
+  {
+    type: "function",
+    function: {
+      name: "list_partners",
+      description: "Hent alle partnere med status og UTM-kilder",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_partner_performance",
+      description: "Hent KPIer for en spesifikk partner filtrert på partnerens UTM-kilder",
+      parameters: {
+        type: "object",
+        properties: {
+          partnerId: { type: "string", description: "Partner-ID" },
+          days: { type: "number", description: "Antall dager tilbake (default 30)" },
+        },
+        required: ["partnerId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_partner",
+      description: "Opprett ny partner med navn, e-post og UTM-kilder. Krever bekreftelse.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Partnernavn" },
+          email: { type: "string", description: "Partner-epost" },
+          utmSources: { type: "array", items: { type: "string" }, description: "UTM-kilder knyttet til partneren" },
+        },
+        required: ["name", "email"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_newsletters",
+      description: "Hent nyhetsbrev-abonnentliste med statistikk (totalt, aktive, avmeldte, bounced), kilder, og påmeldingstrend. Systemet har ikke dedikert utsendelseslogg — navigér til nyhetsbrev-fanen for å planlegge og sende nyhetsbrev.",
+      parameters: {
+        type: "object",
+        properties: {
+          status: { type: "string", description: "Filtrer etter abonnentstatus: active, unsubscribed, bounced" },
+          source: { type: "string", description: "Filtrer etter kilde: ordre, footer, popup, checkout" },
+        },
+      },
+    },
+  },
+  // === ANALYSE- OG MEDIEVERKTØY ===
+  {
+    type: "function",
+    function: {
+      name: "get_traffic_report",
+      description: "Hent trafikkrapport: besøk, sidevisninger, bounce rate for en gitt periode",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", description: "Antall dager tilbake (default 7)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_conversion_funnel",
+      description: "Hent konverteringstrakt fra landing til kjøp med drop-off rater",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", description: "Antall dager tilbake (default 30)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_top_pages",
+      description: "Hent de beste sidene etter besøk og konvertering",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", description: "Antall dager tilbake (default 30)" },
+          limit: { type: "number", description: "Maks antall (default 10)" },
+          sortBy: { type: "string", description: "Sorter etter: views, conversions" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_media_library",
+      description: "Søk i mediebiblioteket etter bilder og videoer basert på tittel, tags eller beskrivelse",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Søketekst" },
+          type: { type: "string", description: "Filter: image, video" },
+          limit: { type: "number", description: "Maks antall (default 10)" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  // === EKSISTERENDE VERKTØY ===
   {
     type: "function",
     function: {
@@ -163,6 +519,7 @@ const ORB_EXTRA_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
 export const ORB_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   ...COMMAND_TOOLS,
   ...ORB_EXTRA_TOOLS,
+  HIGHLIGHT_TOOL,
 ];
 
 function safeDaysInterval(days: number) {
@@ -174,6 +531,580 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
   logger.info("OrbTools", `Executing ${name}`, { args });
 
   switch (name) {
+    // === KAMPANJEVERKTØY ===
+    case "list_campaigns": {
+      try {
+        const statusFilter = args.status ? String(args.status) : undefined;
+        let query;
+        if (statusFilter) {
+          query = await db.execute(sql`
+            SELECT id, name, status, platform, objective, budget, budget_type,
+              total_spend, total_conversions, total_revenue,
+              CASE WHEN total_spend > 0 THEN ROUND(total_revenue::numeric / total_spend, 2) ELSE 0 END as roas,
+              CASE WHEN total_conversions > 0 THEN ROUND(total_spend::numeric / total_conversions) ELSE 0 END as cpa,
+              created_at
+            FROM ad_campaigns WHERE status = ${statusFilter}
+            ORDER BY created_at DESC LIMIT 20
+          `);
+        } else {
+          query = await db.execute(sql`
+            SELECT id, name, status, platform, objective, budget, budget_type,
+              total_spend, total_conversions, total_revenue,
+              CASE WHEN total_spend > 0 THEN ROUND(total_revenue::numeric / total_spend, 2) ELSE 0 END as roas,
+              CASE WHEN total_conversions > 0 THEN ROUND(total_spend::numeric / total_conversions) ELSE 0 END as cpa,
+              created_at
+            FROM ad_campaigns ORDER BY created_at DESC LIMIT 20
+          `);
+        }
+        const campaigns = (query.rows || []) as unknown as CampaignRow[];
+        return { count: campaigns.length, campaigns };
+      } catch {
+        return { count: 0, campaigns: [], error: "Kunne ikke hente kampanjer" };
+      }
+    }
+
+    case "get_campaign_details": {
+      try {
+        const campaignId = String(args.campaignId);
+        const [campaign] = (await db.execute(sql`
+          SELECT id, name, status, platform, objective, budget, budget_type,
+            total_spend, total_conversions, total_revenue, start_date, end_date, notes,
+            CASE WHEN total_spend > 0 THEN ROUND(total_revenue::numeric / total_spend, 2) ELSE 0 END as roas,
+            CASE WHEN total_conversions > 0 THEN ROUND(total_spend::numeric / total_conversions) ELSE 0 END as cpa,
+            created_at
+          FROM ad_campaigns WHERE id = ${campaignId}
+        `)).rows as unknown as CampaignDetailRow[];
+        if (!campaign) return { error: "Kampanje ikke funnet" };
+        const variants = (await db.execute(sql`
+          SELECT v.id, v.variant_label, v.headline, v.primary_text, v.status,
+            v.impressions, v.clicks, v.spend, v.conversions, v.revenue, v.cpa, v.roas, v.ctr
+          FROM ad_creative_variants v
+          WHERE v.campaign_id = ${campaignId}
+          ORDER BY v.conversions DESC NULLS LAST LIMIT 20
+        `)).rows as unknown as VariantRow[] || [];
+        return { campaign, variants, variantCount: variants.length };
+      } catch {
+        return { error: "Kunne ikke hente kampanjedetaljer" };
+      }
+    }
+
+    case "create_campaign": {
+      return {
+        action: "confirm",
+        type: "create_campaign",
+        message: `Opprett ny kampanje "${args.name}"${args.platform ? ` på ${args.platform}` : ""}${args.budget ? ` med budsjett ${args.budget} kr/dag` : ""}?`,
+        payload: {
+          name: args.name,
+          platform: args.platform || "custom",
+          objective: args.objective || "conversions",
+          budget: args.budget,
+        },
+      };
+    }
+
+    case "update_campaign_status": {
+      const statusLabels: Record<string, string> = {
+        active: "aktiv", paused: "pauset", completed: "fullført", draft: "utkast",
+      };
+      const label = statusLabels[String(args.status)] || String(args.status);
+      return {
+        action: "confirm",
+        type: "update_campaign_status",
+        message: `Endre status på kampanje ${args.campaignId} til "${label}"?`,
+        payload: { campaignId: args.campaignId, status: args.status },
+      };
+    }
+
+    // === KREATIVT VERKSTED-VERKTØY ===
+    case "list_studio_projects": {
+      try {
+        const statusFilter = args.status ? String(args.status) : undefined;
+        let query;
+        if (statusFilter) {
+          query = await db.execute(sql`
+            SELECT p.id, p.name, p.status, p.objective, p.target_audience, p.media_type,
+              p.platforms, p.created_at,
+              (SELECT COUNT(*)::int FROM creative_assets a WHERE a.project_id = p.id) as asset_count
+            FROM creative_projects p WHERE p.status = ${statusFilter}
+            ORDER BY p.updated_at DESC LIMIT 20
+          `);
+        } else {
+          query = await db.execute(sql`
+            SELECT p.id, p.name, p.status, p.objective, p.target_audience, p.media_type,
+              p.platforms, p.created_at,
+              (SELECT COUNT(*)::int FROM creative_assets a WHERE a.project_id = p.id) as asset_count
+            FROM creative_projects p
+            ORDER BY p.updated_at DESC LIMIT 20
+          `);
+        }
+        const projects = (query.rows || []) as unknown as StudioProjectRow[];
+        return { count: projects.length, projects };
+      } catch {
+        return { count: 0, projects: [], error: "Kunne ikke hente prosjekter" };
+      }
+    }
+
+    case "start_studio_production": {
+      return {
+        action: "navigate",
+        tab: "kreativt-verksted",
+        briefData: {
+          platform: args.platform,
+          objective: args.objective,
+          targetAudience: args.targetAudience,
+          tone: args.tone,
+        },
+      };
+    }
+
+    case "generate_studio_angles": {
+      return {
+        action: "confirm",
+        type: "generate_studio_angles",
+        message: `Generer kreative vinkler for prosjekt ${args.projectId}?`,
+        payload: { projectId: args.projectId },
+      };
+    }
+
+    // === ORDRE- OG KUNDEVERKTØY ===
+    case "search_orders": {
+      try {
+        const q = args.query ? String(args.query) : "";
+        const days = Number(args.days) || 30;
+        const limit = Math.min(Number(args.limit) || 20, 50);
+        const statusFilter = args.status ? String(args.status) : undefined;
+
+        let rows;
+        if (q) {
+          rows = (await db.execute(sql`
+            SELECT id, first_name, last_name, email, phone, order_value, status,
+              utm_source, utm_campaign, fraud_score, created_at
+            FROM orders
+            WHERE (
+              id::text ILIKE ${'%' + q + '%'}
+              OR first_name ILIKE ${'%' + q + '%'}
+              OR last_name ILIKE ${'%' + q + '%'}
+              OR email ILIKE ${'%' + q + '%'}
+              OR phone ILIKE ${'%' + q + '%'}
+              OR woo_order_id ILIKE ${'%' + q + '%'}
+            )
+            AND created_at > NOW() - ${safeDaysInterval(days)}
+            ${statusFilter ? sql`AND status = ${statusFilter}` : sql``}
+            ORDER BY created_at DESC LIMIT ${limit}
+          `)).rows as unknown as OrderSearchRow[] || [];
+        } else {
+          rows = (await db.execute(sql`
+            SELECT id, first_name, last_name, email, phone, order_value, status,
+              utm_source, utm_campaign, fraud_score, created_at
+            FROM orders
+            WHERE created_at > NOW() - ${safeDaysInterval(days)}
+            ${statusFilter ? sql`AND status = ${statusFilter}` : sql``}
+            ORDER BY created_at DESC LIMIT ${limit}
+          `)).rows as unknown as OrderSearchRow[] || [];
+        }
+        return { count: rows.length, orders: rows };
+      } catch {
+        return { count: 0, orders: [], error: "Kunne ikke søke i ordrer" };
+      }
+    }
+
+    case "get_order_details": {
+      try {
+        const orderId = String(args.orderId);
+        const [order] = (await db.execute(sql`
+          SELECT o.id, o.woo_order_id, o.first_name, o.last_name, o.email, o.phone,
+            o.address, o.zip_code, o.city, o.order_value, o.currency, o.status,
+            o.utm_source, o.utm_medium, o.utm_campaign, o.utm_content, o.utm_id,
+            o.referrer, o.landing_page, o.fraud_score, o.fraud_flags, o.fraud_reviewed,
+            o.device_type, o.session_pages, o.session_duration, o.created_at
+          FROM orders o WHERE o.id = ${orderId}
+        `)).rows as unknown as OrderDetailRow[];
+        if (!order) return { error: "Ordre ikke funnet" };
+
+        interface CustomerCtx { id: string; total_orders: number; total_revenue: number; is_blocked: boolean }
+        const [customer] = (await db.execute(sql`
+          SELECT id, total_orders, total_revenue, is_blocked
+          FROM customers WHERE email = ${order.email}
+        `)).rows as unknown as CustomerCtx[];
+
+        return {
+          ...order,
+          customer: customer ? {
+            id: customer.id,
+            totalOrders: customer.total_orders,
+            totalRevenue: customer.total_revenue,
+            isBlocked: customer.is_blocked,
+          } : null,
+        };
+      } catch {
+        return { error: "Kunne ikke hente ordredetaljer" };
+      }
+    }
+
+    case "update_order_status": {
+      return {
+        action: "confirm",
+        type: "update_order_status",
+        message: `Endre status på ordre ${args.orderId} til "${args.status}"?`,
+        payload: { orderId: args.orderId, status: args.status },
+      };
+    }
+
+    case "get_todays_orders": {
+      try {
+        const today = new Date().toISOString().split("T")[0];
+        const [summary] = (await db.execute(sql`
+          SELECT
+            COUNT(*)::int as total_orders,
+            COUNT(*) FILTER (WHERE status = 'completed' OR status = 'woo_created')::int as completed,
+            COUNT(*) FILTER (WHERE status = 'pending')::int as pending,
+            COUNT(*) FILTER (WHERE status = 'fraud_held')::int as fraud_held,
+            COALESCE(SUM(order_value), 0)::int as total_revenue,
+            COALESCE(AVG(order_value), 0)::int as avg_order_value,
+            COUNT(*) FILTER (WHERE fraud_score > 60)::int as fraud_flags
+          FROM orders WHERE DATE(created_at) = ${today}::date
+        `)).rows as unknown as TodayOrdersSummary[];
+
+        const recentOrders = (await db.execute(sql`
+          SELECT id, first_name, last_name, order_value, status, created_at
+          FROM orders WHERE DATE(created_at) = ${today}::date
+          ORDER BY created_at DESC LIMIT 5
+        `)).rows as unknown as RecentOrderRow[] || [];
+
+        return {
+          date: today,
+          totalOrders: summary?.total_orders || 0,
+          completed: summary?.completed || 0,
+          pending: summary?.pending || 0,
+          fraudHeld: summary?.fraud_held || 0,
+          totalRevenue: summary?.total_revenue || 0,
+          avgOrderValue: summary?.avg_order_value || 0,
+          fraudFlags: summary?.fraud_flags || 0,
+          recentOrders,
+        };
+      } catch {
+        return { error: "Kunne ikke hente dagens ordrer" };
+      }
+    }
+
+    // === PARTNER- OG NYHETSBREVVERKTØY ===
+    case "create_partner": {
+      return {
+        action: "confirm",
+        type: "create_partner",
+        message: `Bekreft: Opprett partner "${args.name}" (${args.email})${args.utmSources ? ` med UTM-kilder: ${(args.utmSources as string[]).join(", ")}` : ""}`,
+        payload: {
+          name: args.name,
+          email: args.email,
+          utmSources: args.utmSources || [],
+        },
+      };
+    }
+
+
+    case "list_partners": {
+      try {
+        const rows = (await db.execute(sql`
+          SELECT id, name, email, utm_sources, campaign_ids, is_active, created_at
+          FROM partners ORDER BY created_at DESC
+        `)).rows as unknown as PartnerRow[] || [];
+        return { count: rows.length, partners: rows };
+      } catch {
+        return { count: 0, partners: [], error: "Kunne ikke hente partnere" };
+      }
+    }
+
+    case "get_partner_performance": {
+      try {
+        const partnerId = String(args.partnerId);
+        const days = Number(args.days) || 30;
+        const [partner] = (await db.execute(sql`
+          SELECT id, name, email, utm_sources, is_active FROM partners WHERE id = ${partnerId}
+        `)).rows as unknown as PartnerDetailRow[];
+        if (!partner) return { error: "Partner ikke funnet" };
+
+        const utmSources = partner.utm_sources || [];
+        if (utmSources.length === 0) {
+          return { partner: { id: partner.id, name: partner.name }, kpis: { sessions: 0, conversions: 0, revenue: 0, conversionRate: 0 } };
+        }
+
+        const [sessionData] = (await db.execute(sql`
+          SELECT COUNT(*)::int as sessions, COUNT(DISTINCT visitor_id)::int as unique_visitors
+          FROM sessions
+          WHERE utm_source = ANY(${utmSources}::text[])
+            AND first_seen > NOW() - ${safeDaysInterval(days)}
+        `)).rows as unknown as SessionStatsRow[];
+
+        const [convData] = (await db.execute(sql`
+          SELECT COUNT(*)::int as conversions
+          FROM conversions
+          WHERE utm_source = ANY(${utmSources}::text[])
+            AND converted_at > NOW() - ${safeDaysInterval(days)}
+        `)).rows as unknown as ConvStatsRow[];
+
+        const [revenueData] = (await db.execute(sql`
+          SELECT COALESCE(SUM(order_value), 0)::int as revenue, COUNT(*)::int as order_count
+          FROM orders
+          WHERE utm_source = ANY(${utmSources}::text[])
+            AND created_at > NOW() - ${safeDaysInterval(days)}
+            AND status IN ('completed', 'processing', 'woo_created')
+        `)).rows as unknown as RevenueStatsRow[];
+
+        const uniqueVisitors = sessionData?.unique_visitors || 0;
+        const totalConversions = convData?.conversions || 0;
+
+        return {
+          partner: { id: partner.id, name: partner.name, utmSources },
+          period: `${days}d`,
+          kpis: {
+            sessions: sessionData?.sessions || 0,
+            uniqueVisitors,
+            conversions: totalConversions,
+            conversionRate: uniqueVisitors > 0 ? Math.round((totalConversions / uniqueVisitors) * 10000) / 100 : 0,
+            orders: revenueData?.order_count || 0,
+            revenue: revenueData?.revenue || 0,
+          },
+        };
+      } catch {
+        return { error: "Kunne ikke hente partner-KPIer" };
+      }
+    }
+
+    case "list_newsletters": {
+      try {
+        const statusFilter = args.status ? String(args.status) : undefined;
+        const sourceFilter = args.source ? String(args.source) : undefined;
+        const [stats] = (await db.execute(sql`
+          SELECT
+            COUNT(*)::int as total,
+            COUNT(*) FILTER (WHERE status = 'active')::int as active,
+            COUNT(*) FILTER (WHERE status = 'unsubscribed')::int as unsubscribed,
+            COUNT(*) FILTER (WHERE status = 'bounced')::int as bounced
+          FROM newsletter_subscribers
+        `)).rows as unknown as NewsletterStatsRow[];
+
+        const bySource = (await db.execute(sql`
+          SELECT COALESCE(source, 'ukjent') as source, COUNT(*)::int as count
+          FROM newsletter_subscribers WHERE status = 'active'
+          GROUP BY source ORDER BY count DESC
+        `)).rows as unknown as NewsletterSourceBreakdownRow[] || [];
+
+        const signupTrend = (await db.execute(sql`
+          SELECT DATE(created_at) as date, COUNT(*)::int as signups
+          FROM newsletter_subscribers
+          WHERE created_at > NOW() - INTERVAL '30 days'
+          GROUP BY DATE(created_at) ORDER BY date DESC LIMIT 14
+        `)).rows as unknown as NewsletterSignupTrendRow[] || [];
+
+        let recentQuery;
+        if (statusFilter && sourceFilter) {
+          recentQuery = await db.execute(sql`
+            SELECT id, email, first_name, last_name, status, source, created_at
+            FROM newsletter_subscribers WHERE status = ${statusFilter} AND source = ${sourceFilter}
+            ORDER BY created_at DESC LIMIT 20
+          `);
+        } else if (statusFilter) {
+          recentQuery = await db.execute(sql`
+            SELECT id, email, first_name, last_name, status, source, created_at
+            FROM newsletter_subscribers WHERE status = ${statusFilter}
+            ORDER BY created_at DESC LIMIT 20
+          `);
+        } else if (sourceFilter) {
+          recentQuery = await db.execute(sql`
+            SELECT id, email, first_name, last_name, status, source, created_at
+            FROM newsletter_subscribers WHERE source = ${sourceFilter}
+            ORDER BY created_at DESC LIMIT 20
+          `);
+
+        } else {
+          recentQuery = await db.execute(sql`
+            SELECT id, email, first_name, last_name, status, source, created_at
+            FROM newsletter_subscribers
+            ORDER BY created_at DESC LIMIT 20
+          `);
+        }
+
+        return {
+          stats: {
+            total: stats?.total || 0,
+            active: stats?.active || 0,
+            unsubscribed: stats?.unsubscribed || 0,
+            bounced: stats?.bounced || 0,
+          },
+          bySource,
+          signupTrend,
+          recentSubscribers: (recentQuery.rows || []) as unknown as NewsletterSubscriberRow[],
+          note: "For å planlegge og sende nyhetsbrev, navigér til nyhetsbrev-fanen i admin-panelet.",
+        };
+      } catch {
+        return { error: "Kunne ikke hente nyhetsbrev-data" };
+      }
+    }
+
+    // === ANALYSE- OG MEDIEVERKTØY ===
+    case "get_traffic_report": {
+      try {
+        const days = Number(args.days) || 7;
+        const [visitors] = (await db.execute(sql`
+          SELECT COUNT(DISTINCT visitor_id)::int as unique_visitors, COUNT(*)::int as pageviews
+          FROM page_views WHERE viewed_at > NOW() - ${safeDaysInterval(days)}
+        `)).rows as unknown as VisitorsDaySummaryRow[];
+
+        const [sessionStats] = (await db.execute(sql`
+          SELECT COUNT(*)::int as total_sessions
+          FROM sessions WHERE first_seen > NOW() - ${safeDaysInterval(days)}
+        `)).rows as unknown as TrafficSessionRow[];
+
+        const [bounceData] = (await db.execute(sql`
+          SELECT COUNT(*)::int as single_page_sessions
+          FROM (
+            SELECT session_id FROM page_views
+            WHERE viewed_at > NOW() - ${safeDaysInterval(days)}
+            GROUP BY session_id HAVING COUNT(*) = 1
+          ) sub
+        `)).rows as unknown as BounceRow[];
+
+        const totalSessions = sessionStats?.total_sessions || 0;
+        const singlePageSessions = bounceData?.single_page_sessions || 0;
+        const bounceRate = totalSessions > 0 ? Math.round((singlePageSessions / totalSessions) * 10000) / 100 : 0;
+
+        const dailyTrend = (await db.execute(sql`
+          SELECT DATE(viewed_at) as date, COUNT(DISTINCT visitor_id)::int as visitors, COUNT(*)::int as pageviews
+          FROM page_views WHERE viewed_at > NOW() - ${safeDaysInterval(days)}
+          GROUP BY DATE(viewed_at) ORDER BY date
+        `)).rows as unknown as DailyTrendRow[] || [];
+
+        const sources = (await db.execute(sql`
+          SELECT COALESCE(utm_source, 'direct') as source, COUNT(*)::int as sessions
+          FROM sessions WHERE first_seen > NOW() - ${safeDaysInterval(days)}
+          GROUP BY utm_source ORDER BY sessions DESC LIMIT 5
+        `)).rows as unknown as SourceRow[] || [];
+
+        return {
+          period: `${days}d`,
+          uniqueVisitors: visitors?.unique_visitors || 0,
+          pageviews: visitors?.pageviews || 0,
+          totalSessions,
+          bounceRate,
+          pagesPerSession: totalSessions > 0 ? Math.round(((visitors?.pageviews || 0) / totalSessions) * 10) / 10 : 0,
+          dailyTrend,
+          topSources: sources,
+        };
+      } catch {
+        return { error: "Kunne ikke hente trafikkrapport" };
+      }
+    }
+
+    case "get_conversion_funnel": {
+      try {
+        const days = Number(args.days) || 30;
+        const funnelData = (await db.execute(sql`
+          SELECT step, COUNT(*)::int as count
+          FROM funnel_events
+          WHERE created_at > NOW() - ${safeDaysInterval(days)}
+          GROUP BY step
+        `)).rows as unknown as FunnelStepRow[];
+
+        const gc = (step: string) => Number(funnelData?.find((r: FunnelStepRow) => r.step === step)?.count || 0);
+        const landing = gc("landing");
+        const productView = gc("product_view");
+        const checkoutStart = gc("checkout_start");
+        const formPhoneEntered = gc("form_phone_entered");
+        const formSubmitted = gc("form_submitted");
+        const checkoutComplete = gc("checkout_complete");
+
+        return {
+          period: `${days}d`,
+          funnel: {
+            landing,
+            productView,
+            checkoutStart,
+            formPhoneEntered,
+            formSubmitted,
+            checkoutComplete,
+          },
+          dropOffRates: {
+            landingToProduct: landing > 0 ? Math.round((1 - productView / landing) * 10000) / 100 : 0,
+            productToCheckout: productView > 0 ? Math.round((1 - checkoutStart / productView) * 10000) / 100 : 0,
+            checkoutToComplete: checkoutStart > 0 ? Math.round((1 - checkoutComplete / checkoutStart) * 10000) / 100 : 0,
+          },
+          overallConversion: landing > 0 ? Math.round((checkoutComplete / landing) * 10000) / 100 : 0,
+        };
+      } catch {
+        return { error: "Kunne ikke hente konverteringstrakt" };
+      }
+    }
+
+    case "get_top_pages": {
+      try {
+        const days = Number(args.days) || 30;
+        const limit = Math.min(Number(args.limit) || 10, 25);
+        const sortBy = String(args.sortBy || "views");
+
+        const topPages = (await db.execute(sql`
+          SELECT page_path as page, COUNT(*)::int as views,
+            COUNT(DISTINCT visitor_id)::int as unique_visitors
+          FROM page_views
+          WHERE viewed_at > NOW() - ${safeDaysInterval(days)}
+            AND page_path NOT LIKE '/admin%'
+          GROUP BY page_path
+          ORDER BY views DESC
+          LIMIT ${limit}
+        `)).rows as unknown as PageViewRow[] || [];
+
+        if (sortBy === "conversions") {
+          const convPages = (await db.execute(sql`
+            SELECT page as page, COUNT(*)::int as conversions
+            FROM conversions
+            WHERE converted_at > NOW() - ${safeDaysInterval(days)}
+            GROUP BY page ORDER BY conversions DESC LIMIT ${limit}
+          `)).rows as unknown as ConversionPageRow[] || [];
+          return { period: `${days}d`, topByConversions: convPages, topByViews: topPages };
+        }
+
+        return { period: `${days}d`, topPages };
+      } catch {
+        return { error: "Kunne ikke hente toppsider" };
+      }
+    }
+
+    case "search_media_library": {
+      try {
+        const q = String(args.query);
+        const typeFilter = args.type ? String(args.type) : undefined;
+        const limit = Math.min(Number(args.limit) || 10, 25);
+
+        let query;
+        if (typeFilter) {
+          query = await db.execute(sql`
+            SELECT id, type, filename, original_name, title, description, alt_text, tags,
+              width, height, url, ai_generated, created_at
+            FROM media_assets
+            WHERE type = ${typeFilter}
+              AND (title ILIKE ${'%' + q + '%'} OR description ILIKE ${'%' + q + '%'}
+                OR tags ILIKE ${'%' + q + '%'} OR alt_text ILIKE ${'%' + q + '%'}
+                OR filename ILIKE ${'%' + q + '%'} OR original_name ILIKE ${'%' + q + '%'})
+            ORDER BY created_at DESC LIMIT ${limit}
+          `);
+        } else {
+          query = await db.execute(sql`
+            SELECT id, type, filename, original_name, title, description, alt_text, tags,
+              width, height, url, ai_generated, created_at
+            FROM media_assets
+            WHERE (title ILIKE ${'%' + q + '%'} OR description ILIKE ${'%' + q + '%'}
+              OR tags ILIKE ${'%' + q + '%'} OR alt_text ILIKE ${'%' + q + '%'}
+              OR filename ILIKE ${'%' + q + '%'} OR original_name ILIKE ${'%' + q + '%'})
+            ORDER BY created_at DESC LIMIT ${limit}
+          `);
+        }
+        const results = (query.rows || []) as unknown as MediaRow[];
+        return { count: results.length, query: q, assets: results };
+      } catch {
+        return { count: 0, assets: [], error: "Kunne ikke søke i mediebiblioteket" };
+      }
+    }
+
+    // === EKSISTERENDE VERKTØY ===
     case "read_memory": {
       const query = String(args.query || "");
       const category = args.category ? String(args.category) : undefined;
@@ -279,7 +1210,7 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             AND status NOT IN ('cancelled', 'refunded')
           ORDER BY fraud_score DESC, created_at DESC
           LIMIT 20
-        `)).rows || [];
+        `)).rows as unknown as FraudOrderRow[] || [];
         return { count: rows.length, orders: rows };
       } catch {
         return { count: 0, orders: [] };
@@ -398,6 +1329,18 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         type: "update_pipeline_settings",
         message: `Bekreft oppdatering av pipeline-innstillinger: ${summary}`,
         payload: changes,
+      };
+    }
+
+    case "highlight_ui": {
+      const elements = (args.elements as Array<{ orbId: string; delay?: number; duration?: number }>) || [];
+      return {
+        action: "highlight",
+        highlights: elements.map((el, i) => ({
+          orbId: el.orbId,
+          delay: el.delay ?? (i === 0 ? 0 : 1200),
+          duration: el.duration ?? 5000,
+        })),
       };
     }
 

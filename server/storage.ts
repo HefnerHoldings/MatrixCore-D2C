@@ -1028,15 +1028,16 @@ export class DatabaseStorage implements IStorage {
 
     const allOrders = await this.getOrders({ startDate });
     
+    const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+    const cancelledOrders = allOrders.filter(o => cancelledStatuses.includes(o.status || ""));
+    const activeOrders = allOrders.filter(o => !cancelledStatuses.includes(o.status || ""));
     const completedOrders = allOrders.filter(o => o.status === "completed");
     const pendingStatuses = ["pending", "woo_created", "processing"];
     const pendingOrders = allOrders.filter(o => pendingStatuses.includes(o.status || ""));
-    const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
-    const cancelledOrders = allOrders.filter(o => cancelledStatuses.includes(o.status || ""));
     const failedOrders = allOrders.filter(o => o.status === "failed");
-    const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
-    const pendingRevenue = pendingOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
-    const averageOrderValue = completedOrders.length > 0 ? totalRevenue / completedOrders.length : 0;
+    const totalRevenue = activeOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+    const pendingRevenue = 0;
+    const averageOrderValue = activeOrders.length > 0 ? totalRevenue / activeOrders.length : 0;
 
     const sourceStats: Record<string, { count: number; revenue: number }> = {};
     allOrders.forEach(order => {
@@ -1045,7 +1046,7 @@ export class DatabaseStorage implements IStorage {
         sourceStats[source] = { count: 0, revenue: 0 };
       }
       sourceStats[source].count++;
-      if (order.status === "completed") {
+      if (!cancelledStatuses.includes(order.status || "")) {
         sourceStats[source].revenue += order.orderValue || 0;
       }
     });
@@ -2189,6 +2190,7 @@ export class DatabaseStorage implements IStorage {
       if (data.lastName && !existing.lastName) updateData.lastName = data.lastName;
       updateData.totalOrders = (existing.totalOrders || 0) + 1;
       updateData.totalRevenue = (existing.totalRevenue || 0) + (data.totalRevenue || 0);
+      updateData.clv = (existing.totalRevenue || 0) + (data.totalRevenue || 0);
       updateData.lastOrderAt = new Date();
       updateData.lastUtmSource = data.lastUtmSource;
       updateData.lastUtmMedium = data.lastUtmMedium;
@@ -2234,19 +2236,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   private async adjustCustomerRevenue(customerId: string, order: Order, prevStatus: string, newStatus: string): Promise<void> {
-    const completedStatuses = ['completed'];
-    const wasCompleted = completedStatuses.includes(prevStatus);
-    const isNowCompleted = completedStatuses.includes(newStatus);
+    const excludedStatuses = ['cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent'];
+    const wasExcluded = excludedStatuses.includes(prevStatus);
+    const isNowExcluded = excludedStatuses.includes(newStatus);
     const orderValue = order.orderValue || 0;
 
-    if (!wasCompleted && isNowCompleted) {
+    if (wasExcluded && !isNowExcluded) {
       await db.update(customers).set({
         totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) + ${orderValue}, 0)`,
+        clv: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) + ${orderValue}, 0)`,
         updatedAt: new Date(),
       }).where(eq(customers.id, customerId));
-    } else if (wasCompleted && !isNowCompleted) {
+    } else if (!wasExcluded && isNowExcluded) {
       await db.update(customers).set({
         totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) - ${orderValue}, 0)`,
+        clv: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) - ${orderValue}, 0)`,
         updatedAt: new Date(),
       }).where(eq(customers.id, customerId));
     }

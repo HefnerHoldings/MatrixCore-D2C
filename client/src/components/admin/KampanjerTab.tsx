@@ -13,9 +13,10 @@ type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | 
 interface KampanjerTabProps {
   initialSection?: string;
   prefillSegment?: any;
+  studioBriefData?: Record<string, unknown> | null;
 }
 
-export function KampanjerTab({ initialSection, prefillSegment }: KampanjerTabProps) {
+export function KampanjerTab({ initialSection, prefillSegment, studioBriefData }: KampanjerTabProps) {
   const [expandedView, setExpandedView] = useState<ExpandedView>(
     (initialSection as ExpandedView) || null
   );
@@ -35,7 +36,7 @@ export function KampanjerTab({ initialSection, prefillSegment }: KampanjerTabPro
         {expandedView === "ab-testing" && <ABTestingTab onBack={goBack} />}
         {expandedView === "malgrupper" && <AudiencesTab prefillSegment={prefillSegment} onBack={goBack} />}
         {expandedView === "annonsestudio" && <AdCreativeStudioTab onBack={goBack} />}
-        {expandedView === "kreativt-verksted" && <KreativtVerkstedTab onBack={goBack} />}
+        {expandedView === "kreativt-verksted" && <KreativtVerkstedTab onBack={goBack} briefData={studioBriefData} />}
         {expandedView === "kampanjeanalyse" && <CampaignAnalysisTab onBack={goBack} />}
       </div>
     );

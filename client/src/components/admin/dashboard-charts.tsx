@@ -457,7 +457,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
   const totalSessions = sources.reduce((s, r) => s + r.sessions, 0);
 
   return (
-    <div className="overflow-x-auto" data-testid="table-source-attribution">
+    <div className="overflow-x-auto" data-testid="table-source-attribution" data-orb-id="orb-table-attribution">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-stone-300">

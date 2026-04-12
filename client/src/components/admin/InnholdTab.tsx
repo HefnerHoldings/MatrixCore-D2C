@@ -87,7 +87,7 @@ interface InnholdTabProps {
   onEditArticle: (article: Article) => void;
   onNewArticle: () => void;
   onReviewArticle: (articleId: string) => void;
-  onNavigateToPipeline: () => void;
+  onNavigateToPipeline?: () => void;
   initialSubTab?: SubTabKey;
   hideSubNav?: boolean;
   canEdit?: boolean;
@@ -98,11 +98,13 @@ type SubTabKey = "artikler" | "kalender" | "sider";
 type SortKey = "title" | "seo" | "views" | "revenue" | "date";
 type SortDir = "asc" | "desc";
 
-const SUB_NAV_ITEMS = [
-  { key: "artikler", label: "Artikler", icon: <FileText size={14} /> },
-  { key: "kalender", label: "Kalender", icon: <CalendarDays size={14} /> },
-  { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
-];
+function getSubNavItems() {
+  return [
+    { key: "artikler", label: "Artikler", icon: <FileText size={14} /> },
+    { key: "kalender", label: "Kalender", icon: <CalendarDays size={14} /> },
+    { key: "sider", label: "Sider", icon: <FileCode size={14} /> },
+  ];
+}
 
 function getSeoLabel(score: number): string {
   if (score >= 80) return "Utmerket";
@@ -907,7 +909,7 @@ export function InnholdTab({
 
       {!hideSubNav && (
         <SubNav
-          items={SUB_NAV_ITEMS}
+          items={getSubNavItems()}
           activeKey={activeSubTab}
           onSelect={(key) => setActiveSubTab(key as SubTabKey)}
           className="mb-6"

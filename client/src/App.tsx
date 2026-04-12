@@ -70,13 +70,46 @@ function AdminLoader() {
   );
 }
 
-interface AdminErrorBoundaryState {
+interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
 }
 
-class AdminErrorBoundary extends Component<{ children: ReactNode }, AdminErrorBoundaryState> {
-  state: AdminErrorBoundaryState = { hasError: false, error: null };
+class PublicErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Public page error:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-background flex items-center justify-center" data-testid="public-error">
+          <div className="text-center p-8 max-w-md">
+            <h2 className="text-xl font-serif text-primary mb-2">Noe gikk galt</h2>
+            <p className="text-muted-foreground text-sm mb-6">Beklager, det oppstod en uventet feil. Vennligst prøv å laste siden på nytt.</p>
+            <button
+              onClick={() => { this.setState({ hasError: false, error: null }); window.location.reload(); }}
+              className="px-6 py-2.5 bg-primary text-primary-foreground rounded hover:opacity-90 transition-opacity font-medium"
+              data-testid="button-public-retry"
+            >
+              Prøv igjen
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+class AdminErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, error: null };
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };
@@ -295,10 +328,12 @@ function App() {
         <VisitorScoreProvider>
           <ScrollToTop />
           <Toaster />
-          <AnalyticsWrapper>
-            <Router />
-            <ExitIntentChat />
-          </AnalyticsWrapper>
+          <PublicErrorBoundary>
+            <AnalyticsWrapper>
+              <Router />
+              <ExitIntentChat />
+            </AnalyticsWrapper>
+          </PublicErrorBoundary>
         </VisitorScoreProvider>
       </TooltipProvider>
     </QueryClientProvider>

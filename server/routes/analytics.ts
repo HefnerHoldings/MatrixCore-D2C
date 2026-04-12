@@ -38,7 +38,7 @@ export function registerAnalyticsRoutes(app: Express) {
             .where(and(
               gte(orders.createdAt, periodStart),
               sql`${orders.createdAt} <= ${periodEnd}`,
-              sql`${orders.status} = 'completed'`
+              sql`${orders.status} NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')`
             )),
           db
             .select({ count: count() })

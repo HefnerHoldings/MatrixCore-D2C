@@ -140,7 +140,7 @@ export function GlobalSearch({ onNavigate, onEditArticle }: GlobalSearchProps) {
   } | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {

@@ -548,13 +548,19 @@ export function registerOrderRoutes(app: Express) {
           total_revenue = COALESCE(
             (SELECT SUM(o.order_value) FROM orders o
              WHERE o.phone = customers.phone
-             AND o.status IN ('completed')),
+             AND o.status NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')),
             0
           ),
           total_orders = COALESCE(
             (SELECT COUNT(*) FROM orders o
              WHERE o.phone = customers.phone
-             AND o.status NOT IN ('cancelled', 'refunded', 'failed', 'woo_failed', 'woo_failed_permanent')),
+             AND o.status NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')),
+            0
+          ),
+          clv = COALESCE(
+            (SELECT SUM(o.order_value) FROM orders o
+             WHERE o.phone = customers.phone
+             AND o.status NOT IN ('cancelled', 'refunded', 'fraud_held', 'failed', 'woo_failed', 'woo_failed_permanent')),
             0
           )
         RETURNING id, first_name, last_name, total_revenue, total_orders

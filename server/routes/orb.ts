@@ -2,7 +2,8 @@ import { Router, type Express } from "express";
 import OpenAI from "openai";
 import { db } from "../db";
 import { sql, eq } from "drizzle-orm";
-import { pipelineSettings, customers, audienceSegments } from "../../shared/schema";
+import { pipelineSettings, customers, audienceSegments, adCampaigns, orders, partners } from "../../shared/schema";
+import { storage } from "../storage";
 import { logger } from "../logger";
 import { requireAdmin } from "../auth";
 import { buildKapteinContext } from "../kaptein-context";
@@ -73,6 +74,18 @@ function buildOrbSystemPrompt(memories: Array<{ key: string; value: string; cate
   if (Object.keys(contextData).length > 0) {
     prompt += `\n\nKONTEKSTDATA:\n${JSON.stringify(contextData, null, 2)}`;
   }
+
+  prompt += `\n\nUI-FREMHEVING (highlights):
+Du kan visuelt fremheve elementer i admin-panelet for å vise brukeren hva du snakker om.
+Legg til et "highlights" felt i responsen din (dette håndteres automatisk av systemet).
+Tilgjengelige data-orb-id verdier du kan referere til:
+- KPI-kort: orb-kpi-revenue, orb-kpi-organic, orb-kpi-conversion, orb-kpi-cancellation, orb-kpi-subscriptions
+- Navigasjon: orb-nav-dashboard, orb-nav-salg, orb-nav-innhold, orb-nav-markedsforing, orb-nav-analyse, orb-nav-system
+- Paneler: orb-panel-system-health, orb-panel-orders
+- Grafer: orb-chart-trend
+- Tabeller: orb-table-orders, orb-table-articles, orb-table-attribution
+Bruk highlight_ui-verktøyet for å fremheve elementer visuelt mens du forklarer data.
+F.eks. når du snakker om omsetning, fremhev orb-kpi-revenue. For sekvensielle forklaringer, bruk delay mellom elementer.`;
 
   prompt += `\n\nSvar alltid på norsk bokmål. Vær konsis og handlingsorientert.`;
 
@@ -149,8 +162,9 @@ router.post("/chat", async (req, res) => {
     const openai = new OpenAI({ apiKey });
 
     let responseText = "";
-    const navigationActions: Array<{ tab: string; expandedView?: string; filter?: unknown }> = [];
+    const navigationActions: Array<{ tab: string; expandedView?: string; filter?: unknown; briefData?: unknown }> = [];
     const confirmActions: Array<{ type: string; message: string; payload: unknown }> = [];
+    const highlightActions: Array<{ orbId: string; delay?: number; duration?: number }> = [];
     const researchResults: Array<{ query: string; type: string; sources?: Array<{ title: string; url: string; snippet: string }>; answer?: string }> = [];
     const toolsUsed: string[] = [];
     const toolResults: Record<string, unknown>[] = [];
@@ -220,9 +234,12 @@ router.post("/chat", async (req, res) => {
         if (result && typeof result === "object") {
           const r = result as Record<string, unknown>;
           if (r.action === "navigate") {
-            navigationActions.push({ tab: r.tab as string, expandedView: r.expandedView as string | undefined, filter: r.filter });
+            navigationActions.push({ tab: r.tab as string, expandedView: r.expandedView as string | undefined, filter: r.filter, briefData: r.briefData });
           } else if (r.action === "confirm") {
             confirmActions.push({ type: r.type as string, message: r.message as string, payload: r.payload });
+          } else if (r.action === "highlight") {
+            const items = r.highlights as Array<{ orbId: string; delay?: number; duration?: number }>;
+            if (Array.isArray(items)) highlightActions.push(...items);
           }
         }
 
@@ -239,6 +256,7 @@ router.post("/chat", async (req, res) => {
 
     if (navigationActions.length > 0) orbResponse.navigation = navigationActions;
     if (confirmActions.length > 0) orbResponse.confirmActions = confirmActions;
+    if (highlightActions.length > 0) orbResponse.highlights = highlightActions;
     if (toolsUsed.length > 0) orbResponse.toolsUsed = toolsUsed;
     if (researchResults.length > 0) orbResponse.researchResults = researchResults;
 
@@ -357,6 +375,122 @@ router.post("/execute-action", async (req, res) => {
         message: `Segment "${segment.name}" klar for eksport (~${segment.estimatedSize || 0} kunder). Last ned via Admin → Målgrupper → Eksporter.`,
         downloadUrl,
       });
+    }
+
+    if (type === "create_campaign") {
+      const name = String(payload.name || "");
+      if (!name) return res.status(400).json({ error: "Kampanjenavn er påkrevd" });
+      const [created] = await db.insert(adCampaigns).values({
+        name,
+        platform: String(payload.platform || "custom"),
+        objective: String(payload.objective || "conversions"),
+        budget: payload.budget ? Number(payload.budget) : null,
+        status: "draft",
+      }).returning();
+      return res.json({ success: true, message: `Kampanje "${name}" opprettet`, campaign: created });
+    }
+
+    if (type === "update_campaign_status") {
+      const campaignId = String(payload.campaignId || "");
+      const newStatus = String(payload.status || "");
+      if (!campaignId || !newStatus) return res.status(400).json({ error: "campaignId og status er påkrevd" });
+      const [updated] = await db.update(adCampaigns)
+        .set({ status: newStatus, updatedAt: new Date() })
+        .where(eq(adCampaigns.id, campaignId))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      return res.json({ success: true, message: `Kampanje "${updated.name}" endret til ${newStatus}` });
+    }
+
+    if (type === "update_order_status") {
+      const orderId = String(payload.orderId || "");
+      const newStatus = String(payload.status || "");
+      if (!orderId || !newStatus) return res.status(400).json({ error: "orderId og status er påkrevd" });
+      const [updated] = await db.update(orders)
+        .set({ status: newStatus })
+        .where(eq(orders.id, orderId))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Ordre ikke funnet" });
+      return res.json({ success: true, message: `Ordre ${orderId} endret til ${newStatus}` });
+    }
+
+    if (type === "create_partner") {
+      const name = String(payload.name || "");
+      const email = String(payload.email || "");
+      if (!name || !email) return res.status(400).json({ error: "Navn og e-post er påkrevd" });
+
+      const crypto = await import("crypto");
+      const inviteToken = crypto.randomBytes(32).toString("hex");
+      const bcrypt = await import("bcryptjs");
+      const passwordHash = await bcrypt.hash(inviteToken, 10);
+      const utmSources = Array.isArray(payload.utmSources) ? payload.utmSources.map(String) : [];
+
+      const [created] = await db.insert(partners).values({
+        name,
+        email,
+        passwordHash,
+        utmSources,
+        isActive: true,
+      }).returning();
+
+      logger.info("OrbChat", `Partner created via Orb`, { partnerId: created.id, name, email });
+
+      return res.json({
+        success: true,
+        message: `Partner "${name}" opprettet med e-post ${email}. Send invitasjonslenke til partneren via Admin → Partnere for å sette passord.`,
+        partner: { id: created.id, name: created.name, email: created.email },
+      });
+    }
+
+    if (type === "generate_studio_angles") {
+      const projectId = String(payload.projectId || "");
+      if (!projectId) return res.status(400).json({ error: "projectId er påkrevd" });
+
+      const project = await storage.getCreativeProject(projectId);
+      if (!project) return res.status(404).json({ error: "Prosjekt ikke funnet" });
+
+      const brief = (project.brief || {}) as Record<string, string>;
+      const prompt = `Du er en kreativ direktør for Royal Tan (betakaroten.plus), et norsk selvbruningsmerke.
+Generer ${project.numVariants || 3} unike reklamevinkler for dette prosjektet:
+- Prosjektnavn: ${project.name}
+- Mål: ${project.objective || "konverteringer"}
+- Målgruppe: ${project.targetAudience || "kvinner 25-45"}
+- Budskap: ${project.message || brief.message || ""}
+- Tone: ${project.tone || "professional"}
+
+For hver vinkel, gi:
+1. En tittel (kort, slående)
+2. En beskrivelse (2-3 setninger som forklarer vinkelen)
+3. En primærtekst (annonsetekst, 1-2 setninger)
+4. En overskrift (headline, maks 40 tegn)
+
+Svar som JSON-array med objekter: [{ "title", "description", "primaryText", "headline" }]
+Svar KUN med JSON, ingen forklaring.`;
+
+      try {
+        const openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY || "" });
+        const aiResult = await openaiClient.chat.completions.create({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.8,
+          max_tokens: 2000,
+        });
+        const raw = aiResult.choices[0]?.message?.content || "[]";
+        const cleaned = raw.replace(/```json?\n?/g, "").replace(/```/g, "").trim();
+        const angles = JSON.parse(cleaned);
+
+        await storage.updateCreativeProject(projectId, { angles, status: "in_production" });
+
+        return res.json({
+          success: true,
+          message: `${angles.length} reklamevinkler generert for "${project.name}". Naviger til Kreativt Verksted for å se og produsere bilder.`,
+          angles,
+        });
+      } catch (aiErr) {
+        const msg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+        logger.error("OrbChat", `Angle generation failed: ${msg}`);
+        return res.json({ success: false, message: `Kunne ikke generere vinkler: ${msg}` });
+      }
     }
 
     if (type === "update_pipeline_settings") {

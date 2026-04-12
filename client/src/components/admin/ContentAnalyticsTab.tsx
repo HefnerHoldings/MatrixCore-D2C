@@ -1224,7 +1224,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
         </div>
         <div className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm" data-testid="table-articles">
+            <table className="w-full text-sm" data-testid="table-articles" data-orb-id="orb-table-articles">
               <thead>
                 <tr className="border-b border-stone-100">
                   <th className="text-left px-4 py-3"><SortHeader label="Tittel" field="title" /></th>

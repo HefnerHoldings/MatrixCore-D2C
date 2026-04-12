@@ -28,9 +28,10 @@ const sectionMap: Record<string, MarkedsforingSection> = {
 interface MarkedsforingSeksjonProps {
   initialSection?: string;
   prefillSegment?: any;
+  studioBriefData?: Record<string, unknown> | null;
 }
 
-export function MarkedsforingSeksjon({ initialSection, prefillSegment }: MarkedsforingSeksjonProps) {
+export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBriefData }: MarkedsforingSeksjonProps) {
   const resolveSection = (s?: string): MarkedsforingSection => {
     if (!s) return "oversikt";
     return sectionMap[s] ?? "oversikt";
@@ -56,6 +57,7 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment }: Markeds
         <KampanjerTab
           initialSection="kreativt-verksted"
           prefillSegment={prefillSegment}
+          studioBriefData={studioBriefData}
         />
       )}
 

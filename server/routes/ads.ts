@@ -481,8 +481,9 @@ export function registerAdsRoutes(app: Express) {
       let totalRevenue = 0;
 
       const allOrders = await storage.getOrders({ limit: 10000 });
+      const excludedStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
       const eligibleOrders = allOrders.filter(
-        (o) => o.status === "completed" || o.status === "processing" || o.status === "pending"
+        (o) => !excludedStatuses.includes(o.status || "")
       );
 
       for (const variant of variants) {

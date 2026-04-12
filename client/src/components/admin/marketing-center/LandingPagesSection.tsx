@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, formatCurrency } from "@/lib/admin-utils";
 import {
@@ -68,9 +68,8 @@ export function LandingPagesSection({ days }: { days: number }) {
               const hasAdTypes = lp.byAdType && lp.byAdType.length > 0;
 
               return (
-                <>
+                <React.Fragment key={lp.page}>
                   <tr
-                    key={lp.page}
                     className={`border-b border-stone-100 hover:bg-stone-50 transition-colors ${hasAdTypes ? "cursor-pointer" : ""}`}
                     onClick={() => hasAdTypes && setExpandedPage(isExpanded ? null : lp.page)}
                     data-testid={`row-lp-${idx}`}
@@ -133,7 +132,7 @@ export function LandingPagesSection({ days }: { days: number }) {
                       </tr>
                     ))
                   )}
-                </>
+                </React.Fragment>
               );
             })}
           </tbody>

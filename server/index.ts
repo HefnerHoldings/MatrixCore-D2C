@@ -6,6 +6,7 @@ import compression from "compression";
 import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compression";
 import { pool } from "./db";
 import { setupWebSocket } from "./websocket";
+import { setupOrbRealtimeWebSocket } from "./orb-realtime";
 
 function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -13,7 +14,7 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
   res.setHeader('X-XSS-Protection', '0');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), interest-cohort=()');
   res.setHeader('X-DNS-Prefetch-Control', 'off');
   res.setHeader('X-Download-Options', 'noopen');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
@@ -27,6 +28,7 @@ function customSecurityHeaders(req: Request, res: Response, next: NextFunction) 
 const app = express();
 const httpServer = createServer(app);
 setupWebSocket(httpServer);
+setupOrbRealtimeWebSocket(httpServer);
 
 app.use(customSecurityHeaders);
 app.use(devNoCacheMiddleware());

@@ -63,6 +63,16 @@ export async function ensureImageLogTable(): Promise<void> {
   }
 }
 
+export async function ensureArticlesDeletedAt(): Promise<void> {
+  try {
+    await pool.query(`ALTER TABLE "articles" ADD COLUMN IF NOT EXISTS "deleted_at" timestamp`);
+    console.log('[Database] Articles deleted_at column ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure articles deleted_at column:', message);
+  }
+}
+
 export async function ensurePipelineSettingsColumns(): Promise<void> {
   try {
     await pool.query(`ALTER TABLE "pipeline_settings" ADD COLUMN IF NOT EXISTS "auto_approve_proposals" boolean DEFAULT false`);

@@ -8,8 +8,8 @@ import {
 } from "remotion";
 
 export interface SplitScreenProps {
-  imageUrl1: string;
-  imageUrl2: string;
+  imageUrl1?: string;
+  imageUrl2?: string;
   headline1?: string;
   headline2?: string;
   ctaText?: string;
@@ -21,8 +21,8 @@ export interface SplitScreenProps {
 }
 
 export const SplitScreen: React.FC<SplitScreenProps> = ({
-  imageUrl1,
-  imageUrl2,
+  imageUrl1 = "",
+  imageUrl2 = "",
   headline1 = "",
   headline2 = "",
   ctaText = "",

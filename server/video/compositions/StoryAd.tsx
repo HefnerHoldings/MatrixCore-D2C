@@ -9,7 +9,7 @@ import {
 } from "remotion";
 
 export interface StoryAdProps {
-  imageUrl: string;
+  imageUrl?: string;
   hookText?: string;
   messageText?: string;
   ctaText?: string;
@@ -20,7 +20,7 @@ export interface StoryAdProps {
 }
 
 export const StoryAd: React.FC<StoryAdProps> = ({
-  imageUrl,
+  imageUrl = "",
   hookText = "",
   messageText = "",
   ctaText = "",
