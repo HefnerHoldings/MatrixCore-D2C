@@ -767,7 +767,7 @@ VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
       if (item.status === "generating") {
         return res.status(400).json({ error: "Generering pågår allerede" });
       }
-      const { processContentPlanItemById } = await import("../scheduler/content-jobs");
+      const { processContentPlanItemById } = await import("../scheduler/content-generation");
       processContentPlanItemById(id).catch(err => {
         logger.error("ContentPlans", "Background generate-now error", { id, error: String(err) });
       });
@@ -792,7 +792,7 @@ VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
         return res.status(400).json({ error: "Kan bare prøve på nytt for oppføringer med status 'failed'" });
       }
       await db.update(contentPlanItems).set({ status: "approved", lastError: null, generationStage: null }).where(eq(contentPlanItems.id, id));
-      const { processContentPlanItemById } = await import("../scheduler/content-jobs");
+      const { processContentPlanItemById } = await import("../scheduler/content-generation");
       processContentPlanItemById(id).catch(err => {
         logger.error("ContentPlans", "Background retry error", { id, error: String(err) });
       });

@@ -1,0 +1,859 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { db } from "../db";
+import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
+import { insertKeywordSuggestionSchema, contentPlanItems } from "@shared/schema";
+import { eq } from "drizzle-orm";
+import { generateArticle, generateKeywordSuggestions, improveArticle, generateArticleCTA, copilotChat } from "../anthropic";
+import { generateArticleFeaturedImage, processArticleImages, getRecentImageLog } from "../image-pipeline";
+import { invalidateSitemapCache } from "../sitemap";
+import { pushArticleUrl, notifyContentChange } from "../indexnow";
+import Anthropic from "@anthropic-ai/sdk";
+import { jobQueue } from "../job-queue";
+import { logger } from "../logger";
+import { autoCategorize, registerImageGenerationHandler } from "./content-categories";
+
+export function registerContentArticleRoutes(app: Express) {
+  app.post("/api/ai/suggest-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { content, articleId } = req.body;
+      if (!content || content.length < 100) {
+        return res.json({ suggestions: [] });
+      }
+
+      const articles = await storage.getArticles({ status: "published", limit: 100 });
+      const otherArticles = articles.filter(a => a.id !== articleId);
+
+      if (otherArticles.length === 0) {
+        return res.json({ suggestions: [] });
+      }
+
+      const articleList = otherArticles.map(a => ({
+        id: a.id,
+        title: a.title,
+        slug: a.slug,
+        excerpt: a.excerpt || '',
+        keywords: a.keywords || '',
+      }));
+
+      const anthropic = new Anthropic({
+        apiKey: process.env.ANTHROPIC_API_KEY,
+      });
+
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 1000,
+        messages: [
+          {
+            role: "user",
+            content: `Analyser dette innholdet og foreslå interne lenker til relevante artikler.
+
+INNHOLD SOM REDIGERES:
+${content.slice(0, 2000)}
+
+TILGJENGELIGE ARTIKLER:
+${JSON.stringify(articleList, null, 2)}
+
+Returner et JSON-array med maksimalt 5 forslag. Hvert forslag skal ha:
+- title: Tittelen på artikkelen
+- slug: Slug for lenken
+- url: URL i formatet "/blogg/{slug}" (f.eks. "/blogg/betakaroten-fordeler")
+- anchor: Foreslått ankertekst som passer naturlig i en setning
+- relevance: Kort forklaring på hvorfor denne lenken er relevant
+
+Svar KUN med valid JSON, ingen annen tekst.`
+          }
+        ],
+      });
+
+      const textContent = response.content.find((c: { type: string }) => c.type === 'text');
+      if (!textContent || textContent.type !== 'text') {
+        return res.json({ suggestions: [] });
+      }
+
+      try {
+        const raw = JSON.parse(textContent.text);
+        const suggestions = (Array.isArray(raw) ? raw : []).map((s: Record<string, unknown>) => ({
+          title: String(s.title || ''),
+          slug: String(s.slug || ''),
+          url: s.slug ? `/blogg/${String(s.slug).replace(/^\/?(blogg\/)?/, '')}` : String(s.url || '/'),
+          anchor: String(s.anchor || s.title || ''),
+          relevance: String(s.relevance || ''),
+        })).filter((s: { title: string; slug: string }) => s.title && s.slug);
+        res.json({ suggestions });
+      } catch (parseError) {
+        res.json({ suggestions: [] });
+      }
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Link suggestion error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere lenkeforslag" });
+    }
+  });
+
+  app.post("/api/articles/:id/enhance-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      let currentContent = (req.body?.content as string) || article.content;
+      const warnings: string[] = [];
+      let internalAdded = 0;
+      let externalAdded = 0;
+
+      const existingInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+      const existingExternalLinks = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+
+      try {
+        const { getInternalLinkSuggestions } = await import("../internal-linker");
+        const linkSuggestions = await getInternalLinkSuggestions(
+          article.id, currentContent, article.categoryId || null, article.keywords, 7
+        );
+        if (linkSuggestions.length > 0) {
+          const neededLinks = Math.max(5 - existingInternalLinks, 2);
+          const linksToAdd = linkSuggestions
+            .slice(0, Math.min(neededLinks, linkSuggestions.length))
+            .map(l => ({ slug: l.slug, title: l.title, anchor: l.suggestedAnchor }));
+          const { enhanceWithInternalLinks } = await import("../anthropic");
+          const enhanced = await enhanceWithInternalLinks(currentContent, linksToAdd);
+          if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+            const afterCount = (enhanced.content.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+            internalAdded = afterCount - existingInternalLinks;
+            currentContent = enhanced.content;
+          }
+        }
+      } catch (err) {
+        logger.error("ContentArticles", "Internal linking failed", { error: String(err) });
+        warnings.push("Intern-linking feilet");
+      }
+
+      try {
+        const keyword = article.keywords?.split(",")[0]?.trim() || article.title;
+        const { enhanceWithExternalLinks } = await import("../anthropic");
+        const enhanced = await enhanceWithExternalLinks(currentContent, keyword);
+        if (enhanced.content && enhanced.content.length > currentContent.length * 0.8) {
+          const afterCount = (enhanced.content.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          const prevCount = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+          externalAdded = afterCount - prevCount;
+          currentContent = enhanced.content;
+        }
+      } catch (err) {
+        logger.error("ContentArticles", "External linking failed", { error: String(err) });
+        warnings.push("Ekstern-linking feilet");
+      }
+
+      await storage.updateArticle(article.id, { content: currentContent });
+
+      const totalInternalLinks = (currentContent.match(/<a[^>]*href=["']\/[^"']*["'][^>]*>/gi) || []).length;
+      const totalExternalLinks = (currentContent.match(/<a[^>]*href=["']https?:\/\/[^"']*["'][^>]*>/gi) || []).length;
+
+      res.json({
+        content: currentContent,
+        internalLinks: totalInternalLinks,
+        externalLinks: totalExternalLinks,
+        internalAdded,
+        externalAdded,
+        warnings,
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Enhance links error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke forbedre lenker" });
+    }
+  });
+
+  app.post("/api/articles/:id/publish", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const existing = await storage.getArticleById(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      const warnings: string[] = [];
+
+      if (!existing.featuredImageUrl) {
+        try {
+          const imgResult = await generateArticleFeaturedImage(
+            existing.id, existing.title, existing.excerpt, existing.slug, existing.keywords
+          );
+          if (!imgResult) {
+            warnings.push("Publisert uten hovedbilde — bildegenerering feilet");
+          }
+        } catch (imgErr) {
+          logger.error("ContentArticles", "Auto-image generation failed on publish", { error: String(imgErr) });
+          warnings.push("Publisert uten hovedbilde — bildegenerering feilet");
+        }
+      }
+
+      let contentToUpdate = existing.content;
+      const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(existing.content);
+      if (hasUnprocessedWidgets) {
+        try {
+          const enriched = await processArticleImages(existing.id, existing.content, existing.slug, existing.title);
+          if (enriched !== existing.content) {
+            contentToUpdate = enriched;
+          }
+        } catch (ctxErr) {
+          logger.error("ContentArticles", "Contextual image processing failed on publish", { error: String(ctxErr) });
+          warnings.push("Noen innholdsbilder kunne ikke genereres");
+        }
+      }
+
+      const updateData: Record<string, any> = {
+        status: "published",
+        publishedAt: new Date(),
+      };
+      if (contentToUpdate !== existing.content) {
+        updateData.content = contentToUpdate;
+      }
+      if (warnings.length === 0) {
+        updateData.imageStatus = "complete";
+      }
+
+      const article = await storage.updateArticle(req.params.id, updateData);
+      invalidateSitemapCache();
+      if (article?.slug) {
+        pushArticleUrl(article.slug).catch(e => logger.error("IndexNow", "Push error", { error: String(e) }));
+      }
+      res.json({ ...article, warnings: warnings.length > 0 ? warnings : undefined });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke publisere artikkel", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke publisere artikkel" });
+    }
+  });
+
+  app.post("/api/articles/:id/schedule", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { scheduledAt } = req.body;
+      const article = await storage.updateArticle(req.params.id, {
+        status: "scheduled",
+        scheduledAt: new Date(scheduledAt),
+      });
+      res.json(article);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke planlegge artikkel", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke planlegge artikkel" });
+    }
+  });
+
+  app.post("/api/ai/generate-article", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { keyword, targetAudience, tone, length, additionalContext, saveAsDraft } = req.body;
+      if (!keyword) {
+        return res.status(400).json({ error: "Søkeord er påkrevd" });
+      }
+
+      const generated = await generateArticle({ keyword, targetAudience, tone, length, additionalContext });
+
+      if (saveAsDraft !== false) {
+        const categoryId = await autoCategorize(generated.title, generated.content, generated.keywords);
+        const article = await storage.createArticle({
+          title: generated.title,
+          slug: generated.slug,
+          excerpt: generated.excerpt,
+          content: generated.content,
+          metaTitle: generated.metaTitle,
+          metaDescription: generated.metaDescription,
+          keywords: generated.keywords,
+          status: "draft",
+          imageStatus: "pending",
+          ...(categoryId ? { categoryId } : {}),
+        });
+
+        let imageStatus: string = "pending";
+        const imageWarnings: string[] = [];
+
+        try {
+          const featuredResult = await generateArticleFeaturedImage(
+            article.id, generated.title, generated.excerpt, generated.slug, generated.keywords
+          );
+          if (featuredResult) {
+            imageStatus = "partial";
+          } else {
+            imageWarnings.push("Hovedbilde kunne ikke genereres");
+          }
+        } catch (imgErr) {
+          logger.error("ContentArticles", "Featured image failed during AI generate", { error: String(imgErr) });
+          imageWarnings.push("Hovedbilde kunne ikke genereres");
+        }
+
+        try {
+          const enriched = await processArticleImages(article.id, generated.content, generated.slug, generated.title);
+          if (enriched !== generated.content) {
+            await storage.updateArticle(article.id, { content: enriched });
+            generated.content = enriched;
+          }
+          imageStatus = imageWarnings.length === 0 ? "complete" : "partial";
+        } catch (ctxErr) {
+          logger.error("ContentArticles", "Contextual images failed during AI generate", { error: String(ctxErr) });
+          imageWarnings.push("Innholdsbilder kunne ikke genereres");
+          if (imageStatus === "pending") imageStatus = "failed";
+        }
+
+        await storage.updateArticle(article.id, { imageStatus });
+
+        const updatedArticle = await storage.getArticleById(article.id);
+        return res.json({
+          ...generated,
+          id: article.id,
+          featuredImageUrl: updatedArticle?.featuredImageUrl || null,
+          content: updatedArticle?.content || generated.content,
+          imageStatus,
+          imageWarnings: imageWarnings.length > 0 ? imageWarnings : undefined,
+        });
+      }
+
+      res.json(generated);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "AI generation error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere artikkel" });
+    }
+  });
+
+  app.post("/api/ai/generate-keywords", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { topic, count } = req.body;
+      if (!topic) {
+        return res.status(400).json({ error: "Emne er påkrevd" });
+      }
+      const keywords = await generateKeywordSuggestions(topic, count || 10);
+      res.json(keywords);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Keyword generation error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere søkeord" });
+    }
+  });
+
+  app.post("/api/ai/improve-article", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { content, instructions } = req.body;
+      if (!content || !instructions) {
+        return res.status(400).json({ error: "Innhold og instruksjoner er påkrevd" });
+      }
+      const improved = await improveArticle(content, instructions);
+      res.json({ content: improved });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Article improvement error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke forbedre artikkel" });
+    }
+  });
+
+  app.post("/api/ai/copilot", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { message, context, history, articleId } = req.body;
+      if (!message) {
+        return res.status(400).json({ error: "Melding er påkrevd" });
+      }
+      const response = await copilotChat({
+        message,
+        context: context || { title: "", content: "", excerpt: "" },
+        history: history || [],
+      });
+
+      const auditLog = await storage.createAiAuditLog({
+        articleId: articleId || null,
+        action: "copilot_chat",
+        userMessage: message,
+        aiResponse: response.response,
+        suggestionType: response.suggestion?.type || null,
+        suggestionPreview: response.suggestion?.preview || null,
+        wasApplied: false,
+        metadata: JSON.stringify({ context: { title: context?.title } }),
+      });
+
+      res.json({ ...response, auditLogId: auditLog.id });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Copilot chat error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke behandle forespørsel" });
+    }
+  });
+
+  app.post("/api/ai/audit-log/:id/applied", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      await storage.markAuditLogApplied(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Mark audit log applied error", { error: String(error) });
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.get("/api/ai/audit-logs", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const articleId = req.query.articleId as string | undefined;
+      const logs = await storage.getAiAuditLogs({ articleId, limit: 50 });
+      res.json(logs);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Get audit logs error", { error: String(error) });
+      res.status(500).json({ error: "Intern feil" });
+    }
+  });
+
+  app.post("/api/ai/generate-cta/:articleId", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.articleId);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      let articleTemplate: string | undefined;
+      if (article.planItemId) {
+        try {
+          const [planItem] = await db.select({ articleTemplate: contentPlanItems.articleTemplate })
+            .from(contentPlanItems)
+            .where(eq(contentPlanItems.id, article.planItemId));
+          if (planItem?.articleTemplate) articleTemplate = planItem.articleTemplate;
+        } catch (e: unknown) { logger.warn("ContentArticles", "Optional operation failed", { error: String(e) }); }
+      }
+      
+      const cta = await generateArticleCTA(
+        article.title,
+        article.excerpt || "",
+        article.content,
+        articleTemplate
+      );
+      
+      const updated = await storage.updateArticle(req.params.articleId, {
+        ctaHeadline: cta.headline,
+        ctaSubheadline: cta.subheadline,
+        ctaCallToAction: cta.callToAction,
+      });
+      
+      res.json(updated);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "CTA generation error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere oppfordring" });
+    }
+  });
+
+  app.get("/api/keywords", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const { used } = req.query;
+      const keywords = await storage.getKeywordSuggestions({
+        used: used === "true" ? true : used === "false" ? false : undefined,
+      });
+      res.json(keywords);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke hente søkeord", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente søkeord" });
+    }
+  });
+
+  app.post("/api/keywords", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = insertKeywordSuggestionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.message });
+      }
+      const keyword = await storage.createKeywordSuggestion(parsed.data);
+      res.status(201).json(keyword);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke opprette søkeord", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette søkeord" });
+    }
+  });
+
+  app.post("/api/keywords/:id/use", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      await storage.markKeywordAsUsed(req.params.id);
+      res.status(204).send();
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke markere søkeord som brukt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke markere søkeord som brukt" });
+    }
+  });
+
+  app.delete("/api/keywords/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
+    try {
+      await storage.deleteKeywordSuggestion(req.params.id);
+      res.status(204).send();
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke slette søkeord", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette søkeord" });
+    }
+  });
+
+  app.get("/api/stats", async (req, res) => {
+    try {
+      const stats = await storage.getArticleStats();
+      res.json(stats);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke hente statistikk", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  app.post("/api/publish-scheduled", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const count = await storage.publishScheduledArticles();
+      res.json({ published: count });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke publisere planlagte artikler", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke publisere planlagte artikler" });
+    }
+  });
+
+  app.post("/api/articles/bulk/generate-images", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { ids, force } = req.body as { ids?: string[]; force?: boolean };
+      if (!ids || !Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: "Ingen artikkel-IDer oppgitt" });
+      }
+
+      registerImageGenerationHandler();
+
+      const job = jobQueue.enqueue("image-generation", `Bulk bildegenerering for ${ids.length} artikler`, { ids, force: !!force });
+      res.json({ success: true, jobId: job.id, message: `Bildegenerering startet for ${ids.length} artikler` });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke kjøre bulk bildegenerering", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke kjøre bulk bildegenerering" });
+    }
+  });
+
+  app.post("/api/articles/:id/generate-images", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) {
+        return res.status(404).json({ error: "Artikkel ikke funnet" });
+      }
+
+      const force = req.query.force === "true";
+      const results = { featuredImage: false, contextualImages: 0 };
+      const warnings: string[] = [];
+
+      if (!article.featuredImageUrl || force) {
+        try {
+          const imgResult = await generateArticleFeaturedImage(
+            article.id, article.title, article.excerpt, article.slug, article.keywords
+          );
+          if (imgResult) {
+            results.featuredImage = true;
+          } else {
+            warnings.push("Hovedbilde kunne ikke genereres");
+          }
+        } catch (imgErr) {
+          logger.error("ContentArticles", "Featured image failed", { error: String(imgErr) });
+          warnings.push("Hovedbilde-generering feilet");
+        }
+      } else {
+        results.featuredImage = true;
+      }
+
+      let contentToProcess = article.content;
+      if (force) {
+        const figureRegex = /<figure[^>]*class="[^"]*contextual-image[^"]*"[^>]*>[\s\S]*?<\/figure>/gi;
+        contentToProcess = contentToProcess.replace(figureRegex,
+          (match) => {
+            const altMatch = match.match(/alt="([^"]*)"/);
+            const captionMatch = match.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+            const rawAlt = altMatch?.[1] || '';
+            const rawCaption = captionMatch?.[1] || '';
+            const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const query = (rawAlt || "beauty skincare").replace(/^(Illustrasjon|AI-illustrasjon|AI-generert illustrasjon):\s*/i, "");
+            return `<div data-widget="contextual-image" data-query="${escAttr(query)}" data-alt="${escAttr(rawAlt)}" data-caption="${escAttr(rawCaption)}"></div>`;
+          }
+        );
+      }
+
+      const hasUnprocessedWidgets = /data-widget="contextual-image"/.test(contentToProcess);
+      if (hasUnprocessedWidgets) {
+        try {
+          const widgetCount = (contentToProcess.match(/data-widget="contextual-image"/g) || []).length;
+          const enriched = await processArticleImages(article.id, contentToProcess, article.slug, article.title);
+          if (enriched !== contentToProcess) {
+            await storage.updateArticle(article.id, { content: enriched });
+            const remaining = (enriched.match(/data-widget="contextual-image"/g) || []).length;
+            results.contextualImages = widgetCount - remaining;
+          }
+        } catch (ctxErr) {
+          logger.error("ContentArticles", "Contextual images failed", { error: String(ctxErr) });
+          warnings.push("Innholdsbilder kunne ikke genereres");
+        }
+      }
+
+      const imageStatus = warnings.length === 0 ? "complete" : (results.featuredImage ? "partial" : "failed");
+      await storage.updateArticle(article.id, { imageStatus });
+
+      const updated = await storage.getArticleById(article.id);
+      res.json({
+        success: true,
+        results,
+        imageStatus,
+        featuredImageUrl: updated?.featuredImageUrl || null,
+        featuredImageAlt: updated?.featuredImageAlt || null,
+        content: updated?.content || null,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Kunne ikke generere bilder", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere bilder" });
+    }
+  });
+
+  app.post("/api/articles/:id/generate-image-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query, sectionContext, type } = req.body;
+      if (!query && type !== "featured") return res.status(400).json({ error: "Søkeord (query) er påkrevd" });
+
+      if (type === "featured") {
+        const { generateFeaturedPrompt } = await import("../image-pipeline");
+        const prompt = await generateFeaturedPrompt(article.title, article.excerpt, article.keywords);
+        return res.json({ prompt });
+      }
+
+      const { generateContextualPrompt } = await import("../image-pipeline");
+      const prompt = await generateContextualPrompt(article.title, sectionContext || "", query);
+      res.json({ prompt });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Prompt generation error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere prompt" });
+    }
+  });
+
+  app.post("/api/articles/:id/suggest-image-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query, sectionContext, userFeedback, previousPrompt, previousReasoning } = req.body;
+      
+      const { imagePromptFeedback } = await import("@shared/schema");
+      const { desc, eq, and } = await import("drizzle-orm");
+
+      const pastFeedback = await db
+        .select({
+          suggestedPrompt: imagePromptFeedback.suggestedPrompt,
+          reasoning: imagePromptFeedback.reasoning,
+          userFeedback: imagePromptFeedback.userFeedback,
+          correctedPrompt: imagePromptFeedback.correctedPrompt,
+          wasApproved: imagePromptFeedback.wasApproved,
+        })
+        .from(imagePromptFeedback)
+        .where(eq(imagePromptFeedback.articleId, article.id))
+        .orderBy(desc(imagePromptFeedback.createdAt))
+        .limit(5);
+
+      const globalLearnings = await db
+        .select({
+          userFeedback: imagePromptFeedback.userFeedback,
+          correctedPrompt: imagePromptFeedback.correctedPrompt,
+          reasoning: imagePromptFeedback.reasoning,
+        })
+        .from(imagePromptFeedback)
+        .where(
+          and(
+            eq(imagePromptFeedback.wasApproved, true),
+          )
+        )
+        .orderBy(desc(imagePromptFeedback.createdAt))
+        .limit(10);
+
+      const Anthropic = (await import("@anthropic-ai/sdk")).default;
+      const anthropic = new Anthropic();
+      
+      let styleDirective = "";
+      try {
+        const { pipelineSettings } = await import("@shared/schema");
+        const rows = await db.select({ imageStyleDirective: pipelineSettings.imageStyleDirective }).from(pipelineSettings).limit(1);
+        styleDirective = rows[0]?.imageStyleDirective || "";
+      } catch (e: unknown) { logger.warn("ContentArticles", "Optional operation failed", { error: String(e) }); }
+
+      let learningBlock = "";
+      if (pastFeedback.length > 0) {
+        const entries = pastFeedback
+          .filter(f => f.userFeedback || f.wasApproved)
+          .map(f => {
+            let entry = `- Forslag: "${f.suggestedPrompt?.slice(0, 100)}..."`;
+            if (f.userFeedback) entry += `\n  Feedback: "${f.userFeedback}"`;
+            if (f.correctedPrompt) entry += `\n  Korrigert prompt: "${f.correctedPrompt.slice(0, 100)}..."`;
+            if (f.wasApproved) entry += `\n  → GODKJENT`;
+            return entry;
+          });
+        if (entries.length > 0) {
+          learningBlock = `\n\nTIDLIGERE FEEDBACK FOR DENNE ARTIKKELEN:\n${entries.join("\n")}`;
+        }
+      }
+
+      if (globalLearnings.length > 0) {
+        const globalEntries = globalLearnings
+          .filter(f => f.userFeedback)
+          .map(f => `- Feedback: "${f.userFeedback}" → Godkjent prompt: "${f.correctedPrompt?.slice(0, 80) || "original"}..."`)
+          .slice(0, 5);
+        if (globalEntries.length > 0) {
+          learningBlock += `\n\nGENERELLE LÆRDOMMER FRA TIDLIGERE GODKJENTE BILDER:\n${globalEntries.join("\n")}`;
+        }
+      }
+
+      let feedbackBlock = "";
+      if (userFeedback && previousPrompt) {
+        feedbackBlock = `\n\nBRUKEREN GA DENNE FEEDBACKEN PÅ FORRIGE FORSLAG:
+Forrige prompt: "${previousPrompt}"
+Forrige begrunnelse: "${previousReasoning || ""}"
+Brukerens feedback: "${userFeedback}"
+
+Du SKAL ta hensyn til denne feedbacken og justere forslaget ditt.`;
+      }
+
+      const response = await anthropic.messages.create({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 800,
+        messages: [{
+          role: "user",
+          content: `Du er en kreativ art director for betakaroten.plus — en luksuriøs helse/skjønnhets-blogg.
+
+Analyser artikkelteksten rundt bildeplasseringen og foreslå en billedprompt. Du skal FORKLARE din tankegang.
+
+ARTIKKEL: "${article.title}"
+SØKEORD/TEMA: "${query || ""}"
+TEKST FØR BILDET: "${(sectionContext || "").slice(0, 600)}"
+${styleDirective ? `STILDIREKTIV: ${styleDirective}` : ""}
+${learningBlock}${feedbackBlock}
+
+Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
+{
+  "prompt": "Din engelskspråklige bildebeskrivelse for AI-bildegenerering, 2-4 setninger, spesifikk og unik",
+  "reasoning": "Din begrunnelse på norsk, 2-3 setninger. Forklar: 1) Hva i teksten inspirerte valget, 2) Hvorfor dette bildet passer visuelt ved dette punktet i artikkelen, 3) Hvilken stemning/følelse bildet skal formidle"
+}`
+        }],
+      });
+
+      const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+      
+      let parsed;
+      try {
+        const jsonMatch = text.match(/\{[\s\S]*\}/);
+        parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+      } catch {
+        parsed = { prompt: text, reasoning: "Kunne ikke analysere AI-respons strukturert." };
+      }
+
+      const { buildPhotorealisticPrompt } = await import("../image-pipeline");
+      const scenePrompt = parsed.prompt || "";
+      const techBase = buildPhotorealisticPrompt(scenePrompt);
+      const techOnly = techBase.replace(`Scene: ${scenePrompt}.\n`, "");
+
+      res.json({
+        prompt: scenePrompt,
+        reasoning: parsed.reasoning || "",
+        techBase: techOnly,
+      });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Suggest image prompt error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere forslag" });
+    }
+  });
+
+  app.post("/api/articles/:id/image-prompt-feedback", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const { imagePromptFeedback } = await import("@shared/schema");
+      const { suggestedPrompt, reasoning, userFeedback, correctedPrompt, wasApproved, sectionContext, originalQuery } = req.body;
+
+      if (!suggestedPrompt || !reasoning) {
+        return res.status(400).json({ error: "suggestedPrompt og reasoning er påkrevd" });
+      }
+
+      const result = await db.insert(imagePromptFeedback).values({
+        articleId: req.params.id,
+        sectionContext: sectionContext || null,
+        originalQuery: originalQuery || null,
+        suggestedPrompt,
+        reasoning,
+        userFeedback: userFeedback || null,
+        correctedPrompt: correctedPrompt || null,
+        wasApproved: wasApproved || false,
+      }).returning();
+
+      res.json({ saved: true, id: result[0]?.id });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Image prompt feedback error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre feedback" });
+    }
+  });
+
+  app.post("/api/articles/:id/generate-image-from-prompt", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { prompt, query, suffix } = req.body;
+      if (!prompt) return res.status(400).json({ error: "Prompt er påkrevd" });
+
+      const { default: OpenAI } = await import("openai");
+      const { buildPhotorealisticPrompt, saveImageToStorage } = await import("../image-pipeline");
+      
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+      const safePrompt = buildPhotorealisticPrompt(prompt);
+      logger.info("ImagePreview", `Generating from prompt: "${prompt.substring(0, 150)}..."`);
+
+      const response = await openai.images.generate({
+        model: "gpt-image-1",
+        prompt: safePrompt,
+        n: 1,
+        size: "1536x1024",
+        quality: "high",
+      });
+
+      const respData = response as unknown as { data?: Array<{ b64_json?: string }> };
+      const b64 = respData.data?.[0]?.b64_json;
+      if (!b64) return res.status(500).json({ error: "Bildegenerering feilet" });
+
+      const buffer = Buffer.from(b64, "base64");
+      const altText = query ? `Illustrasjon: ${query}` : `Illustrasjon: ${article.title}`;
+      const result = await saveImageToStorage(
+        article.id, { buffer, contentType: "image/png" },
+        article.slug, article.title, altText,
+        suffix || "preview", true
+      );
+
+      if (!result) return res.status(500).json({ error: "Kunne ikke lagre bilde" });
+
+      res.json({ url: result.url, alt: result.alt, prompt });
+    } catch (error: unknown) {
+      if (error && typeof error === 'object' && 'code' in error && ((error as Record<string, unknown>).code === "content_policy_violation" || String((error as Record<string, unknown>).message || "").includes("content_policy"))) {
+        return res.status(400).json({ error: "Bildet ble blokkert av innholdsfilter. Prøv en annen prompt." });
+      }
+      logger.error("ContentArticles", "Image from prompt error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere bilde" });
+    }
+  });
+
+  app.post("/api/articles/:id/regenerate-single-image", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const article = await storage.getArticleById(req.params.id);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const { query, sectionContext } = req.body;
+      if (!query) return res.status(400).json({ error: "Søkeord (query) er påkrevd" });
+
+      const { regenerateSingleImage } = await import("../image-pipeline");
+      const result = await regenerateSingleImage(
+        query, article.id, article.slug,
+        article.title, sectionContext || ""
+      );
+
+      if (!result) {
+        return res.status(500).json({ error: "Kunne ikke generere nytt bilde" });
+      }
+
+      res.json({ url: result.url, alt: result.alt });
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Single image regen error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke regenerere bilde" });
+    }
+  });
+
+  app.get("/api/admin/image-log", requireAdmin, requireSection("innhold"), async (_req, res) => {
+    try {
+      const limit = parseInt(_req.query.limit as string) || 50;
+      const logs = await getRecentImageLog(Math.min(limit, 200));
+      res.json(logs);
+    } catch (error: unknown) {
+      logger.error("ContentArticles", "Image log fetch error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente bildeoversikt" });
+    }
+  });
+
+}

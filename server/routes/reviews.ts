@@ -1,0 +1,494 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { requireAdmin } from "../auth";
+import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
+import { db } from "../db";
+import { eq, and, sql } from "drizzle-orm";
+import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
+import { logger } from "../logger";
+
+export function registerReviewRoutes(app: Express) {
+
+  const objectStorageService = new ObjectStorageService();
+
+  // ============ PRODUCT REVIEWS ============
+
+  const ALLOWED_REVIEW_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4"];
+  const MAX_REVIEW_FILE_SIZE = 10 * 1024 * 1024;
+
+  app.post("/api/reviews/upload", publicLimiter, async (req, res) => {
+    try {
+      const { name, size, contentType } = req.body;
+      if (!name || !contentType) {
+        return res.status(400).json({ error: "Filnavn og type er påkrevd" });
+      }
+      if (!ALLOWED_REVIEW_MEDIA_TYPES.includes(contentType)) {
+        return res.status(400).json({ error: "Kun JPG, PNG, WebP og MP4 er tillatt" });
+      }
+      if (size && size > MAX_REVIEW_FILE_SIZE) {
+        return res.status(400).json({ error: "Filen er for stor (maks 10MB)" });
+      }
+
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+
+      res.json({
+        uploadURL,
+        objectPath,
+        url: `/objects${objectPath}`,
+        metadata: { name, size, contentType },
+      });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Review upload URL error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke generere opplastings-URL" });
+    }
+  });
+
+  app.get("/api/reviews", async (req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const limit = clampInt(req.query.limit as string | undefined, 10, 1, 1000);
+      const reviews = await storage.getProductReviews({ status: "approved", limit });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        customerName: r.customerName,
+        rating: r.rating,
+        title: r.title,
+        content: r.content,
+        gyllenGlod: r.gyllenGlod,
+        hudkvalitet: r.hudkvalitet,
+        opplevdVerdi: r.opplevdVerdi,
+        brukervennlighet: r.brukervennlighet,
+        villeAnbefalt: r.villeAnbefalt,
+        verifiedPurchase: r.verifiedPurchase,
+        helpfulCount: r.helpfulCount,
+        images: r.images ? JSON.parse(r.images) : [],
+        createdAt: r.createdAt,
+      }));
+      res.json(publicReviews);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente anmeldelser", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  app.get("/api/reviews/stats", async (req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const stats = await storage.getReviewStats();
+      res.json(stats);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente statistikk", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  app.get("/api/video-reviews", async (req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const reviews = await storage.getVideoReviews({ status: "approved" });
+      const publicReviews = reviews.map(r => ({
+        id: r.id,
+        firstName: r.firstName,
+        videoUrl: r.videoUrl,
+        thumbnailUrl: r.thumbnailUrl,
+      }));
+      res.json(publicReviews);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente videoanmeldelser", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
+    }
+  });
+
+  app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
+    try {
+      const { status, limit } = req.query;
+      const options: { status?: string; limit?: number } = {};
+      if (status && typeof status === "string") options.status = status;
+      if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      const reviews = await storage.getProductReviews(options);
+      res.json(reviews);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente anmeldelser", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente anmeldelser" });
+    }
+  });
+
+  app.get("/api/admin/reviews/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getReviewStats();
+      res.json(stats);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente statistikk", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente statistikk" });
+    }
+  });
+
+  app.get("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.getProductReviewById(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente anmeldelse" });
+    }
+  });
+
+  app.post("/api/reviews/verify-order", publicLimiter, async (req, res) => {
+    try {
+      const { email, orderNumber } = req.body;
+      if (!email || !orderNumber) {
+        return res.status(400).json({ error: "E-post og ordrenummer er påkrevd" });
+      }
+
+      const { orders } = await import("@shared/schema");
+      const normalizedEmail = email.trim().toLowerCase();
+      const orderStr = String(orderNumber).trim();
+
+      const [order] = await db
+        .select()
+        .from(orders)
+        .where(
+          sql`LOWER(${orders.email}) = ${normalizedEmail}
+            AND (${orders.wooOrderId} = ${orderStr} OR ${orders.id} = ${orderStr})`
+        )
+        .limit(1);
+
+      if (!order) {
+        return res.status(404).json({ error: "Fant ingen bestilling med denne e-postadressen og ordrenummeret" });
+      }
+
+      res.json({
+        valid: true,
+        customerName: `${order.firstName} ${order.lastName}`.trim(),
+        customerEmail: order.email,
+        orderId: order.id,
+      });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Order verification error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke verifisere bestilling" });
+    }
+  });
+
+  app.get("/api/reviews/verify-token/:token", publicLimiter, async (req, res) => {
+    try {
+      const { token } = req.params;
+      if (!token || token.length < 10) return res.status(400).json({ error: "Ugyldig token" });
+
+      const pendingReview = await storage.getProductReviewByToken(token);
+      if (!pendingReview) {
+        return res.status(404).json({ error: "Ugyldig eller utløpt token" });
+      }
+
+      if (pendingReview.status !== "token_pending") {
+        return res.json({
+          valid: true,
+          alreadySubmitted: true,
+          customerName: pendingReview.customerName,
+          customerEmail: pendingReview.customerEmail,
+        });
+      }
+
+      res.json({
+        valid: true,
+        alreadySubmitted: false,
+        customerName: pendingReview.customerName,
+        customerEmail: pendingReview.customerEmail,
+        orderId: pendingReview.orderId,
+        reviewId: pendingReview.id,
+      });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Token verification error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke verifisere token" });
+    }
+  });
+
+  app.post("/api/reviews", publicLimiter, async (req, res) => {
+    try {
+      const parsed = reviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
+      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, ...rest } = parsed.data;
+
+      const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
+
+      if (reviewToken) {
+        const existing = await storage.getProductReviewByToken(reviewToken);
+        if (!existing) {
+          return res.status(400).json({ error: "Ugyldig anmeldelsestoken" });
+        }
+        if (existing.status !== "token_pending") {
+          return res.status(409).json({ error: "Denne anmeldelsen er allerede sendt inn" });
+        }
+        const updated = await storage.updateProductReview(existing.id, {
+          customerName: name,
+          customerEmail: email || existing.customerEmail,
+          rating: rest.rating,
+          title: rest.title || "",
+          content: rest.content,
+          images: imageStr,
+          gyllenGlod: gyllenGlod ?? null,
+          hudkvalitet: hudkvalitet ?? null,
+          opplevdVerdi: opplevdVerdi ?? null,
+          brukervennlighet: brukervennlighet ?? null,
+          villeAnbefalt: villeAnbefalt ?? null,
+          status: "pending",
+          verifiedPurchase: true,
+        });
+        return res.status(201).json(updated);
+      }
+
+      let isVerifiedPurchase = false;
+      let validatedOrderId: string | null = null;
+
+      if (orderId && email) {
+        const { orders } = await import("@shared/schema");
+        const [order] = await db
+          .select()
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .limit(1);
+        if (order && order.email?.toLowerCase() === email.trim().toLowerCase()) {
+          isVerifiedPurchase = true;
+          validatedOrderId = order.id;
+
+          const { productReviews } = await import("@shared/schema");
+          const [existingPending] = await db
+            .select()
+            .from(productReviews)
+            .where(and(eq(productReviews.orderId, order.id), eq(productReviews.status, "token_pending")))
+            .limit(1);
+          if (existingPending) {
+            const updated = await storage.updateProductReview(existingPending.id, {
+              customerName: name,
+              customerEmail: email,
+              rating: rest.rating,
+              title: rest.title || "",
+              content: rest.content,
+              images: imageStr,
+              gyllenGlod: gyllenGlod ?? null,
+              hudkvalitet: hudkvalitet ?? null,
+              opplevdVerdi: opplevdVerdi ?? null,
+              brukervennlighet: brukervennlighet ?? null,
+              villeAnbefalt: villeAnbefalt ?? null,
+              status: "pending",
+              verifiedPurchase: true,
+            });
+            return res.status(201).json(updated);
+          }
+        }
+      }
+
+      const review = await storage.createProductReview({
+        ...rest,
+        customerName: name,
+        customerEmail: email || "",
+        title: rest.title || "",
+        images: imageStr,
+        gyllenGlod: gyllenGlod ?? null,
+        hudkvalitet: hudkvalitet ?? null,
+        opplevdVerdi: opplevdVerdi ?? null,
+        brukervennlighet: brukervennlighet ?? null,
+        villeAnbefalt: villeAnbefalt ?? null,
+        orderId: validatedOrderId,
+        verifiedPurchase: isVerifiedPurchase,
+      });
+      res.status(201).json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke opprette anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette anmeldelse" });
+    }
+  });
+
+  app.put("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.updateProductReview(req.params.id, req.body);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke oppdatere anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere anmeldelse" });
+    }
+  });
+
+  app.post("/api/admin/reviews/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const rewardCode = `RT100-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const review = await storage.approveProductReview(req.params.id, rewardCode);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke godkjenne anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke godkjenne anmeldelse" });
+    }
+  });
+
+  app.post("/api/admin/reviews/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { reason } = req.body;
+      const review = await storage.rejectProductReview(req.params.id, reason || "Ikke godkjent");
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke avvise anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke avvise anmeldelse" });
+    }
+  });
+
+  app.delete("/api/admin/reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteProductReview(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke slette anmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette anmeldelse" });
+    }
+  });
+
+  app.post("/api/reviews/:id/helpful", publicLimiter, async (req, res) => {
+    try {
+      const parsed = helpfulVoteSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig data" });
+      const { visitorId, isHelpful } = parsed.data;
+      await storage.voteReviewHelpful(req.params.id, visitorId, isHelpful === true);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke registrere stemme", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke registrere stemme" });
+    }
+  });
+
+  // ============ VIDEO REVIEWS ============
+
+  app.get("/api/admin/video-reviews", requireAdmin, async (req, res) => {
+    try {
+      const { status, limit } = req.query;
+      const options: { status?: string; limit?: number } = {};
+      if (status && typeof status === "string") options.status = status;
+      if (limit && typeof limit === "string") options.limit = parseInt(limit);
+      const reviews = await storage.getVideoReviews(options);
+      res.json(reviews);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente videoanmeldelser", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelser" });
+    }
+  });
+
+  app.get("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.getVideoReviewById(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke hente videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente videoanmeldelse" });
+    }
+  });
+
+  app.post("/api/video-reviews", publicLimiter, async (req, res) => {
+    try {
+      const parsed = videoReviewSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata" });
+      const { name, email, ...rest } = parsed.data;
+      const nameParts = name.trim().split(/\s+/);
+      const review = await storage.createVideoReview({
+        ...rest,
+        firstName: nameParts[0] || name,
+        lastName: nameParts.slice(1).join(" ") || "",
+        email: email || "",
+        phone: "",
+      });
+      res.status(201).json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke opprette videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette videoanmeldelse" });
+    }
+  });
+
+  app.put("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.updateVideoReview(req.params.id, req.body);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke oppdatere videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere videoanmeldelse" });
+    }
+  });
+
+  app.post("/api/admin/video-reviews/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const giftCardCode = `RTVIDEO500-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const review = await storage.approveVideoReview(req.params.id, giftCardCode);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke godkjenne videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke godkjenne videoanmeldelse" });
+    }
+  });
+
+  app.post("/api/admin/video-reviews/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { reason } = req.body;
+      const review = await storage.rejectVideoReview(req.params.id, reason || "Ikke godkjent");
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke avvise videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke avvise videoanmeldelse" });
+    }
+  });
+
+  app.delete("/api/admin/video-reviews/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteVideoReview(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke slette videoanmeldelse", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette videoanmeldelse" });
+    }
+  });
+
+  app.post("/api/admin/reviews/:id/mark-reward-sent", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.markProductReviewRewardSent(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke oppdatere belønningsstatus", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere belønningsstatus" });
+    }
+  });
+
+  app.post("/api/admin/video-reviews/:id/mark-gift-sent", requireAdmin, async (req, res) => {
+    try {
+      const review = await storage.markVideoReviewGiftSent(req.params.id);
+      if (!review) {
+        return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      res.json(review);
+    } catch (error: unknown) {
+      logger.error("Reviews", "Kunne ikke oppdatere gavekort-status", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere gavekort-status" });
+    }
+  });
+}

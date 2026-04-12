@@ -1,0 +1,609 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
+import { articles, orders, customers } from "@shared/schema";
+import { db } from "../db";
+import { or, ilike } from "drizzle-orm";
+import { generateApiKey } from "../api-v1";
+import { z } from "zod";
+import { logger } from "../logger";
+import { logAudit } from "../audit";
+import multer from "multer";
+
+const createApiKeySchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  permissions: z.array(z.string()).optional().default(["*"]),
+  rateLimit: z.number().int().min(1).max(100000).optional().default(1000),
+  expiresAt: z.string().nullable().optional().transform(v => v ? new Date(v) : null),
+});
+
+const updateApiKeySchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  permissions: z.array(z.string()).optional(),
+  rateLimit: z.number().int().min(1).max(100000).optional(),
+  isActive: z.boolean().optional(),
+  expiresAt: z.string().nullable().optional().transform(v => v ? new Date(v) : null),
+});
+
+const createWebhookSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  url: z.string().url("Ugyldig URL"),
+  events: z.array(z.string()).optional().default([]),
+  isActive: z.boolean().optional().default(true),
+});
+
+const updateWebhookSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  url: z.string().url("Ugyldig URL").optional(),
+  events: z.array(z.string()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const createSiteSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  baseUrl: z.string().url("Ugyldig URL").min(1, "URL er påkrevd"),
+  displayName: z.string().max(200).optional().nullable(),
+  siteType: z.string().max(50).optional(),
+  wooConsumerKey: z.string().optional().nullable(),
+  wooConsumerSecret: z.string().optional().nullable(),
+  themeColor: z.string().max(20).optional(),
+  logoUrl: z.string().max(2000).optional().nullable(),
+  stripeEnabled: z.boolean().optional(),
+  stripePublishableKey: z.string().optional().nullable(),
+  stripeSecretKey: z.string().optional().nullable(),
+  stripeWebhookSecret: z.string().optional().nullable(),
+  isActive: z.boolean().optional().default(true),
+});
+
+const updateSiteSchema = createSiteSchema.partial();
+
+const templateSchema = z.object({
+  name: z.string().min(1, "Navn er påkrevd").max(200),
+  description: z.string().max(1000).optional().nullable(),
+  content: z.string().min(1, "Innhold er påkrevd"),
+  category: z.string().max(100).optional().nullable(),
+  tags: z.string().max(500).optional().nullable(),
+});
+
+export function registerAdminSettingsRoutes(app: Express) {
+  app.get("/api/templates", requireAdmin, requireSection("innhold"), async (_req, res) => {
+    try {
+      const templates = await storage.getArticleTemplates();
+      res.json(templates);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente maler", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente maler" });
+    }
+  });
+
+  app.get("/api/templates/:id", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente mal", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente mal" });
+    }
+  });
+
+  app.post("/api/templates", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = templateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const template = await storage.createArticleTemplate(parsed.data);
+      res.json(template);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke opprette mal", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette mal" });
+    }
+  });
+
+  app.put("/api/templates/:id", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = templateSchema.partial().safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const template = await storage.updateArticleTemplate(req.params.id, parsed.data);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      res.json(template);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke oppdatere mal", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere mal" });
+    }
+  });
+
+  app.delete("/api/templates/:id", requireAdmin, requireSection("innhold"), requireDeletePermission, async (req, res) => {
+    try {
+      await storage.deleteArticleTemplate(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke slette mal", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette mal" });
+    }
+  });
+
+  app.post("/api/templates/:id/use", requireAdmin, requireSection("innhold"), async (req, res) => {
+    try {
+      const template = await storage.getArticleTemplateById(req.params.id);
+      if (!template) {
+        return res.status(404).json({ error: "Mal ikke funnet" });
+      }
+      await storage.incrementTemplateUsage(req.params.id);
+      res.json({ content: template.content });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke bruke mal", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke bruke mal" });
+    }
+  });
+
+  app.get("/api/admin/api-keys", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const keys = await storage.getApiKeys();
+      const safeKeys = keys.map(k => ({
+        id: k.id,
+        name: k.name,
+        keyPrefix: k.keyPrefix,
+        permissions: k.permissions,
+        rateLimit: k.rateLimit,
+        isActive: k.isActive,
+        lastUsedAt: k.lastUsedAt,
+        expiresAt: k.expiresAt,
+        createdAt: k.createdAt,
+      }));
+      res.json(safeKeys);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente API-nøkler", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente API-nøkler" });
+    }
+  });
+
+  app.post("/api/admin/api-keys", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = createApiKeySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { key, prefix, hash } = generateApiKey();
+      const apiKeyRecord = await storage.createApiKey({
+        name: parsed.data.name,
+        keyHash: hash,
+        keyPrefix: prefix,
+        permissions: parsed.data.permissions,
+        rateLimit: parsed.data.rateLimit,
+        isActive: true,
+        expiresAt: parsed.data.expiresAt || null,
+      });
+      res.status(201).json({ 
+        ...apiKeyRecord,
+        key,
+        message: 'Lagre denne API-nøkkelen - den vises ikke igjen'
+      });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke opprette API-nøkkel", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette API-nøkkel" });
+    }
+  });
+
+  app.put("/api/admin/api-keys/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = updateApiKeySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const apiKeyRecord = await storage.updateApiKey(req.params.id, {
+        name: parsed.data.name,
+        permissions: parsed.data.permissions,
+        rateLimit: parsed.data.rateLimit,
+        isActive: parsed.data.isActive,
+        expiresAt: parsed.data.expiresAt,
+      });
+      if (!apiKeyRecord) {
+        return res.status(404).json({ error: "API-nøkkel ikke funnet" });
+      }
+      res.json(apiKeyRecord);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke oppdatere API-nøkkel", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere API-nøkkel" });
+    }
+  });
+
+  app.delete("/api/admin/api-keys/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
+    try {
+      await storage.deleteApiKey(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke slette API-nøkkel", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette API-nøkkel" });
+    }
+  });
+
+  app.get("/api/admin/webhooks", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const webhooks = await storage.getWebhooks();
+      const safeWebhooks = webhooks.map(w => ({
+        ...w,
+        secret: '••••••••',
+      }));
+      res.json(safeWebhooks);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente webhooks", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente webhooks" });
+    }
+  });
+
+  app.post("/api/admin/webhooks", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = createWebhookSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const { randomBytes } = await import('crypto');
+      const secret = randomBytes(32).toString('hex');
+      const webhook = await storage.createWebhook({ ...parsed.data, secret });
+      res.status(201).json(webhook);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke opprette webhook", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette webhook" });
+    }
+  });
+
+  app.put("/api/admin/webhooks/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = updateWebhookSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const webhook = await storage.updateWebhook(req.params.id, parsed.data);
+      if (!webhook) {
+        return res.status(404).json({ error: "Webhook ikke funnet" });
+      }
+      res.json({ ...webhook, secret: '••••••••' });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke oppdatere webhook", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere webhook" });
+    }
+  });
+
+  app.delete("/api/admin/webhooks/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
+    try {
+      await storage.deleteWebhook(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke slette webhook", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette webhook" });
+    }
+  });
+
+  app.get("/api/admin/webhooks/:id/deliveries", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const deliveries = await storage.getWebhookDeliveries(req.params.id, 50);
+      res.json(deliveries);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente leveranser", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente leveranser" });
+    }
+  });
+
+  app.get("/api/admin/sites", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const allSites = await storage.getSites();
+      const safeSites = allSites.map(site => ({
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      }));
+      res.json(safeSites);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente sider", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente sider" });
+    }
+  });
+
+  app.get("/api/admin/sites/:id", requireAdmin, requireSection("system"), async (req, res) => {
+    try {
+      const site = await storage.getSiteById(req.params.id);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      const safeSite = {
+        ...site,
+        wooConsumerSecret: site.wooConsumerSecret ? '••••••••' : null,
+        stripeSecretKey: site.stripeSecretKey ? '••••••••' : null,
+        stripeWebhookSecret: site.stripeWebhookSecret ? '••••••••' : null,
+      };
+      res.json(safeSite);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente side", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente side" });
+    }
+  });
+
+  app.post("/api/admin/sites", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = createSiteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const site = await storage.createSite(parsed.data);
+      res.status(201).json(site);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke opprette side", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke opprette side" });
+    }
+  });
+
+  app.put("/api/admin/sites/:id", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const parsed = updateSiteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: parsed.error.errors[0]?.message || "Ugyldig data" });
+      }
+      const site = await storage.updateSite(req.params.id, parsed.data);
+      if (!site) {
+        return res.status(404).json({ error: "Side ikke funnet" });
+      }
+      res.json(site);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke oppdatere side", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke oppdatere side" });
+    }
+  });
+
+  app.delete("/api/admin/sites/:id", requireAdmin, requireSection("system"), requireDeletePermission, async (req, res) => {
+    try {
+      await storage.deleteSite(req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke slette side", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke slette side" });
+    }
+  });
+
+  app.get("/api/admin/jobs", requireAdmin, async (_req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const jobs = jobQueue.getAllJobs();
+      res.json(jobs);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente jobber", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente jobber" });
+    }
+  });
+
+  app.get("/api/admin/jobs/:id", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const job = jobQueue.getJob(req.params.id);
+      if (!job) {
+        return res.status(404).json({ error: "Jobb ikke funnet" });
+      }
+      res.json(job);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente jobb", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente jobb" });
+    }
+  });
+
+  app.post("/api/admin/jobs/:id/cancel", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const cancelled = jobQueue.cancelJob(req.params.id);
+      if (!cancelled) {
+        return res.status(400).json({ error: "Jobben kan ikke avbrytes (allerede fullført eller feilet)" });
+      }
+      logAudit(req, "cancel", "job", req.params.id);
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke avbryte jobb", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke avbryte jobb" });
+    }
+  });
+
+  app.post("/api/admin/jobs/:id/retry", requireAdmin, async (req, res) => {
+    try {
+      const { jobQueue } = await import("../job-queue");
+      const newJob = jobQueue.retryJob(req.params.id);
+      if (!newJob) {
+        return res.status(400).json({ error: "Bare feilede jobber kan kjøres på nytt" });
+      }
+      logAudit(req, "retry", "job", req.params.id);
+      res.json(newJob);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke kjøre jobb på nytt", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke kjøre jobb på nytt" });
+    }
+  });
+
+  app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
+    try {
+      const { action, entityType, adminUser, startDate, endDate, limit, offset } = req.query;
+      const options: Record<string, unknown> = {};
+      if (action && typeof action === "string") options.action = action;
+      if (entityType && typeof entityType === "string") options.entityType = entityType;
+      if (adminUser && typeof adminUser === "string") options.adminUser = adminUser;
+      if (startDate && typeof startDate === "string") options.startDate = new Date(startDate);
+      if (endDate && typeof endDate === "string") options.endDate = new Date(endDate);
+      if (limit) options.limit = Math.min(parseInt(limit as string, 10) || 50, 200);
+      if (offset) options.offset = parseInt(offset as string, 10) || 0;
+
+      const [logs, total] = await Promise.all([
+        storage.getAuditLogs(options as Record<string, unknown>),
+        storage.getAuditLogCount(options as Record<string, unknown>),
+      ]);
+      res.json({ logs, total });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente audit-logg", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente audit-logg" });
+    }
+  });
+
+  const settingsUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+      if (file.mimetype.startsWith("image/")) cb(null, true);
+      else cb(new Error("Bare bildefiler er tillatt"));
+    },
+  });
+
+  app.post("/api/admin/site-settings/upload", requireAdmin, requireSection("system"), requireEditPermission, settingsUpload.single("file"), async (req, res) => {
+    try {
+      const file = (req as Express.Request & { file?: Express.Multer.File }).file;
+      if (!file) return res.status(400).json({ error: "Ingen fil mottatt" });
+
+      const { objectStorageClient: osc } = await import("../replit_integrations/object_storage/objectStorage");
+      const publicPaths = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
+      const firstPath = publicPaths.split(",")[0]?.trim();
+      if (!firstPath) return res.status(500).json({ error: "Object storage ikke konfigurert" });
+
+      const parts = firstPath.replace(/^\//, "").split("/");
+      const bucketName = parts[0];
+      const prefix = parts.slice(1).join("/");
+
+      const ext = file.originalname.split(".").pop() || "png";
+      const filename = `site-settings-${Date.now()}.${ext}`;
+      const objectName = `${prefix}/site-settings/${filename}`;
+      const bucket = osc.bucket(bucketName);
+      const obj = bucket.file(objectName);
+      await obj.save(file.buffer, {
+        contentType: file.mimetype,
+        metadata: { cacheControl: "public, max-age=31536000" },
+      });
+
+      const imageUrl = `/public/site-settings/${filename}`;
+      res.json({ imageUrl });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke laste opp fil", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke laste opp fil" });
+    }
+  });
+
+  app.get("/api/admin/site-settings", requireAdmin, requireSection("system"), async (_req, res) => {
+    try {
+      const settings = await storage.getSiteSettings();
+      res.json(settings);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente nettstedsinnstillinger", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.put("/api/admin/site-settings", requireAdmin, requireSection("system"), requireEditPermission, async (req, res) => {
+    try {
+      const body = req.body;
+      if (!body || typeof body !== "object") {
+        return res.status(400).json({ error: "Ugyldig data" });
+      }
+      const allowedKeys = [
+        "siteName", "tagline", "companyName", "logoUrl",
+        "contactEmail", "contactPhone", "contactAddress", "contactZipCode", "contactCity",
+        "socialFacebook", "socialInstagram", "socialTiktok", "socialYoutube",
+        "seoDefaultTitle", "seoDefaultDescription", "seoDefaultKeywords", "seoOgImage",
+      ];
+      const settings: Record<string, string | null> = {};
+      for (const key of allowedKeys) {
+        if (key in body) {
+          settings[key] = body[key] === "" ? null : body[key];
+        }
+      }
+      await storage.upsertSiteSettings(settings);
+      logAudit(req, "update", "site_settings", null, { keys: Object.keys(settings) });
+      const updated = await storage.getSiteSettings();
+      res.json(updated);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke lagre nettstedsinnstillinger", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/site-settings", async (_req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      const settings = await storage.getSiteSettings();
+      res.json(settings);
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente nettstedsinnstillinger", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente nettstedsinnstillinger" });
+    }
+  });
+
+  app.get("/api/admin/search", requireAdmin, async (req, res) => {
+    try {
+      const q = (req.query.q as string || "").trim();
+      if (!q || q.length < 2) {
+        return res.json({ orders: [], articles: [], customers: [] });
+      }
+      const pattern = `%${q}%`;
+
+      const [orderResults, articleResults, customerResults] = await Promise.all([
+        db.select({
+          id: orders.id,
+          wooOrderId: orders.wooOrderId,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          email: orders.email,
+          phone: orders.phone,
+          orderValue: orders.orderValue,
+          status: orders.status,
+          createdAt: orders.createdAt,
+        }).from(orders).where(
+          or(
+            ilike(orders.phone, pattern),
+            ilike(orders.email, pattern),
+            ilike(orders.id, pattern),
+            ilike(orders.firstName, pattern),
+            ilike(orders.lastName, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: articles.id,
+          title: articles.title,
+          slug: articles.slug,
+          status: articles.status,
+          publishedAt: articles.publishedAt,
+        }).from(articles).where(
+          or(
+            ilike(articles.title, pattern),
+            ilike(articles.slug, pattern),
+          )
+        ).limit(5),
+
+        db.select({
+          id: customers.id,
+          phone: customers.phone,
+          email: customers.email,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          totalOrders: customers.totalOrders,
+          totalRevenue: customers.totalRevenue,
+        }).from(customers).where(
+          or(
+            ilike(customers.phone, pattern),
+            ilike(customers.email, pattern),
+            ilike(customers.firstName, pattern),
+            ilike(customers.lastName, pattern),
+          )
+        ).limit(5),
+      ]);
+
+      res.json({
+        orders: orderResults,
+        articles: articleResults,
+        customers: customerResults,
+      });
+    } catch (error: unknown) {
+      logger.error("Admin", "Admin search error", { error: String(error) });
+      res.status(500).json({ error: "Søk feilet" });
+    }
+  });
+}

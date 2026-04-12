@@ -19,15 +19,20 @@ import {
 import { getIndexNowKey, pushAllSitemapUrls, getPushHistory } from "./indexnow";
 import { getGoogleIndexingHistory, pushAllArticlesToGoogleIndexing } from "./google-indexing-api";
 import { runFullAudit, fixCheck } from "./seo-audit";
-import { registerContentRoutes } from "./routes/content";
+import { registerContentCategoryRoutes } from "./routes/content-categories";
+import { registerContentArticleRoutes } from "./routes/content-articles";
 import { registerOrderRoutes } from "./routes/orders";
 import { registerTrackingRoutes } from "./routes/tracking";
 import { registerAnalyticsRoutes } from "./routes/analytics";
 import { registerIntelligenceRoutes } from "./routes/intelligence";
-import { registerAdminRoutes } from "./routes/admin";
+import { registerAdminUserRoutes } from "./routes/admin-users";
+import { registerAdminSettingsRoutes } from "./routes/admin-settings";
 import { registerMediaSeoRoutes } from "./routes/media-seo";
-import { registerReviewsPipelineRoutes } from "./routes/reviews-pipeline";
-import { registerMarketingRoutes } from "./routes/marketing";
+import { registerReviewRoutes } from "./routes/reviews";
+import { registerPipelineProposalRoutes } from "./routes/pipeline-proposals";
+import { registerPipelineSettingsRoutes } from "./routes/pipeline-settings";
+import { registerMarketingAdminRoutes } from "./routes/marketing-admin";
+import { registerMarketingPlatformRoutes } from "./routes/marketing-platform";
 import { registerContentPlanRoutes } from "./routes/content-plans";
 import { registerContentReviewRoutes } from "./routes/content-review";
 import { registerContentBudgetRoutes } from "./routes/content-budget";
@@ -43,7 +48,8 @@ import { registerSupportRoutes } from "./routes/support";
 import { registerContentIntelligenceRoutes } from "./routes/content-intelligence";
 import { registerDriftslederRoutes } from "./routes/driftsleder";
 import { registerKapteinRoutes } from "./routes/kaptein";
-import { registerArticleAiRoutes } from "./routes/article-ai";
+import { registerArticleAuditRoutes } from "./routes/article-audit";
+import { registerArticleOptimizeRoutes } from "./routes/article-optimize";
 import { registerCommandChatRoutes } from "./routes/command-chat";
 import { registerSeoToolsRoutes } from "./routes/seo-tools";
 import { registerOrbRoutes } from "./routes/orb";
@@ -58,7 +64,7 @@ import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
 import { registerAdsPartnerReportRoutes } from "./routes/ads-partner-reports";
 
-function csrfProtection(req: any, res: any, next: any) {
+function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     return next();
   }
@@ -96,21 +102,23 @@ async function ensurePerformanceIndexes(): Promise<void> {
   for (const idx of indexes) {
     try {
       await db.execute(idx);
-    } catch (err: any) {
-      if (!err.message?.includes('already exists')) {
-        console.error(`[Indexes] Failed to create index: ${err.message}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!message.includes('already exists')) {
+        logger.error("Indexes", "Failed to create index", { error: message });
       }
     }
   }
-  console.log('[Indexes] Performance indexes verified');
+  logger.info("Indexes", "Performance indexes verified");
 }
 
 async function ensureRetryCountColumn(): Promise<void> {
   try {
     await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0`);
-  } catch (err: any) {
-    if (!err.message?.includes('already exists')) {
-      console.error('[Schema] Failed to add retry_count column:', err.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes('already exists')) {
+      logger.error("Schema", "Failed to add retry_count column", { error: message });
     }
   }
 }
@@ -173,7 +181,7 @@ export async function registerRoutes(
         res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
         res.send(xml);
       } catch (error) {
-        console.error(`[Sitemap] Error generating ${filename}:`, error);
+        logger.error("Sitemap", `Error generating ${filename}`, { error: String(error) });
         res.status(500).send('Sitemap generation failed');
       }
     });
@@ -193,7 +201,7 @@ export async function registerRoutes(
       res.set('Cache-Control', 'public, max-age=3600');
       res.send(txt);
     } catch (error) {
-      console.error('[Robots] Generation error:', error);
+      logger.error("Robots", "Generation error", { error: String(error) });
       res.status(500).send('Robots.txt generation failed');
     }
   });
@@ -221,7 +229,7 @@ export async function registerRoutes(
       res.set('Cache-Control', 'public, max-age=3600');
       res.send(txt);
     } catch (error) {
-      console.error('[llms.txt] Generation error:', error);
+      logger.error("LlmsTxt", "Generation error", { error: String(error) });
       res.status(500).send('llms.txt generation failed');
     }
   });
@@ -231,7 +239,7 @@ export async function registerRoutes(
       const result = await runFullAudit();
       res.json(result);
     } catch (error) {
-      console.error('[SEO Audit] Error:', error);
+      logger.error("SeoAudit", "Audit error", { error: String(error) });
       res.status(500).json({ error: "SEO-revisjon feilet" });
     }
   });
@@ -241,7 +249,7 @@ export async function registerRoutes(
       const result = await fixCheck(req.params.checkId);
       res.json(result);
     } catch (error) {
-      console.error('[SEO Audit Fix] Error:', error);
+      logger.error("SeoAudit", "Fix error", { error: String(error) });
       res.status(500).json({ error: "Fiks feilet" });
     }
   });
@@ -251,7 +259,7 @@ export async function registerRoutes(
       const result = await pushAllSitemapUrls();
       res.json(result);
     } catch (error) {
-      console.error('[IndexNow] Push all error:', error);
+      logger.error("IndexNow", "Push all error", { error: String(error) });
       res.status(500).json({ error: "IndexNow push feilet" });
     }
   });
@@ -280,7 +288,7 @@ export async function registerRoutes(
       const failed = results.filter(r => !r.success).length;
       res.json({ total: results.length, succeeded, failed, results });
     } catch (error) {
-      console.error('[GoogleIndexing] Bulk push error:', error);
+      logger.error("GoogleIndexing", "Bulk push error", { error: String(error) });
       res.status(500).json({ error: "Google Indexing bulk push feilet" });
     }
   });
@@ -291,7 +299,7 @@ export async function registerRoutes(
       const summary = await getAiCitationSummary();
       res.json(summary);
     } catch (error) {
-      console.error('[AI Citation] Error:', error);
+      logger.error("AiCitation", "Error fetching citation data", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente AI-siteringsdata" });
     }
   });
@@ -302,7 +310,7 @@ export async function registerRoutes(
       const result = await runAiCitationCheck();
       res.json(result);
     } catch (error) {
-      console.error('[AI Citation] Run error:', error);
+      logger.error("AiCitation", "Run error", { error: String(error) });
       res.status(500).json({ error: "AI-siteringssjekk feilet" });
     }
   });
@@ -313,7 +321,7 @@ export async function registerRoutes(
       const summary = await getCannibalizationSummary();
       res.json(summary);
     } catch (error) {
-      console.error('[Cannibalization] Error:', error);
+      logger.error("Cannibalization", "Error fetching data", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente kannibaliseringsdata" });
     }
   });
@@ -324,7 +332,7 @@ export async function registerRoutes(
       const result = await runCannibalizationAnalysis();
       res.json(result);
     } catch (error) {
-      console.error('[Cannibalization] Run error:', error);
+      logger.error("Cannibalization", "Run error", { error: String(error) });
       res.status(500).json({ error: "Kannibaliseringsanalyse feilet" });
     }
   });
@@ -474,7 +482,7 @@ export async function registerRoutes(
         },
       });
     } catch (error) {
-      console.error('[Content ROI Extended] Error:', error);
+      logger.error("ContentROI", "Extended ROI error", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente utvidet ROI-data" });
     }
   });
@@ -507,15 +515,20 @@ export async function registerRoutes(
   app.post("/api/admin/logout", adminLogout);
   app.get("/api/admin/session", checkAdminSession);
 
-  registerAdminRoutes(app);
-  registerContentRoutes(app);
+  registerAdminUserRoutes(app);
+  registerAdminSettingsRoutes(app);
+  registerContentCategoryRoutes(app);
+  registerContentArticleRoutes(app);
   registerAnalyticsRoutes(app);
   registerTrackingRoutes(app);
   registerOrderRoutes(app);
   registerIntelligenceRoutes(app);
   registerMediaSeoRoutes(app);
-  registerReviewsPipelineRoutes(app);
-  registerMarketingRoutes(app);
+  registerReviewRoutes(app);
+  registerPipelineProposalRoutes(app);
+  registerPipelineSettingsRoutes(app);
+  registerMarketingAdminRoutes(app);
+  registerMarketingPlatformRoutes(app);
   registerContentPlanRoutes(app);
   registerContentReviewRoutes(app);
   registerContentBudgetRoutes(app);
@@ -531,7 +544,8 @@ export async function registerRoutes(
   registerContentIntelligenceRoutes(app);
   registerDriftslederRoutes(app);
   registerKapteinRoutes(app);
-  registerArticleAiRoutes(app);
+  registerArticleAuditRoutes(app);
+  registerArticleOptimizeRoutes(app);
   registerCommandChatRoutes(app); // Legacy: kept for backward-compat; UI now uses OrbWidget
   registerSeoToolsRoutes(app);
   registerOrbRoutes(app);
@@ -562,10 +576,10 @@ export async function registerRoutes(
       const result = await storage.cleanupOldTrackingData(90);
       const total = result.pageViews + result.fbEvents + result.touchpoints + result.sessions;
       if (total > 0) {
-        console.log(`[cleanup] Removed ${total} old records: ${result.pageViews} page views, ${result.fbEvents} FB events, ${result.touchpoints} touchpoints, ${result.sessions} sessions`);
+        logger.info("Cleanup", `Removed ${total} old records`, { pageViews: result.pageViews, fbEvents: result.fbEvents, touchpoints: result.touchpoints, sessions: result.sessions });
       }
     } catch (error) {
-      console.error("[cleanup] Error during data cleanup:", error);
+      logger.error("Cleanup", "Error during data cleanup", { error: String(error) });
     } finally {
       isCleanupRunning = false;
     }
@@ -590,7 +604,7 @@ export async function registerRoutes(
   return httpServer;
 }
 
-function globalErrorHandler(err: any, req: Request, res: Response, _next: NextFunction) {
+function globalErrorHandler(err: Error & { status?: number; statusCode?: number }, req: Request, res: Response, _next: NextFunction) {
   if (res.headersSent) {
     return;
   }
