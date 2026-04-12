@@ -107,7 +107,7 @@ export function VisualJourneyDesktop() {
             <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-px bg-stone-200 -z-10" />
             <div 
               className="absolute left-0 top-1/2 -translate-y-1/2 h-px bg-[#D4AF37] transition-all duration-700 ease-in-out -z-10"
-              style={{ width: \`calc(${(step - 1) * 25}%)\` }}
+              style={{ width: `calc(${(step - 1) * 25}%)` }}
             />
             
             {steps.map((s) => {
