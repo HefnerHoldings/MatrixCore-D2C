@@ -2,8 +2,9 @@ import { useState, useEffect } from "react";
 import { AnalyseTab } from "@/components/admin/AnalyseTab";
 import { InnholdsytelseTab } from "@/components/admin/InnholdsytelseTab";
 import { ReviewsTab } from "@/components/ReviewsTab";
+import { ReportBuilder } from "@/components/admin/ReportBuilder";
 
-type AnalyseSection = "trafikk" | "innholdsytelse" | "besokere" | "sporing" | "anmeldelser";
+type AnalyseSection = "trafikk" | "innholdsytelse" | "besokere" | "sporing" | "anmeldelser" | "rapporter";
 
 const sectionMap: Record<string, AnalyseSection> = {
   trafikk: "trafikk",
@@ -20,6 +21,8 @@ const sectionMap: Record<string, AnalyseSection> = {
   tracking: "sporing",
   anmeldelser: "anmeldelser",
   reviews: "anmeldelser",
+  rapporter: "rapporter",
+  reports: "rapporter",
 };
 
 interface AnalyseSeksjonProps {
@@ -56,6 +59,8 @@ export function AnalyseSeksjon({ initialSection, initialSearch }: AnalyseSeksjon
       {activeSection === "innholdsytelse" && <InnholdsytelseTab />}
 
       {activeSection === "anmeldelser" && <ReviewsTab />}
+
+      {activeSection === "rapporter" && <ReportBuilder />}
     </div>
   );
 }

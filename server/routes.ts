@@ -48,6 +48,7 @@ import { registerCommandChatRoutes } from "./routes/command-chat";
 import { registerSeoToolsRoutes } from "./routes/seo-tools";
 import { registerOrbRoutes } from "./routes/orb";
 import { registerOrbTtsRoutes } from "./routes/orb-tts";
+import { registerReportRoutes } from "./routes/reports";
 import { registerOrbTranscribeRoutes } from "./routes/orb-transcribe";
 import { registerNotificationRoutes } from "./routes/notifications";
 import { registerPortalRoutes } from "./routes/portal";
@@ -539,6 +540,7 @@ export async function registerRoutes(
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);
+  registerReportRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");
