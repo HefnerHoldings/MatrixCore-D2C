@@ -449,6 +449,7 @@ export function registerPartnerRoutes(app: Express) {
         email: partners.email,
         utmSources: partners.utmSources,
         campaignIds: partners.campaignIds,
+        campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
         createdAt: partners.createdAt,
       }).from(partners).orderBy(desc(partners.createdAt));
@@ -467,6 +468,10 @@ export function registerPartnerRoutes(app: Express) {
         password: z.string().min(6, "Passord må være minst 6 tegn"),
         utmSources: z.array(z.string()).default([]),
         campaignIds: z.array(z.string()).default([]),
+        campaignAccess: z.array(z.object({
+          campaignId: z.string(),
+          accessLevel: z.enum(["read", "write"]),
+        })).default([]),
         isActive: z.boolean().default(true),
       });
       const parsed = schema.parse(req.body);
@@ -478,6 +483,7 @@ export function registerPartnerRoutes(app: Express) {
         passwordHash,
         utmSources: parsed.utmSources,
         campaignIds: parsed.campaignIds,
+        campaignAccess: parsed.campaignAccess,
         isActive: parsed.isActive,
       }).returning({
         id: partners.id,
@@ -485,6 +491,7 @@ export function registerPartnerRoutes(app: Express) {
         email: partners.email,
         utmSources: partners.utmSources,
         campaignIds: partners.campaignIds,
+        campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
         createdAt: partners.createdAt,
       });
@@ -511,6 +518,10 @@ export function registerPartnerRoutes(app: Express) {
         password: z.string().min(6).optional(),
         utmSources: z.array(z.string()).optional(),
         campaignIds: z.array(z.string()).optional(),
+        campaignAccess: z.array(z.object({
+          campaignId: z.string(),
+          accessLevel: z.enum(["read", "write"]),
+        })).optional(),
         isActive: z.boolean().optional(),
       });
       const parsed = schema.parse(req.body);
@@ -520,6 +531,7 @@ export function registerPartnerRoutes(app: Express) {
       if (parsed.email !== undefined) updateData.email = parsed.email.toLowerCase().trim();
       if (parsed.utmSources !== undefined) updateData.utmSources = parsed.utmSources;
       if (parsed.campaignIds !== undefined) updateData.campaignIds = parsed.campaignIds;
+      if (parsed.campaignAccess !== undefined) updateData.campaignAccess = parsed.campaignAccess;
       if (parsed.isActive !== undefined) updateData.isActive = parsed.isActive;
       if (parsed.password) {
         updateData.passwordHash = await bcrypt.hash(parsed.password, 12);
@@ -531,6 +543,7 @@ export function registerPartnerRoutes(app: Express) {
         email: partners.email,
         utmSources: partners.utmSources,
         campaignIds: partners.campaignIds,
+        campaignAccess: partners.campaignAccess,
         isActive: partners.isActive,
         createdAt: partners.createdAt,
       });

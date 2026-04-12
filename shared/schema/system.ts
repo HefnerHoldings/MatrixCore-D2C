@@ -759,6 +759,7 @@ export const partners = pgTable("partners", {
   passwordHash: text("password_hash").notNull(),
   utmSources: text("utm_sources").array().default(sql`'{}'::text[]`).notNull(),
   campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
+  campaignAccess: jsonb("campaign_access").default(sql`'[]'::jsonb`),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [

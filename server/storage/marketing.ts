@@ -7,6 +7,9 @@ import {
   type AdPerformanceSnapshot, type InsertAdPerformanceSnapshot, adPerformanceSnapshots,
   type AdmarketSyncLog, type InsertAdmarketSyncLog, admarketSyncLog,
   type ImpressionEvent, type InsertImpressionEvent, impressionEvents,
+  type AdSet, type InsertAdSet, adSets,
+  type CampaignLandingPage, type InsertCampaignLandingPage, campaignLandingPages,
+  type ClickEvent, type InsertClickEvent, clickEvents,
   type CreativeProject, type InsertCreativeProject, creativeProjects,
   type CreativeAsset, type InsertCreativeAsset, creativeAssets,
   type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
@@ -406,4 +409,73 @@ export async function updateVideoRenderJob(id: string, data: Partial<InsertVideo
 
 export async function getVideoRenderJobs(limit: number = 50): Promise<VideoRenderJob[]> {
   return db.select().from(videoRenderJobs).orderBy(desc(videoRenderJobs.createdAt)).limit(limit);
+}
+
+export async function getImpressionByImpressionId(impressionId: string, withinHours: number = 1, variantId?: string): Promise<ImpressionEvent | undefined> {
+  const cutoff = new Date(Date.now() - withinHours * 60 * 60 * 1000);
+  const conditions = [eq(impressionEvents.impressionId, impressionId), gte(impressionEvents.createdAt, cutoff)];
+  if (variantId) {
+    conditions.push(eq(impressionEvents.variantId, variantId));
+  }
+  const [event] = await db.select().from(impressionEvents)
+    .where(and(...conditions))
+    .limit(1);
+  return event;
+}
+
+export async function createAdSet(data: InsertAdSet): Promise<AdSet> {
+  const [adSet] = await db.insert(adSets).values(data).returning();
+  return adSet;
+}
+
+export async function getAdSets(): Promise<AdSet[]> {
+  return db.select().from(adSets).orderBy(desc(adSets.createdAt));
+}
+
+export async function getAdSet(id: string): Promise<AdSet | undefined> {
+  const [adSet] = await db.select().from(adSets).where(eq(adSets.id, id));
+  return adSet;
+}
+
+export async function getAdSetsByCampaign(campaignId: string): Promise<AdSet[]> {
+  return db.select().from(adSets).where(eq(adSets.campaignId, campaignId)).orderBy(desc(adSets.createdAt));
+}
+
+export async function updateAdSet(id: string, data: Partial<InsertAdSet>): Promise<AdSet | undefined> {
+  const [updated] = await db.update(adSets).set({ ...data, updatedAt: new Date() }).where(eq(adSets.id, id)).returning();
+  return updated;
+}
+
+export async function deleteAdSet(id: string): Promise<boolean> {
+  const result = await db.delete(adSets).where(eq(adSets.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function createCampaignLandingPage(data: InsertCampaignLandingPage): Promise<CampaignLandingPage> {
+  const [lp] = await db.insert(campaignLandingPages).values(data).returning();
+  return lp;
+}
+
+export async function getCampaignLandingPages(campaignId: string): Promise<CampaignLandingPage[]> {
+  return db.select().from(campaignLandingPages).where(eq(campaignLandingPages.campaignId, campaignId)).orderBy(desc(campaignLandingPages.createdAt));
+}
+
+export async function getCampaignLandingPage(id: string): Promise<CampaignLandingPage | undefined> {
+  const [lp] = await db.select().from(campaignLandingPages).where(eq(campaignLandingPages.id, id));
+  return lp;
+}
+
+export async function updateCampaignLandingPage(id: string, data: Partial<InsertCampaignLandingPage>): Promise<CampaignLandingPage | undefined> {
+  const [updated] = await db.update(campaignLandingPages).set(data).where(eq(campaignLandingPages.id, id)).returning();
+  return updated;
+}
+
+export async function deleteCampaignLandingPage(id: string): Promise<boolean> {
+  const result = await db.delete(campaignLandingPages).where(eq(campaignLandingPages.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function createClickEvent(data: InsertClickEvent): Promise<ClickEvent> {
+  const [event] = await db.insert(clickEvents).values(data).returning();
+  return event;
 }

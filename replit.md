@@ -32,7 +32,8 @@ Preferred communication style: Simple, everyday language.
 - **Orb AI UI Highlighting**: Visual guidance system allowing Orb to highlight UI elements with pulsating gold borders for user guidance.
 - **Customizable Dashboard Layout**: Drag-and-drop widget reordering and visibility toggles, with layout persistence and a reset-to-default option.
 - **Kreativt Verksted (Creative Studio)**: A 5-step AI-powered wizard for ad creative production, handling multi-platform selection, angle generation, content production, image generation, and review. Includes an integrated image editor with AI actions like background removal and brand harmonization.
-- **Partner KPI Dashboard**: A dedicated portal for external partners to view performance metrics filtered by assigned UTM sources.
+- **Partner KPI Dashboard**: A dedicated portal for external partners to view performance metrics filtered by assigned UTM sources. Partners now have granular campaign access (read/write per campaign) via `campaignAccess` JSONB field.
+- **Ads Partners Tracking Infrastructure**: Full ad tracking system with ad_sets (native/display/content formats), campaign landing pages for LP testing, click tracking (click_events), and impression tracking with deduplication. Includes tracking URL builder, 1x1 pixel endpoint (`/api/t/px/:variantId`), and click redirect endpoint (`/api/t/c/:clickId`). Routes in `server/routes/ad-tracking.ts`.
 - **Real-Time Dashboard**: Utilizes a WebSocket server for broadcasting live events like `order:new`, `visitor:new`, and `content:published`, with client-side real-time updates and animations.
 - **Changelog System**: In-app changelog with versioned entries and read tracking.
 - **Global Search**: Admin-wide search overlay for quick navigation and data lookup.

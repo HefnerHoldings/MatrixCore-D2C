@@ -55,6 +55,7 @@ import { registerPortalRoutes } from "./routes/portal";
 import { registerPartnerRoutes } from "./routes/partner";
 import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
+import { registerAdTrackingRoutes } from "./routes/ad-tracking";
 
 function csrfProtection(req: any, res: any, next: any) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -540,6 +541,7 @@ export async function registerRoutes(
   registerCreativeStudioRoutes(app);
   registerNotificationRoutes(app);
   registerStudioRoutes(app);
+  registerAdTrackingRoutes(app);
   registerReportRoutes(app);
 
   try {
