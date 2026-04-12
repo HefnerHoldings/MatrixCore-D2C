@@ -1,6 +1,6 @@
 export type UserRole = "superadmin" | "admin" | "editor" | "marketer" | "viewer";
 
-export type Section = "dashboard" | "salg" | "innhold" | "markedsforing" | "analyse" | "system";
+export type Section = "dashboard" | "salg" | "innhold" | "markedsforing" | "ads-partners" | "analyse" | "system";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   superadmin: "Super Admin",
@@ -11,11 +11,11 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const ROLE_SECTIONS: Record<UserRole, Section[]> = {
-  superadmin: ["dashboard", "salg", "innhold", "markedsforing", "analyse", "system"],
-  admin: ["dashboard", "salg", "innhold", "markedsforing", "analyse", "system"],
+  superadmin: ["dashboard", "salg", "innhold", "markedsforing", "ads-partners", "analyse", "system"],
+  admin: ["dashboard", "salg", "innhold", "markedsforing", "ads-partners", "analyse", "system"],
   editor: ["dashboard", "innhold"],
-  marketer: ["dashboard", "markedsforing", "analyse"],
-  viewer: ["dashboard", "salg", "innhold", "markedsforing", "analyse"],
+  marketer: ["dashboard", "markedsforing", "ads-partners", "analyse"],
+  viewer: ["dashboard", "salg", "innhold", "markedsforing", "ads-partners", "analyse"],
 };
 
 export const ROLE_CAN_EDIT: Record<UserRole, boolean> = {

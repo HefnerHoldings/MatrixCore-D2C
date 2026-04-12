@@ -2,9 +2,8 @@ import { useState, useEffect } from "react";
 import { MarketingTab } from "@/components/admin/MarketingTab";
 import { KampanjerTab } from "@/components/admin/KampanjerTab";
 import { NewsletterTab } from "@/components/NewsletterTab";
-import { PartnereTab } from "@/components/admin/PartnereTab";
 
-type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev" | "partnere";
+type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
   oversikt: "oversikt",
@@ -22,7 +21,6 @@ const sectionMap: Record<string, MarkedsforingSection> = {
   newsletter: "nyhetsbrev",
   "marketing-center": "kampanjer",
   senter: "kampanjer",
-  partnere: "partnere",
 };
 
 interface MarkedsforingSeksjonProps {
@@ -69,8 +67,6 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
       )}
 
       {activeSection === "nyhetsbrev" && <NewsletterTab />}
-
-      {activeSection === "partnere" && <PartnereTab />}
     </div>
   );
 }

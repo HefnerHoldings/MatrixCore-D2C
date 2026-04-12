@@ -41,6 +41,7 @@ import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
 import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
 import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
+import { AdsPartnersSeksjon } from "@/components/admin/AdsPartnersSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
@@ -83,6 +84,7 @@ type ActiveTab =
   | "innhold"
   | "autopilot"
   | "markedsforing"
+  | "ads-partners"
   | "analyse"
   | "system"
   | "content-review";
@@ -121,7 +123,13 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "ab-testing", label: "AB-Testing", icon: BarChart2 },
     { key: "malgrupper", label: "Målgrupper", icon: Users },
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
-    { key: "partnere", label: "Partnere", icon: Handshake },
+  ],
+  "ads-partners": [
+    { key: "oversikt", label: "Oversikt", icon: BarChart3 },
+    { key: "partnere-kampanjer", label: "Partnere & Kampanjer", icon: Users },
+    { key: "url-builder", label: "URL Builder", icon: Link2 },
+    { key: "sporingsrapporter", label: "Sporingsrapporter", icon: TrendingUp },
+    { key: "ai-analyse", label: "AI Analyse", icon: Sparkles },
   ],
   analyse: [
     { key: "trafikk", label: "Trafikk", icon: TrendingUp },
@@ -139,7 +147,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
 };
 
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "analyse", "system", "content-review"
+  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "ads-partners", "analyse", "system", "content-review"
 ];
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
@@ -181,7 +189,12 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     malgrupper: "markedsforing",
     newsletter: "markedsforing",
     nyhetsbrev: "markedsforing",
-    partnere: "markedsforing",
+    partnere: "ads-partners",
+    "ads-partners": "ads-partners",
+    "url-builder": "ads-partners",
+    "sporingsrapporter": "ads-partners",
+    "ai-analyse": "ads-partners",
+    "partnere-kampanjer": "ads-partners",
     ytelse: "analyse",
     "content-analytics": "analyse",
     "content-budget": "analyse",
@@ -245,6 +258,12 @@ function resolveSubSection(initialTab?: string): string | null {
     malgrupper: "malgrupper",
     nyhetsbrev: "nyhetsbrev",
     newsletter: "nyhetsbrev",
+    partnere: "partnere-kampanjer",
+    "ads-partners": "oversikt",
+    "partnere-kampanjer": "partnere-kampanjer",
+    "url-builder": "url-builder",
+    "sporingsrapporter": "sporingsrapporter",
+    "ai-analyse": "ai-analyse",
     ytelse: "innholdsytelse",
     "content-analytics": "innholdsytelse",
     "content-budget": "innholdsytelse",
@@ -397,7 +416,12 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       malgrupper: "markedsforing",
       newsletter: "markedsforing",
       nyhetsbrev: "markedsforing",
-      partnere: "markedsforing",
+      partnere: "ads-partners",
+      "ads-partners": "ads-partners",
+      "partnere-kampanjer": "ads-partners",
+      "url-builder": "ads-partners",
+      "sporingsrapporter": "ads-partners",
+      "ai-analyse": "ads-partners",
       annonsestudio: "markedsforing",
       "kreativt-verksted": "markedsforing",
       "content-analytics": "analyse",
@@ -462,6 +486,12 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       reports: "rapporter",
       nyhetsbrev: "nyhetsbrev",
       newsletter: "nyhetsbrev",
+      partnere: "partnere-kampanjer",
+      "ads-partners": "oversikt",
+      "partnere-kampanjer": "partnere-kampanjer",
+      "url-builder": "url-builder",
+      "sporingsrapporter": "sporingsrapporter",
+      "ai-analyse": "ai-analyse",
       pipeline: "oversikt",
       produksjon: "oversikt",
       generate: "oversikt",
@@ -509,6 +539,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     { id: "innhold", label: "Artikler", icon: FileText, section: "innhold" },
     { id: "autopilot", label: "Autopilot", icon: Zap, section: "innhold" },
     { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
+    { id: "ads-partners", label: "Ads Partners", icon: Handshake, section: "ads-partners" },
     { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
     { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
   ];
@@ -745,6 +776,12 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
               initialSection={subSection || undefined}
               prefillSegment={tabFilter?.prefillSegment}
               studioBriefData={studioBriefData}
+            />
+          )}
+
+          {activeTab === "ads-partners" && permissions.hasAccess("ads-partners") && (
+            <AdsPartnersSeksjon
+              initialSection={subSection || undefined}
             />
           )}
 
