@@ -1,0 +1,534 @@
+import { db } from "../db";
+import { eq, ne, desc, and, gte, lte, sql, count } from "drizzle-orm";
+import {
+  type Site, type InsertSite, sites,
+  type ApiKey, type InsertApiKey, apiKeys,
+  type Webhook, type InsertWebhook, webhooks,
+  type WebhookDelivery, webhookDeliveries,
+  type ProductReview, type InsertProductReview, productReviews,
+  type VideoReview, type InsertVideoReview, videoReviews,
+  type ReviewHelpfulVote, reviewHelpfulVotes,
+  type AiConversation, type InsertAiConversation, aiConversations,
+  type AiReminder, type InsertAiReminder, aiReminders,
+  aiContextSnapshots,
+  type AuditLog, type InsertAuditLog, auditLogs,
+  type SiteSetting, siteSettings,
+  type AdminNotification, type InsertAdminNotification, adminNotifications,
+} from "@shared/schema";
+
+export async function getSites(): Promise<Site[]> {
+  return db.select().from(sites).orderBy(desc(sites.createdAt));
+}
+
+export async function getSiteById(id: string): Promise<Site | undefined> {
+  const [site] = await db.select().from(sites).where(eq(sites.id, id));
+  return site;
+}
+
+export async function getSiteByName(name: string): Promise<Site | undefined> {
+  const [site] = await db.select().from(sites).where(eq(sites.name, name));
+  return site;
+}
+
+export async function createSite(site: InsertSite): Promise<Site> {
+  const [created] = await db.insert(sites).values(site).returning();
+  return created;
+}
+
+export async function updateSite(id: string, site: Partial<InsertSite>): Promise<Site | undefined> {
+  const [updated] = await db.update(sites)
+    .set({ ...site, updatedAt: new Date() })
+    .where(eq(sites.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteSite(id: string): Promise<boolean> {
+  await db.delete(sites).where(eq(sites.id, id));
+  return true;
+}
+
+export async function getApiKeys(): Promise<ApiKey[]> {
+  return db.select().from(apiKeys).orderBy(desc(apiKeys.createdAt));
+}
+
+export async function getApiKeyById(id: string): Promise<ApiKey | undefined> {
+  const [key] = await db.select().from(apiKeys).where(eq(apiKeys.id, id));
+  return key;
+}
+
+export async function getApiKeyByHash(keyHash: string): Promise<ApiKey | undefined> {
+  const [key] = await db.select().from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
+  return key;
+}
+
+export async function createApiKey(key: InsertApiKey): Promise<ApiKey> {
+  const [created] = await db.insert(apiKeys).values(key).returning();
+  return created;
+}
+
+export async function updateApiKey(id: string, key: Partial<InsertApiKey>): Promise<ApiKey | undefined> {
+  const [updated] = await db.update(apiKeys)
+    .set(key)
+    .where(eq(apiKeys.id, id))
+    .returning();
+  return updated;
+}
+
+export async function updateApiKeyLastUsed(id: string): Promise<void> {
+  await db.update(apiKeys)
+    .set({ lastUsedAt: new Date() })
+    .where(eq(apiKeys.id, id));
+}
+
+export async function deleteApiKey(id: string): Promise<boolean> {
+  await db.delete(apiKeys).where(eq(apiKeys.id, id));
+  return true;
+}
+
+export async function getWebhooks(): Promise<Webhook[]> {
+  return db.select().from(webhooks).orderBy(desc(webhooks.createdAt));
+}
+
+export async function getWebhookById(id: string): Promise<Webhook | undefined> {
+  const [webhook] = await db.select().from(webhooks).where(eq(webhooks.id, id));
+  return webhook;
+}
+
+export async function getActiveWebhooksForEvent(event: string): Promise<Webhook[]> {
+  return db.select().from(webhooks)
+    .where(and(
+      eq(webhooks.isActive, true),
+      sql`${event} = ANY(${webhooks.events})`
+    ));
+}
+
+export async function createWebhook(webhook: InsertWebhook): Promise<Webhook> {
+  const [created] = await db.insert(webhooks).values(webhook).returning();
+  return created;
+}
+
+export async function updateWebhook(id: string, webhook: Partial<InsertWebhook>): Promise<Webhook | undefined> {
+  const [updated] = await db.update(webhooks)
+    .set(webhook)
+    .where(eq(webhooks.id, id))
+    .returning();
+  return updated;
+}
+
+export async function updateWebhookStatus(id: string, success: boolean): Promise<void> {
+  if (success) {
+    await db.update(webhooks)
+      .set({ lastTriggeredAt: new Date(), failureCount: 0 })
+      .where(eq(webhooks.id, id));
+  } else {
+    await db.update(webhooks)
+      .set({ lastTriggeredAt: new Date(), failureCount: sql`${webhooks.failureCount} + 1` })
+      .where(eq(webhooks.id, id));
+  }
+}
+
+export async function deleteWebhook(id: string): Promise<boolean> {
+  await db.delete(webhookDeliveries).where(eq(webhookDeliveries.webhookId, id));
+  await db.delete(webhooks).where(eq(webhooks.id, id));
+  return true;
+}
+
+export async function createWebhookDelivery(delivery: Omit<WebhookDelivery, 'id' | 'createdAt'>): Promise<WebhookDelivery> {
+  const [created] = await db.insert(webhookDeliveries).values(delivery).returning();
+  return created;
+}
+
+export async function getWebhookDeliveries(webhookId: string, limit: number = 50): Promise<WebhookDelivery[]> {
+  return db.select().from(webhookDeliveries)
+    .where(eq(webhookDeliveries.webhookId, webhookId))
+    .orderBy(desc(webhookDeliveries.createdAt))
+    .limit(limit);
+}
+
+export async function getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]> {
+  const excludePending = ne(productReviews.status, "token_pending");
+
+  if (options?.status && options?.limit) {
+    return db.select().from(productReviews)
+      .where(eq(productReviews.status, options.status))
+      .orderBy(desc(productReviews.createdAt))
+      .limit(options.limit);
+  }
+  if (options?.status) {
+    return db.select().from(productReviews)
+      .where(eq(productReviews.status, options.status))
+      .orderBy(desc(productReviews.createdAt));
+  }
+  if (options?.limit) {
+    return db.select().from(productReviews)
+      .where(excludePending)
+      .orderBy(desc(productReviews.createdAt))
+      .limit(options.limit);
+  }
+  return db.select().from(productReviews).where(excludePending).orderBy(desc(productReviews.createdAt));
+}
+
+export async function getProductReviewById(id: string): Promise<ProductReview | undefined> {
+  const [review] = await db.select().from(productReviews).where(eq(productReviews.id, id));
+  return review;
+}
+
+export async function createProductReview(review: InsertProductReview): Promise<ProductReview> {
+  const [created] = await db.insert(productReviews).values(review).returning();
+  return created;
+}
+
+export async function updateProductReview(id: string, review: Partial<InsertProductReview>): Promise<ProductReview | undefined> {
+  const [updated] = await db.update(productReviews)
+    .set(review)
+    .where(eq(productReviews.id, id))
+    .returning();
+  return updated;
+}
+
+export async function approveProductReview(id: string, rewardCode: string): Promise<ProductReview | undefined> {
+  const [approved] = await db.update(productReviews)
+    .set({
+      status: 'approved',
+      rewardCode: rewardCode,
+      approvedAt: new Date(),
+    })
+    .where(eq(productReviews.id, id))
+    .returning();
+  return approved;
+}
+
+export async function rejectProductReview(id: string, reason: string): Promise<ProductReview | undefined> {
+  const [rejected] = await db.update(productReviews)
+    .set({
+      status: 'rejected',
+      rejectionReason: reason,
+    })
+    .where(eq(productReviews.id, id))
+    .returning();
+  return rejected;
+}
+
+export async function deleteProductReview(id: string): Promise<boolean> {
+  await db.delete(reviewHelpfulVotes).where(eq(reviewHelpfulVotes.reviewId, id));
+  await db.delete(productReviews).where(eq(productReviews.id, id));
+  return true;
+}
+
+export async function voteReviewHelpful(reviewId: string, visitorId: string, isHelpful: boolean): Promise<void> {
+  const [existingVote] = await db.select().from(reviewHelpfulVotes)
+    .where(and(
+      eq(reviewHelpfulVotes.reviewId, reviewId),
+      eq(reviewHelpfulVotes.visitorId, visitorId)
+    ));
+
+  if (existingVote) {
+    if (existingVote.isHelpful !== isHelpful) {
+      await db.update(reviewHelpfulVotes)
+        .set({ isHelpful })
+        .where(eq(reviewHelpfulVotes.id, existingVote.id));
+      
+      if (isHelpful) {
+        await db.update(productReviews)
+          .set({
+            helpfulCount: sql`${productReviews.helpfulCount} + 1`,
+            notHelpfulCount: sql`${productReviews.notHelpfulCount} - 1`
+          })
+          .where(eq(productReviews.id, reviewId));
+      } else {
+        await db.update(productReviews)
+          .set({
+            helpfulCount: sql`${productReviews.helpfulCount} - 1`,
+            notHelpfulCount: sql`${productReviews.notHelpfulCount} + 1`
+          })
+          .where(eq(productReviews.id, reviewId));
+      }
+    }
+  } else {
+    await db.insert(reviewHelpfulVotes).values({
+      reviewId,
+      visitorId,
+      isHelpful
+    });
+    
+    if (isHelpful) {
+      await db.update(productReviews)
+        .set({ helpfulCount: sql`${productReviews.helpfulCount} + 1` })
+        .where(eq(productReviews.id, reviewId));
+    } else {
+      await db.update(productReviews)
+        .set({ notHelpfulCount: sql`${productReviews.notHelpfulCount} + 1` })
+        .where(eq(productReviews.id, reviewId));
+    }
+  }
+}
+
+export async function getReviewStats(): Promise<{
+  totalReviews: number;
+  approvedReviews: number;
+  pendingReviews: number;
+  averageRating: number;
+  attributeAverages: {
+    gyllenGlod: number;
+    hudkvalitet: number;
+    opplevdVerdi: number;
+    brukervennlighet: number;
+    villeAnbefalt: number;
+  };
+}> {
+  const allReviews = await db.select().from(productReviews);
+  const submittedReviews = allReviews.filter(r => r.status !== 'token_pending');
+  const approvedReviews = allReviews.filter(r => r.status === 'approved');
+  const pendingReviews = allReviews.filter(r => r.status === 'pending');
+
+  const avgRating = approvedReviews.length > 0
+    ? approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length
+    : 0;
+
+  const getAvg = (field: keyof ProductReview) => {
+    const values = approvedReviews.filter(r => r[field] !== null).map(r => r[field] as number);
+    return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0;
+  };
+
+  return {
+    totalReviews: submittedReviews.length,
+    approvedReviews: approvedReviews.length,
+    pendingReviews: pendingReviews.length,
+    averageRating: Math.round(avgRating * 10) / 10,
+    attributeAverages: {
+      gyllenGlod: Math.round(getAvg('gyllenGlod') * 10) / 10,
+      hudkvalitet: Math.round(getAvg('hudkvalitet') * 10) / 10,
+      opplevdVerdi: Math.round(getAvg('opplevdVerdi') * 10) / 10,
+      brukervennlighet: Math.round(getAvg('brukervennlighet') * 10) / 10,
+      villeAnbefalt: Math.round(getAvg('villeAnbefalt') * 10) / 10,
+    }
+  };
+}
+
+export async function getProductReviewByToken(token: string): Promise<ProductReview | undefined> {
+  const [review] = await db.select().from(productReviews).where(eq(productReviews.reviewToken, token)).limit(1);
+  return review;
+}
+
+export async function getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]> {
+  if (options?.status && options?.limit) {
+    return db.select().from(videoReviews)
+      .where(eq(videoReviews.status, options.status))
+      .orderBy(desc(videoReviews.createdAt))
+      .limit(options.limit);
+  }
+  if (options?.status) {
+    return db.select().from(videoReviews)
+      .where(eq(videoReviews.status, options.status))
+      .orderBy(desc(videoReviews.createdAt));
+  }
+  if (options?.limit) {
+    return db.select().from(videoReviews)
+      .orderBy(desc(videoReviews.createdAt))
+      .limit(options.limit);
+  }
+  return db.select().from(videoReviews).orderBy(desc(videoReviews.createdAt));
+}
+
+export async function getVideoReviewById(id: string): Promise<VideoReview | undefined> {
+  const [review] = await db.select().from(videoReviews).where(eq(videoReviews.id, id));
+  return review;
+}
+
+export async function createVideoReview(review: InsertVideoReview): Promise<VideoReview> {
+  const [created] = await db.insert(videoReviews).values(review).returning();
+  return created;
+}
+
+export async function updateVideoReview(id: string, review: Partial<InsertVideoReview>): Promise<VideoReview | undefined> {
+  const [updated] = await db.update(videoReviews)
+    .set(review)
+    .where(eq(videoReviews.id, id))
+    .returning();
+  return updated;
+}
+
+export async function approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined> {
+  const [approved] = await db.update(videoReviews)
+    .set({
+      status: 'approved',
+      giftCardCode: giftCardCode,
+      approvedAt: new Date(),
+    })
+    .where(eq(videoReviews.id, id))
+    .returning();
+  return approved;
+}
+
+export async function rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined> {
+  const [rejected] = await db.update(videoReviews)
+    .set({
+      status: 'rejected',
+      rejectionReason: reason,
+    })
+    .where(eq(videoReviews.id, id))
+    .returning();
+  return rejected;
+}
+
+export async function deleteVideoReview(id: string): Promise<boolean> {
+  await db.delete(videoReviews).where(eq(videoReviews.id, id));
+  return true;
+}
+
+export async function markProductReviewRewardSent(id: string): Promise<ProductReview | undefined> {
+  const [updated] = await db.update(productReviews)
+    .set({
+      rewardSent: true,
+      rewardSentAt: new Date(),
+    })
+    .where(eq(productReviews.id, id))
+    .returning();
+  return updated;
+}
+
+export async function markVideoReviewGiftSent(id: string): Promise<VideoReview | undefined> {
+  const [updated] = await db.update(videoReviews)
+    .set({
+      giftCardSent: true,
+      giftCardSentAt: new Date(),
+    })
+    .where(eq(videoReviews.id, id))
+    .returning();
+  return updated;
+}
+
+export async function createAiConversation(msg: InsertAiConversation): Promise<AiConversation> {
+  const [row] = await db.insert(aiConversations).values(msg).returning();
+  return row;
+}
+
+export async function getAiConversationsBySession(sessionId: string, limit = 50): Promise<AiConversation[]> {
+  return db.select().from(aiConversations)
+    .where(eq(aiConversations.sessionId, sessionId))
+    .orderBy(desc(aiConversations.createdAt))
+    .limit(limit);
+}
+
+export async function createAiReminder(reminder: InsertAiReminder): Promise<AiReminder> {
+  const [row] = await db.insert(aiReminders).values(reminder).returning();
+  return row;
+}
+
+export async function getAiReminders(status?: string): Promise<AiReminder[]> {
+  if (status) {
+    return db.select().from(aiReminders)
+      .where(eq(aiReminders.status, status))
+      .orderBy(desc(aiReminders.dueAt));
+  }
+  return db.select().from(aiReminders).orderBy(desc(aiReminders.dueAt));
+}
+
+export async function updateAiReminderStatus(id: number, status: string): Promise<AiReminder | undefined> {
+  const updates: Record<string, unknown> = { status };
+  if (status === "completed") updates.completedAt = new Date();
+  const [row] = await db.update(aiReminders).set(updates).where(eq(aiReminders.id, id)).returning();
+  return row;
+}
+
+export async function createAiContextSnapshot(snapshotType: string, data: Record<string, unknown>): Promise<void> {
+  await db.insert(aiContextSnapshots).values({ snapshotType, data });
+}
+
+export async function getLatestAiContextSnapshot(snapshotType: string) {
+  const [row] = await db.select().from(aiContextSnapshots)
+    .where(eq(aiContextSnapshots.snapshotType, snapshotType))
+    .orderBy(desc(aiContextSnapshots.createdAt))
+    .limit(1);
+  return row;
+}
+
+export async function createAuditLog(log: InsertAuditLog): Promise<AuditLog> {
+  const [row] = await db.insert(auditLogs).values(log).returning();
+  return row;
+}
+
+export async function getAuditLogs(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]> {
+  const conditions = [];
+  if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+  if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
+  if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
+  if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));
+  if (options?.endDate) conditions.push(lte(auditLogs.createdAt, options.endDate));
+
+  const query = db.select().from(auditLogs);
+  const withWhere = conditions.length > 0 ? query.where(and(...conditions)) : query;
+  return withWhere
+    .orderBy(desc(auditLogs.createdAt))
+    .limit(options?.limit || 100)
+    .offset(options?.offset || 0);
+}
+
+export async function getAuditLogCount(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number> {
+  const conditions = [];
+  if (options?.action) conditions.push(eq(auditLogs.action, options.action));
+  if (options?.entityType) conditions.push(eq(auditLogs.entityType, options.entityType));
+  if (options?.adminUser) conditions.push(eq(auditLogs.adminUser, options.adminUser));
+  if (options?.startDate) conditions.push(gte(auditLogs.createdAt, options.startDate));
+  if (options?.endDate) conditions.push(lte(auditLogs.createdAt, options.endDate));
+
+  const query = db.select({ count: count() }).from(auditLogs);
+  const withWhere = conditions.length > 0 ? query.where(and(...conditions)) : query;
+  const [result] = await withWhere;
+  return Number(result?.count || 0);
+}
+
+export async function getSiteSettings(): Promise<Record<string, string | null>> {
+  const rows = await db.select().from(siteSettings);
+  const result: Record<string, string | null> = {};
+  for (const row of rows) {
+    result[row.key] = row.value;
+  }
+  return result;
+}
+
+export async function getSiteSetting(key: string): Promise<string | null> {
+  const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, key));
+  return row?.value ?? null;
+}
+
+export async function upsertSiteSetting(key: string, value: string | null): Promise<SiteSetting> {
+  const [row] = await db.insert(siteSettings)
+    .values({ key, value, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: siteSettings.key,
+      set: { value, updatedAt: new Date() },
+    })
+    .returning();
+  return row;
+}
+
+export async function upsertSiteSettings(settings: Record<string, string | null>): Promise<void> {
+  for (const [key, value] of Object.entries(settings)) {
+    await upsertSiteSetting(key, value);
+  }
+}
+
+export async function getAdminNotifications(limit: number = 50): Promise<AdminNotification[]> {
+  return db.select().from(adminNotifications).orderBy(desc(adminNotifications.createdAt)).limit(limit);
+}
+
+export async function getAdminNotificationUnreadCount(): Promise<number> {
+  const [result] = await db.select({ count: count() }).from(adminNotifications).where(eq(adminNotifications.isRead, false));
+  return result?.count || 0;
+}
+
+export async function markAdminNotificationRead(id: string): Promise<AdminNotification | undefined> {
+  const [updated] = await db.update(adminNotifications).set({ isRead: true }).where(eq(adminNotifications.id, id)).returning();
+  return updated;
+}
+
+export async function markAllAdminNotificationsRead(): Promise<void> {
+  await db.update(adminNotifications).set({ isRead: true }).where(eq(adminNotifications.isRead, false));
+}
+
+export async function createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification> {
+  const [notif] = await db.insert(adminNotifications).values(data).returning();
+  return notif;
+}

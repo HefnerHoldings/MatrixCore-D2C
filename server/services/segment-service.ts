@@ -1,0 +1,849 @@
+import { db } from "../db";
+import { orders, customers, audienceSegments, audienceSyncRuns } from "@shared/schema";
+import { eq, and, sql, desc, isNull } from "drizzle-orm";
+import crypto from "crypto";
+
+const sha256Hash = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
+
+type FieldSource = "order" | "customer" | "behavior" | "funnel" | "ml";
+
+interface FieldDef {
+  source: FieldSource;
+  column: string;
+}
+
+const FIELD_MAP: Record<string, FieldDef> = {
+  phone: { source: "order", column: "phone" },
+  email: { source: "order", column: "email" },
+  city: { source: "order", column: "city" },
+  order_value: { source: "order", column: "order_value" },
+  created_at: { source: "order", column: "created_at" },
+  utm_source: { source: "order", column: "utm_source" },
+  utm_medium: { source: "order", column: "utm_medium" },
+  utm_campaign: { source: "order", column: "utm_campaign" },
+  fraud_score: { source: "order", column: "fraud_score" },
+  status: { source: "order", column: "status" },
+
+  subscription_status: { source: "customer", column: "subscription_status" },
+  subscription_duration_days: { source: "customer", column: "subscription_duration_days" },
+  total_renewals: { source: "customer", column: "total_renewals" },
+  clv: { source: "customer", column: "clv" },
+  rfm_segment: { source: "customer", column: "rfm_segment" },
+  total_orders: { source: "customer", column: "total_orders" },
+  total_revenue: { source: "customer", column: "total_revenue" },
+  first_utm_source: { source: "customer", column: "first_utm_source" },
+
+  max_scroll_depth: { source: "behavior", column: "max_scroll_depth" },
+  cta_click_count: { source: "behavior", column: "cta_click_count" },
+  visit_count: { source: "behavior", column: "visit_count" },
+
+  funnel_step: { source: "funnel", column: "step" },
+
+  visitor_cluster: { source: "ml", column: "visitor_cluster" },
+  conversion_probability: { source: "ml", column: "conversion_probability" },
+};
+
+const ORDER_COLUMNS: Record<string, any> = {
+  phone: orders.phone,
+  email: orders.email,
+  city: orders.city,
+  order_value: orders.orderValue,
+  created_at: orders.createdAt,
+  utm_source: orders.utmSource,
+  utm_medium: orders.utmMedium,
+  utm_campaign: orders.utmCampaign,
+  fraud_score: orders.fraudScore,
+  status: orders.status,
+};
+
+const CUSTOMER_COLUMNS: Record<string, any> = {
+  subscription_status: customers.subscriptionStatus,
+  subscription_duration_days: customers.subscriptionDurationDays,
+  total_renewals: customers.totalRenewals,
+  clv: customers.clv,
+  rfm_segment: customers.rfmSegment,
+  total_orders: customers.totalOrders,
+  total_revenue: customers.totalRevenue,
+  first_utm_source: customers.firstUtmSource,
+};
+
+const ALLOWED_OPERATORS = new Set(["equals", "not_equals", "contains", "greater_than", "less_than", "in_last_days", "is_not_null", "in_list"]);
+
+interface SegmentQuery {
+  conditions: ReturnType<typeof sql>[];
+  needsCustomerJoin: boolean;
+  behaviorConditions: ReturnType<typeof sql>[];
+  funnelConditions: ReturnType<typeof sql>[];
+  mlConditions: ReturnType<typeof sql>[];
+  matchMode: "all" | "any";
+}
+
+function applyOperator(colExpr: ReturnType<typeof sql>, operator: string, value: string): ReturnType<typeof sql> | null {
+  switch (operator) {
+    case "equals": return sql`${colExpr} = ${value}`;
+    case "not_equals": return sql`${colExpr} != ${value}`;
+    case "contains": return sql`${colExpr} ILIKE ${"%" + value + "%"}`;
+    case "greater_than": return sql`${colExpr} > ${parseFloat(value) || 0}`;
+    case "less_than": return sql`${colExpr} < ${parseFloat(value) || 0}`;
+    case "in_last_days": {
+      const d = Math.max(1, Math.min(3650, parseInt(value) || 30));
+      return sql`${colExpr} >= NOW() - make_interval(days => ${d})`;
+    }
+    case "is_not_null": return sql`${colExpr} IS NOT NULL AND ${colExpr} != ''`;
+    case "in_list": {
+      const items = value.split(",").map(s => s.trim()).filter(Boolean);
+      if (items.length === 0) return null;
+      const placeholders = items.map(item => sql`${item}`);
+      return sql`${colExpr} IN (${sql.join(placeholders, sql`, `)})`;
+    }
+    default: return null;
+  }
+}
+
+function parseSegmentRules(rules: any): SegmentQuery {
+  const result: SegmentQuery = {
+    conditions: [],
+    needsCustomerJoin: false,
+    behaviorConditions: [],
+    funnelConditions: [],
+    mlConditions: [],
+    matchMode: rules?.match === "any" ? "any" : "all",
+  };
+
+  if (!rules || !Array.isArray(rules.conditions) || rules.conditions.length === 0) return result;
+
+  for (const c of rules.conditions) {
+    const fieldDef = FIELD_MAP[c.field];
+    if (!fieldDef || !ALLOWED_OPERATORS.has(c.operator)) continue;
+    const val = String(c.value || "");
+
+    if (fieldDef.source === "order") {
+      const col = ORDER_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(sql`${col}`, c.operator, val);
+      if (cond) result.conditions.push(cond);
+    } else if (fieldDef.source === "customer") {
+      result.needsCustomerJoin = true;
+      const col = CUSTOMER_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(sql`${col}`, c.operator, val);
+      if (cond) result.conditions.push(cond);
+    } else if (fieldDef.source === "behavior") {
+      const BEHAVIOR_COLUMNS: Record<string, ReturnType<typeof sql>> = {
+        max_scroll_depth: sql`tp_agg.max_scroll`,
+        cta_click_count: sql`tp_agg.total_cta_clicks`,
+        visit_count: sql`tp_agg.visit_cnt`,
+      };
+      const col = BEHAVIOR_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(col, c.operator, val);
+      if (cond) result.behaviorConditions.push(cond);
+    } else if (fieldDef.source === "funnel") {
+      const cond = applyOperator(sql`fe_agg.last_step`, c.operator, val);
+      if (cond) result.funnelConditions.push(cond);
+    } else if (fieldDef.source === "ml") {
+      const ML_COLUMNS: Record<string, ReturnType<typeof sql>> = {
+        visitor_cluster: sql`dp_agg.visitor_cluster`,
+        conversion_probability: sql`dp_agg.conversion_prob`,
+      };
+      const col = ML_COLUMNS[fieldDef.column];
+      if (!col) continue;
+      const cond = applyOperator(col, c.operator, val);
+      if (cond) result.mlConditions.push(cond);
+    }
+  }
+
+  return result;
+}
+
+function buildAdvancedSegmentSQL(parsed: SegmentQuery, selectFields: ReturnType<typeof sql>, groupByFields: ReturnType<typeof sql>): ReturnType<typeof sql> {
+  const joins: ReturnType<typeof sql>[] = [];
+  const havingConditions: ReturnType<typeof sql>[] = [];
+  const whereConditions = [...parsed.conditions];
+
+  if (parsed.needsCustomerJoin) {
+    joins.push(sql`LEFT JOIN customers c ON orders.phone = c.phone`);
+  }
+
+  if (parsed.behaviorConditions.length > 0) {
+    joins.push(sql`LEFT JOIN LATERAL (
+      SELECT
+        COALESCE(MAX(t.scroll_depth_max), 0) AS max_scroll,
+        COALESCE(SUM(t.cta_click_count), 0) AS total_cta_clicks,
+        COUNT(DISTINCT t.session_id) AS visit_cnt
+      FROM touchpoints t
+      WHERE t.visitor_id = orders.visitor_id
+    ) tp_agg ON true`);
+    havingConditions.push(...parsed.behaviorConditions);
+  }
+
+  if (parsed.funnelConditions.length > 0) {
+    joins.push(sql`LEFT JOIN LATERAL (
+      SELECT fe.step AS last_step
+      FROM funnel_events fe
+      WHERE fe.visitor_id = orders.visitor_id
+      ORDER BY fe.created_at DESC
+      LIMIT 1
+    ) fe_agg ON true`);
+    havingConditions.push(...parsed.funnelConditions);
+  }
+
+  if (parsed.mlConditions.length > 0) {
+    joins.push(sql`LEFT JOIN LATERAL (
+      SELECT dp.visitor_cluster, dp.conversion_probability AS conversion_prob
+      FROM dropout_profiles dp
+      WHERE dp.visitor_id = orders.visitor_id
+      ORDER BY dp.created_at DESC
+      LIMIT 1
+    ) dp_agg ON true`);
+    havingConditions.push(...parsed.mlConditions);
+  }
+
+  const joinClause = joins.length > 0 ? sql.join(joins, sql` `) : sql``;
+
+  let whereClause = sql``;
+  let havingClause = sql``;
+
+  if (parsed.matchMode === "any" && whereConditions.length > 0 && havingConditions.length > 0) {
+    const allConditions = [...whereConditions, ...havingConditions];
+    havingClause = sql`HAVING ${sql.join(allConditions, sql` OR `)}`;
+  } else {
+    if (whereConditions.length > 0) {
+      const joiner = parsed.matchMode === "any" ? sql` OR ` : sql` AND `;
+      whereClause = sql`WHERE ${sql.join(whereConditions, joiner)}`;
+    }
+    if (havingConditions.length > 0) {
+      const joiner = parsed.matchMode === "any" ? sql` OR ` : sql` AND `;
+      havingClause = sql`HAVING ${sql.join(havingConditions, joiner)}`;
+    }
+  }
+
+  return sql`SELECT ${selectFields} FROM orders ${joinClause} ${whereClause} GROUP BY ${groupByFields} ${havingClause}`;
+}
+
+function buildSegmentCondition(rules: any): ReturnType<typeof sql> | null {
+  const parsed = parseSegmentRules(rules);
+  const hasAdvanced = parsed.needsCustomerJoin || parsed.behaviorConditions.length > 0 || parsed.funnelConditions.length > 0 || parsed.mlConditions.length > 0;
+
+  if (hasAdvanced) return null;
+  if (parsed.conditions.length === 0) return null;
+
+  if (parsed.matchMode === "any") {
+    return sql.join(parsed.conditions, sql` OR `);
+  }
+  return and(...parsed.conditions) ?? null;
+}
+
+export async function estimateSegmentSize(rules: any): Promise<number> {
+  try {
+    const parsed = parseSegmentRules(rules);
+    const hasAdvanced = parsed.needsCustomerJoin || parsed.behaviorConditions.length > 0 || parsed.funnelConditions.length > 0 || parsed.mlConditions.length > 0;
+
+    if (!hasAdvanced) {
+      const condition = buildSegmentCondition(rules);
+      const baseQuery = db
+        .select({ cnt: sql<number>`COUNT(DISTINCT ${orders.phone})` })
+        .from(orders);
+      const result = condition
+        ? await baseQuery.where(condition)
+        : await baseQuery;
+      return Number(result[0]?.cnt) || 0;
+    }
+
+    const querySql = buildAdvancedSegmentSQL(parsed, sql`orders.phone`, sql`orders.phone`);
+    const wrappedSql = sql`SELECT COUNT(*) AS total FROM (${querySql}) sub`;
+    const result = await db.execute(wrappedSql);
+    const rows = (result as any).rows || result;
+    return Number(rows?.[0]?.total) || 0;
+  } catch (e) {
+    console.error("estimateSegmentSize error:", e);
+    return 0;
+  }
+}
+
+export async function querySegmentCustomers(rules: any, includeCustomerValue = false): Promise<any[]> {
+  try {
+    const parsed = parseSegmentRules(rules);
+    const hasAdvanced = parsed.needsCustomerJoin || parsed.behaviorConditions.length > 0 || parsed.funnelConditions.length > 0 || parsed.mlConditions.length > 0;
+
+    if (!hasAdvanced) {
+      const condition = buildSegmentCondition(rules);
+      if (includeCustomerValue) {
+        const baseQuery = db
+          .select({
+            phone: orders.phone,
+            email: orders.email,
+            firstName: orders.firstName,
+            lastName: orders.lastName,
+            city: orders.city,
+            orderCount: sql<number>`COUNT(*)`,
+            totalRevenue: sql<number>`SUM(${orders.orderValue})`,
+            clv: sql<number>`COALESCE((SELECT c.clv FROM customers c WHERE c.phone = ${orders.phone} LIMIT 1), 0)`,
+          })
+          .from(orders)
+          .groupBy(orders.phone, orders.email, orders.firstName, orders.lastName, orders.city);
+        const result = condition
+          ? await baseQuery.where(condition)
+          : await baseQuery;
+        return result;
+      }
+      const baseQuery = db
+        .select({
+          phone: orders.phone,
+          email: orders.email,
+          firstName: orders.firstName,
+          lastName: orders.lastName,
+          city: orders.city,
+          orderCount: sql<number>`COUNT(*)`,
+          totalRevenue: sql<number>`SUM(${orders.orderValue})`,
+        })
+        .from(orders)
+        .groupBy(orders.phone, orders.email, orders.firstName, orders.lastName, orders.city);
+      const result = condition
+        ? await baseQuery.where(condition)
+        : await baseQuery;
+      return result;
+    }
+
+    if (!parsed.needsCustomerJoin && includeCustomerValue) {
+      parsed.needsCustomerJoin = true;
+    }
+
+    const selectFieldsSql = includeCustomerValue && parsed.needsCustomerJoin
+      ? sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, COUNT(*) AS order_count, SUM(orders.order_value) AS total_revenue, COALESCE(c.clv, 0) AS clv`
+      : sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, COUNT(*) AS order_count, SUM(orders.order_value) AS total_revenue`;
+    const groupByFieldsSql = includeCustomerValue && parsed.needsCustomerJoin
+      ? sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code, c.clv`
+      : sql`orders.phone, orders.email, orders.first_name, orders.last_name, orders.city, orders.zip_code`;
+
+    const querySql = buildAdvancedSegmentSQL(parsed, selectFieldsSql, groupByFieldsSql);
+    const result = await db.execute(querySql);
+    const rows = (result as any).rows || result;
+    return (rows as any[]).map(r => ({
+      phone: r.phone,
+      email: r.email,
+      firstName: r.first_name,
+      lastName: r.last_name,
+      city: r.city,
+      zipCode: r.zip_code,
+      orderCount: Number(r.order_count) || 0,
+      totalRevenue: Number(r.total_revenue) || 0,
+      ...(includeCustomerValue ? { clv: Number(r.clv) || 0 } : {}),
+    }));
+  } catch (e) {
+    console.error("querySegmentCustomers error:", e);
+    return [];
+  }
+}
+
+export async function previewSegment(segmentId: string) {
+  const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
+  if (!segment) return null;
+  const segCustomers = await querySegmentCustomers(segment.rules as any, segment.includeCustomerValue ?? false);
+  const hashedPreview = segCustomers.slice(0, 10).map(c => ({
+    phoneMasked: c.phone ? c.phone.replace(/(\d{2})\d{4}(\d{2})/, "$1****$2") : null,
+    emailMasked: c.email ? c.email.replace(/(.{2}).+(@.+)/, "$1***$2") : null,
+    phoneHash: c.phone ? sha256Hash(c.phone) : null,
+    emailHash: c.email ? sha256Hash(c.email) : null,
+    orders: c.orderCount,
+    revenue: c.totalRevenue,
+    clv: c.clv ?? undefined,
+  }));
+  return { totalMatched: segCustomers.length, preview: hashedPreview };
+}
+
+export async function syncSegment(segmentId: string, platform: string) {
+  const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
+  if (!segment) return null;
+
+  const audienceName = `${segment.name} - ${new Date().toISOString().split("T")[0]}`;
+  const [run] = await db.insert(audienceSyncRuns).values({
+    segmentId: segment.id,
+    platform,
+    status: "running",
+    audienceName,
+  }).returning();
+
+  const includeValue = segment.includeCustomerValue ?? false;
+  const isLookalike = segment.segmentType === "lookalike_seed";
+  const segCustomers = await querySegmentCustomers(segment.rules as any, includeValue);
+  const userDataList = segCustomers.map(c => ({
+    email: c.email || "",
+    phone: c.phone || "",
+    firstName: c.firstName || "",
+    lastName: c.lastName || "",
+    zipCode: c.zipCode || "",
+    city: c.city || "",
+    country: "NO",
+    value: includeValue ? (c.clv || 0) : undefined,
+  })).filter(u => u.email || u.phone);
+
+  let remoteAudienceId: string | null = null;
+  let exported = 0;
+  const errors: string[] = [];
+  let googleJobResourceName: string | null = null;
+
+  if (platform === "meta" || platform === "both") {
+    try {
+      console.log(`[sync] Meta: uploading ${userDataList.length} users to audience "${audienceName}"`);
+      const { createCustomAudience, uploadCustomAudienceUsers, createLookalikeAudience } = await import("../meta-ads");
+      let metaAudienceId = segment.remoteMetaAudienceId;
+      if (!metaAudienceId) {
+        const audience = await createCustomAudience(audienceName, segment.description || "");
+        metaAudienceId = audience.id;
+        await db.update(audienceSegments).set({ remoteMetaAudienceId: metaAudienceId }).where(eq(audienceSegments.id, segment.id));
+        console.log(`[sync] Meta: created new Custom Audience ${metaAudienceId}`);
+      }
+      if (metaAudienceId) {
+        remoteAudienceId = metaAudienceId;
+        const result = await uploadCustomAudienceUsers(metaAudienceId, userDataList, includeValue);
+        exported += result.numReceived || 0;
+        console.log(`[sync] Meta audience ${metaAudienceId}: ${result.numReceived}/${userDataList.length} users uploaded, invalidEntries=${result.numInvalidEntries || 0}`);
+
+        if (isLookalike && !segment.remoteLookalikeAudienceId) {
+          try {
+            const lookalikeRatio = (segment.lookalikePercentage || 1) / 100;
+            const lookalike = await createLookalikeAudience(
+              metaAudienceId,
+              `${segment.name} - Lookalike ${segment.lookalikePercentage || 1}%`,
+              lookalikeRatio,
+              "NO"
+            );
+            await db.update(audienceSegments).set({
+              remoteLookalikeAudienceId: lookalike.id,
+            }).where(eq(audienceSegments.id, segment.id));
+            console.log(`[sync] Created Meta Lookalike audience: ${lookalike.id}`);
+          } catch (err: any) {
+            console.warn(`[sync] Lookalike creation failed: ${err.message}`);
+            errors.push(`Meta Lookalike: ${err.message}`);
+          }
+        }
+      }
+    } catch (err: any) {
+      const isAuthError = /token|auth|permission|oauth/i.test(err.message);
+      console.error(`[sync] Meta upload ${isAuthError ? "AUTH " : ""}error:`, err.message);
+      if (isAuthError) {
+        errors.push(`Meta auth error (token may be expired/invalid): ${err.message}`);
+      } else {
+        errors.push(`Meta: ${err.message}`);
+      }
+    }
+  }
+
+  if (platform === "google" || platform === "both") {
+    try {
+      console.log(`[sync] Google: uploading ${userDataList.length} users to audience "${audienceName}"`);
+      const { createCustomerMatchAudience, uploadCustomerMatchList, hashUserDataForCustomerMatch } = await import("../google-ads");
+      let googleResourceName = segment.remoteGoogleAudienceId;
+      if (!googleResourceName) {
+        const audience = await createCustomerMatchAudience(audienceName);
+        googleResourceName = audience.userListResourceName;
+        await db.update(audienceSegments).set({ remoteGoogleAudienceId: googleResourceName }).where(eq(audienceSegments.id, segment.id));
+        console.log(`[sync] Google: created new Customer Match List ${googleResourceName}`);
+      }
+      if (googleResourceName) {
+        const hashedUsers = userDataList.map(u => hashUserDataForCustomerMatch({
+          email: u.email, phone: u.phone,
+          firstName: u.firstName, lastName: u.lastName,
+          zipCode: u.zipCode, countryCode: u.country,
+        }));
+        const clvValues = includeValue ? userDataList.map(u => u.value || 0) : undefined;
+        const uploadResult = await uploadCustomerMatchList(googleResourceName, hashedUsers, clvValues);
+        googleJobResourceName = uploadResult.jobResourceName;
+        exported += userDataList.length;
+        console.log(`[sync] Google audience ${googleResourceName}: ${userDataList.length} users queued, jobResourceName=${googleJobResourceName}`);
+      }
+    } catch (err: any) {
+      const isAuthError = /oauth|token|auth|permission|credentials/i.test(err.message);
+      console.error(`[sync] Google upload ${isAuthError ? "AUTH " : ""}error:`, err.message);
+      if (isAuthError) {
+        errors.push(`Google auth error (OAuth token may need refresh): ${err.message}`);
+      } else {
+        errors.push(`Google: ${err.message}`);
+      }
+    }
+  }
+
+  const syncStatus = errors.length > 0 ? (exported > 0 ? "partial" : "failed") : (googleJobResourceName ? "running" : "completed");
+
+  await db.update(audienceSyncRuns).set({
+    status: syncStatus,
+    audienceId: remoteAudienceId,
+    matchedUsers: segCustomers.length,
+    exportedUsers: exported,
+    errorMessage: errors.length > 0 ? errors.join("; ") : null,
+    remoteJobResourceName: googleJobResourceName,
+    completedAt: syncStatus === "running" ? null : new Date(),
+  }).where(eq(audienceSyncRuns.id, run.id));
+
+  await db.update(audienceSegments).set({
+    lastSyncAt: new Date(),
+    estimatedSize: segCustomers.length,
+    updatedAt: new Date(),
+  }).where(eq(audienceSegments.id, segment.id));
+
+  try {
+    const { dropoutProfiles } = await import("@shared/schema");
+    const segmentRules = segment.rules as any;
+    if (segmentRules?.hypothesis_category) {
+      await db.update(dropoutProfiles).set({
+        treatmentDelivered: segment.name,
+        treatmentPlatform: platform,
+      }).where(
+        and(
+          eq(dropoutProfiles.hypothesisCategory, segmentRules.hypothesis_category),
+          isNull(dropoutProfiles.treatmentDelivered)
+        )
+      );
+    }
+  } catch {}
+
+  console.log(`[Segment Sync] ${segment.name}: status=${syncStatus}, exported=${exported}/${segCustomers.length}, platform=${platform}`);
+
+  return {
+    runId: run.id,
+    matched: segCustomers.length,
+    exported,
+    platform,
+    status: syncStatus,
+    errors: errors.length > 0 ? errors : undefined,
+    remoteAudienceId,
+  };
+}
+
+export async function exportSegmentCsv(segmentId: string) {
+  const [segment] = await db.select().from(audienceSegments).where(eq(audienceSegments.id, segmentId)).limit(1);
+  if (!segment) return null;
+
+  const customerRows = await querySegmentCustomers(segment.rules as any, segment.includeCustomerValue ?? false);
+
+  const sha256 = (val: string) => crypto.createHash("sha256").update(val.trim().toLowerCase()).digest("hex");
+  const normalizePhone = (phone: string) => {
+    let p = phone.replace(/[\s\-().]/g, "");
+    if (p.startsWith("00")) p = "+" + p.slice(2);
+    if (!p.startsWith("+")) {
+      if (/^\d{8}$/.test(p)) p = "+47" + p;
+      else if (p.startsWith("47") && p.length === 10) p = "+" + p;
+    }
+    return p;
+  };
+
+  const headers = ["hashed_email", "hashed_phone"];
+  if (segment.includeCustomerValue) headers.push("ltv");
+
+  const csvLines = [headers.join(",")];
+  for (const c of customerRows) {
+    const hashedEmail = c.email ? sha256(c.email) : "";
+    const hashedPhone = c.phone ? sha256(normalizePhone(c.phone)) : "";
+    const row = [hashedEmail, hashedPhone];
+    if (segment.includeCustomerValue) row.push(String(c.clv || 0));
+    csvLines.push(row.join(","));
+  }
+
+  const csvContent = csvLines.join("\n");
+  const filename = `segment_${segment.name.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${new Date().toISOString().split("T")[0]}.csv`;
+
+  console.log(`[CSV Export] Segment "${segment.name}": ${customerRows.length} rows exported`);
+
+  return { csvContent, filename, rowCount: customerRows.length };
+}
+
+export function getDefaultSegments() {
+  return [
+    {
+      name: "Mangel: Sosial bevis",
+      description: "Avhoppere som manglet sosiale bevis (anmeldelser, testimonials, influencer-innhold)",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "sosial_bevis",
+        recommended_ad_angle: "Vis kundeanmeldelser, influencer-resultater og antall fornøyde kunder",
+        recommended_landing_variant: "sosial_bevis",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "sosial_bevis" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Mangel: Pris-usikkerhet",
+      description: "Avhoppere som var usikre på pris/verdi-forholdet",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "pris_usikkerhet",
+        recommended_ad_angle: "Fremhev verdi per dag, sammenlign med alternativer, vis ingredienskvalitet",
+        recommended_landing_variant: "pris_usikkerhet",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "pris_usikkerhet" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Mangel: Troverdighet",
+      description: "Avhoppere som manglet tillit til merke eller produkt",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "troverdighet",
+        recommended_ad_angle: "Vis vitenskapelig dokumentasjon, EU-godkjenning, produksjonsfasiliteter",
+        recommended_landing_variant: "troverdighet",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "troverdighet" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Mangel: Resultat-tvil",
+      description: "Avhoppere som tvilte på om produktet faktisk virker",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "resultat_tvil",
+        recommended_ad_angle: "Før/etter-historier, tidslinjer for resultater, vitenskapelig mekanisme",
+        recommended_landing_variant: "resultat_tvil",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "resultat_tvil" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Mangel: Praktisk info",
+      description: "Avhoppere som manglet praktisk informasjon (dosering, levering, abonnement)",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "praktisk_info",
+        recommended_ad_angle: "Enkel daglig rutine, rask levering, fleksibelt abonnement",
+        recommended_landing_variant: "praktisk_info",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "praktisk_info" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Mangel: Generell",
+      description: "Avhoppere uten spesifikk identifisert mangel",
+      rules: {
+        type: "dropout_hypothesis",
+        hypothesis_category: "generell",
+        recommended_ad_angle: "Generell merkevarebygging med sterkeste USP-er og bred appell",
+        recommended_landing_variant: "generell",
+        conditions: [{ field: "hypothesis_category", operator: "equals", value: "generell" }],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Adferd: Hot leads",
+      description: "Besøkende med høy kjøpsintensjon (besøkt bestillingsside, CTA-klikk, lang tid)",
+      rules: {
+        type: "behavior_segment",
+        behavior: "hot_leads",
+        recommended_ad_angle: "Direkte CTA, tidsbegrenset tilbud, enkel bestillingsprosess",
+        recommended_landing_variant: "hot_leads",
+        conditions: [
+          { field: "status", operator: "equals", value: "pending" },
+          { field: "created_at", operator: "in_last_days", value: "7" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Adferd: Warm leads",
+      description: "Besøkende med moderat interesse (flere sidevisninger, scroll, men ingen bestilling)",
+      rules: {
+        type: "behavior_segment",
+        behavior: "warm_leads",
+        recommended_ad_angle: "Utdypende innhold, ingredienshistorie, sosiale bevis",
+        recommended_landing_variant: "warm_leads",
+        conditions: [
+          { field: "created_at", operator: "in_last_days", value: "14" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Adferd: Returnerende",
+      description: "Besøkende som har kommet tilbake etter dropout, men ikke konvertert ennå",
+      rules: {
+        type: "behavior_segment",
+        behavior: "returning",
+        recommended_ad_angle: "Velkommen tilbake, forsterket verdiargument, begrenset tilbud",
+        recommended_landing_variant: "returning",
+        conditions: [
+          { field: "created_at", operator: "in_last_days", value: "30" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Adferd: Konverterte",
+      description: "Kunder som har kjøpt — for lookalike-audiences og upsell",
+      rules: {
+        type: "behavior_segment",
+        behavior: "converted",
+        recommended_ad_angle: "Abonnement-fordeler, tilleggsprodukter, del-opplevelsen",
+        recommended_landing_variant: "converted",
+        conditions: [
+          { field: "status", operator: "equals", value: "woo_created" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "weekly",
+    },
+    {
+      name: "Aktive langvarige abonnenter → Lookalike",
+      description: "Abonnenter med aktiv status i over 90 dager — brukes som seed for lookalike-publikum med kundeverdi",
+      rules: {
+        conditions: [
+          { field: "subscription_status", operator: "equals", value: "active" },
+          { field: "subscription_duration_days", operator: "greater_than", value: "90" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+      segmentType: "lookalike_seed",
+      includeCustomerValue: true,
+      lookalikePercentage: 2,
+    },
+    {
+      name: "Nylig kansellert → Win-back",
+      description: "Abonnenter som kansellerte tidlig (under 60 dager) — win-back med forsterket verdiargument",
+      rules: {
+        conditions: [
+          { field: "subscription_status", operator: "equals", value: "cancelled" },
+          { field: "subscription_duration_days", operator: "less_than", value: "60" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Langvarig kansellert → Win-back",
+      description: "Tidligere lojale abonnenter (over 120 dager) som sluttet — win-back med lojalitetsbudskap",
+      rules: {
+        conditions: [
+          { field: "subscription_status", operator: "equals", value: "cancelled" },
+          { field: "subscription_duration_days", operator: "greater_than", value: "120" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Checkout-forlatt",
+      description: "Besøkende som startet checkout men ikke fullførte ordre siste 30 dager",
+      rules: {
+        conditions: [
+          { field: "funnel_step", operator: "equals", value: "checkout_start" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Høy-engasjement ikke-kjøpere",
+      description: "Besøkende med dypt engasjement (scroll > 70%, CTA-klikk, flere besøk) men ingen kjøp",
+      rules: {
+        conditions: [
+          { field: "max_scroll_depth", operator: "greater_than", value: "70" },
+          { field: "cta_click_count", operator: "greater_than", value: "0" },
+          { field: "visit_count", operator: "greater_than", value: "1" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+    {
+      name: "Champions → Verdibasert lookalike",
+      description: "RFM Champions-kunder brukt som seed for verdibasert lookalike-publikum",
+      rules: {
+        conditions: [
+          { field: "rfm_segment", operator: "equals", value: "champion" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "weekly",
+      segmentType: "lookalike_seed",
+      includeCustomerValue: true,
+      lookalikePercentage: 1,
+    },
+    {
+      name: "Høy LTV → Lookalike",
+      description: "Kunder med høy livstidsverdi (CLV > 2000 kr) som seed for lookalike-publikum",
+      rules: {
+        conditions: [
+          { field: "clv", operator: "greater_than", value: "2000" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "weekly",
+      segmentType: "lookalike_seed",
+      includeCustomerValue: true,
+      lookalikePercentage: 2,
+    },
+    {
+      name: "Churn-risiko",
+      description: "Aktive abonnenter i tidlig fase (≤ 2 fornyelser) med høy sannsynlighet for å kansellere",
+      rules: {
+        conditions: [
+          { field: "subscription_status", operator: "equals", value: "active" },
+          { field: "total_renewals", operator: "less_than_or_equal", value: "2" },
+        ],
+        match: "all",
+      },
+      platforms: ["meta", "google"],
+      syncFrequency: "daily",
+    },
+  ];
+}
+
+export async function seedDefaultSegments() {
+  const defaultSegments = getDefaultSegments();
+
+  const created = [];
+  for (const seg of defaultSegments) {
+    const existing = await db.select().from(audienceSegments)
+      .where(eq(audienceSegments.name, seg.name)).limit(1);
+    if (existing.length > 0) {
+      created.push({ ...existing[0], _skipped: true });
+      continue;
+    }
+    const estimated = await estimateSegmentSize(seg.rules);
+    const insertValues: any = {
+      name: seg.name,
+      description: seg.description,
+      rules: seg.rules,
+      platforms: seg.platforms,
+      syncFrequency: seg.syncFrequency,
+      estimatedSize: estimated,
+      isActive: true,
+    };
+    if ((seg as any).segmentType) insertValues.segmentType = (seg as any).segmentType;
+    if ((seg as any).includeCustomerValue) insertValues.includeCustomerValue = (seg as any).includeCustomerValue;
+    if ((seg as any).lookalikePercentage) insertValues.lookalikePercentage = (seg as any).lookalikePercentage;
+    const [inserted] = await db.insert(audienceSegments).values(insertValues).returning();
+    created.push(inserted);
+  }
+
+  return {
+    total: created.length,
+    segments: created,
+    message: `${created.filter((c: any) => !c._skipped).length} nye segmenter opprettet, ${created.filter((c: any) => c._skipped).length} allerede eksisterende`,
+  };
+}

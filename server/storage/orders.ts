@@ -1,0 +1,677 @@
+import { db } from "../db";
+import { eq, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import {
+  type Order, type InsertOrder, orders,
+  type FunnelEvent, type InsertFunnelEvent, funnelEvents,
+  type Customer, type InsertCustomer, type UpdateCustomer, customers,
+  type CustomerAddress, type InsertCustomerAddress, customerAddresses,
+  type Touchpoint, type InsertTouchpoint, touchpoints,
+  type FbEventLog, type InsertFbEventLog, fbEventLog,
+  type PendingConversion, type InsertPendingConversion, pendingConversions,
+  type FraudProfile, type InsertFraudProfile, fraudProfiles,
+  type WooSyncLog, type InsertWooSyncLog, wooSyncLog,
+  type VisitorProfile, type InsertVisitorProfile, visitorProfiles,
+  type AbandonedCart, type InsertAbandonedCart, abandonedCarts,
+  type Session, sessions,
+  pageViews,
+} from "@shared/schema";
+
+export async function createOrder(order: InsertOrder): Promise<Order> {
+  const [newOrder] = await db.insert(orders).values(order).returning();
+  return newOrder;
+}
+
+export async function getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]> {
+  const conditions = [];
+  if (options?.startDate) {
+    conditions.push(gte(orders.createdAt, options.startDate));
+  }
+  
+  const query = db.select().from(orders);
+  if (conditions.length > 0) {
+    return query.where(and(...conditions)).orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
+  }
+  return query.orderBy(desc(orders.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined> {
+  const [order] = await db.select().from(orders).where(eq(orders.wooOrderId, wooOrderId));
+  return order;
+}
+
+export async function getOrderById(id: string): Promise<Order | undefined> {
+  const [order] = await db.select().from(orders).where(eq(orders.id, id));
+  return order;
+}
+
+export async function updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+  const existing = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
+  const prevStatus = existing[0]?.status;
+  const [updated] = await db.update(orders).set({ status }).where(eq(orders.id, id)).returning();
+  if (updated) {
+    await adjustRevenueOnStatusChange(updated, prevStatus || '', status);
+  }
+  return updated;
+}
+
+export async function getOrderStats(days: number = 30): Promise<{
+  totalOrders: number;
+  completedOrders: number;
+  pendingOrders: number;
+  cancelledOrders: number;
+  failedOrders: number;
+  totalRevenue: number;
+  pendingRevenue: number;
+  averageOrderValue: number;
+  ordersBySource: { source: string; count: number; revenue: number }[];
+  ordersByStatus: { status: string; count: number }[];
+}> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+
+  const allOrders = await getOrders({ startDate });
+  
+  const completedOrders = allOrders.filter(o => o.status === "completed");
+  const pendingStatuses = ["pending", "woo_created", "processing"];
+  const pendingOrders = allOrders.filter(o => pendingStatuses.includes(o.status || ""));
+  const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
+  const cancelledOrders = allOrders.filter(o => cancelledStatuses.includes(o.status || ""));
+  const failedOrders = allOrders.filter(o => o.status === "failed");
+  const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+  const pendingRevenue = pendingOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
+  const averageOrderValue = completedOrders.length > 0 ? totalRevenue / completedOrders.length : 0;
+
+  const sourceStats: Record<string, { count: number; revenue: number }> = {};
+  allOrders.forEach(order => {
+    const source = order.utmSource || "direct";
+    if (!sourceStats[source]) {
+      sourceStats[source] = { count: 0, revenue: 0 };
+    }
+    sourceStats[source].count++;
+    if (order.status === "completed") {
+      sourceStats[source].revenue += order.orderValue || 0;
+    }
+  });
+
+  const statusCounts: Record<string, number> = {};
+  allOrders.forEach(order => {
+    const status = order.status || "pending";
+    statusCounts[status] = (statusCounts[status] || 0) + 1;
+  });
+
+  return {
+    totalOrders: allOrders.length,
+    completedOrders: completedOrders.length,
+    pendingOrders: pendingOrders.length,
+    cancelledOrders: cancelledOrders.length,
+    failedOrders: failedOrders.length,
+    totalRevenue,
+    pendingRevenue,
+    averageOrderValue: Math.round(averageOrderValue),
+    ordersBySource: Object.entries(sourceStats)
+      .map(([source, data]) => ({ source, ...data }))
+      .sort((a, b) => b.count - a.count),
+    ordersByStatus: Object.entries(statusCounts)
+      .map(([status, count]) => ({ status, count }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
+
+export async function createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent> {
+  const [newEvent] = await db.insert(funnelEvents).values(event).returning();
+  return newEvent;
+}
+
+export async function getFunnelStats(days: number = 30): Promise<{
+  landing: number;
+  productView: number;
+  checkoutStart: number;
+  formPhoneEntered: number;
+  formDetailsShown: number;
+  formSubmitted: number;
+  checkoutComplete: number;
+  dropOffRates: { step: string; rate: number }[];
+}> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+
+  const rows = await db.select({
+    step: funnelEvents.step,
+    cnt: count(),
+  }).from(funnelEvents)
+    .where(gte(funnelEvents.createdAt, startDate))
+    .groupBy(funnelEvents.step);
+
+  const c = (step: string) => rows.find(r => r.step === step)?.cnt ?? 0;
+
+  const stepCounts = {
+    landing: c("landing"),
+    productView: c("product_view"),
+    checkoutStart: c("checkout_start"),
+    formPhoneEntered: c("form_phone_entered"),
+    formDetailsShown: c("form_details_shown"),
+    formSubmitted: c("form_submitted"),
+    checkoutComplete: c("checkout_complete") + c("purchase"),
+  };
+
+  const dropOff = (from: number, to: number) => from > 0 ? Math.round((1 - to / from) * 100) : 0;
+
+  const dropOffRates = [
+    { step: "Landing → Produkt", rate: dropOff(stepCounts.landing, stepCounts.productView) },
+    { step: "Produkt → Bestillingsside", rate: dropOff(stepCounts.productView, stepCounts.checkoutStart) },
+    { step: "Bestillingsside → Telefon", rate: dropOff(stepCounts.checkoutStart, stepCounts.formPhoneEntered) },
+    { step: "Telefon → Skjema vist", rate: dropOff(stepCounts.formPhoneEntered, stepCounts.formDetailsShown) },
+    { step: "Skjema vist → Sendt", rate: dropOff(stepCounts.formDetailsShown, stepCounts.formSubmitted) },
+    { step: "Sendt → Fullført kjøp", rate: dropOff(stepCounts.formSubmitted, stepCounts.checkoutComplete) },
+  ];
+
+  return { ...stepCounts, dropOffRates };
+}
+
+export async function getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]> {
+  const conditions = [];
+  if (options?.search) {
+    conditions.push(or(
+      ilike(customers.phone, `%${options.search}%`),
+      ilike(customers.email, `%${options.search}%`),
+      ilike(customers.firstName, `%${options.search}%`),
+      ilike(customers.lastName, `%${options.search}%`)
+    ));
+  }
+  if (options?.rfmSegment) conditions.push(eq(customers.rfmSegment, options.rfmSegment));
+  if (options?.minFraudScore) conditions.push(gte(customers.fraudScore, options.minFraudScore));
+
+  const query = db.select().from(customers);
+  if (conditions.length > 0) {
+    return query.where(and(...conditions)).orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+  }
+  return query.orderBy(desc(customers.lastOrderAt)).limit(options?.limit || 100);
+}
+
+export async function getCustomerById(id: string): Promise<Customer | undefined> {
+  const [customer] = await db.select().from(customers).where(eq(customers.id, id));
+  return customer;
+}
+
+export async function getCustomerByPhone(phone: string): Promise<Customer | undefined> {
+  const [customer] = await db.select().from(customers).where(eq(customers.phone, phone));
+  return customer;
+}
+
+export async function upsertCustomerByPhone(data: InsertCustomer): Promise<Customer> {
+  const existing = await getCustomerByPhone(data.phone);
+  if (existing) {
+    const updateData: UpdateCustomer = { updatedAt: new Date() };
+    if (data.email && !existing.email) updateData.email = data.email;
+    if (data.firstName && !existing.firstName) updateData.firstName = data.firstName;
+    if (data.lastName && !existing.lastName) updateData.lastName = data.lastName;
+    updateData.totalOrders = (existing.totalOrders || 0) + 1;
+    updateData.totalRevenue = (existing.totalRevenue || 0) + (data.totalRevenue || 0);
+    updateData.lastOrderAt = new Date();
+    updateData.lastUtmSource = data.lastUtmSource;
+    updateData.lastUtmMedium = data.lastUtmMedium;
+    updateData.lastUtmCampaign = data.lastUtmCampaign;
+    if (!existing.firstUtmSource && data.firstUtmSource) {
+      updateData.firstUtmSource = data.firstUtmSource;
+      updateData.firstUtmMedium = data.firstUtmMedium;
+      updateData.firstUtmCampaign = data.firstUtmCampaign;
+      updateData.firstLandingPage = data.firstLandingPage;
+      updateData.firstReferrer = data.firstReferrer;
+    }
+    const [updated] = await db.update(customers).set(updateData).where(eq(customers.id, existing.id)).returning();
+    return updated;
+  }
+  const [created] = await db.insert(customers).values({
+    ...data,
+    totalOrders: 1,
+    firstOrderAt: new Date(),
+    lastOrderAt: new Date(),
+  }).returning();
+  return created;
+}
+
+export async function updateCustomer(id: string, data: UpdateCustomer): Promise<Customer | undefined> {
+  const updatePayload: UpdateCustomer = { ...data, updatedAt: new Date() };
+  const [updated] = await db.update(customers).set(updatePayload).where(eq(customers.id, id)).returning();
+  return updated;
+}
+
+async function adjustRevenueOnStatusChange(order: Order, prevStatus: string, newStatus: string): Promise<void> {
+  try {
+    const customerId = order.customerId;
+    if (!customerId) {
+      const customer = await getCustomerByPhone(order.phone);
+      if (!customer) return;
+      await adjustCustomerRevenue(customer.id, order, prevStatus, newStatus);
+    } else {
+      await adjustCustomerRevenue(customerId, order, prevStatus, newStatus);
+    }
+  } catch (err) {
+    console.error('[Storage] Failed to adjust customer revenue on status change:', err);
+  }
+}
+
+async function adjustCustomerRevenue(customerId: string, order: Order, prevStatus: string, newStatus: string): Promise<void> {
+  const completedStatuses = ['completed'];
+  const wasCompleted = completedStatuses.includes(prevStatus);
+  const isNowCompleted = completedStatuses.includes(newStatus);
+  const orderValue = order.orderValue || 0;
+
+  if (!wasCompleted && isNowCompleted) {
+    await db.update(customers).set({
+      totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) + ${orderValue}, 0)`,
+      updatedAt: new Date(),
+    }).where(eq(customers.id, customerId));
+  } else if (wasCompleted && !isNowCompleted) {
+    await db.update(customers).set({
+      totalRevenue: sql`GREATEST(COALESCE(${customers.totalRevenue}, 0) - ${orderValue}, 0)`,
+      updatedAt: new Date(),
+    }).where(eq(customers.id, customerId));
+  }
+}
+
+export async function getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }> {
+  const allCustomers = await db.select().from(customers);
+  return {
+    total: allCustomers.length,
+    champions: allCustomers.filter(c => c.rfmSegment === 'champion').length,
+    loyal: allCustomers.filter(c => c.rfmSegment === 'loyal').length,
+    atRisk: allCustomers.filter(c => c.rfmSegment === 'at_risk').length,
+    blocked: allCustomers.filter(c => c.isBlocked).length,
+  };
+}
+
+export async function getCustomerAddresses(customerId: string): Promise<CustomerAddress[]> {
+  return db.select().from(customerAddresses).where(eq(customerAddresses.customerId, customerId));
+}
+
+export async function upsertCustomerAddress(data: InsertCustomerAddress): Promise<CustomerAddress> {
+  if (data.addressHash) {
+    const [existing] = await db.select().from(customerAddresses)
+      .where(and(eq(customerAddresses.addressHash, data.addressHash), eq(customerAddresses.phone, data.phone)));
+    if (existing) {
+      const existingNames: string[] = existing.names ? JSON.parse(existing.names) : [];
+      const fullName = `${data.names || ''}`.trim();
+      if (fullName && !existingNames.includes(fullName)) existingNames.push(fullName);
+      const [updated] = await db.update(customerAddresses).set({
+        timesUsed: (existing.timesUsed || 0) + 1,
+        lastUsedAt: new Date(),
+        names: JSON.stringify(existingNames),
+      }).where(eq(customerAddresses.id, existing.id)).returning();
+      return updated;
+    }
+  }
+  const [created] = await db.insert(customerAddresses).values(data).returning();
+  return created;
+}
+
+export async function getAddressesByHash(addressHash: string): Promise<CustomerAddress[]> {
+  return db.select().from(customerAddresses).where(eq(customerAddresses.addressHash, addressHash));
+}
+
+export async function createTouchpoint(data: InsertTouchpoint): Promise<Touchpoint> {
+  const [touchpoint] = await db.insert(touchpoints).values(data).returning();
+  return touchpoint;
+}
+
+export async function getTouchpointsByVisitor(visitorId: string, limit?: number): Promise<Touchpoint[]> {
+  return db.select().from(touchpoints)
+    .where(eq(touchpoints.visitorId, visitorId))
+    .orderBy(desc(touchpoints.createdAt))
+    .limit(limit || 50);
+}
+
+export async function getRecentTouchpoints(limit?: number): Promise<Touchpoint[]> {
+  return db.select().from(touchpoints)
+    .orderBy(desc(touchpoints.createdAt))
+    .limit(limit || 200);
+}
+
+export async function createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog> {
+  const [log] = await db.insert(fbEventLog).values(data).returning();
+  return log;
+}
+
+export async function getFbEventLogs(options?: { eventName?: string; success?: boolean; limit?: number; startDate?: Date }): Promise<FbEventLog[]> {
+  const conditions = [];
+  if (options?.eventName) conditions.push(eq(fbEventLog.eventName, options.eventName));
+  if (options?.success !== undefined) conditions.push(eq(fbEventLog.success, options.success));
+  if (options?.startDate) conditions.push(gte(fbEventLog.createdAt, options.startDate));
+
+  const query = db.select().from(fbEventLog);
+  if (conditions.length > 0) {
+    return query.where(and(...conditions)).orderBy(desc(fbEventLog.createdAt)).limit(options?.limit || 100);
+  }
+  return query.orderBy(desc(fbEventLog.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getFbEmqStats(days?: number): Promise<{ eventName: string; count: number; avgParams: number; successRate: number }[]> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - (days || 7));
+
+  const results = await db.select({
+    eventName: fbEventLog.eventName,
+    count: count(),
+    avgParams: sql<number>`AVG(${fbEventLog.paramCount})`,
+    successCount: sql<number>`SUM(CASE WHEN ${fbEventLog.success} THEN 1 ELSE 0 END)`,
+  }).from(fbEventLog)
+    .where(gte(fbEventLog.createdAt, startDate))
+    .groupBy(fbEventLog.eventName);
+
+  return results.map(r => ({
+    eventName: r.eventName,
+    count: Number(r.count),
+    avgParams: Number(r.avgParams) || 0,
+    successRate: r.count > 0 ? (Number(r.successCount) / Number(r.count)) * 100 : 0,
+  }));
+}
+
+export async function createPendingConversion(data: InsertPendingConversion): Promise<PendingConversion> {
+  const [conv] = await db.insert(pendingConversions).values(data).returning();
+  return conv;
+}
+
+export async function getPendingConversionByWooOrderId(wooOrderId: string): Promise<PendingConversion | undefined> {
+  const [conv] = await db.select().from(pendingConversions).where(eq(pendingConversions.wooOrderId, wooOrderId));
+  return conv;
+}
+
+export async function getPendingConversionByOrderId(orderId: string): Promise<PendingConversion | undefined> {
+  const [conv] = await db.select().from(pendingConversions).where(eq(pendingConversions.orderId, orderId));
+  return conv;
+}
+
+export async function updatePendingConversionStatus(id: string, status: string, extra?: Partial<PendingConversion>): Promise<PendingConversion | undefined> {
+  const updateData: Record<string, unknown> = { status };
+  if (status === 'fired') updateData.firedAt = new Date();
+  if (status === 'cancelled') updateData.cancelledAt = new Date();
+  if (extra) Object.assign(updateData, extra);
+  const [updated] = await db.update(pendingConversions).set(updateData).where(eq(pendingConversions.id, id)).returning();
+  return updated;
+}
+
+export async function getPendingConversions(status?: string): Promise<PendingConversion[]> {
+  if (status) {
+    return db.select().from(pendingConversions).where(eq(pendingConversions.status, status)).orderBy(desc(pendingConversions.createdAt));
+  }
+  return db.select().from(pendingConversions).orderBy(desc(pendingConversions.createdAt));
+}
+
+export async function createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile> {
+  const [profile] = await db.insert(fraudProfiles).values(data).returning();
+  return profile;
+}
+
+export async function getFraudProfiles(options?: { isActive?: boolean; limit?: number }): Promise<FraudProfile[]> {
+  const conditions = [];
+  if (options?.isActive !== undefined) conditions.push(eq(fraudProfiles.isActive, options.isActive));
+  const query = db.select().from(fraudProfiles);
+  if (conditions.length > 0) {
+    return query.where(and(...conditions)).orderBy(desc(fraudProfiles.createdAt)).limit(options?.limit || 100);
+  }
+  return query.orderBy(desc(fraudProfiles.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getFraudProfilesByPhone(phone: string): Promise<FraudProfile[]> {
+  return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.phone, phone), eq(fraudProfiles.isActive, true)));
+}
+
+export async function getFraudProfilesByEmail(email: string): Promise<FraudProfile[]> {
+  return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.email, email), eq(fraudProfiles.isActive, true)));
+}
+
+export async function getFraudProfilesByIp(ip: string): Promise<FraudProfile[]> {
+  return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.ipAddress, ip), eq(fraudProfiles.isActive, true)));
+}
+
+export async function getFraudProfilesByAddressHash(hash: string): Promise<FraudProfile[]> {
+  return db.select().from(fraudProfiles).where(and(eq(fraudProfiles.addressHash, hash), eq(fraudProfiles.isActive, true)));
+}
+
+export async function deactivateFraudProfile(id: string): Promise<void> {
+  await db.update(fraudProfiles).set({ isActive: false }).where(eq(fraudProfiles.id, id));
+}
+
+export async function createWooSyncLog(data: InsertWooSyncLog): Promise<WooSyncLog> {
+  const [log] = await db.insert(wooSyncLog).values(data).returning();
+  return log;
+}
+
+export async function updateWooSyncLog(id: string, data: Partial<WooSyncLog>): Promise<WooSyncLog | undefined> {
+  const [updated] = await db.update(wooSyncLog).set(data).where(eq(wooSyncLog.id, id)).returning();
+  return updated;
+}
+
+export async function getWooSyncLogs(limit?: number): Promise<WooSyncLog[]> {
+  return db.select().from(wooSyncLog).orderBy(desc(wooSyncLog.startedAt)).limit(limit || 50);
+}
+
+export async function markOrderFraudReviewed(id: string): Promise<Order | undefined> {
+  const [updated] = await db.update(orders).set({ fraudReviewed: true, fraudReviewedAt: new Date() }).where(eq(orders.id, id)).returning();
+  return updated;
+}
+
+export async function updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined> {
+  const updateData: Record<string, unknown> = {
+    fraudScore: data.fraudScore,
+    fraudFlags: data.fraudFlags,
+  };
+  if (data.status) updateData.status = data.status;
+  if (data.customerId) updateData.customerId = data.customerId;
+  const [updated] = await db.update(orders).set(updateData).where(eq(orders.id, id)).returning();
+  return updated;
+}
+
+export async function updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined> {
+  const updateData: Record<string, unknown> = { wooStatus, wooSyncedAt: new Date() };
+  if (wooStatus === "processing") {
+    const [existing] = await db.select({ processingStartedAt: orders.processingStartedAt }).from(orders).where(eq(orders.id, id)).limit(1);
+    if (existing && !existing.processingStartedAt) {
+      updateData.processingStartedAt = new Date();
+    }
+  }
+  const [updated] = await db.update(orders).set(updateData).where(eq(orders.id, id)).returning();
+  return updated;
+}
+
+export async function updateOrderFbPurchase(id: string, firedAt: Date): Promise<Order | undefined> {
+  const [updated] = await db.update(orders).set({ fbPurchaseFired: true, fbPurchaseFiredAt: firedAt }).where(eq(orders.id, id)).returning();
+  return updated;
+}
+
+export async function getHighRiskOrders(minScore?: number): Promise<Order[]> {
+  return db.select().from(orders)
+    .where(gte(orders.fraudScore, minScore || 31))
+    .orderBy(desc(orders.createdAt));
+}
+
+export async function getOrdersByCustomerId(customerId: string): Promise<Order[]> {
+  return db.select().from(orders).where(eq(orders.customerId, customerId)).orderBy(desc(orders.createdAt));
+}
+
+export async function getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]> {
+  const since = new Date();
+  since.setHours(since.getHours() - (hours || 24));
+  return db.select().from(orders)
+    .where(and(eq(orders.phone, phone), gte(orders.createdAt, since)))
+    .orderBy(desc(orders.createdAt));
+}
+
+export async function getOrdersByStatus(status: string): Promise<Order[]> {
+  return db.select().from(orders).where(eq(orders.status, status)).orderBy(desc(orders.createdAt));
+}
+
+export async function updateOrderWooId(id: string, wooOrderId: string): Promise<Order | undefined> {
+  const [updated] = await db.update(orders).set({ wooOrderId }).where(eq(orders.id, id)).returning();
+  return updated;
+}
+
+export async function incrementOrderRetryCount(id: string): Promise<void> {
+  await db.execute(sql`UPDATE orders SET retry_count = COALESCE(retry_count, 0) + 1 WHERE id = ${id}`);
+}
+
+export async function upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void> {
+  const existing = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);
+  const profileData = { ...data, visitorId, updatedAt: new Date() };
+  if (existing.length > 0) {
+    await db.update(visitorProfiles).set(profileData).where(eq(visitorProfiles.visitorId, visitorId));
+  } else {
+    await db.insert(visitorProfiles).values(profileData as any);
+  }
+}
+
+export async function getVisitorProfiles(limit: number, offset: number): Promise<VisitorProfile[]> {
+  return db.select().from(visitorProfiles).orderBy(desc(visitorProfiles.updatedAt)).limit(limit).offset(offset);
+}
+
+export async function getVisitorProfileCount(): Promise<number> {
+  const [result] = await db.select({ count: count() }).from(visitorProfiles);
+  return Number(result?.count || 0);
+}
+
+export async function getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined> {
+  const [profile] = await db.select().from(visitorProfiles).where(eq(visitorProfiles.visitorId, visitorId)).limit(1);
+  return profile;
+}
+
+export async function getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }> {
+  const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+  const total = Number(totalResult?.count || 0);
+  const [blockedResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.adBlocker, true));
+  const blocked = Number(blockedResult?.count || 0);
+  const percentage = total > 0 ? Math.round((blocked / total) * 100) : 0;
+  return { total, blocked, percentage };
+}
+
+export async function getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }> {
+  const [totalResult] = await db.select({ count: count() }).from(visitorProfiles);
+  const total = Number(totalResult?.count || 0);
+  const [vpnResult] = await db.select({ count: count() }).from(visitorProfiles).where(eq(visitorProfiles.vpnSuspected, true));
+  const vpnSuspected = Number(vpnResult?.count || 0);
+  const percentage = total > 0 ? Math.round((vpnSuspected / total) * 100) : 0;
+  return { total, vpnSuspected, percentage };
+}
+
+export async function cleanupOldTrackingData(retentionDays: number = 90): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }> {
+  const cutoffDate = new Date();
+  cutoffDate.setDate(cutoffDate.getDate() - retentionDays);
+
+  const pvResult = await db.delete(pageViews).where(
+    sql`${pageViews.createdAt} < ${cutoffDate}`
+  ).returning({ id: pageViews.id });
+
+  const fbResult = await db.delete(fbEventLog).where(
+    sql`${fbEventLog.createdAt} < ${cutoffDate}`
+  ).returning({ id: fbEventLog.id });
+
+  const tpResult = await db.delete(touchpoints).where(
+    sql`${touchpoints.createdAt} < ${cutoffDate}`
+  ).returning({ id: touchpoints.id });
+
+  const sessResult = await db.delete(sessions).where(
+    sql`${sessions.firstSeen} < ${cutoffDate}`
+  ).returning({ id: sessions.id });
+
+  return {
+    pageViews: pvResult.length,
+    fbEvents: fbResult.length,
+    touchpoints: tpResult.length,
+    sessions: sessResult.length,
+  };
+}
+
+export async function createAbandonedCart(data: InsertAbandonedCart): Promise<AbandonedCart> {
+  const [cart] = await db.insert(abandonedCarts).values(data).returning();
+  return cart;
+}
+
+export async function getAbandonedCartByToken(token: string): Promise<AbandonedCart | undefined> {
+  const [cart] = await db.select().from(abandonedCarts)
+    .where(eq(abandonedCarts.recoveryToken, token));
+  return cart;
+}
+
+export async function getAbandonedCartsByEmail(email: string): Promise<AbandonedCart[]> {
+  return db.select().from(abandonedCarts)
+    .where(eq(abandonedCarts.email, email))
+    .orderBy(desc(abandonedCarts.createdAt));
+}
+
+export async function getCartsNeedingEmail(minutesOld: number): Promise<AbandonedCart[]> {
+  const cutoff = new Date(Date.now() - minutesOld * 60 * 1000);
+  return db.select().from(abandonedCarts)
+    .where(and(
+      eq(abandonedCarts.emailSent, false),
+      eq(abandonedCarts.recovered, false),
+      lte(abandonedCarts.createdAt, cutoff),
+      gte(abandonedCarts.expiresAt, new Date()),
+    ))
+    .orderBy(abandonedCarts.createdAt);
+}
+
+export async function getCartsNeedingSms(minutesOld: number): Promise<AbandonedCart[]> {
+  const cutoff = new Date(Date.now() - minutesOld * 60 * 1000);
+  return db.select().from(abandonedCarts)
+    .where(and(
+      eq(abandonedCarts.emailSent, true),
+      eq(abandonedCarts.smsSent, false),
+      eq(abandonedCarts.recovered, false),
+      lte(abandonedCarts.createdAt, cutoff),
+      gte(abandonedCarts.expiresAt, new Date()),
+    ))
+    .orderBy(abandonedCarts.createdAt);
+}
+
+export async function markCartEmailSent(id: string): Promise<void> {
+  await db.update(abandonedCarts)
+    .set({ emailSent: true, emailSentAt: new Date() })
+    .where(eq(abandonedCarts.id, id));
+}
+
+export async function markCartSmsSent(id: string): Promise<void> {
+  await db.update(abandonedCarts)
+    .set({ smsSent: true, smsSentAt: new Date() })
+    .where(eq(abandonedCarts.id, id));
+}
+
+export async function markCartRecovered(id: string, orderId: string): Promise<void> {
+  await db.update(abandonedCarts)
+    .set({ recovered: true, recoveredAt: new Date(), convertedOrderId: orderId })
+    .where(eq(abandonedCarts.id, id));
+}
+
+export async function getAbandonedCartStats(): Promise<{ total: number; emailSent: number; smsSent: number; recovered: number; recoveryRate: number }> {
+  const [totalResult] = await db.select({ count: count() }).from(abandonedCarts);
+  const [emailResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.emailSent, true));
+  const [smsResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.smsSent, true));
+  const [recoveredResult] = await db.select({ count: count() }).from(abandonedCarts).where(eq(abandonedCarts.recovered, true));
+  const total = totalResult?.count || 0;
+  const recovered = recoveredResult?.count || 0;
+  return {
+    total,
+    emailSent: emailResult?.count || 0,
+    smsSent: smsResult?.count || 0,
+    recovered,
+    recoveryRate: total > 0 ? Math.round((recovered / total) * 100) : 0,
+  };
+}
+
+export async function getSessionsByUtmCampaign(campaignName: string, days: number = 30): Promise<Session[]> {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const slug = campaignName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40);
+  return db.select().from(sessions)
+    .where(and(
+      sql`lower(${sessions.utmCampaign}) like ${"%" + slug + "%"}`,
+      gte(sessions.firstSeen, since),
+    ));
+}
+
+export async function getOrdersByUtmContents(utmContents: string[], days: number = 30): Promise<Order[]> {
+  if (utmContents.length === 0) return [];
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  return db.select().from(orders)
+    .where(and(
+      inArray(orders.utmContent, utmContents),
+      gte(orders.createdAt, since),
+    ));
+}

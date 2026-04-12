@@ -1,0 +1,795 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, boolean, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+import { orders } from "./orders";
+import { adCampaigns } from "./marketing";
+
+export const sites = pgTable("sites", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  displayName: text("display_name"),
+  siteType: text("site_type").default("woocommerce"),
+  baseUrl: text("base_url").notNull(),
+  wooConsumerKey: text("woo_consumer_key"),
+  wooConsumerSecret: text("woo_consumer_secret"),
+  themeColor: text("theme_color").default("#D4AF37"),
+  logoUrl: text("logo_url"),
+  stripeEnabled: boolean("stripe_enabled").default(false),
+  stripePublishableKey: text("stripe_publishable_key"),
+  stripeSecretKey: text("stripe_secret_key"),
+  stripeWebhookSecret: text("stripe_webhook_secret"),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSiteSchema = createInsertSchema(sites).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSite = z.infer<typeof insertSiteSchema>;
+export type Site = typeof sites.$inferSelect;
+
+export const apiKeys = pgTable("api_keys", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  keyPrefix: text("key_prefix").notNull(),
+  permissions: text("permissions").array().default([]),
+  rateLimit: integer("rate_limit").default(1000),
+  isActive: boolean("is_active").default(true),
+  lastUsedAt: timestamp("last_used_at"),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertApiKeySchema = createInsertSchema(apiKeys).omit({
+  id: true,
+  createdAt: true,
+  lastUsedAt: true,
+});
+
+export type InsertApiKey = z.infer<typeof insertApiKeySchema>;
+export type ApiKey = typeof apiKeys.$inferSelect;
+
+export const webhooks = pgTable("webhooks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  secret: text("secret").notNull(),
+  events: text("events").array().default([]),
+  isActive: boolean("is_active").default(true),
+  lastTriggeredAt: timestamp("last_triggered_at"),
+  failureCount: integer("failure_count").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertWebhookSchema = createInsertSchema(webhooks).omit({
+  id: true,
+  createdAt: true,
+  lastTriggeredAt: true,
+  failureCount: true,
+});
+
+export type InsertWebhook = z.infer<typeof insertWebhookSchema>;
+export type Webhook = typeof webhooks.$inferSelect;
+
+export const webhookDeliveries = pgTable("webhook_deliveries", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  webhookId: varchar("webhook_id").references(() => webhooks.id).notNull(),
+  event: text("event").notNull(),
+  payload: text("payload").notNull(),
+  responseStatus: integer("response_status"),
+  responseBody: text("response_body"),
+  success: boolean("success").default(false),
+  attemptCount: integer("attempt_count").default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
+
+export const productReviews = pgTable("product_reviews", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").references(() => orders.id),
+  customerEmail: text("customer_email").notNull(),
+  customerName: text("customer_name").notNull(),
+  rating: integer("rating").notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  gyllenGlod: integer("gyllen_glod"),
+  hudkvalitet: integer("hudkvalitet"),
+  opplevdVerdi: integer("opplevd_verdi"),
+  brukervennlighet: integer("brukervennlighet"),
+  villeAnbefalt: integer("ville_anbefalt"),
+  reviewToken: varchar("review_token").unique(),
+  images: text("images"),
+  status: text("status").default("pending"),
+  rejectionReason: text("rejection_reason"),
+  verifiedPurchase: boolean("verified_purchase").default(false),
+  helpfulCount: integer("helpful_count").default(0),
+  notHelpfulCount: integer("not_helpful_count").default(0),
+  rewardCode: text("reward_code"),
+  rewardSent: boolean("reward_sent").default(false),
+  rewardSentAt: timestamp("reward_sent_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at"),
+  moderatedBy: varchar("moderated_by"),
+});
+
+export const insertProductReviewSchema = createInsertSchema(productReviews).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+  helpfulCount: true,
+  notHelpfulCount: true,
+  rewardSent: true,
+  rewardSentAt: true,
+});
+
+export type InsertProductReview = z.infer<typeof insertProductReviewSchema>;
+export type ProductReview = typeof productReviews.$inferSelect;
+
+export const videoReviews = pgTable("video_reviews", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  birthdate: text("birthdate"),
+  socialMediaLink: text("social_media_link"),
+  videoUrl: text("video_url").notNull(),
+  videoPath: text("video_path"),
+  thumbnailUrl: text("thumbnail_url"),
+  duration: integer("duration"),
+  status: text("status").default("pending"),
+  rejectionReason: text("rejection_reason"),
+  moderatorNotes: text("moderator_notes"),
+  giftCardCode: text("gift_card_code"),
+  giftCardSent: boolean("gift_card_sent").default(false),
+  giftCardSentAt: timestamp("gift_card_sent_at"),
+  termsAccepted: boolean("terms_accepted").default(false),
+  ageConfirmed: boolean("age_confirmed").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  approvedAt: timestamp("approved_at"),
+  moderatedBy: varchar("moderated_by"),
+});
+
+export const insertVideoReviewSchema = createInsertSchema(videoReviews).omit({
+  id: true,
+  createdAt: true,
+  approvedAt: true,
+  giftCardSent: true,
+  giftCardSentAt: true,
+});
+
+export type InsertVideoReview = z.infer<typeof insertVideoReviewSchema>;
+export type VideoReview = typeof videoReviews.$inferSelect;
+
+export const reviewHelpfulVotes = pgTable("review_helpful_votes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reviewId: varchar("review_id").references(() => productReviews.id).notNull(),
+  visitorId: text("visitor_id").notNull(),
+  isHelpful: boolean("is_helpful").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type ReviewHelpfulVote = typeof reviewHelpfulVotes.$inferSelect;
+
+export const abTests = pgTable("ab_tests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  page: text("page").notNull(),
+  element: text("element").notNull(),
+  status: text("status").notNull().default("draft"),
+  variants: text("variants").notNull(),
+  trafficSplit: integer("traffic_split").default(50),
+  winnerVariant: text("winner_variant"),
+  startedAt: timestamp("started_at"),
+  endedAt: timestamp("ended_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ab_tests_status_idx").on(table.status),
+  index("ab_tests_page_idx").on(table.page),
+]);
+
+export const insertAbTestSchema = createInsertSchema(abTests).omit({
+  id: true,
+  createdAt: true,
+  startedAt: true,
+  endedAt: true,
+  winnerVariant: true,
+});
+
+export type InsertAbTest = z.infer<typeof insertAbTestSchema>;
+export type AbTest = typeof abTests.$inferSelect;
+
+export const abTestImpressions = pgTable("ab_test_impressions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  testId: varchar("test_id").references(() => abTests.id).notNull(),
+  visitorId: text("visitor_id").notNull(),
+  variant: text("variant").notNull(),
+  converted: boolean("converted").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ab_impressions_test_idx").on(table.testId),
+  index("ab_impressions_visitor_idx").on(table.visitorId),
+]);
+
+export const insertAbTestImpressionSchema = createInsertSchema(abTestImpressions).omit({
+  id: true,
+  createdAt: true,
+  converted: true,
+});
+
+export type InsertAbTestImpression = z.infer<typeof insertAbTestImpressionSchema>;
+export type AbTestImpression = typeof abTestImpressions.$inferSelect;
+
+export const dashboardSettings = pgTable("dashboard_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type DashboardSetting = typeof dashboardSettings.$inferSelect;
+
+export const audienceSegments = pgTable("audience_segments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  rules: jsonb("rules").notNull(),
+  estimatedSize: integer("estimated_size").default(0),
+  platforms: text("platforms").array().default(sql`'{}'::text[]`),
+  syncFrequency: text("sync_frequency").default("daily"),
+  isActive: boolean("is_active").default(true).notNull(),
+  segmentType: text("segment_type").default("custom_audience"),
+  lookalikePercentage: integer("lookalike_percentage").default(1),
+  includeCustomerValue: boolean("include_customer_value").default(false),
+  remoteLookalikeAudienceId: text("remote_lookalike_audience_id"),
+  lastSyncAt: timestamp("last_sync_at"),
+  remoteMetaAudienceId: text("remote_meta_audience_id"),
+  remoteGoogleAudienceId: text("remote_google_audience_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("audience_segments_active_idx").on(table.isActive),
+  index("audience_segments_type_idx").on(table.segmentType),
+]);
+
+export const insertAudienceSegmentSchema = createInsertSchema(audienceSegments).omit({
+  id: true,
+  estimatedSize: true,
+  lastSyncAt: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertAudienceSegment = z.infer<typeof insertAudienceSegmentSchema>;
+export type AudienceSegment = typeof audienceSegments.$inferSelect;
+
+export const audienceSyncRuns = pgTable("audience_sync_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  segmentId: varchar("segment_id").references(() => audienceSegments.id),
+  platform: text("platform").notNull(),
+  status: text("status").notNull().default("pending"),
+  audienceId: text("audience_id"),
+  audienceName: text("audience_name"),
+  matchedUsers: integer("matched_users").default(0),
+  exportedUsers: integer("exported_users").default(0),
+  errorMessage: text("error_message"),
+  remoteJobResourceName: text("remote_job_resource_name"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("audience_sync_runs_segment_idx").on(table.segmentId),
+  index("audience_sync_runs_status_idx").on(table.status),
+]);
+
+export type AudienceSyncRun = typeof audienceSyncRuns.$inferSelect;
+
+export const audiencePlatformConnections = pgTable("audience_platform_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  accountId: text("account_id"),
+  accountName: text("account_name"),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  adAccountId: text("ad_account_id"),
+  tokenExpiresAt: timestamp("token_expires_at"),
+  status: text("status").notNull().default("disconnected"),
+  capabilities: text("capabilities").array().default(sql`'{}'::text[]`),
+  lastSyncAt: timestamp("last_sync_at"),
+  syncError: text("sync_error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type AudiencePlatformConnection = typeof audiencePlatformConnections.$inferSelect;
+
+export const dropoutProfiles = pgTable("dropout_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  sessionId: text("session_id"),
+  pagesVisited: text("pages_visited").array().default(sql`'{}'::text[]`),
+  pagesMissing: text("pages_missing").array().default(sql`'{}'::text[]`),
+  totalTimeMs: integer("total_time_ms").default(0),
+  maxScrollDepth: integer("max_scroll_depth").default(0),
+  ctaClicks: text("cta_clicks").array().default(sql`'{}'::text[]`),
+  exitPage: text("exit_page"),
+  exitIntentCount: integer("exit_intent_count").default(0),
+  searchTerm: text("search_term"),
+  deviceType: text("device_type"),
+  contentCategoriesViewed: text("content_categories_viewed").array().default(sql`'{}'::text[]`),
+  funnelStageReached: text("funnel_stage_reached"),
+  hypothesisCategory: text("hypothesis_category"),
+  hypothesisConfidence: real("hypothesis_confidence").default(0),
+  hypothesisReasoning: text("hypothesis_reasoning"),
+  recommendedTreatment: text("recommended_treatment"),
+  treatmentDelivered: text("treatment_delivered"),
+  treatmentPlatform: text("treatment_platform"),
+  returned: boolean("returned").default(false),
+  returnedAt: timestamp("returned_at"),
+  returnedVia: text("returned_via"),
+  converted: boolean("converted").default(false),
+  convertedAt: timestamp("converted_at"),
+  convertedOrderId: text("converted_order_id"),
+  hypothesisConfirmed: boolean("hypothesis_confirmed"),
+  visitorCluster: integer("visitor_cluster"),
+  conversionProbability: real("conversion_probability"),
+  analyzedAt: timestamp("analyzed_at").defaultNow(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("dropout_profiles_visitor_idx").on(table.visitorId),
+  index("dropout_profiles_session_idx").on(table.sessionId),
+  index("dropout_profiles_hypothesis_idx").on(table.hypothesisCategory),
+  index("dropout_profiles_converted_idx").on(table.converted),
+  index("dropout_profiles_cluster_idx").on(table.visitorCluster),
+]);
+
+export const insertDropoutProfileSchema = createInsertSchema(dropoutProfiles).omit({
+  id: true,
+  analyzedAt: true,
+  createdAt: true,
+});
+
+export type InsertDropoutProfile = z.infer<typeof insertDropoutProfileSchema>;
+export type DropoutProfile = typeof dropoutProfiles.$inferSelect;
+
+export const hypothesisPerformance = pgTable("hypothesis_performance", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  hypothesisCategory: text("hypothesis_category").notNull(),
+  triggerPattern: jsonb("trigger_pattern"),
+  clusterId: integer("cluster_id"),
+  totalHypotheses: integer("total_hypotheses").default(0),
+  treatmentsDelivered: integer("treatments_delivered").default(0),
+  returned: integer("returned").default(0),
+  converted: integer("converted").default(0),
+  confirmed: integer("confirmed").default(0),
+  returnRate: real("return_rate").default(0),
+  conversionRate: real("conversion_rate").default(0),
+  confirmationRate: real("confirmation_rate").default(0),
+  avgTimeToReturnHours: real("avg_time_to_return_hours"),
+  bestTreatment: text("best_treatment"),
+  bestPlatform: text("best_platform"),
+  byDevice: jsonb("by_device"),
+  byChannel: jsonb("by_channel"),
+  lastComputedAt: timestamp("last_computed_at").defaultNow(),
+}, (table) => [
+  index("hypothesis_perf_category_idx").on(table.hypothesisCategory),
+  index("hypothesis_perf_cluster_idx").on(table.clusterId),
+]);
+
+export const insertHypothesisPerformanceSchema = createInsertSchema(hypothesisPerformance).omit({
+  id: true,
+  lastComputedAt: true,
+});
+export type InsertHypothesisPerformance = z.infer<typeof insertHypothesisPerformanceSchema>;
+export type HypothesisPerformance = typeof hypothesisPerformance.$inferSelect;
+
+export const visitorClusters = pgTable("visitor_clusters", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  clusterId: integer("cluster_id").notNull(),
+  clusterName: text("cluster_name").notNull(),
+  centroid: jsonb("centroid"),
+  size: integer("size").default(0),
+  conversionRate: real("conversion_rate").default(0),
+  avgConversionProbability: real("avg_conversion_probability").default(0),
+  dominantHypothesis: text("dominant_hypothesis"),
+  bestTreatment: text("best_treatment"),
+  bestPlatform: text("best_platform"),
+  description: text("description"),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+}, (table) => [
+  index("visitor_clusters_cluster_id_idx").on(table.clusterId),
+]);
+
+export const insertVisitorClusterSchema = createInsertSchema(visitorClusters).omit({
+  id: true,
+  computedAt: true,
+});
+export type InsertVisitorCluster = z.infer<typeof insertVisitorClusterSchema>;
+export type VisitorCluster = typeof visitorClusters.$inferSelect;
+
+export const mlModelVersions = pgTable("ml_model_versions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  modelType: text("model_type").notNull(),
+  version: integer("version").notNull(),
+  accuracy: real("accuracy"),
+  samplesTrained: integer("samples_trained").default(0),
+  featureImportance: jsonb("feature_importance"),
+  trainedAt: timestamp("trained_at").defaultNow().notNull(),
+  active: boolean("active").default(true).notNull(),
+}, (table) => [
+  index("ml_model_versions_type_idx").on(table.modelType),
+  index("ml_model_versions_active_idx").on(table.active),
+]);
+
+export const insertMlModelVersionSchema = createInsertSchema(mlModelVersions).omit({
+  id: true,
+  trainedAt: true,
+});
+export type InsertMlModelVersion = z.infer<typeof insertMlModelVersionSchema>;
+export type MlModelVersion = typeof mlModelVersions.$inferSelect;
+
+export const exitIntentChats = pgTable("exit_intent_chats", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  visitorId: text("visitor_id").notNull(),
+  sessionId: text("session_id"),
+  messages: jsonb("messages").default(sql`'[]'::jsonb`),
+  messagesCount: integer("messages_count").default(0),
+  userContext: jsonb("user_context"),
+  outcome: text("outcome").default("closed"),
+  converted: boolean("converted").default(false),
+  convertedOrderId: text("converted_order_id"),
+  dropoutCategory: text("dropout_category"),
+  openedAt: timestamp("opened_at").defaultNow().notNull(),
+  closedAt: timestamp("closed_at"),
+}, (table) => [
+  index("exit_intent_chats_visitor_idx").on(table.visitorId),
+  index("exit_intent_chats_outcome_idx").on(table.outcome),
+]);
+
+export const insertExitIntentChatSchema = createInsertSchema(exitIntentChats).omit({
+  id: true,
+  openedAt: true,
+});
+export type InsertExitIntentChat = z.infer<typeof insertExitIntentChatSchema>;
+export type ExitIntentChat = typeof exitIntentChats.$inferSelect;
+
+export const dashboardGoals = pgTable("dashboard_goals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  metric: text("metric").notNull(),
+  targetValue: real("target_value").notNull(),
+  currentValue: real("current_value").default(0),
+  period: text("period").notNull().default("monthly"),
+  active: boolean("active").default(true),
+  deadline: timestamp("deadline"),
+  description: text("description"),
+  category: text("category").default("custom"),
+  aiSuggested: boolean("ai_suggested").default(false),
+  aiAnalysis: text("ai_analysis"),
+  aiAnalysisDate: timestamp("ai_analysis_date"),
+  milestones: jsonb("milestones").$type<Array<{ value: number; label: string; reached: boolean }>>(),
+  tactics: jsonb("tactics").$type<Array<{ title: string; description: string; status: string; priority: string }>>(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertDashboardGoalSchema = createInsertSchema(dashboardGoals).omit({
+  id: true,
+  currentValue: true,
+  aiAnalysis: true,
+  aiAnalysisDate: true,
+  createdAt: true,
+});
+export type InsertDashboardGoal = z.infer<typeof insertDashboardGoalSchema>;
+export type DashboardGoal = typeof dashboardGoals.$inferSelect;
+
+export const systemEvents = pgTable("system_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  detail: text("detail"),
+  severity: text("severity").default("info"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("system_events_created_at_idx").on(table.createdAt),
+]);
+
+export const insertSystemEventSchema = createInsertSchema(systemEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertSystemEvent = z.infer<typeof insertSystemEventSchema>;
+export type SystemEvent = typeof systemEvents.$inferSelect;
+
+export const aiConversations = pgTable("ai_conversations", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sessionId: text("session_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  toolCalls: jsonb("tool_calls"),
+  toolResults: jsonb("tool_results"),
+  activeTab: text("active_tab"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiConversationSchema = createInsertSchema(aiConversations).omit({
+  createdAt: true,
+});
+export type InsertAiConversation = z.infer<typeof insertAiConversationSchema>;
+export type AiConversation = typeof aiConversations.$inferSelect;
+
+export const aiReminders = pgTable("ai_reminders", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  dueAt: timestamp("due_at").notNull(),
+  status: text("status").notNull().default("pending"),
+  actionType: text("action_type"),
+  actionPayload: jsonb("action_payload"),
+  createdBy: text("created_by").notNull().default("ai"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+});
+
+export const insertAiReminderSchema = createInsertSchema(aiReminders).omit({
+  createdAt: true,
+  completedAt: true,
+});
+export type InsertAiReminder = z.infer<typeof insertAiReminderSchema>;
+export type AiReminder = typeof aiReminders.$inferSelect;
+
+export const siteSettings = pgTable("site_settings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: text("value"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSiteSettingSchema = createInsertSchema(siteSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertSiteSetting = z.infer<typeof insertSiteSettingSchema>;
+export type SiteSetting = typeof siteSettings.$inferSelect;
+
+export const aiContextSnapshots = pgTable("ai_context_snapshots", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  snapshotType: text("snapshot_type").notNull(),
+  data: jsonb("data").notNull().default({}),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const auditLogs = pgTable("audit_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  adminUser: text("admin_user").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id"),
+  details: jsonb("details"),
+  ipAddress: text("ip_address"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("audit_logs_created_at_idx").on(table.createdAt),
+  index("audit_logs_action_idx").on(table.action),
+  index("audit_logs_entity_type_idx").on(table.entityType),
+  index("audit_logs_admin_user_idx").on(table.adminUser),
+]);
+
+export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
+export type AuditLog = typeof auditLogs.$inferSelect;
+
+export const aiCitationChecks = pgTable("ai_citation_checks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  keyword: text("keyword").notNull(),
+  platform: text("platform").notNull(),
+  cited: boolean("cited").default(false).notNull(),
+  citationSnippet: text("citation_snippet"),
+  competitorsCited: jsonb("competitors_cited"),
+  shareOfVoice: integer("share_of_voice").default(0),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+}, (table) => [
+  index("ai_citation_keyword_idx").on(table.keyword),
+  index("ai_citation_checked_idx").on(table.checkedAt),
+]);
+
+export const insertAiCitationCheckSchema = createInsertSchema(aiCitationChecks).omit({
+  id: true,
+  checkedAt: true,
+});
+export type InsertAiCitationCheck = z.infer<typeof insertAiCitationCheckSchema>;
+export type AiCitationCheck = typeof aiCitationChecks.$inferSelect;
+
+export const orbMemory = pgTable("orb_memory", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  key: text("key").notNull().unique(),
+  value: text("value").notNull(),
+  category: text("category").notNull().default("general"),
+  confidence: real("confidence").default(1.0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("orb_memory_category_idx").on(table.category),
+]);
+
+export const insertOrbMemorySchema = createInsertSchema(orbMemory).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertOrbMemory = z.infer<typeof insertOrbMemorySchema>;
+export type OrbMemory = typeof orbMemory.$inferSelect;
+
+export const orbConversations = pgTable("orb_conversations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sessionId: text("session_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  toolCalls: jsonb("tool_calls"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("orb_conversations_session_idx").on(table.sessionId),
+  index("orb_conversations_created_idx").on(table.createdAt),
+]);
+
+export const insertOrbConversationSchema = createInsertSchema(orbConversations).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrbConversation = z.infer<typeof insertOrbConversationSchema>;
+export type OrbConversation = typeof orbConversations.$inferSelect;
+
+export const orbNotifications = pgTable("orb_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  severity: text("severity").notNull().default("info"),
+  read: boolean("read").notNull().default(false),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("orb_notifications_read_idx").on(table.read),
+  index("orb_notifications_created_idx").on(table.createdAt),
+]);
+
+export const insertOrbNotificationSchema = createInsertSchema(orbNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertOrbNotification = z.infer<typeof insertOrbNotificationSchema>;
+export type OrbNotification = typeof orbNotifications.$inferSelect;
+
+export const PORTAL_MODULES = ["kampanjer", "artikler", "salg", "svindel", "varsler"] as const;
+export type PortalModule = typeof PORTAL_MODULES[number];
+
+export const portalUsers = pgTable("portal_users", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPortalUserSchema = createInsertSchema(portalUsers).omit({
+  id: true,
+  lastLoginAt: true,
+  createdAt: true,
+});
+export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;
+export type PortalUser = typeof portalUsers.$inferSelect;
+
+export const portalUserModules = pgTable("portal_user_modules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  module: text("module").notNull(),
+  campaignId: varchar("campaign_id").references(() => adCampaigns.id),
+}, (table) => [
+  index("portal_user_modules_user_idx").on(table.userId),
+]);
+
+export const insertPortalUserModuleSchema = createInsertSchema(portalUserModules).omit({
+  id: true,
+});
+export type InsertPortalUserModule = z.infer<typeof insertPortalUserModuleSchema>;
+export type PortalUserModule = typeof portalUserModules.$inferSelect;
+
+export const portalAlerts = pgTable("portal_alerts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  campaignId: varchar("campaign_id").references(() => adCampaigns.id),
+  kpiType: text("kpi_type").notNull(),
+  operator: text("operator").notNull(),
+  threshold: real("threshold").notNull(),
+  alertLevel: text("alert_level").notNull().default("info"),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("portal_alerts_user_idx").on(table.userId),
+]);
+
+export const insertPortalAlertSchema = createInsertSchema(portalAlerts).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPortalAlert = z.infer<typeof insertPortalAlertSchema>;
+export type PortalAlert = typeof portalAlerts.$inferSelect;
+
+export const alertEvents = pgTable("alert_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  alertId: varchar("alert_id").notNull().references(() => portalAlerts.id, { onDelete: "cascade" }),
+  userId: varchar("user_id").notNull().references(() => portalUsers.id, { onDelete: "cascade" }),
+  campaignId: varchar("campaign_id"),
+  kpiType: text("kpi_type").notNull(),
+  actualValue: real("actual_value").notNull(),
+  threshold: real("threshold").notNull(),
+  operator: text("operator").notNull(),
+  alertLevel: text("alert_level").notNull(),
+  read: boolean("read").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("alert_events_user_idx").on(table.userId),
+  index("alert_events_read_idx").on(table.read),
+  index("alert_events_created_idx").on(table.createdAt),
+]);
+
+export const insertAlertEventSchema = createInsertSchema(alertEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAlertEvent = z.infer<typeof insertAlertEventSchema>;
+export type AlertEvent = typeof alertEvents.$inferSelect;
+
+export const partners = pgTable("partners", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  utmSources: text("utm_sources").array().default(sql`'{}'::text[]`).notNull(),
+  campaignIds: text("campaign_ids").array().default(sql`'{}'::text[]`),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("partners_email_idx").on(table.email),
+  index("partners_active_idx").on(table.isActive),
+]);
+
+export const insertPartnerSchema = createInsertSchema(partners).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertPartner = z.infer<typeof insertPartnerSchema>;
+export type Partner = typeof partners.$inferSelect;
+
+export const adminNotifications = pgTable("admin_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  link: text("link"),
+  isRead: boolean("is_read").default(false).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("admin_notif_read_idx").on(table.isRead),
+  index("admin_notif_created_idx").on(table.createdAt),
+  index("admin_notif_type_idx").on(table.type),
+]);
+
+export const insertAdminNotificationSchema = createInsertSchema(adminNotifications).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
+export type AdminNotification = typeof adminNotifications.$inferSelect;

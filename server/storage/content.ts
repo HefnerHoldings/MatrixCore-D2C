@@ -1,0 +1,553 @@
+import { db } from "../db";
+import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import {
+  type MediaAsset, type InsertMediaAsset, mediaAssets,
+  type MediaUsage, type InsertMediaUsage, mediaUsage,
+  type MediaRendition, type InsertMediaRendition, mediaRenditions,
+  type StructuredData, type InsertStructuredData, structuredData,
+  type ContentSchedule, type InsertContentSchedule, contentSchedules,
+  type ScheduleRun, type InsertScheduleRun, scheduleRuns,
+  type ArticleVersion, type InsertArticleVersion, articleVersions,
+  type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
+  type Redirect, type InsertRedirect, redirects,
+  type AiAuditLog, type InsertAiAuditLog, aiAuditLogs,
+  type NewsletterSubscriber, type InsertNewsletterSubscriber, newsletterSubscribers,
+  type ArticleTemplate, type InsertArticleTemplate, articleTemplates,
+  type ContentProposal, type InsertContentProposal, contentProposals,
+  type PipelineSettings, pipelineSettings,
+} from "@shared/schema";
+
+export async function getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]> {
+  let query = db.select().from(mediaAssets);
+  
+  const conditions = [];
+  if (options?.type && options.type !== "all") {
+    conditions.push(eq(mediaAssets.type, options.type));
+  }
+  if (options?.search) {
+    conditions.push(or(
+      ilike(mediaAssets.filename, `%${options.search}%`),
+      ilike(mediaAssets.title, `%${options.search}%`),
+      ilike(mediaAssets.altText, `%${options.search}%`)
+    ));
+  }
+  
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions)) as typeof query;
+  }
+  
+  query = query.orderBy(desc(mediaAssets.createdAt)) as typeof query;
+  
+  if (options?.limit) {
+    query = query.limit(options.limit) as typeof query;
+  }
+  
+  return query;
+}
+
+export async function getMediaAssetById(id: string): Promise<MediaAsset | undefined> {
+  const [asset] = await db.select().from(mediaAssets).where(eq(mediaAssets.id, id));
+  return asset;
+}
+
+export async function createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset> {
+  const [newAsset] = await db.insert(mediaAssets).values(asset).returning();
+  return newAsset;
+}
+
+export async function updateMediaAsset(id: string, data: Partial<InsertMediaAsset>): Promise<MediaAsset | undefined> {
+  const [updated] = await db.update(mediaAssets)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(mediaAssets.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteMediaAsset(id: string): Promise<boolean> {
+  await db.delete(mediaAssets).where(eq(mediaAssets.id, id));
+  return true;
+}
+
+export async function getMediaUsage(mediaAssetId: string): Promise<MediaUsage[]> {
+  return db.select()
+    .from(mediaUsage)
+    .where(eq(mediaUsage.mediaAssetId, mediaAssetId))
+    .orderBy(desc(mediaUsage.createdAt));
+}
+
+export async function trackMediaUsage(usage: InsertMediaUsage): Promise<MediaUsage> {
+  const existing = await db.select()
+    .from(mediaUsage)
+    .where(and(
+      eq(mediaUsage.mediaAssetId, usage.mediaAssetId),
+      eq(mediaUsage.entityId, usage.entityId),
+      eq(mediaUsage.entityType, usage.entityType)
+    ));
+  
+  if (existing.length > 0) {
+    return existing[0];
+  }
+
+  const [created] = await db.insert(mediaUsage).values(usage).returning();
+  return created;
+}
+
+export async function removeMediaUsage(mediaAssetId: string, entityId: string, entityType: string): Promise<boolean> {
+  await db.delete(mediaUsage).where(
+    and(
+      eq(mediaUsage.mediaAssetId, mediaAssetId),
+      eq(mediaUsage.entityId, entityId),
+      eq(mediaUsage.entityType, entityType)
+    )
+  );
+  return true;
+}
+
+export async function getMediaUsedIn(entityId: string, entityType: string): Promise<MediaAsset[]> {
+  const usages = await db.select()
+    .from(mediaUsage)
+    .where(and(
+      eq(mediaUsage.entityId, entityId),
+      eq(mediaUsage.entityType, entityType)
+    ));
+  
+  if (usages.length === 0) return [];
+
+  const assetIds = usages.map(u => u.mediaAssetId);
+  return db.select()
+    .from(mediaAssets)
+    .where(inArray(mediaAssets.id, assetIds));
+}
+
+export async function getMediaRenditions(mediaAssetId: string): Promise<MediaRendition[]> {
+  return db.select()
+    .from(mediaRenditions)
+    .where(eq(mediaRenditions.mediaAssetId, mediaAssetId))
+    .orderBy(mediaRenditions.name);
+}
+
+export async function createMediaRendition(rendition: InsertMediaRendition): Promise<MediaRendition> {
+  const [created] = await db.insert(mediaRenditions).values(rendition).returning();
+  return created;
+}
+
+export async function deleteMediaRenditions(mediaAssetId: string): Promise<boolean> {
+  await db.delete(mediaRenditions).where(eq(mediaRenditions.mediaAssetId, mediaAssetId));
+  return true;
+}
+
+export async function getStructuredData(options?: { pageType?: string; pagePath?: string }): Promise<StructuredData[]> {
+  let query = db.select().from(structuredData);
+  
+  const conditions = [];
+  if (options?.pageType) {
+    conditions.push(eq(structuredData.pageType, options.pageType));
+  }
+  if (options?.pagePath) {
+    conditions.push(eq(structuredData.pagePath, options.pagePath));
+  }
+  
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions)) as typeof query;
+  }
+  
+  return query.orderBy(desc(structuredData.createdAt));
+}
+
+export async function getStructuredDataById(id: string): Promise<StructuredData | undefined> {
+  const [data] = await db.select().from(structuredData).where(eq(structuredData.id, id));
+  return data;
+}
+
+export async function createStructuredData(data: InsertStructuredData): Promise<StructuredData> {
+  const [newData] = await db.insert(structuredData).values(data).returning();
+  return newData;
+}
+
+export async function updateStructuredData(id: string, data: Partial<InsertStructuredData>): Promise<StructuredData | undefined> {
+  const [updated] = await db.update(structuredData)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(structuredData.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteStructuredData(id: string): Promise<boolean> {
+  await db.delete(structuredData).where(eq(structuredData.id, id));
+  return true;
+}
+
+export async function getContentSchedules(): Promise<ContentSchedule[]> {
+  return db.select().from(contentSchedules).orderBy(desc(contentSchedules.createdAt));
+}
+
+export async function getContentScheduleById(id: string): Promise<ContentSchedule | undefined> {
+  const [schedule] = await db.select().from(contentSchedules).where(eq(contentSchedules.id, id));
+  return schedule;
+}
+
+export async function getDueSchedules(): Promise<ContentSchedule[]> {
+  const now = new Date();
+  return db.select().from(contentSchedules)
+    .where(and(
+      eq(contentSchedules.isActive, true),
+      lte(contentSchedules.nextRunAt, now)
+    ));
+}
+
+export async function createContentSchedule(schedule: InsertContentSchedule): Promise<ContentSchedule> {
+  const [newSchedule] = await db.insert(contentSchedules).values(schedule).returning();
+  return newSchedule;
+}
+
+export async function updateContentSchedule(id: string, schedule: Partial<InsertContentSchedule>): Promise<ContentSchedule | undefined> {
+  const [updated] = await db.update(contentSchedules)
+    .set({ ...schedule, updatedAt: new Date() })
+    .where(eq(contentSchedules.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteContentSchedule(id: string): Promise<boolean> {
+  await db.delete(contentSchedules).where(eq(contentSchedules.id, id));
+  return true;
+}
+
+export async function updateScheduleNextRun(id: string, nextRunAt: Date, lastRunAt?: Date): Promise<void> {
+  const updateData: Record<string, Date> = { nextRunAt, updatedAt: new Date() };
+  if (lastRunAt) {
+    updateData.lastRunAt = lastRunAt;
+  }
+  await db.update(contentSchedules)
+    .set(updateData)
+    .where(eq(contentSchedules.id, id));
+}
+
+export async function createScheduleRun(run: InsertScheduleRun): Promise<ScheduleRun> {
+  const [newRun] = await db.insert(scheduleRuns).values(run).returning();
+  return newRun;
+}
+
+export async function updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined> {
+  const [updated] = await db.update(scheduleRuns)
+    .set(data)
+    .where(eq(scheduleRuns.id, id))
+    .returning();
+  return updated;
+}
+
+export async function getScheduleRuns(scheduleId?: string, limit: number = 50): Promise<ScheduleRun[]> {
+  let query = db.select().from(scheduleRuns);
+  
+  if (scheduleId) {
+    query = query.where(eq(scheduleRuns.scheduleId, scheduleId)) as typeof query;
+  }
+  
+  return query.orderBy(desc(scheduleRuns.startedAt)).limit(limit);
+}
+
+export async function getArticleVersions(articleId: string): Promise<ArticleVersion[]> {
+  return db.select().from(articleVersions)
+    .where(eq(articleVersions.articleId, articleId))
+    .orderBy(desc(articleVersions.versionNumber));
+}
+
+export async function createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion> {
+  const [newVersion] = await db.insert(articleVersions).values(version).returning();
+  return newVersion;
+}
+
+export async function getLatestVersionNumber(articleId: string): Promise<number> {
+  const versions = await db.select({ versionNumber: articleVersions.versionNumber })
+    .from(articleVersions)
+    .where(eq(articleVersions.articleId, articleId))
+    .orderBy(desc(articleVersions.versionNumber))
+    .limit(1);
+  return versions.length > 0 ? versions[0].versionNumber : 0;
+}
+
+export async function getArticleVersionById(id: string): Promise<ArticleVersion | undefined> {
+  const [version] = await db.select().from(articleVersions).where(eq(articleVersions.id, id));
+  return version;
+}
+
+export async function getAiArticleChanges(articleId: string, limit: number = 10): Promise<AiArticleChange[]> {
+  return db.select().from(aiArticleChanges)
+    .where(eq(aiArticleChanges.articleId, articleId))
+    .orderBy(desc(aiArticleChanges.createdAt))
+    .limit(limit);
+}
+
+export async function createAiArticleChange(change: InsertAiArticleChange): Promise<AiArticleChange> {
+  const [newChange] = await db.insert(aiArticleChanges).values(change).returning();
+  return newChange;
+}
+
+export async function getRedirects(options?: { isActive?: boolean; limit?: number }): Promise<Redirect[]> {
+  let query = db.select().from(redirects);
+  
+  if (options?.isActive !== undefined) {
+    query = query.where(eq(redirects.isActive, options.isActive)) as typeof query;
+  }
+  
+  return query.orderBy(desc(redirects.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getRedirectByFromPath(fromPath: string): Promise<Redirect | undefined> {
+  const normalizedPath = fromPath.startsWith('/') ? fromPath : `/${fromPath}`;
+  const [redirect] = await db.select().from(redirects)
+    .where(and(
+      eq(redirects.fromPath, normalizedPath),
+      eq(redirects.isActive, true)
+    ));
+  return redirect;
+}
+
+export async function createRedirect(redirect: InsertRedirect): Promise<Redirect> {
+  const normalizedRedirect = {
+    ...redirect,
+    fromPath: redirect.fromPath.startsWith('/') ? redirect.fromPath : `/${redirect.fromPath}`,
+    toPath: redirect.toPath.startsWith('/') ? redirect.toPath : `/${redirect.toPath}`,
+  };
+  const [newRedirect] = await db.insert(redirects).values(normalizedRedirect).returning();
+  return newRedirect;
+}
+
+export async function updateRedirect(id: string, data: Partial<InsertRedirect>): Promise<Redirect | undefined> {
+  const updateData: any = { ...data, updatedAt: new Date() };
+  if (data.fromPath) {
+    updateData.fromPath = data.fromPath.startsWith('/') ? data.fromPath : `/${data.fromPath}`;
+  }
+  if (data.toPath) {
+    updateData.toPath = data.toPath.startsWith('/') ? data.toPath : `/${data.toPath}`;
+  }
+  const [updated] = await db.update(redirects)
+    .set(updateData)
+    .where(eq(redirects.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteRedirect(id: string): Promise<boolean> {
+  const result = await db.delete(redirects).where(eq(redirects.id, id));
+  return true;
+}
+
+export async function incrementRedirectHitCount(id: string): Promise<void> {
+  await db.update(redirects)
+    .set({ 
+      hitCount: sql`${redirects.hitCount} + 1`,
+      lastHitAt: new Date()
+    })
+    .where(eq(redirects.id, id));
+}
+
+export async function createAutoRedirect(fromPath: string, toPath: string, articleId?: string, categoryId?: string): Promise<Redirect> {
+  const normalizedFrom = fromPath.startsWith('/') ? fromPath : `/${fromPath}`;
+  const normalizedTo = toPath.startsWith('/') ? toPath : `/${toPath}`;
+  
+  const existing = await db.select().from(redirects)
+    .where(eq(redirects.fromPath, normalizedFrom));
+  
+  if (existing.length > 0) {
+    const [updated] = await db.update(redirects)
+      .set({ 
+        toPath: normalizedTo, 
+        updatedAt: new Date(),
+        articleId: articleId || existing[0].articleId,
+        categoryId: categoryId || existing[0].categoryId
+      })
+      .where(eq(redirects.id, existing[0].id))
+      .returning();
+    return updated;
+  }
+  
+  const [newRedirect] = await db.insert(redirects).values({
+    fromPath: normalizedFrom,
+    toPath: normalizedTo,
+    statusCode: 301,
+    isActive: true,
+    articleId,
+    categoryId,
+    createdBy: 'auto'
+  }).returning();
+  return newRedirect;
+}
+
+export async function createAiAuditLog(log: InsertAiAuditLog): Promise<AiAuditLog> {
+  const [created] = await db.insert(aiAuditLogs).values(log).returning();
+  return created;
+}
+
+export async function getAiAuditLogs(options?: { articleId?: string; limit?: number }): Promise<AiAuditLog[]> {
+  let query = db.select().from(aiAuditLogs);
+  
+  if (options?.articleId) {
+    query = query.where(eq(aiAuditLogs.articleId, options.articleId)) as typeof query;
+  }
+  
+  return query.orderBy(desc(aiAuditLogs.createdAt)).limit(options?.limit || 50);
+}
+
+export async function markAuditLogApplied(id: string): Promise<void> {
+  await db.update(aiAuditLogs)
+    .set({ wasApplied: true })
+    .where(eq(aiAuditLogs.id, id));
+}
+
+export async function getNewsletterSubscribers(options?: { status?: string; limit?: number; offset?: number }): Promise<NewsletterSubscriber[]> {
+  let query = db.select().from(newsletterSubscribers);
+  
+  if (options?.status) {
+    query = query.where(eq(newsletterSubscribers.status, options.status)) as typeof query;
+  }
+  
+  query = query.orderBy(desc(newsletterSubscribers.createdAt)) as typeof query;
+  
+  if (options?.limit) {
+    query = query.limit(options.limit) as typeof query;
+  }
+  if (options?.offset) {
+    query = query.offset(options.offset) as typeof query;
+  }
+  
+  return query;
+}
+
+export async function getNewsletterSubscriberByEmail(email: string): Promise<NewsletterSubscriber | undefined> {
+  const [subscriber] = await db.select().from(newsletterSubscribers)
+    .where(eq(newsletterSubscribers.email, email.toLowerCase()));
+  return subscriber;
+}
+
+export async function createNewsletterSubscriber(subscriber: InsertNewsletterSubscriber): Promise<NewsletterSubscriber> {
+  const [created] = await db.insert(newsletterSubscribers).values({
+    ...subscriber,
+    email: subscriber.email.toLowerCase(),
+  }).returning();
+  return created;
+}
+
+export async function updateNewsletterSubscriber(id: string, subscriber: Partial<InsertNewsletterSubscriber>): Promise<NewsletterSubscriber | undefined> {
+  const [updated] = await db.update(newsletterSubscribers)
+    .set({ ...subscriber, updatedAt: new Date() })
+    .where(eq(newsletterSubscribers.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteNewsletterSubscriber(id: string): Promise<boolean> {
+  await db.delete(newsletterSubscribers).where(eq(newsletterSubscribers.id, id));
+  return true;
+}
+
+export async function getNewsletterStats(): Promise<{ total: number; active: number; unsubscribed: number }> {
+  const all = await db.select({ count: count() }).from(newsletterSubscribers);
+  const active = await db.select({ count: count() }).from(newsletterSubscribers)
+    .where(eq(newsletterSubscribers.status, 'active'));
+  const unsubscribed = await db.select({ count: count() }).from(newsletterSubscribers)
+    .where(eq(newsletterSubscribers.status, 'unsubscribed'));
+  
+  return {
+    total: all[0]?.count || 0,
+    active: active[0]?.count || 0,
+    unsubscribed: unsubscribed[0]?.count || 0,
+  };
+}
+
+export async function getArticleTemplates(): Promise<ArticleTemplate[]> {
+  return db.select().from(articleTemplates).orderBy(desc(articleTemplates.usageCount));
+}
+
+export async function getArticleTemplateById(id: string): Promise<ArticleTemplate | undefined> {
+  const [template] = await db.select().from(articleTemplates).where(eq(articleTemplates.id, id));
+  return template;
+}
+
+export async function createArticleTemplate(template: InsertArticleTemplate): Promise<ArticleTemplate> {
+  const [created] = await db.insert(articleTemplates).values(template).returning();
+  return created;
+}
+
+export async function updateArticleTemplate(id: string, template: Partial<InsertArticleTemplate>): Promise<ArticleTemplate | undefined> {
+  const [updated] = await db.update(articleTemplates)
+    .set({ ...template, updatedAt: new Date() })
+    .where(eq(articleTemplates.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteArticleTemplate(id: string): Promise<boolean> {
+  await db.delete(articleTemplates).where(eq(articleTemplates.id, id));
+  return true;
+}
+
+export async function incrementTemplateUsage(id: string): Promise<void> {
+  await db.update(articleTemplates)
+    .set({ usageCount: sql`${articleTemplates.usageCount} + 1` })
+    .where(eq(articleTemplates.id, id));
+}
+
+export async function getContentProposals(options?: { status?: string; limit?: number }): Promise<ContentProposal[]> {
+  const conditions = [];
+  if (options?.status) {
+    conditions.push(eq(contentProposals.status, options.status));
+  }
+  const query = db.select().from(contentProposals);
+  if (conditions.length > 0) {
+    return query.where(and(...conditions)).orderBy(desc(contentProposals.createdAt)).limit(options?.limit || 100);
+  }
+  return query.orderBy(desc(contentProposals.createdAt)).limit(options?.limit || 100);
+}
+
+export async function getContentProposalById(id: string): Promise<ContentProposal | undefined> {
+  const [proposal] = await db.select().from(contentProposals).where(eq(contentProposals.id, id));
+  return proposal;
+}
+
+export async function createContentProposal(proposal: InsertContentProposal): Promise<ContentProposal> {
+  const [created] = await db.insert(contentProposals).values(proposal).returning();
+  return created;
+}
+
+export async function updateContentProposal(id: string, data: Partial<InsertContentProposal>): Promise<ContentProposal | undefined> {
+  const [updated] = await db.update(contentProposals)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(contentProposals.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteContentProposal(id: string): Promise<boolean> {
+  await db.delete(contentProposals).where(eq(contentProposals.id, id));
+  return true;
+}
+
+export async function getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]> {
+  return db.select().from(contentProposals)
+    .where(and(
+      gte(contentProposals.scheduledDate, start),
+      lte(contentProposals.scheduledDate, end)
+    ))
+    .orderBy(contentProposals.scheduledDate);
+}
+
+export async function getPipelineSettings(): Promise<PipelineSettings | undefined> {
+  const [settings] = await db.select().from(pipelineSettings).limit(1);
+  return settings;
+}
+
+export async function upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings> {
+  const existing = await getPipelineSettings();
+  if (existing) {
+    const [updated] = await db.update(pipelineSettings)
+      .set({ ...settings, updatedAt: new Date() })
+      .where(eq(pipelineSettings.id, existing.id))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(pipelineSettings)
+    .values(settings)
+    .returning();
+  return created;
+}

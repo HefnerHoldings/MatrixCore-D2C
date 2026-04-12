@@ -1,0 +1,409 @@
+import { db } from "../db";
+import { eq, desc, and, gte, sql, count, inArray } from "drizzle-orm";
+import {
+  type AdCampaign, type InsertAdCampaign, adCampaigns,
+  type AdCreative, type InsertAdCreative, adCreatives,
+  type AdCreativeVariant, type InsertAdCreativeVariant, adCreativeVariants,
+  type AdPerformanceSnapshot, type InsertAdPerformanceSnapshot, adPerformanceSnapshots,
+  type AdmarketSyncLog, type InsertAdmarketSyncLog, admarketSyncLog,
+  type ImpressionEvent, type InsertImpressionEvent, impressionEvents,
+  type CreativeProject, type InsertCreativeProject, creativeProjects,
+  type CreativeAsset, type InsertCreativeAsset, creativeAssets,
+  type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
+  type VideoRenderJob, type InsertVideoRenderJob, videoRenderJobs,
+} from "@shared/schema";
+
+export async function createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign> {
+  const [campaign] = await db.insert(adCampaigns).values(data).returning();
+  return campaign;
+}
+
+export async function getAdCampaigns(): Promise<AdCampaign[]> {
+  return db.select().from(adCampaigns).orderBy(desc(adCampaigns.createdAt));
+}
+
+export async function getAdCampaign(id: string): Promise<AdCampaign | undefined> {
+  const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, id));
+  return campaign;
+}
+
+export async function updateAdCampaign(id: string, data: Partial<InsertAdCampaign>): Promise<AdCampaign | undefined> {
+  const [updated] = await db.update(adCampaigns)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(adCampaigns.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteAdCampaign(id: string): Promise<boolean> {
+  await db.delete(adPerformanceSnapshots).where(
+    inArray(adPerformanceSnapshots.variantId,
+      db.select({ id: adCreativeVariants.id }).from(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id))
+    )
+  );
+  await db.delete(adCreativeVariants).where(eq(adCreativeVariants.campaignId, id));
+  await db.delete(adCreatives).where(eq(adCreatives.campaignId, id));
+  await db.delete(adCampaigns).where(eq(adCampaigns.id, id));
+  return true;
+}
+
+export async function createAdCreative(data: InsertAdCreative): Promise<AdCreative> {
+  const [creative] = await db.insert(adCreatives).values(data).returning();
+  return creative;
+}
+
+export async function getAdCreatives(): Promise<AdCreative[]> {
+  return db.select().from(adCreatives).orderBy(desc(adCreatives.createdAt));
+}
+
+export async function getAdCreative(id: string): Promise<AdCreative | undefined> {
+  const [creative] = await db.select().from(adCreatives).where(eq(adCreatives.id, id));
+  return creative;
+}
+
+export async function updateAdCreative(id: string, data: Partial<InsertAdCreative>): Promise<AdCreative | undefined> {
+  const [updated] = await db.update(adCreatives)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(adCreatives.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteAdCreative(id: string): Promise<boolean> {
+  await db.delete(adPerformanceSnapshots).where(
+    inArray(adPerformanceSnapshots.variantId,
+      db.select({ id: adCreativeVariants.id }).from(adCreativeVariants).where(eq(adCreativeVariants.creativeId, id))
+    )
+  );
+  await db.delete(adCreativeVariants).where(eq(adCreativeVariants.creativeId, id));
+  await db.delete(adCreatives).where(eq(adCreatives.id, id));
+  return true;
+}
+
+export async function getAdCreativesByCampaign(campaignId: string): Promise<AdCreative[]> {
+  return db.select().from(adCreatives)
+    .where(eq(adCreatives.campaignId, campaignId))
+    .orderBy(desc(adCreatives.createdAt));
+}
+
+export async function createAdVariant(data: InsertAdCreativeVariant): Promise<AdCreativeVariant> {
+  const [variant] = await db.insert(adCreativeVariants).values(data).returning();
+  return variant;
+}
+
+export async function getAdVariants(): Promise<AdCreativeVariant[]> {
+  return db.select().from(adCreativeVariants).orderBy(desc(adCreativeVariants.createdAt));
+}
+
+export async function getAdVariant(id: string): Promise<AdCreativeVariant | undefined> {
+  const [variant] = await db.select().from(adCreativeVariants).where(eq(adCreativeVariants.id, id));
+  return variant;
+}
+
+export async function updateAdVariant(id: string, data: Partial<InsertAdCreativeVariant>): Promise<AdCreativeVariant | undefined> {
+  const [updated] = await db.update(adCreativeVariants)
+    .set({ ...data, updatedAt: new Date() })
+    .where(eq(adCreativeVariants.id, id))
+    .returning();
+  return updated;
+}
+
+export async function deleteAdVariant(id: string): Promise<boolean> {
+  await db.delete(adPerformanceSnapshots).where(eq(adPerformanceSnapshots.variantId, id));
+  await db.delete(adCreativeVariants).where(eq(adCreativeVariants.id, id));
+  return true;
+}
+
+export async function getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]> {
+  return db.select().from(adCreativeVariants)
+    .where(eq(adCreativeVariants.creativeId, creativeId))
+    .orderBy(adCreativeVariants.variantLabel);
+}
+
+export async function getAdVariantsByCampaign(campaignId: string): Promise<AdCreativeVariant[]> {
+  return db.select().from(adCreativeVariants)
+    .where(eq(adCreativeVariants.campaignId, campaignId))
+    .orderBy(adCreativeVariants.variantLabel);
+}
+
+export async function getAdVariantByUtmContent(utmContent: string): Promise<AdCreativeVariant | undefined> {
+  const [variant] = await db.select().from(adCreativeVariants)
+    .where(eq(adCreativeVariants.utmContent, utmContent));
+  return variant;
+}
+
+export async function createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot> {
+  const [snapshot] = await db.insert(adPerformanceSnapshots).values(data).returning();
+  return snapshot;
+}
+
+export async function getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]> {
+  return db.select().from(adPerformanceSnapshots)
+    .where(eq(adPerformanceSnapshots.variantId, variantId))
+    .orderBy(desc(adPerformanceSnapshots.date));
+}
+
+export async function getVariantPerformanceHistory(variantId: string, days: number = 30): Promise<AdPerformanceSnapshot[]> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+  return db.select().from(adPerformanceSnapshots)
+    .where(and(
+      eq(adPerformanceSnapshots.variantId, variantId),
+      gte(adPerformanceSnapshots.date, startDate)
+    ))
+    .orderBy(adPerformanceSnapshots.date);
+}
+
+export async function getPerformanceSnapshotsByPlatform(platform: string, days: number = 30): Promise<AdPerformanceSnapshot[]> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+  return db.select().from(adPerformanceSnapshots)
+    .where(and(
+      eq(adPerformanceSnapshots.platform, platform),
+      gte(adPerformanceSnapshots.date, startDate)
+    ))
+    .orderBy(desc(adPerformanceSnapshots.date));
+}
+
+export async function createAdmarketSyncLog(data: InsertAdmarketSyncLog): Promise<AdmarketSyncLog> {
+  const [log] = await db.insert(admarketSyncLog).values(data).returning();
+  return log;
+}
+
+export async function getLatestAdmarketSync(): Promise<AdmarketSyncLog | undefined> {
+  const [log] = await db.select().from(admarketSyncLog)
+    .orderBy(desc(admarketSyncLog.createdAt))
+    .limit(1);
+  return log;
+}
+
+export async function getAdmarketSyncHistory(limit: number = 10): Promise<AdmarketSyncLog[]> {
+  return db.select().from(admarketSyncLog)
+    .orderBy(desc(admarketSyncLog.createdAt))
+    .limit(limit);
+}
+
+export async function createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent> {
+  const [event] = await db.insert(impressionEvents).values(data).returning();
+  return event;
+}
+
+export async function getImpressionEventsByVariant(variantId: string, days: number = 30): Promise<ImpressionEvent[]> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+  return db.select().from(impressionEvents)
+    .where(and(
+      eq(impressionEvents.variantId, variantId),
+      gte(impressionEvents.createdAt, startDate)
+    ))
+    .orderBy(desc(impressionEvents.createdAt));
+}
+
+export async function getImpressionEventsByCampaign(campaignId: string, days: number = 30): Promise<ImpressionEvent[]> {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+  return db.select().from(impressionEvents)
+    .where(and(
+      eq(impressionEvents.campaignId, campaignId),
+      gte(impressionEvents.createdAt, startDate)
+    ))
+    .orderBy(desc(impressionEvents.createdAt));
+}
+
+export async function getAdCampaignByShareToken(token: string): Promise<AdCampaign | undefined> {
+  const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.shareToken, token));
+  return campaign;
+}
+
+export async function updateAdCampaignShareToken(id: string, token: string): Promise<AdCampaign | undefined> {
+  const [updated] = await db.update(adCampaigns)
+    .set({ shareToken: token, updatedAt: new Date() })
+    .where(eq(adCampaigns.id, id))
+    .returning();
+  return updated;
+}
+
+export async function getTopPerformingVariants(limit: number = 10, metric: string = 'conversions'): Promise<AdCreativeVariant[]> {
+  let orderByCol;
+  switch (metric) {
+    case 'cpa':
+      orderByCol = adCreativeVariants.cpa;
+      break;
+    case 'ctr':
+      orderByCol = adCreativeVariants.ctr;
+      break;
+    case 'roas':
+      orderByCol = adCreativeVariants.roas;
+      break;
+    case 'revenue':
+      orderByCol = adCreativeVariants.revenue;
+      break;
+    case 'clicks':
+      orderByCol = adCreativeVariants.clicks;
+      break;
+    default:
+      orderByCol = adCreativeVariants.conversions;
+  }
+
+  if (metric === 'cpa') {
+    return db.select().from(adCreativeVariants)
+      .where(sql`${adCreativeVariants.conversions} > 0`)
+      .orderBy(adCreativeVariants.cpa)
+      .limit(limit);
+  }
+
+  return db.select().from(adCreativeVariants)
+    .orderBy(desc(orderByCol))
+    .limit(limit);
+}
+
+export async function getAdKnowledgeBase(): Promise<{
+  totalCampaigns: number;
+  totalCreatives: number;
+  totalVariants: number;
+  totalSpend: number;
+  totalConversions: number;
+  totalRevenue: number;
+  avgCpa: number;
+  avgRoas: number;
+  topVariants: AdCreativeVariant[];
+  frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
+}> {
+  const [campaignCount, creativeCount, variantCount] = await Promise.all([
+    db.select({ count: count() }).from(adCampaigns).then(r => r[0]),
+    db.select({ count: count() }).from(adCreatives).then(r => r[0]),
+    db.select({ count: count() }).from(adCreativeVariants).then(r => r[0]),
+  ]);
+
+  const [aggregates] = await db.select({
+    totalSpend: sql<number>`COALESCE(SUM(${adCreativeVariants.spend}), 0)`,
+    totalConversions: sql<number>`COALESCE(SUM(${adCreativeVariants.conversions}), 0)`,
+    totalRevenue: sql<number>`COALESCE(SUM(${adCreativeVariants.revenue}), 0)`,
+  }).from(adCreativeVariants);
+
+  const totalSpend = Number(aggregates?.totalSpend || 0);
+  const totalConversions = Number(aggregates?.totalConversions || 0);
+  const totalRevenue = Number(aggregates?.totalRevenue || 0);
+  const avgCpa = totalConversions > 0 ? Math.round(totalSpend / totalConversions) : 0;
+  const avgRoas = totalSpend > 0 ? Number((totalRevenue / totalSpend).toFixed(2)) : 0;
+
+  const topVariants = await db.select().from(adCreativeVariants)
+    .where(sql`${adCreativeVariants.conversions} > 0`)
+    .orderBy(desc(adCreativeVariants.conversions))
+    .limit(10);
+
+  const frameworkRows = await db.select({
+    framework: adCreatives.copyFramework,
+    avgCpa: sql<number>`CASE WHEN SUM(${adCreativeVariants.conversions}) > 0 THEN ROUND(SUM(${adCreativeVariants.spend})::numeric / SUM(${adCreativeVariants.conversions})) ELSE 0 END`,
+    avgCtr: sql<string>`CASE WHEN SUM(${adCreativeVariants.impressions}) > 0 THEN ROUND((SUM(${adCreativeVariants.clicks})::numeric / SUM(${adCreativeVariants.impressions})) * 100, 2)::text ELSE '0' END`,
+    count: count(),
+  }).from(adCreativeVariants)
+    .innerJoin(adCreatives, eq(adCreativeVariants.creativeId, adCreatives.id))
+    .groupBy(adCreatives.copyFramework);
+
+  return {
+    totalCampaigns: Number(campaignCount?.count || 0),
+    totalCreatives: Number(creativeCount?.count || 0),
+    totalVariants: Number(variantCount?.count || 0),
+    totalSpend,
+    totalConversions,
+    totalRevenue,
+    avgCpa,
+    avgRoas,
+    topVariants,
+    frameworkPerformance: frameworkRows.map(r => ({
+      framework: r.framework || 'unknown',
+      avgCpa: Number(r.avgCpa || 0),
+      avgCtr: String(r.avgCtr || '0'),
+      count: Number(r.count),
+    })),
+  };
+}
+
+export async function createCreativeProject(data: InsertCreativeProject): Promise<CreativeProject> {
+  const [project] = await db.insert(creativeProjects).values(data).returning();
+  return project;
+}
+
+export async function getCreativeProjects(): Promise<CreativeProject[]> {
+  return db.select().from(creativeProjects).orderBy(desc(creativeProjects.createdAt));
+}
+
+export async function getCreativeProject(id: string): Promise<CreativeProject | undefined> {
+  const [project] = await db.select().from(creativeProjects).where(eq(creativeProjects.id, id));
+  return project;
+}
+
+export async function updateCreativeProject(id: string, data: Partial<InsertCreativeProject>): Promise<CreativeProject | undefined> {
+  const [updated] = await db.update(creativeProjects).set({ ...data, updatedAt: new Date() }).where(eq(creativeProjects.id, id)).returning();
+  return updated;
+}
+
+export async function deleteCreativeProject(id: string): Promise<boolean> {
+  const result = await db.delete(creativeProjects).where(eq(creativeProjects.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function createCreativeAsset(data: InsertCreativeAsset): Promise<CreativeAsset> {
+  const [asset] = await db.insert(creativeAssets).values(data).returning();
+  return asset;
+}
+
+export async function getCreativeAssets(projectId?: string): Promise<CreativeAsset[]> {
+  if (projectId) {
+    return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
+  }
+  return db.select().from(creativeAssets).orderBy(desc(creativeAssets.createdAt));
+}
+
+export async function getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]> {
+  return db.select().from(creativeAssets).where(eq(creativeAssets.projectId, projectId)).orderBy(desc(creativeAssets.createdAt));
+}
+
+export async function getCreativeAsset(id: string): Promise<CreativeAsset | undefined> {
+  const [asset] = await db.select().from(creativeAssets).where(eq(creativeAssets.id, id));
+  return asset;
+}
+
+export async function deleteCreativeAsset(id: string): Promise<boolean> {
+  const result = await db.delete(creativeAssets).where(eq(creativeAssets.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function createProductReferenceImage(data: InsertProductReferenceImage): Promise<ProductReferenceImage> {
+  const [img] = await db.insert(productReferenceImages).values(data).returning();
+  return img;
+}
+
+export async function getProductReferenceImages(): Promise<ProductReferenceImage[]> {
+  return db.select().from(productReferenceImages).orderBy(desc(productReferenceImages.createdAt));
+}
+
+export async function getProductReferenceImage(id: string): Promise<ProductReferenceImage | undefined> {
+  const [img] = await db.select().from(productReferenceImages).where(eq(productReferenceImages.id, id));
+  return img;
+}
+
+export async function deleteProductReferenceImage(id: string): Promise<boolean> {
+  const result = await db.delete(productReferenceImages).where(eq(productReferenceImages.id, id));
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob> {
+  const [job] = await db.insert(videoRenderJobs).values(data).returning();
+  return job;
+}
+
+export async function getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined> {
+  const [job] = await db.select().from(videoRenderJobs).where(eq(videoRenderJobs.id, id));
+  return job;
+}
+
+export async function updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined> {
+  const [updated] = await db.update(videoRenderJobs).set({ ...data, updatedAt: new Date() }).where(eq(videoRenderJobs.id, id)).returning();
+  return updated;
+}
+
+export async function getVideoRenderJobs(limit: number = 50): Promise<VideoRenderJob[]> {
+  return db.select().from(videoRenderJobs).orderBy(desc(videoRenderJobs.createdAt)).limit(limit);
+}

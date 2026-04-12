@@ -1,0 +1,467 @@
+import type {
+  User, InsertUser,
+  Category, InsertCategory,
+  Article, InsertArticle,
+  KeywordSuggestion, InsertKeywordSuggestion,
+  Session, InsertSession,
+  PageView, InsertPageView,
+  Conversion, InsertConversion,
+  PageSeo, InsertPageSeo,
+  Order, InsertOrder,
+  KeywordRanking, InsertKeywordRanking,
+  FunnelEvent, InsertFunnelEvent,
+  AiRecommendation, InsertAiRecommendation,
+  ArticleSeoAnalysis, InsertArticleSeoAnalysis,
+  MediaAsset, InsertMediaAsset,
+  MediaUsage, InsertMediaUsage,
+  MediaRendition, InsertMediaRendition,
+  StructuredData, InsertStructuredData,
+  ContentSchedule, InsertContentSchedule,
+  ScheduleRun, InsertScheduleRun,
+  ArticleVersion, InsertArticleVersion,
+  Redirect, InsertRedirect,
+  AiAuditLog, InsertAiAuditLog,
+  NewsletterSubscriber, InsertNewsletterSubscriber,
+  ArticleTemplate, InsertArticleTemplate,
+  Site, InsertSite,
+  ApiKey, InsertApiKey,
+  Webhook, InsertWebhook,
+  WebhookDelivery,
+  ProductReview, InsertProductReview,
+  VideoReview, InsertVideoReview,
+  ContentProposal, InsertContentProposal,
+  PipelineSettings,
+  Customer, InsertCustomer, UpdateCustomer,
+  CustomerAddress, InsertCustomerAddress,
+  Touchpoint, InsertTouchpoint,
+  FbEventLog, InsertFbEventLog,
+  PendingConversion, InsertPendingConversion,
+  FraudProfile, InsertFraudProfile,
+  WooSyncLog, InsertWooSyncLog,
+  VisitorProfile,
+  AbandonedCart, InsertAbandonedCart,
+  AdCampaign, InsertAdCampaign,
+  AdCreative, InsertAdCreative,
+  AdCreativeVariant, InsertAdCreativeVariant,
+  AdPerformanceSnapshot, InsertAdPerformanceSnapshot,
+  AdmarketSyncLog, InsertAdmarketSyncLog,
+  AiConversation, InsertAiConversation,
+  AiReminder, InsertAiReminder,
+  AuditLog, InsertAuditLog,
+  SiteSetting,
+  AiArticleChange, InsertAiArticleChange,
+  ImpressionEvent, InsertImpressionEvent,
+  AdminNotification, InsertAdminNotification,
+  CreativeProject, InsertCreativeProject,
+  CreativeAsset, InsertCreativeAsset,
+  ProductReferenceImage, InsertProductReferenceImage,
+  VideoRenderJob, InsertVideoRenderJob,
+} from "@shared/schema";
+
+export interface IStorage {
+  getUser(id: string): Promise<User | undefined>;
+  getUserByUsername(username: string): Promise<User | undefined>;
+  createUser(user: InsertUser): Promise<User>;
+  
+  getCategories(): Promise<Category[]>;
+  getCategoryBySlug(slug: string): Promise<Category | undefined>;
+  getCategoryById(id: string): Promise<Category | undefined>;
+  getChildCategories(parentId: string): Promise<Category[]>;
+  getTopLevelCategories(): Promise<Category[]>;
+  createCategory(category: InsertCategory): Promise<Category>;
+  updateCategory(id: string, category: Partial<InsertCategory>): Promise<Category | undefined>;
+  deleteCategory(id: string): Promise<boolean>;
+  
+  getArticles(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<Article[]>;
+  getDeletedArticles(): Promise<Article[]>;
+  getArticleBySlug(slug: string, publishedOnly?: boolean): Promise<Article | undefined>;
+  getArticleById(id: string): Promise<Article | undefined>;
+  getArticlesByCategory(categorySlug: string): Promise<Article[]>;
+  createArticle(article: InsertArticle): Promise<Article>;
+  updateArticle(id: string, article: Partial<InsertArticle>): Promise<Article | undefined>;
+  updateArticleWithVersionCheck(id: string, article: Partial<InsertArticle>, expectedVersion: number): Promise<{ success: boolean; article?: Article; conflict?: boolean }>;
+  deleteArticle(id: string): Promise<boolean>;
+  restoreArticle(id: string): Promise<Article | undefined>;
+  permanentlyDeleteArticle(id: string): Promise<boolean>;
+  incrementArticleViews(id: string): Promise<number>;
+  getScheduledArticles(): Promise<Article[]>;
+  publishScheduledArticles(): Promise<number>;
+  getArticlesToUnpublish(): Promise<Article[]>;
+  unpublishScheduledArticles(): Promise<number>;
+  
+  getKeywordSuggestions(options?: { used?: boolean }): Promise<KeywordSuggestion[]>;
+  createKeywordSuggestion(keyword: InsertKeywordSuggestion): Promise<KeywordSuggestion>;
+  markKeywordAsUsed(id: string): Promise<void>;
+  deleteKeywordSuggestion(id: string): Promise<boolean>;
+  
+  getArticleStats(): Promise<{ totalArticles: number; publishedArticles: number; draftArticles: number; scheduledArticles: number; totalViews: number }>;
+  
+  createSession(session: InsertSession): Promise<Session>;
+  getSession(id: string): Promise<Session | undefined>;
+  getSessionByVisitorId(visitorId: string): Promise<Session | undefined>;
+  updateSessionLastSeen(id: string): Promise<void>;
+  updateSessionAttribution(id: string, attrs: { utmSource?: string | null; utmMedium?: string | null; utmCampaign?: string | null; utmContent?: string | null; utmTerm?: string | null; utmId?: string | null }): Promise<void>;
+  
+  createPageView(pageView: InsertPageView): Promise<PageView>;
+  updatePageViewDuration(url: string, visitorId: string | null, sessionId: string | null, duration: number): Promise<void>;
+  getPageViews(options?: { startDate?: Date; endDate?: Date; limit?: number }): Promise<PageView[]>;
+  
+  createConversion(conversion: InsertConversion): Promise<Conversion>;
+  getConversions(options?: { startDate?: Date; endDate?: Date }): Promise<Conversion[]>;
+  
+  getAnalyticsOverview(days?: number): Promise<{
+    totalPageViews: number;
+    uniqueVisitors: number;
+    totalConversions: number;
+    conversionRate: number;
+    topSources: { source: string; count: number }[];
+    topPages: { url: string; count: number }[];
+  }>;
+  
+  getPageSeo(path: string): Promise<PageSeo | undefined>;
+  getAllPageSeo(): Promise<PageSeo[]>;
+  upsertPageSeo(seo: InsertPageSeo): Promise<PageSeo>;
+  
+  createOrder(order: InsertOrder): Promise<Order>;
+  getOrders(options?: { limit?: number; startDate?: Date }): Promise<Order[]>;
+  getOrderByWooOrderId(wooOrderId: string): Promise<Order | undefined>;
+  getOrderById(id: string): Promise<Order | undefined>;
+  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
+  getOrderStats(days?: number): Promise<{
+    totalOrders: number;
+    completedOrders: number;
+    pendingOrders: number;
+    cancelledOrders: number;
+    failedOrders: number;
+    totalRevenue: number;
+    pendingRevenue: number;
+    averageOrderValue: number;
+    ordersBySource: { source: string; count: number; revenue: number }[];
+    ordersByStatus: { status: string; count: number }[];
+  }>;
+
+  createFunnelEvent(event: InsertFunnelEvent): Promise<FunnelEvent>;
+  getFunnelStats(days?: number): Promise<{
+    landing: number;
+    productView: number;
+    checkoutStart: number;
+    checkoutComplete: number;
+    dropOffRates: { step: string; rate: number }[];
+  }>;
+
+  createKeywordRanking(ranking: InsertKeywordRanking): Promise<KeywordRanking>;
+  getKeywordRankings(): Promise<KeywordRanking[]>;
+  getKeywordRankingHistory(keyword: string, days?: number): Promise<KeywordRanking[]>;
+
+  createAiRecommendation(rec: InsertAiRecommendation): Promise<AiRecommendation>;
+  getAiRecommendations(section?: string): Promise<AiRecommendation[]>;
+  updateAiRecommendationStatus(id: string, status: string): Promise<AiRecommendation | undefined>;
+  dismissAiRecommendation(id: string): Promise<void>;
+
+  createArticleSeoAnalysis(analysis: InsertArticleSeoAnalysis): Promise<ArticleSeoAnalysis>;
+  getArticleSeoAnalysis(articleId: string): Promise<ArticleSeoAnalysis | undefined>;
+  getAllArticleSeoAnalyses(): Promise<ArticleSeoAnalysis[]>;
+
+  getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]>;
+  getMediaAssetById(id: string): Promise<MediaAsset | undefined>;
+  createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset>;
+  updateMediaAsset(id: string, data: Partial<InsertMediaAsset>): Promise<MediaAsset | undefined>;
+  deleteMediaAsset(id: string): Promise<boolean>;
+
+  getMediaUsage(mediaAssetId: string): Promise<MediaUsage[]>;
+  trackMediaUsage(usage: InsertMediaUsage): Promise<MediaUsage>;
+  removeMediaUsage(mediaAssetId: string, entityId: string, entityType: string): Promise<boolean>;
+  getMediaUsedIn(entityId: string, entityType: string): Promise<MediaAsset[]>;
+
+  getMediaRenditions(mediaAssetId: string): Promise<MediaRendition[]>;
+  createMediaRendition(rendition: InsertMediaRendition): Promise<MediaRendition>;
+  deleteMediaRenditions(mediaAssetId: string): Promise<boolean>;
+
+  getStructuredData(options?: { pageType?: string; pagePath?: string }): Promise<StructuredData[]>;
+  getStructuredDataById(id: string): Promise<StructuredData | undefined>;
+  createStructuredData(data: InsertStructuredData): Promise<StructuredData>;
+  updateStructuredData(id: string, data: Partial<InsertStructuredData>): Promise<StructuredData | undefined>;
+  deleteStructuredData(id: string): Promise<boolean>;
+
+  getContentSchedules(): Promise<ContentSchedule[]>;
+  getContentScheduleById(id: string): Promise<ContentSchedule | undefined>;
+  getDueSchedules(): Promise<ContentSchedule[]>;
+  createContentSchedule(schedule: InsertContentSchedule): Promise<ContentSchedule>;
+  updateContentSchedule(id: string, schedule: Partial<InsertContentSchedule>): Promise<ContentSchedule | undefined>;
+  deleteContentSchedule(id: string): Promise<boolean>;
+  updateScheduleNextRun(id: string, nextRunAt: Date, lastRunAt?: Date): Promise<void>;
+
+  createScheduleRun(run: InsertScheduleRun): Promise<ScheduleRun>;
+  updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined>;
+  getScheduleRuns(scheduleId?: string, limit?: number): Promise<ScheduleRun[]>;
+
+  getArticleVersions(articleId: string): Promise<ArticleVersion[]>;
+  createArticleVersion(version: InsertArticleVersion): Promise<ArticleVersion>;
+  getLatestVersionNumber(articleId: string): Promise<number>;
+  getArticleVersionById(id: string): Promise<ArticleVersion | undefined>;
+
+  getAiArticleChanges(articleId: string, limit?: number): Promise<AiArticleChange[]>;
+  createAiArticleChange(change: InsertAiArticleChange): Promise<AiArticleChange>;
+
+  getRedirects(options?: { isActive?: boolean; limit?: number }): Promise<Redirect[]>;
+  getRedirectByFromPath(fromPath: string): Promise<Redirect | undefined>;
+  createRedirect(redirect: InsertRedirect): Promise<Redirect>;
+  updateRedirect(id: string, data: Partial<InsertRedirect>): Promise<Redirect | undefined>;
+  deleteRedirect(id: string): Promise<boolean>;
+  incrementRedirectHitCount(id: string): Promise<void>;
+  createAutoRedirect(fromPath: string, toPath: string, articleId?: string, categoryId?: string): Promise<Redirect>;
+
+  createAiAuditLog(log: InsertAiAuditLog): Promise<AiAuditLog>;
+  getAiAuditLogs(options?: { articleId?: string; limit?: number }): Promise<AiAuditLog[]>;
+  markAuditLogApplied(id: string): Promise<void>;
+
+  getNewsletterSubscribers(options?: { status?: string; limit?: number; offset?: number }): Promise<NewsletterSubscriber[]>;
+  getNewsletterSubscriberByEmail(email: string): Promise<NewsletterSubscriber | undefined>;
+  createNewsletterSubscriber(subscriber: InsertNewsletterSubscriber): Promise<NewsletterSubscriber>;
+  updateNewsletterSubscriber(id: string, subscriber: Partial<InsertNewsletterSubscriber>): Promise<NewsletterSubscriber | undefined>;
+  deleteNewsletterSubscriber(id: string): Promise<boolean>;
+  getNewsletterStats(): Promise<{ total: number; active: number; unsubscribed: number }>;
+
+  getArticleTemplates(): Promise<ArticleTemplate[]>;
+  getArticleTemplateById(id: string): Promise<ArticleTemplate | undefined>;
+  createArticleTemplate(template: InsertArticleTemplate): Promise<ArticleTemplate>;
+  updateArticleTemplate(id: string, template: Partial<InsertArticleTemplate>): Promise<ArticleTemplate | undefined>;
+  deleteArticleTemplate(id: string): Promise<boolean>;
+  incrementTemplateUsage(id: string): Promise<void>;
+
+  getSites(): Promise<Site[]>;
+  getSiteById(id: string): Promise<Site | undefined>;
+  getSiteByName(name: string): Promise<Site | undefined>;
+  createSite(site: InsertSite): Promise<Site>;
+  updateSite(id: string, site: Partial<InsertSite>): Promise<Site | undefined>;
+  deleteSite(id: string): Promise<boolean>;
+
+  getApiKeys(): Promise<ApiKey[]>;
+  getApiKeyById(id: string): Promise<ApiKey | undefined>;
+  getApiKeyByHash(keyHash: string): Promise<ApiKey | undefined>;
+  createApiKey(key: InsertApiKey): Promise<ApiKey>;
+  updateApiKey(id: string, key: Partial<InsertApiKey>): Promise<ApiKey | undefined>;
+  updateApiKeyLastUsed(id: string): Promise<void>;
+  deleteApiKey(id: string): Promise<boolean>;
+
+  getWebhooks(): Promise<Webhook[]>;
+  getWebhookById(id: string): Promise<Webhook | undefined>;
+  getActiveWebhooksForEvent(event: string): Promise<Webhook[]>;
+  createWebhook(webhook: InsertWebhook): Promise<Webhook>;
+  updateWebhook(id: string, webhook: Partial<InsertWebhook>): Promise<Webhook | undefined>;
+  updateWebhookStatus(id: string, success: boolean): Promise<void>;
+  deleteWebhook(id: string): Promise<boolean>;
+  createWebhookDelivery(delivery: Omit<WebhookDelivery, 'id' | 'createdAt'>): Promise<WebhookDelivery>;
+  getWebhookDeliveries(webhookId: string, limit?: number): Promise<WebhookDelivery[]>;
+
+  getProductReviews(options?: { status?: string; limit?: number }): Promise<ProductReview[]>;
+  getProductReviewById(id: string): Promise<ProductReview | undefined>;
+  createProductReview(review: InsertProductReview): Promise<ProductReview>;
+  updateProductReview(id: string, review: Partial<InsertProductReview>): Promise<ProductReview | undefined>;
+  approveProductReview(id: string, rewardCode: string): Promise<ProductReview | undefined>;
+  rejectProductReview(id: string, reason: string): Promise<ProductReview | undefined>;
+  deleteProductReview(id: string): Promise<boolean>;
+  voteReviewHelpful(reviewId: string, visitorId: string, isHelpful: boolean): Promise<void>;
+  getReviewStats(): Promise<{
+    totalReviews: number;
+    approvedReviews: number;
+    pendingReviews: number;
+    averageRating: number;
+    attributeAverages: {
+      gyllenGlod: number;
+      hudkvalitet: number;
+      opplevdVerdi: number;
+      brukervennlighet: number;
+      villeAnbefalt: number;
+    };
+  }>;
+  getProductReviewByToken(token: string): Promise<ProductReview | undefined>;
+
+  getVideoReviews(options?: { status?: string; limit?: number }): Promise<VideoReview[]>;
+  getVideoReviewById(id: string): Promise<VideoReview | undefined>;
+  createVideoReview(review: InsertVideoReview): Promise<VideoReview>;
+  updateVideoReview(id: string, review: Partial<InsertVideoReview>): Promise<VideoReview | undefined>;
+  approveVideoReview(id: string, giftCardCode: string): Promise<VideoReview | undefined>;
+  rejectVideoReview(id: string, reason: string): Promise<VideoReview | undefined>;
+  deleteVideoReview(id: string): Promise<boolean>;
+  markProductReviewRewardSent(id: string): Promise<ProductReview | undefined>;
+  markVideoReviewGiftSent(id: string): Promise<VideoReview | undefined>;
+
+  getContentProposals(options?: { status?: string; limit?: number }): Promise<ContentProposal[]>;
+  getContentProposalById(id: string): Promise<ContentProposal | undefined>;
+  createContentProposal(proposal: InsertContentProposal): Promise<ContentProposal>;
+  updateContentProposal(id: string, data: Partial<InsertContentProposal>): Promise<ContentProposal | undefined>;
+  deleteContentProposal(id: string): Promise<boolean>;
+  getContentProposalsByDateRange(start: Date, end: Date): Promise<ContentProposal[]>;
+  getPipelineSettings(): Promise<PipelineSettings | undefined>;
+  upsertPipelineSettings(settings: Partial<PipelineSettings>): Promise<PipelineSettings>;
+
+  getCustomers(options?: { limit?: number; search?: string; rfmSegment?: string; minFraudScore?: number }): Promise<Customer[]>;
+  getCustomerById(id: string): Promise<Customer | undefined>;
+  getCustomerByPhone(phone: string): Promise<Customer | undefined>;
+  upsertCustomerByPhone(data: InsertCustomer): Promise<Customer>;
+  updateCustomer(id: string, data: UpdateCustomer): Promise<Customer | undefined>;
+  getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }>;
+
+  getCustomerAddresses(customerId: string): Promise<CustomerAddress[]>;
+  upsertCustomerAddress(data: InsertCustomerAddress): Promise<CustomerAddress>;
+  getAddressesByHash(addressHash: string): Promise<CustomerAddress[]>;
+
+  createTouchpoint(data: InsertTouchpoint): Promise<Touchpoint>;
+  getTouchpointsByVisitor(visitorId: string, limit?: number): Promise<Touchpoint[]>;
+  getRecentTouchpoints(limit?: number): Promise<Touchpoint[]>;
+
+  createFbEventLog(data: InsertFbEventLog): Promise<FbEventLog>;
+  getFbEventLogs(options?: { eventName?: string; success?: boolean; limit?: number; startDate?: Date }): Promise<FbEventLog[]>;
+  getFbEmqStats(days?: number): Promise<{ eventName: string; count: number; avgParams: number; successRate: number }[]>;
+
+  createPendingConversion(data: InsertPendingConversion): Promise<PendingConversion>;
+  getPendingConversionByWooOrderId(wooOrderId: string): Promise<PendingConversion | undefined>;
+  getPendingConversionByOrderId(orderId: string): Promise<PendingConversion | undefined>;
+  updatePendingConversionStatus(id: string, status: string, extra?: Partial<PendingConversion>): Promise<PendingConversion | undefined>;
+  getPendingConversions(status?: string): Promise<PendingConversion[]>;
+
+  createFraudProfile(data: InsertFraudProfile): Promise<FraudProfile>;
+  getFraudProfiles(options?: { isActive?: boolean; limit?: number }): Promise<FraudProfile[]>;
+  getFraudProfilesByPhone(phone: string): Promise<FraudProfile[]>;
+  getFraudProfilesByEmail(email: string): Promise<FraudProfile[]>;
+  getFraudProfilesByIp(ip: string): Promise<FraudProfile[]>;
+  getFraudProfilesByAddressHash(hash: string): Promise<FraudProfile[]>;
+  deactivateFraudProfile(id: string): Promise<void>;
+
+  createWooSyncLog(data: InsertWooSyncLog): Promise<WooSyncLog>;
+  updateWooSyncLog(id: string, data: Partial<WooSyncLog>): Promise<WooSyncLog | undefined>;
+  getWooSyncLogs(limit?: number): Promise<WooSyncLog[]>;
+
+  markOrderFraudReviewed(id: string): Promise<Order | undefined>;
+  updateOrderFraud(id: string, data: { fraudScore: number; fraudFlags: string; status?: string; customerId?: string }): Promise<Order | undefined>;
+  updateOrderWooStatus(id: string, wooStatus: string): Promise<Order | undefined>;
+  updateOrderFbPurchase(id: string, firedAt: Date): Promise<Order | undefined>;
+  getHighRiskOrders(minScore?: number): Promise<Order[]>;
+  getOrdersByCustomerId(customerId: string): Promise<Order[]>;
+  getRecentOrdersByPhone(phone: string, hours?: number): Promise<Order[]>;
+  getOrdersByStatus(status: string): Promise<Order[]>;
+  updateOrderWooId(id: string, wooOrderId: string): Promise<Order | undefined>;
+  incrementOrderRetryCount(id: string): Promise<void>;
+
+  upsertVisitorProfile(visitorId: string, data: Record<string, unknown>): Promise<void>;
+  getVisitorProfiles(limit: number, offset: number): Promise<VisitorProfile[]>;
+  getVisitorProfileCount(): Promise<number>;
+  getVisitorProfileByVisitorId(visitorId: string): Promise<VisitorProfile | undefined>;
+  getAdBlockerStats(): Promise<{ total: number; blocked: number; percentage: number }>;
+  getVpnStats(): Promise<{ total: number; vpnSuspected: number; percentage: number }>;
+
+  createAbandonedCart(data: InsertAbandonedCart): Promise<AbandonedCart>;
+  getAbandonedCartByToken(token: string): Promise<AbandonedCart | undefined>;
+  getAbandonedCartsByEmail(email: string): Promise<AbandonedCart[]>;
+  getCartsNeedingEmail(minutesOld: number): Promise<AbandonedCart[]>;
+  getCartsNeedingSms(minutesOld: number): Promise<AbandonedCart[]>;
+  markCartEmailSent(id: string): Promise<void>;
+  markCartSmsSent(id: string): Promise<void>;
+  markCartRecovered(id: string, orderId: string): Promise<void>;
+  getAbandonedCartStats(): Promise<{ total: number; emailSent: number; smsSent: number; recovered: number; recoveryRate: number }>;
+
+  cleanupOldTrackingData(retentionDays?: number): Promise<{ pageViews: number; fbEvents: number; touchpoints: number; sessions: number }>;
+
+  createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign>;
+  getAdCampaigns(): Promise<AdCampaign[]>;
+  getAdCampaign(id: string): Promise<AdCampaign | undefined>;
+  updateAdCampaign(id: string, data: Partial<InsertAdCampaign>): Promise<AdCampaign | undefined>;
+  deleteAdCampaign(id: string): Promise<boolean>;
+
+  createAdCreative(data: InsertAdCreative): Promise<AdCreative>;
+  getAdCreatives(): Promise<AdCreative[]>;
+  getAdCreative(id: string): Promise<AdCreative | undefined>;
+  updateAdCreative(id: string, data: Partial<InsertAdCreative>): Promise<AdCreative | undefined>;
+  deleteAdCreative(id: string): Promise<boolean>;
+  getAdCreativesByCampaign(campaignId: string): Promise<AdCreative[]>;
+
+  createAdVariant(data: InsertAdCreativeVariant): Promise<AdCreativeVariant>;
+  getAdVariants(): Promise<AdCreativeVariant[]>;
+  getAdVariant(id: string): Promise<AdCreativeVariant | undefined>;
+  updateAdVariant(id: string, data: Partial<InsertAdCreativeVariant>): Promise<AdCreativeVariant | undefined>;
+  deleteAdVariant(id: string): Promise<boolean>;
+  getAdVariantsByCreative(creativeId: string): Promise<AdCreativeVariant[]>;
+  getAdVariantsByCampaign(campaignId: string): Promise<AdCreativeVariant[]>;
+  getAdVariantByUtmContent(utmContent: string): Promise<AdCreativeVariant | undefined>;
+
+  createPerformanceSnapshot(data: InsertAdPerformanceSnapshot): Promise<AdPerformanceSnapshot>;
+  getPerformanceSnapshots(variantId: string): Promise<AdPerformanceSnapshot[]>;
+  getVariantPerformanceHistory(variantId: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+  getPerformanceSnapshotsByPlatform(platform: string, days?: number): Promise<AdPerformanceSnapshot[]>;
+
+  createAdmarketSyncLog(data: InsertAdmarketSyncLog): Promise<AdmarketSyncLog>;
+  getLatestAdmarketSync(): Promise<AdmarketSyncLog | undefined>;
+  getAdmarketSyncHistory(limit?: number): Promise<AdmarketSyncLog[]>;
+
+  createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent>;
+  getImpressionEventsByVariant(variantId: string, days?: number): Promise<ImpressionEvent[]>;
+  getImpressionEventsByCampaign(campaignId: string, days?: number): Promise<ImpressionEvent[]>;
+
+  getAdCampaignByShareToken(token: string): Promise<AdCampaign | undefined>;
+  updateAdCampaignShareToken(id: string, token: string): Promise<AdCampaign | undefined>;
+
+  getSessionsByUtmCampaign(campaignName: string, days?: number): Promise<Session[]>;
+  getOrdersByUtmContents(utmContents: string[], days?: number): Promise<Order[]>;
+
+  getTopPerformingVariants(limit: number, metric: string): Promise<AdCreativeVariant[]>;
+  getAdKnowledgeBase(): Promise<{
+    totalCampaigns: number;
+    totalCreatives: number;
+    totalVariants: number;
+    totalSpend: number;
+    totalConversions: number;
+    totalRevenue: number;
+    avgCpa: number;
+    avgRoas: number;
+    topVariants: AdCreativeVariant[];
+    frameworkPerformance: { framework: string; avgCpa: number; avgCtr: string; count: number }[];
+  }>;
+
+  createAiConversation(msg: InsertAiConversation): Promise<AiConversation>;
+  getAiConversationsBySession(sessionId: string, limit?: number): Promise<AiConversation[]>;
+
+  createAiReminder(reminder: InsertAiReminder): Promise<AiReminder>;
+  getAiReminders(status?: string): Promise<AiReminder[]>;
+  updateAiReminderStatus(id: number, status: string): Promise<AiReminder | undefined>;
+
+  createAiContextSnapshot(snapshotType: string, data: Record<string, unknown>): Promise<void>;
+  getLatestAiContextSnapshot(snapshotType: string): Promise<{ id: number; snapshotType: string; data: unknown; createdAt: Date } | undefined>;
+
+  createAuditLog(log: InsertAuditLog): Promise<AuditLog>;
+  getAuditLogs(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date; limit?: number; offset?: number }): Promise<AuditLog[]>;
+  getAuditLogCount(options?: { action?: string; entityType?: string; adminUser?: string; startDate?: Date; endDate?: Date }): Promise<number>;
+
+  getSiteSettings(): Promise<Record<string, string | null>>;
+  getSiteSetting(key: string): Promise<string | null>;
+  upsertSiteSetting(key: string, value: string | null): Promise<SiteSetting>;
+  upsertSiteSettings(settings: Record<string, string | null>): Promise<void>;
+
+  getAdminNotifications(limit?: number): Promise<AdminNotification[]>;
+  getAdminNotificationUnreadCount(): Promise<number>;
+  markAdminNotificationRead(id: string): Promise<AdminNotification | undefined>;
+  markAllAdminNotificationsRead(): Promise<void>;
+  createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification>;
+
+  createCreativeProject(data: InsertCreativeProject): Promise<CreativeProject>;
+  getCreativeProjects(): Promise<CreativeProject[]>;
+  getCreativeProject(id: string): Promise<CreativeProject | undefined>;
+  updateCreativeProject(id: string, data: Partial<InsertCreativeProject>): Promise<CreativeProject | undefined>;
+  deleteCreativeProject(id: string): Promise<boolean>;
+
+  createCreativeAsset(data: InsertCreativeAsset): Promise<CreativeAsset>;
+  getCreativeAssets(projectId?: string): Promise<CreativeAsset[]>;
+  getCreativeAssetsByProject(projectId: string): Promise<CreativeAsset[]>;
+  getCreativeAsset(id: string): Promise<CreativeAsset | undefined>;
+  deleteCreativeAsset(id: string): Promise<boolean>;
+
+  createProductReferenceImage(data: InsertProductReferenceImage): Promise<ProductReferenceImage>;
+  getProductReferenceImages(): Promise<ProductReferenceImage[]>;
+  getProductReferenceImage(id: string): Promise<ProductReferenceImage | undefined>;
+  deleteProductReferenceImage(id: string): Promise<boolean>;
+
+  createVideoRenderJob(data: InsertVideoRenderJob): Promise<VideoRenderJob>;
+  getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
+  updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
+  getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
+}
