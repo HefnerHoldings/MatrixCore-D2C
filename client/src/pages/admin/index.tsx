@@ -53,6 +53,7 @@ import { NotificationBell } from "@/components/admin/NotificationBell";
 import { apiRequest } from "@/lib/admin-utils";
 import { usePermissions } from "@/hooks/usePermissions";
 import { type Section } from "@shared/permissions";
+import { ErrorBoundary } from "@/components/admin/shared/ErrorBoundary";
 
 interface Article {
   id: string;
@@ -719,93 +720,111 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
 
         <main className="lg:ml-64 flex-1 p-4 lg:p-8 pt-16 lg:pt-8">
           {activeTab === "dashboard" && (
-            <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
+            <ErrorBoundary fallbackTitle="Dashbordet kunne ikke lastes">
+              <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
+            </ErrorBoundary>
           )}
 
           {activeTab === "salg" && permissions.hasAccess("salg") && (
-            <SalgSeksjon
-              initialSection={subSection || undefined}
-              initialSearch={tabFilter?.search}
-              onNavigate={(tab, filter) => handleNavigate(tab, filter)}
-            />
+            <ErrorBoundary fallbackTitle="Salgsseksjonen kunne ikke lastes">
+              <SalgSeksjon
+                initialSection={subSection || undefined}
+                initialSearch={tabFilter?.search}
+                onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "innhold" && permissions.hasAccess("innhold") && (
-            <InnholdSeksjon
-              initialSection={subSection || undefined}
-              articles={articles}
-              selectedArticleIds={selectedArticleIds}
-              setSelectedArticleIds={setSelectedArticleIds}
-              onEditArticle={(article) => {
-                setStudioArticle(article);
-                setShowArticleStudio(true);
-              }}
-              onNewArticle={() => {
-                setStudioArticle(null);
-                setShowArticleStudio(true);
-              }}
-              onReviewArticle={(articleId) => {
-                setReviewArticleId(articleId);
-                setActiveTab("content-review");
-              }}
-              canEdit={permissions.canEdit}
-              canDelete={permissions.canDelete}
-            />
+            <ErrorBoundary fallbackTitle="Innholdsseksjonen kunne ikke lastes">
+              <InnholdSeksjon
+                initialSection={subSection || undefined}
+                articles={articles}
+                selectedArticleIds={selectedArticleIds}
+                setSelectedArticleIds={setSelectedArticleIds}
+                onEditArticle={(article) => {
+                  setStudioArticle(article);
+                  setShowArticleStudio(true);
+                }}
+                onNewArticle={() => {
+                  setStudioArticle(null);
+                  setShowArticleStudio(true);
+                }}
+                onReviewArticle={(articleId) => {
+                  setReviewArticleId(articleId);
+                  setActiveTab("content-review");
+                }}
+                canEdit={permissions.canEdit}
+                canDelete={permissions.canDelete}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "autopilot" && permissions.hasAccess("innhold") && (
-            <AutopilotSeksjon
-              initialSection={subSection || undefined}
-              onEditArticle={(article) => {
-                setStudioArticle(article);
-                setShowArticleStudio(true);
-              }}
-              onNewArticle={() => {
-                setStudioArticle(null);
-                setShowArticleStudio(true);
-              }}
-              onReviewArticle={(articleId) => {
-                setReviewArticleId(articleId);
-                setActiveTab("content-review");
-              }}
-            />
+            <ErrorBoundary fallbackTitle="Autopilot-seksjonen kunne ikke lastes">
+              <AutopilotSeksjon
+                initialSection={subSection || undefined}
+                onEditArticle={(article) => {
+                  setStudioArticle(article);
+                  setShowArticleStudio(true);
+                }}
+                onNewArticle={() => {
+                  setStudioArticle(null);
+                  setShowArticleStudio(true);
+                }}
+                onReviewArticle={(articleId) => {
+                  setReviewArticleId(articleId);
+                  setActiveTab("content-review");
+                }}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "markedsforing" && permissions.hasAccess("markedsforing") && (
-            <MarkedsforingSeksjon
-              initialSection={subSection || undefined}
-              prefillSegment={tabFilter?.prefillSegment}
-              studioBriefData={studioBriefData}
-            />
+            <ErrorBoundary fallbackTitle="Markedsføringsseksjonen kunne ikke lastes">
+              <MarkedsforingSeksjon
+                initialSection={subSection || undefined}
+                prefillSegment={tabFilter?.prefillSegment}
+                studioBriefData={studioBriefData}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "ads-partners" && permissions.hasAccess("ads-partners") && (
-            <AdsPartnersSeksjon
-              initialSection={subSection || undefined}
-            />
+            <ErrorBoundary fallbackTitle="Partner-seksjonen kunne ikke lastes">
+              <AdsPartnersSeksjon
+                initialSection={subSection || undefined}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "analyse" && permissions.hasAccess("analyse") && (
-            <AnalyseSeksjon
-              initialSection={subSection || undefined}
-              initialSearch={tabFilter?.search}
-            />
+            <ErrorBoundary fallbackTitle="Analyseseksjonen kunne ikke lastes">
+              <AnalyseSeksjon
+                initialSection={subSection || undefined}
+                initialSearch={tabFilter?.search}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "system" && permissions.hasAccess("system") && (
-            <SystemSeksjon
-              initialSection={subSection || undefined}
-              initialSearch={tabFilter?.search}
-              isSuperAdmin={isSuperAdmin}
-              onNavigate={(tab, filter) => handleNavigate(tab, filter)}
-            />
+            <ErrorBoundary fallbackTitle="System-seksjonen kunne ikke lastes">
+              <SystemSeksjon
+                initialSection={subSection || undefined}
+                initialSearch={tabFilter?.search}
+                isSuperAdmin={isSuperAdmin}
+                onNavigate={(tab, filter) => handleNavigate(tab, filter)}
+              />
+            </ErrorBoundary>
           )}
 
           {activeTab === "content-review" && reviewArticleId && (
-            <ContentReviewPage
-              articleId={reviewArticleId}
-              onBack={() => { setReviewArticleId(null); setActiveTab("innhold"); }}
-            />
+            <ErrorBoundary fallbackTitle="Innholdsgjennomgangen kunne ikke lastes">
+              <ContentReviewPage
+                articleId={reviewArticleId}
+                onBack={() => { setReviewArticleId(null); setActiveTab("innhold"); }}
+              />
+            </ErrorBoundary>
           )}
         </main>
       </div>

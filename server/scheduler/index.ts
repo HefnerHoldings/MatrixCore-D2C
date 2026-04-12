@@ -1,13 +1,15 @@
 import { storage } from "../storage";
-import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
+import { logger } from "../logger";
+import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItems } from "./content-pipeline";
+import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
-export { processAutoPipeline } from "./content-jobs";
+export { processAutoPipeline } from "./content-pipeline";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 export { processAdSync, processAdmarketSync } from "./marketing-jobs";
-export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
+export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-generation";
 
 let lastKeywordSync = 0;
 
@@ -20,9 +22,9 @@ async function processTrackedKeywordSync(): Promise<void> {
     const { syncTrackedKeywords } = await import("../routes/seo-tools");
     const result = await syncTrackedKeywords();
     lastKeywordSync = now;
-    console.log(`[TrackedKeywords] Sync: ${result.collected} nye, ${result.updated} oppdatert${result.errors.length > 0 ? `, ${result.errors.length} feil` : ""}`);
-  } catch (error) {
-    console.error("[TrackedKeywords] Sync error:", error);
+    logger.info("TrackedKeywords", `Sync: ${result.collected} nye, ${result.updated} oppdatert${result.errors.length > 0 ? `, ${result.errors.length} feil` : ""}`);
+  } catch (error: unknown) {
+    logger.error("TrackedKeywords", "Sync error", { error: String(error) });
   }
 }
 
@@ -47,7 +49,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         FROM job_queue
       `)).rows as unknown as WatcherJobRow[];
       if (row) jobStats = row;
-    } catch {}
+    } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
 
     if ((jobStats.failed || 0) > 5) {
       const existing = (await db.execute(sql`
@@ -75,7 +77,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         WHERE status IN ('completed', 'published', 'generating', 'approved')
       `)).rows as unknown as WatcherPipelineRow[];
       if (row) pipelineRow = row;
-    } catch {}
+    } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
 
     if (pipelineRow?.last_activity) {
       const hoursSince = Math.round((Date.now() - new Date(pipelineRow.last_activity).getTime()) / 3600000);
@@ -93,8 +95,8 @@ async function runOrbProactiveWatcher(): Promise<void> {
               `Pipeline har vært inaktiv i ${hoursSince} timer.`,
               '/admin/autopilot',
             );
-          } catch (err) {
-            console.error("[Scheduler] Failed to create pipeline_stop notification:", err);
+          } catch (err: unknown) {
+            logger.error("Scheduler", "Failed to create pipeline_stop notification", { error: String(err) });
           }
         }
       }
@@ -109,7 +111,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
           AND created_at > NOW() - INTERVAL '1 hour'
       `)).rows as unknown as WatcherFraudRow[];
       if (row) fraudRow = row;
-    } catch {}
+    } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
 
     if ((fraudRow.new_fraud || 0) >= 3) {
       const existing = (await db.execute(sql`
@@ -128,7 +130,7 @@ async function runOrbProactiveWatcher(): Promise<void> {
         WHERE consecutive_errors >= 3
           AND status != 'disabled'
       `)).rows as unknown as WatcherAdSyncRow[];
-    } catch {}
+    } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
 
     for (const conn of adSyncFailures) {
       const notifType = `ad_sync_failure_${conn.platform}`;
@@ -144,8 +146,8 @@ async function runOrbProactiveWatcher(): Promise<void> {
         );
       }
     }
-  } catch (error) {
-    console.error("[OrbWatcher] Error:", error);
+  } catch (error: unknown) {
+    logger.error("OrbWatcher", "Error", { error: String(error) });
   }
 }
 
@@ -153,12 +155,12 @@ async function runQuickTasks(): Promise<void> {
   try {
     const publishedCount = await storage.publishScheduledArticles();
     if (publishedCount > 0) {
-      console.log(`[Scheduler] Published ${publishedCount} scheduled article(s)`);
+      logger.info("Scheduler", `Published ${publishedCount} scheduled article(s)`);
     }
 
     const unpublishedCount = await storage.unpublishScheduledArticles();
     if (unpublishedCount > 0) {
-      console.log(`[Scheduler] Unpublished ${unpublishedCount} article(s)`);
+      logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
     }
 
     await runOrbProactiveWatcher();
@@ -180,8 +182,8 @@ async function runQuickTasks(): Promise<void> {
       await processCustomerHistorySync(false);
       lastIncrementalHistorySync = now;
     }
-  } catch (error) {
-    console.error("[Scheduler] Quick tasks error:", error);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Quick tasks error", { error: String(error) });
   }
 }
 
@@ -192,9 +194,9 @@ async function processCustomerHistorySync(isFull: boolean): Promise<void> {
   try {
     const { syncCustomerHistory } = await import("../customer-intelligence");
     const result = await syncCustomerHistory(!isFull);
-    console.log(`[Scheduler] Kundehistorikk ${isFull ? "full" : "inkrementell"} synk: ${result.total} kunder, ${result.newCustomers} nye, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk`);
-  } catch (error) {
-    console.error("[Scheduler] Customer history sync error:", error);
+    logger.info("Scheduler", `Kundehistorikk ${isFull ? "full" : "inkrementell"} synk: ${result.total} kunder, ${result.newCustomers} nye, ${result.highRisk} høyrisiko, ${result.criticalRisk} kritisk`);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Customer history sync error", { error: String(error) });
   }
 }
 
@@ -232,7 +234,7 @@ export async function runScheduler(): Promise<void> {
       return;
     }
 
-    console.log(`[Scheduler] Found ${dueSchedules.length} due schedule(s)`);
+    logger.info("Scheduler", `Found ${dueSchedules.length} due schedule(s)`);
 
     for (const schedule of dueSchedules) {
       const articlesToGenerate = schedule.maxArticlesPerRun || 1;
@@ -241,8 +243,8 @@ export async function runScheduler(): Promise<void> {
         await processSchedule(schedule);
       }
     }
-  } catch (error) {
-    console.error('[Scheduler] Error running scheduler:', error);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Error running scheduler", { error: String(error) });
   }
 }
 
@@ -253,15 +255,15 @@ let isQuickTasksRunning = false;
 
 export function startScheduler(intervalMinutes: number = 180): void {
   if (fullSchedulerInterval) {
-    console.log('[Scheduler] Already running');
+    logger.info("Scheduler", "Already running");
     return;
   }
 
-  console.log(`[Scheduler] Starting — full pipeline every ${intervalMinutes}min, quick tasks every 5min`);
+  logger.info("Scheduler", `Starting — full pipeline every ${intervalMinutes}min, quick tasks every 5min`);
 
   import("../fraud-engine").then(({ backfillNormalizedAddressHashes }) => {
-    backfillNormalizedAddressHashes().catch(() => {});
-  }).catch(() => {});
+    backfillNormalizedAddressHashes().catch((e: unknown) => logger.warn("Scheduler", "Address backfill failed", { error: String(e) }));
+  }).catch((e: unknown) => logger.warn("Scheduler", "Fraud engine import failed", { error: String(e) }));
   
   runScheduler();
 
@@ -295,5 +297,5 @@ export function stopScheduler(): void {
     clearInterval(quickTasksInterval);
     quickTasksInterval = null;
   }
-  console.log('[Scheduler] Stopped');
+  logger.info("Scheduler", "Stopped");
 }
