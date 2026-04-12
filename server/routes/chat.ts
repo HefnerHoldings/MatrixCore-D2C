@@ -3,6 +3,7 @@ import { db } from "../db";
 import { exitIntentChats } from "@shared/schema";
 import { eq, sql } from "drizzle-orm";
 import Anthropic from "@anthropic-ai/sdk";
+import { requireAdmin } from "../auth";
 
 const SYSTEM_PROMPT = `Du er en hyggelig og kunnskapsrik kundeservice-assistent for Royal Tan, et premium selvbruningsprodukt. Du snakker norsk.
 
@@ -145,7 +146,7 @@ export function registerChatRoutes(app: Express) {
     }
   });
 
-  app.get("/api/admin/chat/stats", async (_req, res) => {
+  app.get("/api/admin/chat/stats", requireAdmin, async (_req, res) => {
     try {
       const stats = await db.execute(sql`
         SELECT

@@ -39,12 +39,12 @@ function convertToolsToRealtimeFormat(): Array<{
   parameters: Record<string, unknown>;
 }> {
   return ORB_TOOLS.map((tool) => {
-    const fn = tool.function;
+    const fn = tool.type === "function" ? tool.function : undefined;
     return {
       type: "function" as const,
-      name: fn.name,
-      description: fn.description || "",
-      parameters: fn.parameters || { type: "object", properties: {} },
+      name: fn?.name || "",
+      description: fn?.description || "",
+      parameters: fn?.parameters || { type: "object", properties: {} },
     };
   });
 }

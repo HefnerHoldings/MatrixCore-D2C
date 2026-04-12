@@ -9,7 +9,7 @@ import {
 } from "remotion";
 
 export interface ProductHeroProps {
-  imageUrl: string;
+  imageUrl?: string;
   headline?: string;
   hookText?: string;
   ctaText?: string;
@@ -21,7 +21,7 @@ export interface ProductHeroProps {
 }
 
 export const ProductHero: React.FC<ProductHeroProps> = ({
-  imageUrl,
+  imageUrl = "",
   headline = "",
   hookText = "",
   ctaText = "",

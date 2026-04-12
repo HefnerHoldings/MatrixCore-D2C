@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
@@ -1128,9 +1128,8 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                 const qBadge = getQualityBadge(ch.qualityScore);
                 const isExpanded = expandedSource === ch.source;
                 return (
-                  <>
+                  <React.Fragment key={ch.source}>
                     <tr
-                      key={ch.source}
                       className="border-b border-stone-50 hover:bg-stone-50 cursor-pointer transition-colors"
                       onClick={() => setExpandedSource(isExpanded ? null : ch.source)}
                       data-testid={`row-channel-${ch.source}`}
@@ -1201,7 +1200,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                         </td>
                       </tr>
                     )}
-                  </>
+                  </React.Fragment>
                 );
               })}
               {sortedChannels.length === 0 && (
