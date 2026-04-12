@@ -83,7 +83,7 @@ export function Sporingsrapporter() {
         </select>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-stone-800">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <KPICard icon={Eye} label="Besøkende" value={totalImpressions.toLocaleString("nb-NO")} />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={totalConversions.toLocaleString("nb-NO")} />
         <KPICard icon={DollarSign} label="Inntekt" value={formatKr(totalRevenue)} />
@@ -149,8 +149,8 @@ export function Sporingsrapporter() {
           </div>
         </div>
 
-        <div className="bg-[#1C1C1C] border border-stone-700/50 p-4" data-testid="panel-daily-trend">
-          <h3 className="text-xs font-bold text-white mb-3">Daglig trend</h3>
+        <div className="bg-white border border-stone-200 p-4" data-testid="panel-daily-trend">
+          <h3 className="text-xs font-bold text-stone-700 mb-3">Daglig trend</h3>
           <div className="flex items-end gap-1 h-32">
             {dailyData.map((d, i) => (
               <div key={i} className="flex-1 flex flex-col items-center gap-1">
@@ -327,8 +327,8 @@ export function AIAnalyse() {
         </div>
       </div>
 
-      <div className="bg-[#1C1C1C] border border-stone-700/50 p-5" data-testid="panel-type-comparison">
-        <h3 className="text-sm font-bold text-white mb-4">Type-sammenligning</h3>
+      <div className="bg-white border border-stone-200 p-5" data-testid="panel-type-comparison">
+        <h3 className="text-sm font-bold text-stone-800 mb-4">Type-sammenligning</h3>
         <div className="grid grid-cols-3 gap-4">
           {[
             { label: "Native", score: nativeScore, icon: FileText },
@@ -337,11 +337,11 @@ export function AIAnalyse() {
           ].map(t => (
             <div key={t.label} className="text-center" data-testid={`type-score-${t.label.toLowerCase()}`}>
               <div className={`w-16 h-16 mx-auto flex items-center justify-center text-xl font-bold mb-2 ${
-                t.score >= 70 ? "bg-emerald-900/30 text-emerald-400" : t.score >= 40 ? "bg-amber-900/30 text-amber-400" : "bg-red-900/30 text-red-400"
+                t.score >= 70 ? "bg-emerald-50 text-emerald-700" : t.score >= 40 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"
               }`}>{t.score}</div>
               <div className="flex items-center justify-center gap-1">
-                <t.icon size={12} className="text-stone-500" />
-                <span className="text-xs text-white">{t.label}</span>
+                <t.icon size={12} className="text-stone-400" />
+                <span className="text-xs text-stone-700">{t.label}</span>
               </div>
             </div>
           ))}

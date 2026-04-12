@@ -137,19 +137,19 @@ export function CopyBtn({ text, label }: { text: string; label?: string }): Reac
 
 export function KPICard({ icon: Icon, label, value, sub, trend }: { icon: React.ComponentType<{ size?: number; className?: string }>; label: string; value: string; sub?: string; trend?: number }) {
   return (
-    <div className="bg-[#1C1C1C] border border-stone-700/50 p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s/g, "-")}`}>
+    <div className="bg-white border border-stone-200 p-4" data-testid={`kpi-${label.toLowerCase().replace(/\s/g, "-")}`}>
       <div className="flex items-center justify-between mb-2">
-        <div className="w-7 h-7 flex items-center justify-center text-stone-500"><Icon size={14} /></div>
+        <div className="w-7 h-7 flex items-center justify-center text-stone-400"><Icon size={14} /></div>
         {trend !== undefined && (
-          <span className={`flex items-center gap-0.5 text-[10px] font-medium ${trend > 0 ? "text-emerald-400" : trend < 0 ? "text-red-400" : "text-stone-500"}`}>
+          <span className={`flex items-center gap-0.5 text-[10px] font-medium ${trend > 0 ? "text-emerald-600" : trend < 0 ? "text-red-500" : "text-stone-500"}`}>
             {trend > 0 ? <ArrowUpRight size={10} /> : trend < 0 ? <ArrowDownRight size={10} /> : <Minus size={10} />}
             {Math.abs(trend)}%
           </span>
         )}
       </div>
-      <p className="text-xl font-bold text-white">{value}</p>
-      <p className="text-[10px] text-stone-400 mt-1">{label}</p>
-      {sub && <p className="text-[9px] text-stone-500 mt-0.5">{sub}</p>}
+      <p className="text-xl font-bold text-stone-800">{value}</p>
+      <p className="text-[10px] text-stone-500 mt-1">{label}</p>
+      {sub && <p className="text-[9px] text-stone-400 mt-0.5">{sub}</p>}
     </div>
   );
 }
