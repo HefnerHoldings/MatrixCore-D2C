@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck } from "lucide-react";
 
@@ -35,8 +36,30 @@ function timeAgo(dateStr: string): string {
 
 export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, filter?: any) => void }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const bellRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
+
+  const updatePosition = useCallback(() => {
+    if (!bellRef.current) return;
+    const rect = bellRef.current.getBoundingClientRect();
+    const panelWidth = 360;
+    let left = rect.right - panelWidth;
+    if (left < 8) left = 8;
+    setPos({ top: rect.bottom + 4, left });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open, updatePosition]);
 
   const { data: unreadData } = useQuery<{ count: number }>({
     queryKey: ["admin-notif-unread"],
@@ -61,7 +84,11 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        bellRef.current && !bellRef.current.contains(target) &&
+        panelRef.current && !panelRef.current.contains(target)
+      ) {
         setOpen(false);
       }
     }
@@ -99,8 +126,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
   }
 
   return (
-    <div ref={ref} className="relative">
+    <>
       <button
+        ref={bellRef}
         onClick={() => setOpen(!open)}
         className="relative p-2 text-stone-500 hover:text-stone-300 transition-colors"
         data-testid="button-notification-bell"
@@ -116,9 +144,11 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
         )}
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
-          className="absolute right-0 top-full mt-1 w-[360px] max-h-[480px] bg-[#1C1C1C] border border-stone-700/50 z-50 flex flex-col"
+          ref={panelRef}
+          className="fixed w-[360px] max-h-[480px] bg-[#1C1C1C] border border-stone-700/50 z-[9999] flex flex-col"
+          style={{ top: pos.top, left: pos.left }}
           data-testid="notification-panel"
         >
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-stone-700/50">
@@ -179,8 +209,9 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-    </div>
+    </>
   );
 }
