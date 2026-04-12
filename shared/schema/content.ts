@@ -421,6 +421,7 @@ export const contentPlanItems = pgTable("content_plan_items", {
   plannedInternalLinks: text("planned_internal_links"),
   similarityWarning: text("similarity_warning"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("content_plan_items_plan_idx").on(table.planId),
   index("content_plan_items_status_idx").on(table.status),

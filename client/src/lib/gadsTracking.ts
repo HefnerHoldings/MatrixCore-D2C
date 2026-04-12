@@ -49,7 +49,6 @@ export async function trackGoogleAdsConversion(options: ConversionOptions) {
     transaction_id: options.orderId,
   });
 
-  console.log(`[GAds] Conversion tracked: order=${options.orderId}, value=${options.value}, label=${label || 'none'}`);
 }
 
 export function trackGoogleAdsEvent(eventName: string, params?: Record<string, unknown>) {
@@ -84,7 +83,6 @@ export function gadsTrackViewItem() {
     currency: 'NOK',
     items: [{ id: 'royal-tan-betakaroten', name: 'Royal Tan Betakaroten+', price: 228, quantity: 1 }],
   });
-  console.log('[GAds] view_item tracked');
 }
 
 export function gadsTrackAddPaymentInfo() {
@@ -93,7 +91,6 @@ export function gadsTrackAddPaymentInfo() {
     currency: 'NOK',
     items: [{ id: 'royal-tan-betakaroten', name: 'Royal Tan Betakaroten+', price: 228, quantity: 1 }],
   });
-  console.log('[GAds] add_payment_info tracked');
 }
 
 export function gadsTrackGenerateLead(email?: string) {
@@ -108,7 +105,6 @@ export function gadsTrackGenerateLead(email?: string) {
     value: 0,
     currency: 'NOK',
   });
-  console.log('[GAds] generate_lead tracked');
 }
 
 export function gadsSetUserData(userData: {
@@ -133,7 +129,6 @@ export function gadsSetUserData(userData: {
   }
 
   window.gtag('set', 'user_data', data);
-  console.log('[GAds] user_data set for Enhanced Conversions');
 }
 
 export function gadsTrackEngagement(scrollDepth: number, timeOnPageMs: number, ctaName?: string) {

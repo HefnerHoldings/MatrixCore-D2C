@@ -281,6 +281,39 @@ export async function ensureAdminNotificationsTable(): Promise<void> {
   }
 }
 
+export async function ensureContentPlanItemsUpdatedAt(): Promise<void> {
+  try {
+    await pool.query(`ALTER TABLE "content_plan_items" ADD COLUMN IF NOT EXISTS "updated_at" timestamp NOT NULL DEFAULT now()`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!message.includes('already exists')) {
+      console.error('[Database] Failed to ensure content_plan_items updated_at:', message);
+    }
+  }
+}
+
+export async function ensureJobQueueTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "job_queue" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "type" text NOT NULL,
+        "status" text NOT NULL DEFAULT 'pending',
+        "payload" jsonb,
+        "result" jsonb,
+        "error" text,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "job_queue_status_idx" ON "job_queue" ("status");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "job_queue_type_idx" ON "job_queue" ("type");`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure job_queue table:', message);
+  }
+}
+
 export async function ensureGoogleIndexingLogTable(): Promise<void> {
   try {
     await pool.query(`
