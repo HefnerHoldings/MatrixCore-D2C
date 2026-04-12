@@ -530,6 +530,7 @@ export function registerMarketingRoutes(app: Express) {
           platform: c.platform,
           status: c.status,
           accountId: c.accountId,
+          accountName: c.accountName,
           lastSyncAt: c.lastSyncAt,
           lastSuccessfulSync: c.lastSuccessfulSync,
           consecutiveErrors: c.consecutiveErrors,
@@ -694,6 +695,12 @@ export function registerMarketingRoutes(app: Express) {
         }),
       });
 
+      if (!tokenRes.ok) {
+        const errorBody = await tokenRes.text();
+        console.error("[OAuth] Google Ads token exchange failed:", tokenRes.status, errorBody);
+        return res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_error=${encodeURIComponent("Token exchange failed: " + tokenRes.status)}`);
+      }
+
       const tokenData = await tokenRes.json() as any;
       if (!tokenData.refresh_token) {
         return res.status(400).send("Ingen refresh token mottatt. Prøv igjen med prompt=consent.");
@@ -702,7 +709,7 @@ export function registerMarketingRoutes(app: Express) {
       const existing = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
       const now = new Date();
       const tokenExpiry = tokenData.expires_in ? new Date(Date.now() + tokenData.expires_in * 1000) : null;
-      const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID || "";
+      const previousAccountId = existing[0]?.accountId || null;
 
       if (existing.length > 0) {
         await db.update(adPlatformConnections)
@@ -710,8 +717,9 @@ export function registerMarketingRoutes(app: Express) {
             accessToken: tokenData.access_token,
             refreshToken: tokenData.refresh_token,
             tokenExpiresAt: tokenExpiry,
-            accountId: customerId,
-            status: "connected",
+            accountId: previousAccountId,
+            accountName: previousAccountId ? existing[0]?.accountName : null,
+            status: "pending_account",
             syncError: null,
             syncFrequency: "3x_daily",
             consecutiveErrors: 0,
@@ -724,17 +732,134 @@ export function registerMarketingRoutes(app: Express) {
           accessToken: tokenData.access_token,
           refreshToken: tokenData.refresh_token,
           tokenExpiresAt: tokenExpiry,
-          accountId: customerId,
-          status: "connected",
+          accountId: null,
+          status: "pending_account",
         });
       }
 
-      console.log("[OAuth] Google Ads refresh token saved successfully");
-      const adminUrl = `${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_connected=1`;
-      res.redirect(adminUrl);
+      console.log("[OAuth] Google Ads refresh token saved — redirecting to account selector");
+      res.redirect(`${process.env.BASE_URL || "https://betakaroten.plus"}/admin?google_ads_select_account=1`);
     } catch (error: any) {
       console.error("Google OAuth callback error:", error);
       res.status(500).send(`OAuth-feil: ${error.message}`);
+    }
+  });
+
+  app.get("/api/auth/google-ads/accounts", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const googleConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+      if (googleConn.length === 0 || !googleConn[0].refreshToken) {
+        return res.status(400).json({ error: "Google Ads er ikke autentisert ennå. Kjør OAuth-flyten først." });
+      }
+
+      const { listAccessibleCustomers } = await import("../google-ads");
+      const accounts = await listAccessibleCustomers(googleConn[0].refreshToken);
+      res.json({ accounts, currentAccountId: googleConn[0].accountId || null });
+    } catch (error: any) {
+      console.error("[Google Ads] List accounts error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/auth/google-ads/select-account", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { customerId, accountName } = req.body;
+      if (!customerId || typeof customerId !== "string") {
+        return res.status(400).json({ error: "customerId er påkrevd" });
+      }
+
+      const cleanId = customerId.replace(/-/g, "");
+      if (!/^\d{3,10}$/.test(cleanId)) {
+        return res.status(400).json({ error: "Ugyldig Customer ID-format. Må være numerisk (3-10 siffer)." });
+      }
+
+      const googleConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+      if (googleConn.length === 0 || !googleConn[0].refreshToken) {
+        return res.status(400).json({ error: "Google Ads-tilkobling ikke funnet. Kjør OAuth-flyten først." });
+      }
+
+      const { listAccessibleCustomers, testGoogleAdsConnection } = await import("../google-ads");
+      const accessible = await listAccessibleCustomers(googleConn[0].refreshToken);
+      const isAccessible = accessible.some(a => a.customerId === cleanId);
+      if (!isAccessible) {
+        return res.status(403).json({ error: "Denne kontoen er ikke tilgjengelig for din Google-bruker. Velg en konto fra listen." });
+      }
+
+      const testResult = await testGoogleAdsConnection({
+        clientId: process.env.GOOGLE_ADS_CLIENT_ID!,
+        clientSecret: process.env.GOOGLE_ADS_CLIENT_SECRET!,
+        refreshToken: googleConn[0].refreshToken,
+        developerToken: process.env.GOOGLE_ADS_DEVELOPER_TOKEN!,
+        customerId: cleanId,
+      });
+
+      if (!testResult.success) {
+        await db.update(adPlatformConnections)
+          .set({
+            accountId: cleanId,
+            accountName: accountName || `Google Ads ${cleanId}`,
+            status: "pending_account",
+            syncError: `Tilkoblingstest feilet: ${testResult.error}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(adPlatformConnections.platform, "google"));
+
+        return res.status(400).json({
+          error: `Tilkobling til konto ${cleanId} feilet: ${testResult.error}. Kontoen er lagret, men synkronisering vil ikke starte før problemet er løst.`,
+        });
+      }
+
+      const resolvedName = testResult.accountName || accountName || `Google Ads ${cleanId}`;
+
+      await db.update(adPlatformConnections)
+        .set({
+          accountId: cleanId,
+          accountName: resolvedName,
+          status: "connected",
+          syncError: null,
+          consecutiveErrors: 0,
+          updatedAt: new Date(),
+        })
+        .where(eq(adPlatformConnections.platform, "google"));
+
+      console.log(`[Google Ads] Account selected and verified: ${cleanId} (${resolvedName})`);
+      res.json({ success: true, accountId: cleanId, accountName: resolvedName });
+    } catch (error: any) {
+      console.error("[Google Ads] Select account error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/marketing/google-ads/config-status", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { getGoogleAdsConfigStatus } = await import("../google-ads");
+      const configStatus = getGoogleAdsConfigStatus();
+
+      const googleConn = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.platform, "google"));
+      const connection = googleConn[0] || null;
+
+      res.json({
+        config: configStatus,
+        connection: connection ? {
+          status: connection.status,
+          accountId: connection.accountId,
+          accountName: connection.accountName,
+          hasRefreshToken: !!connection.refreshToken,
+          lastSyncAt: connection.lastSyncAt,
+          lastSuccessfulSync: connection.lastSuccessfulSync,
+          consecutiveErrors: connection.consecutiveErrors,
+          syncError: connection.syncError,
+        } : null,
+        steps: {
+          oauthCredentials: configStatus.hasClientId && configStatus.hasClientSecret,
+          developerToken: configStatus.hasDeveloperToken,
+          oauthCompleted: !!connection?.refreshToken,
+          accountSelected: !!connection?.accountId,
+          fullyConnected: connection?.status === "connected" && !!connection?.accountId && configStatus.hasDeveloperToken,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 

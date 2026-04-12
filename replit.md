@@ -55,7 +55,7 @@ Preferred communication style: Simple, everyday language.
 - **SEO Data**: DataForSEO
 - **Stock Media**: Pexels API
 - **Marketing Automation**: Make.com/Zapier/n8n
-- **Google Services**: Google Ads API, Google Search Console API
+- **Google Services**: Google Ads API (full OAuth flow with account selector, 3x daily sync at 07/12/19), Google Search Console API (OAuth flow)
 - **Object Storage**: For media assets.
 
 ### Key NPM Packages
