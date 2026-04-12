@@ -34,7 +34,7 @@ export function OversiktDashboard() {
         <h2 className="text-lg font-serif text-[#1C1C1C]">Ads Partners — Oversikt</h2>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-px bg-stone-800">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
         <KPICard icon={Eye} label="Totale besøkende" value={totalVisitors.toLocaleString("nb-NO")} trend={12} />
         <KPICard icon={ShoppingCart} label="Konverteringer" value={totalConversions.toLocaleString("nb-NO")} trend={8} />
         <KPICard icon={DollarSign} label="Inntekt" value={formatKr(totalRevenue)} trend={15} />
@@ -44,32 +44,32 @@ export function OversiktDashboard() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[#1C1C1C] border border-stone-700/50 p-5">
-          <h3 className="text-sm font-bold text-white mb-4">Topp 5 partnere etter inntekt</h3>
+        <div className="bg-white border border-stone-200 p-5">
+          <h3 className="text-sm font-bold text-stone-800 mb-4">Topp 5 partnere etter inntekt</h3>
           <div className="space-y-3">
             {topPartners.map((p, i) => (
               <div key={p.id} className="flex items-center gap-3" data-testid={`top-partner-${p.id}`}>
                 <span className="text-[10px] font-bold text-[#D4AF37] w-4">{i + 1}</span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-white truncate">{p.name}</span>
-                    <span className={`text-[8px] px-1 py-0.5 ${p.isActive ? "bg-emerald-900/50 text-emerald-400" : "bg-stone-800 text-stone-500"}`}>
+                    <span className="text-xs font-medium text-stone-800 truncate">{p.name}</span>
+                    <span className={`text-[8px] px-1 py-0.5 ${p.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
                       {p.isActive ? "Aktiv" : "Inaktiv"}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 mt-1 text-[10px] text-stone-400">
+                  <div className="flex items-center gap-3 mt-1 text-[10px] text-stone-500">
                     <span>{p.visitors.toLocaleString("nb-NO")} besøk</span>
                     <span>{p.conversions} konv.</span>
                   </div>
                 </div>
-                <span className="text-sm font-bold text-white">{formatKr(p.revenue)}</span>
+                <span className="text-sm font-bold text-stone-800">{formatKr(p.revenue)}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="bg-[#1C1C1C] border border-stone-700/50 p-5">
-          <h3 className="text-sm font-bold text-white mb-4">Ytelse per kampanjetype</h3>
+        <div className="bg-white border border-stone-200 p-5">
+          <h3 className="text-sm font-bold text-stone-800 mb-4">Ytelse per kampanjetype</h3>
           <div className="space-y-4">
             {[
               { label: "Native", revenue: nativeRevenue, icon: FileText, count: MOCK_CAMPAIGNS.filter(c => c.type === "native").length },
@@ -79,13 +79,13 @@ export function OversiktDashboard() {
               <div key={t.label} data-testid={`type-perf-${t.label.toLowerCase()}`}>
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-2">
-                    <t.icon size={12} className="text-stone-500" />
-                    <span className="text-xs text-white font-medium">{t.label}</span>
-                    <span className="text-[9px] text-stone-500">{t.count} kampanjer</span>
+                    <t.icon size={12} className="text-stone-400" />
+                    <span className="text-xs text-stone-800 font-medium">{t.label}</span>
+                    <span className="text-[9px] text-stone-400">{t.count} kampanjer</span>
                   </div>
-                  <span className="text-xs font-bold text-white">{formatKr(t.revenue)}</span>
+                  <span className="text-xs font-bold text-stone-800">{formatKr(t.revenue)}</span>
                 </div>
-                <div className="h-1.5 bg-stone-800 overflow-hidden">
+                <div className="h-1.5 bg-stone-200 overflow-hidden">
                   <div className="h-full bg-[#D4AF37]" style={{ width: `${maxTypeRevenue > 0 ? (t.revenue / maxTypeRevenue) * 100 : 0}%` }} />
                 </div>
               </div>
@@ -93,18 +93,18 @@ export function OversiktDashboard() {
           </div>
 
           <div className="mt-6">
-            <h4 className="text-xs font-bold text-white mb-3">Aktive kampanjer</h4>
+            <h4 className="text-xs font-bold text-stone-800 mb-3">Aktive kampanjer</h4>
             <div className="space-y-2">
               {MOCK_CAMPAIGNS.filter(c => c.status === "active").map(c => {
                 const partner = MOCK_PARTNERS.find(p => p.id === c.partnerId);
                 return (
-                  <div key={c.id} className="flex items-center justify-between py-1.5 border-b border-stone-800 last:border-0" data-testid={`active-campaign-${c.id}`}>
+                  <div key={c.id} className="flex items-center justify-between py-1.5 border-b border-stone-100 last:border-0" data-testid={`active-campaign-${c.id}`}>
                     <div>
-                      <span className="text-xs text-white">{c.name}</span>
-                      <span className="text-[9px] text-stone-500 ml-2">{partner?.name}</span>
+                      <span className="text-xs text-stone-800">{c.name}</span>
+                      <span className="text-[9px] text-stone-400 ml-2">{partner?.name}</span>
                     </div>
-                    <div className="flex items-center gap-3 text-[10px] text-stone-400">
-                      <span className="uppercase text-[8px] px-1 py-0.5 bg-stone-800 text-stone-400">{c.type}</span>
+                    <div className="flex items-center gap-3 text-[10px] text-stone-500">
+                      <span className="uppercase text-[8px] px-1 py-0.5 bg-stone-100 text-stone-500">{c.type}</span>
                       <span>{formatKr(c.spent)} / {formatKr(c.budget)}</span>
                     </div>
                   </div>
