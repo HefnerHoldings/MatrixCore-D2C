@@ -1,11 +1,11 @@
 import { storage } from "../storage";
 import { processAutoPipeline, processContentPlanAutoGeneration, processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing, recoverStuckItems } from "./content-jobs";
-import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
+import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-jobs";
-export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis } from "./analytics-jobs";
+export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 export { processAdSync, processAdmarketSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-jobs";
 
@@ -85,6 +85,17 @@ async function runOrbProactiveWatcher(): Promise<void> {
         `)).rows;
         if (!existing.length) {
           await createOrbNotification("pipeline_stall", "Innholdspipeline stoppet", `Pipeline har vært inaktiv i ${hoursSince} timer — siste aktivitet: ${new Date(pipelineRow.last_activity).toLocaleString("nb-NO")}`, "warning");
+          try {
+            const { createAdminNotification } = await import("../notifications");
+            await createAdminNotification(
+              'pipeline_stop',
+              'Innholdspipeline stoppet',
+              `Pipeline har vært inaktiv i ${hoursSince} timer.`,
+              '/admin/autopilot',
+            );
+          } catch (err) {
+            console.error("[Scheduler] Failed to create pipeline_stop notification:", err);
+          }
         }
       }
     }
@@ -195,6 +206,7 @@ export async function runScheduler(): Promise<void> {
     await processContentPlanAutoGeneration();
     await processRankTracking();
     await processGSCSync();
+    await processGA4Sync();
     await processTrackedKeywordSync();
     await processAutoTuning();
     await processPerformanceMemory();

@@ -1,4 +1,5 @@
 import { storage } from "./storage";
+import { broadcast } from "./websocket";
 
 export type NotificationType =
   | "fraud_flag"
@@ -8,6 +9,8 @@ export type NotificationType =
   | "goal_reached"
   | "pipeline_stop";
 
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop"];
+
 export async function createAdminNotification(
   type: NotificationType,
   title: string,
@@ -15,13 +18,23 @@ export async function createAdminNotification(
   link?: string,
 ): Promise<void> {
   try {
-    await storage.createAdminNotification({
+    const notif = await storage.createAdminNotification({
       type,
       title,
       message,
       link: link ?? null,
       isRead: false,
     });
+
+    if (CRITICAL_TYPES.includes(type)) {
+      broadcast("notification:critical", {
+        id: notif.id,
+        type,
+        title,
+        message,
+        link: link ?? null,
+      });
+    }
   } catch (err) {
     console.error("[Notifications] Failed to create notification:", err);
   }

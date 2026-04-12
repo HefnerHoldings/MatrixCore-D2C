@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -17,6 +17,7 @@ import {
   getCachedSitemap, setCachedSitemap
 } from "./sitemap";
 import { getIndexNowKey, pushAllSitemapUrls, getPushHistory } from "./indexnow";
+import { getGoogleIndexingHistory, pushAllArticlesToGoogleIndexing } from "./google-indexing-api";
 import { runFullAudit, fixCheck } from "./seo-audit";
 import { registerContentRoutes } from "./routes/content";
 import { registerOrderRoutes } from "./routes/orders";
@@ -125,6 +126,7 @@ export async function registerRoutes(
   await ensurePartnersTable();
   await ensureCreativeStudioTables();
   await ensureAdminNotificationsTable();
+  await ensureGoogleIndexingLogTable();
   setupAuth(app);
   app.use(csrfProtection);
 
@@ -256,6 +258,27 @@ export async function registerRoutes(
       res.json(getPushHistory());
     } catch (error) {
       res.status(500).json({ error: "Kunne ikke hente historikk" });
+    }
+  });
+
+  app.get("/api/admin/google-indexing/history", requireAdmin, async (_req, res) => {
+    try {
+      const history = await getGoogleIndexingHistory(10);
+      res.json(history);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente Google Indexing-historikk" });
+    }
+  });
+
+  app.post("/api/admin/google-indexing/push-all", requireAdmin, async (_req, res) => {
+    try {
+      const results = await pushAllArticlesToGoogleIndexing();
+      const succeeded = results.filter(r => r.success).length;
+      const failed = results.filter(r => !r.success).length;
+      res.json({ total: results.length, succeeded, failed, results });
+    } catch (error) {
+      console.error('[GoogleIndexing] Bulk push error:', error);
+      res.status(500).json({ error: "Google Indexing bulk push feilet" });
     }
   });
 

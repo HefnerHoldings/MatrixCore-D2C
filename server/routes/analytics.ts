@@ -30,6 +30,15 @@ import {
   productEconomicsSchema,
   seedProductEconomics,
 } from "../services/sales-dashboard-service";
+import {
+  isGA4Configured,
+  getGA4Status,
+  listGA4Properties,
+  setSelectedPropertyId,
+  fetchGA4Metrics,
+  getCachedGA4Data,
+  syncGA4DailyData,
+} from "../google-analytics";
 
 export function registerAnalyticsRoutes(app: Express) {
   app.get("/api/analytics/funnel", requireAdmin, async (req, res) => {
@@ -377,4 +386,85 @@ export function registerAnalyticsRoutes(app: Express) {
   });
 
   seedProductEconomics();
+
+  app.get("/api/ga4/status", requireAdmin, async (_req, res) => {
+    try {
+      if (!isGA4Configured()) {
+        return res.json({ connected: false, propertyId: null, propertyName: null, hasAnalyticsScope: false });
+      }
+      const status = await getGA4Status();
+      res.json(status);
+    } catch (error: any) {
+      console.error("GA4 status error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/ga4/properties", requireAdmin, async (_req, res) => {
+    try {
+      const properties = await listGA4Properties();
+      res.json({ properties });
+    } catch (error: any) {
+      console.error("GA4 properties error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/ga4/select-property", requireAdmin, async (req, res) => {
+    try {
+      const { propertyId, propertyName } = req.body;
+      if (!propertyId || typeof propertyId !== "string" || !/^\d+$/.test(propertyId)) {
+        return res.status(400).json({ error: "propertyId er påkrevd og må være et numerisk GA4 property-ID" });
+      }
+      await setSelectedPropertyId(propertyId);
+
+      if (propertyName) {
+        const existing = await db.select().from(dashboardSettings)
+          .where(eq(dashboardSettings.key, "ga4_property_name"))
+          .limit(1);
+        if (existing.length > 0) {
+          await db.update(dashboardSettings)
+            .set({ value: propertyName, updatedAt: new Date() })
+            .where(eq(dashboardSettings.key, "ga4_property_name"));
+        } else {
+          await db.insert(dashboardSettings).values({ key: "ga4_property_name", value: propertyName });
+        }
+      }
+
+      res.json({ success: true, propertyId });
+    } catch (error: any) {
+      console.error("GA4 select property error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/ga4/metrics", requireAdmin, async (req, res) => {
+    try {
+      const days = clampInt(req.query.days as string | undefined, 30, 1, 365);
+      const endDate = new Date();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      const startStr = startDate.toISOString().split("T")[0];
+      const endStr = endDate.toISOString().split("T")[0];
+
+      const metrics = await fetchGA4Metrics(startStr, endStr);
+      const cached = await getCachedGA4Data(days);
+
+      res.json({ metrics, daily: cached, period: { start: startStr, end: endStr, days } });
+    } catch (error: any) {
+      console.error("GA4 metrics error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/ga4/sync", requireAdmin, async (_req, res) => {
+    try {
+      const result = await syncGA4DailyData();
+      res.json(result);
+    } catch (error: any) {
+      console.error("GA4 sync error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
 }

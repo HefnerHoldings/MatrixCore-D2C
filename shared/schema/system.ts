@@ -793,3 +793,26 @@ export const insertAdminNotificationSchema = createInsertSchema(adminNotificatio
 });
 export type InsertAdminNotification = z.infer<typeof insertAdminNotificationSchema>;
 export type AdminNotification = typeof adminNotifications.$inferSelect;
+
+export const ga4DailyCache = pgTable("ga4_daily_cache", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  propertyId: text("property_id").notNull(),
+  date: timestamp("date").notNull(),
+  sessions: integer("sessions").default(0),
+  activeUsers: integer("active_users").default(0),
+  pageViews: integer("page_views").default(0),
+  bounceRate: real("bounce_rate").default(0),
+  avgSessionDuration: real("avg_session_duration").default(0),
+  screenPageViewsPerSession: real("screen_page_views_per_session").default(0),
+  newUsers: integer("new_users").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ga4_cache_property_date_idx").on(table.propertyId, table.date),
+]);
+
+export const insertGa4DailyCacheSchema = createInsertSchema(ga4DailyCache).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGa4DailyCache = z.infer<typeof insertGa4DailyCacheSchema>;
+export type Ga4DailyCache = typeof ga4DailyCache.$inferSelect;

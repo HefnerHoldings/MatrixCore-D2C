@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest } from "@/lib/admin-utils";
@@ -37,6 +37,7 @@ interface SyncConnection {
   platform: string;
   status: string;
   accountId: string | null;
+  accountName: string | null;
   lastSyncAt: string | null;
   lastSuccessfulSync: string | null;
   consecutiveErrors: number;
@@ -245,15 +246,58 @@ export function ConversionTrackingSection() {
   );
 }
 
+interface GoogleAdsAccount {
+  customerId: string;
+  descriptiveName: string;
+  currencyCode: string;
+  timeZone: string;
+  isManager: boolean;
+}
+
+interface GoogleAdsConfigStatus {
+  config: { hasClientId: boolean; hasClientSecret: boolean; hasDeveloperToken: boolean; allSet: boolean };
+  connection: { status: string; accountId: string | null; accountName: string | null; hasRefreshToken: boolean; lastSyncAt: string | null; lastSuccessfulSync: string | null; consecutiveErrors: number; syncError: string | null } | null;
+  steps: { oauthCredentials: boolean; developerToken: boolean; oauthCompleted: boolean; accountSelected: boolean; fullyConnected: boolean };
+}
+
 export function PlatformConnectionsSection() {
   const queryClient = useQueryClient();
   const [metaToken, setMetaToken] = useState("");
   const [metaAccountId, setMetaAccountId] = useState("");
+  const [showAccountSelector, setShowAccountSelector] = useState(false);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const shouldShowAccountSelector = urlParams.get("google_ads_select_account") === "1";
 
   const { data: syncStatus, isLoading } = useQuery<SyncStatus>({
     queryKey: ["/api/marketing/sync-status"],
     refetchInterval: 30000,
   });
+
+  const { data: configStatus } = useQuery<GoogleAdsConfigStatus>({
+    queryKey: ["/api/marketing/google-ads/config-status"],
+    refetchInterval: 60000,
+  });
+
+  const { data: accountsData, isLoading: accountsLoading, error: accountsError } = useQuery<{ accounts: GoogleAdsAccount[]; currentAccountId: string | null }>({
+    queryKey: ["/api/auth/google-ads/accounts"],
+    enabled: showAccountSelector || shouldShowAccountSelector || (googleConn?.status === "pending_account"),
+    retry: 1,
+  });
+
+  useEffect(() => {
+    if (shouldShowAccountSelector) {
+      setShowAccountSelector(true);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("google_ads_select_account");
+        window.history.replaceState({}, "", url.pathname + url.search);
+      } catch {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }
+  }, []);
 
   const syncNow = useMutation({
     mutationFn: () => apiRequest("/api/marketing/sync-now", { method: "POST" }),
@@ -287,13 +331,34 @@ export function PlatformConnectionsSection() {
     },
   });
 
+  const selectAccount = useMutation({
+    mutationFn: async ({ customerId, accountName }: { customerId: string; accountName: string }) => {
+      return apiRequest<{ success: boolean }>("/api/auth/google-ads/select-account", {
+        method: "POST",
+        body: JSON.stringify({ customerId, accountName }),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/google-ads/config-status"] });
+      setShowAccountSelector(false);
+      setSelectedAccountId(null);
+    },
+  });
+
   const disconnect = useMutation({
     mutationFn: (platform: string) => apiRequest(`/api/marketing/disconnect/${platform}`, { method: "POST" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/sync-status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/marketing/google-ads/config-status"] });
+    },
   });
 
   const googleConn = syncStatus?.connections.find(c => c.platform === "google");
   const metaConn = syncStatus?.connections.find(c => c.platform === "meta");
+  const isGooglePendingAccount = googleConn?.status === "pending_account";
+  const isGoogleConnected = googleConn?.status === "connected";
+  const missingDevToken = configStatus && !configStatus.config.hasDeveloperToken;
 
   return (
     <div className="space-y-4" data-testid="platform-connections-section">
@@ -301,9 +366,138 @@ export function PlatformConnectionsSection() {
         <h3 className="text-sm font-semibold text-stone-900">Plattformtilkoblinger</h3>
         <div className="flex items-center gap-2 text-xs text-stone-500">
           <Clock className="w-3 h-3" />
-          <span>Neste sync: {syncStatus?.nextSync || "—"}</span>
+          <span>Neste sync: {syncStatus?.nextSync || "---"}</span>
         </div>
       </div>
+
+      {missingDevToken && (
+        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50" data-testid="developer-token-guide">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-amber-800">Developer Token mangler</p>
+              <p className="text-xs text-amber-700 mt-1">
+                Google Ads API krever en Developer Token fra din MCC-konto. Slik henter du den:
+              </p>
+              <ol className="text-xs text-amber-700 mt-1 list-decimal list-inside space-y-0.5">
+                <li>Logg inn på <a href="https://ads.google.com" target="_blank" rel="noopener noreferrer" className="underline">Google Ads</a> med MCC-kontoen</li>
+                <li>Klikk Verktoy og innstillinger &gt; API-senter</li>
+                <li>Kopier Developer Token (Test eller Production)</li>
+                <li>Legg den til som hemmelighet: <code className="bg-amber-100 px-1 rounded">GOOGLE_ADS_DEVELOPER_TOKEN</code></li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(showAccountSelector || isGooglePendingAccount) && (
+        <div className="p-4 rounded-lg border border-blue-200 bg-blue-50" data-testid="account-selector">
+          <div className="flex items-center gap-2 mb-3">
+            <Target className="w-4 h-4 text-blue-600" />
+            <p className="text-sm font-semibold text-blue-900">Velg Google Ads-konto</p>
+          </div>
+          <p className="text-xs text-blue-700 mb-3">
+            OAuth er fullfort. Velg hvilken Google Ads-konto du vil synkronisere data fra:
+          </p>
+
+          {accountsLoading ? (
+            <div className="flex items-center gap-2 py-4 justify-center">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+              <span className="text-xs text-blue-600">Henter kontoer...</span>
+            </div>
+          ) : accountsError ? (
+            <div className="p-3 rounded bg-red-50 border border-red-200">
+              <p className="text-xs text-red-700 font-medium">Kunne ikke hente kontoer</p>
+              <p className="text-xs text-red-600 mt-1">{accountsError instanceof Error ? accountsError.message : "Ukjent feil. Sjekk at Developer Token er satt korrekt."}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/auth/google-ads/accounts"] })}
+                className="text-xs mt-2"
+                data-testid="button-retry-accounts"
+              >
+                <RefreshCw className="w-3 h-3 mr-1" /> Prov igjen
+              </Button>
+            </div>
+          ) : accountsData?.accounts && accountsData.accounts.length > 0 ? (
+            <div className="space-y-2">
+              {accountsData.accounts.map(account => (
+                <label
+                  key={account.customerId}
+                  className={`flex items-center gap-3 p-3 rounded border cursor-pointer transition-colors ${
+                    selectedAccountId === account.customerId
+                      ? "border-blue-400 bg-blue-100"
+                      : "border-blue-200 bg-white hover:border-blue-300"
+                  }`}
+                  data-testid={`account-option-${account.customerId}`}
+                >
+                  <input
+                    type="radio"
+                    name="google-ads-account"
+                    value={account.customerId}
+                    checked={selectedAccountId === account.customerId}
+                    onChange={() => setSelectedAccountId(account.customerId)}
+                    className="accent-blue-600"
+                  />
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-stone-900">
+                      {account.descriptiveName}
+                      {account.isManager && <span className="ml-1 text-xs text-blue-600">(MCC)</span>}
+                    </p>
+                    <p className="text-xs text-stone-500">
+                      ID: {account.customerId} &middot; {account.currencyCode} &middot; {account.timeZone}
+                    </p>
+                  </div>
+                </label>
+              ))}
+              {selectAccount.isError && (
+                <div className="p-2 rounded bg-red-50 border border-red-200 mt-2">
+                  <p className="text-xs text-red-700">{selectAccount.error instanceof Error ? selectAccount.error.message : "Kunne ikke velge konto"}</p>
+                </div>
+              )}
+              <div className="flex gap-2 mt-3">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const account = accountsData.accounts.find(a => a.customerId === selectedAccountId);
+                    if (account) {
+                      selectAccount.mutate({ customerId: account.customerId, accountName: account.descriptiveName });
+                    }
+                  }}
+                  disabled={!selectedAccountId || selectAccount.isPending}
+                  className="text-xs bg-blue-600 hover:bg-blue-700 text-white"
+                  data-testid="button-select-account"
+                >
+                  {selectAccount.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <CheckCircle className="w-3 h-3 mr-1" />}
+                  Velg konto
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAccountSelector(false)}
+                  className="text-xs"
+                  data-testid="button-cancel-account-select"
+                >
+                  Avbryt
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-4">
+              <p className="text-xs text-blue-700">Ingen kontoer funnet. Sjekk at Developer Token er satt og at kontoen har API-tilgang.</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => queryClient.invalidateQueries({ queryKey: ["/api/auth/google-ads/accounts"] })}
+                className="text-xs mt-2"
+                data-testid="button-retry-accounts"
+              >
+                <RefreshCw className="w-3 h-3 mr-1" /> Prov igjen
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="rounded-lg border border-stone-200 p-4 bg-white" data-testid="connection-google">
@@ -314,12 +508,22 @@ export function PlatformConnectionsSection() {
               </div>
               <div>
                 <p className="font-medium text-sm text-stone-900">Google Ads</p>
-                <p className="text-xs text-stone-500">{googleConn?.accountId || "Ikke tilkoblet"}</p>
+                <p className="text-xs text-stone-500">
+                  {isGoogleConnected && googleConn?.accountId
+                    ? (googleConn.accountName || googleConn.accountId)
+                    : isGooglePendingAccount
+                    ? "Velg konto..."
+                    : "Ikke tilkoblet"}
+                </p>
               </div>
             </div>
-            {googleConn?.status === "connected" ? (
+            {isGoogleConnected ? (
               <span className="flex items-center gap-1 text-xs font-medium text-green-600">
                 <CheckCircle className="w-3 h-3" /> Tilkoblet
+              </span>
+            ) : isGooglePendingAccount ? (
+              <span className="flex items-center gap-1 text-xs font-medium text-amber-600">
+                <Clock className="w-3 h-3" /> Venter på konto
               </span>
             ) : (
               <span className="flex items-center gap-1 text-xs font-medium text-stone-400">
@@ -341,15 +545,24 @@ export function PlatformConnectionsSection() {
             </p>
           )}
 
-          <div className="flex gap-2">
-            {googleConn?.status === "connected" ? (
-              <Button size="sm" variant="outline" onClick={() => disconnect.mutate("google")} className="text-xs" data-testid="button-disconnect-google">
-                <Unlink className="w-3 h-3 mr-1" /> Koble fra
+          <div className="flex gap-2 flex-wrap">
+            {isGoogleConnected ? (
+              <>
+                <Button size="sm" variant="outline" onClick={() => disconnect.mutate("google")} className="text-xs" data-testid="button-disconnect-google">
+                  <Unlink className="w-3 h-3 mr-1" /> Koble fra
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setShowAccountSelector(true)} className="text-xs" data-testid="button-change-account">
+                  <Target className="w-3 h-3 mr-1" /> Bytt konto
+                </Button>
+              </>
+            ) : isGooglePendingAccount ? (
+              <Button size="sm" onClick={() => setShowAccountSelector(true)} className="text-xs bg-blue-600 hover:bg-blue-700 text-white" data-testid="button-select-google-account">
+                <Target className="w-3 h-3 mr-1" /> Velg konto
               </Button>
             ) : (
               <Button size="sm" onClick={() => connectGoogle.mutate()} disabled={connectGoogle.isPending} className="text-xs bg-blue-600 hover:bg-blue-700 text-white" data-testid="button-connect-google">
                 {connectGoogle.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Link2 className="w-3 h-3 mr-1" />}
-                Koble til via OAuth
+                Koble Google Ads
               </Button>
             )}
           </div>

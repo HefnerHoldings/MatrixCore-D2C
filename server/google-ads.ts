@@ -801,6 +801,126 @@ export function isGoogleAdsConfigured(): boolean {
   );
 }
 
+export interface GoogleAdsAccount {
+  customerId: string;
+  descriptiveName: string;
+  currencyCode: string;
+  timeZone: string;
+  isManager: boolean;
+}
+
+export async function listAccessibleCustomers(refreshToken: string): Promise<GoogleAdsAccount[]> {
+  const clientId = process.env.GOOGLE_ADS_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_ADS_CLIENT_SECRET;
+  const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+
+  if (!clientId || !clientSecret || !developerToken) {
+    throw new Error("Missing Google Ads app credentials");
+  }
+
+  const tokenResponse = await fetch(OAUTH_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+
+  if (!tokenResponse.ok) {
+    const errorText = await tokenResponse.text();
+    throw new Error(`Token refresh failed: ${errorText}`);
+  }
+
+  const tokenData = (await tokenResponse.json()) as TokenResponse;
+  const accessToken = tokenData.access_token;
+
+  const listUrl = `${GOOGLE_ADS_BASE_URL}/customers:listAccessibleCustomers`;
+  const listResponse = await fetch(listUrl, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "developer-token": developerToken,
+    },
+  });
+
+  if (!listResponse.ok) {
+    const errorText = await listResponse.text();
+    throw new Error(`listAccessibleCustomers failed (${listResponse.status}): ${errorText}`);
+  }
+
+  const listData = (await listResponse.json()) as { resourceNames: string[] };
+  const resourceNames = listData.resourceNames || [];
+
+  const accounts: GoogleAdsAccount[] = [];
+
+  for (const resourceName of resourceNames) {
+    const customerId = resourceName.replace("customers/", "");
+    try {
+      const customerUrl = `${GOOGLE_ADS_BASE_URL}/${resourceName}`;
+      const customerResponse = await fetch(customerUrl, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "developer-token": developerToken,
+          "login-customer-id": customerId,
+        },
+      });
+
+      if (customerResponse.ok) {
+        const customerData = (await customerResponse.json()) as {
+          descriptiveName?: string;
+          currencyCode?: string;
+          timeZone?: string;
+          manager?: boolean;
+        };
+        accounts.push({
+          customerId,
+          descriptiveName: customerData.descriptiveName || `Konto ${customerId}`,
+          currencyCode: customerData.currencyCode || "NOK",
+          timeZone: customerData.timeZone || "Europe/Oslo",
+          isManager: customerData.manager || false,
+        });
+      } else {
+        accounts.push({
+          customerId,
+          descriptiveName: `Konto ${customerId}`,
+          currencyCode: "NOK",
+          timeZone: "Europe/Oslo",
+          isManager: false,
+        });
+      }
+    } catch {
+      accounts.push({
+        customerId,
+        descriptiveName: `Konto ${customerId}`,
+        currencyCode: "NOK",
+        timeZone: "Europe/Oslo",
+        isManager: false,
+      });
+    }
+  }
+
+  return accounts;
+}
+
+export function getGoogleAdsConfigStatus(): {
+  hasClientId: boolean;
+  hasClientSecret: boolean;
+  hasDeveloperToken: boolean;
+  allSet: boolean;
+} {
+  const hasClientId = !!process.env.GOOGLE_ADS_CLIENT_ID;
+  const hasClientSecret = !!process.env.GOOGLE_ADS_CLIENT_SECRET;
+  const hasDeveloperToken = !!process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+  return {
+    hasClientId,
+    hasClientSecret,
+    hasDeveloperToken,
+    allSet: hasClientId && hasClientSecret && hasDeveloperToken,
+  };
+}
+
 export interface EnhancedConversionData {
   orderId: string;
   orderValue: number;

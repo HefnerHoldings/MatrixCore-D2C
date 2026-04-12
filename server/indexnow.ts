@@ -127,6 +127,16 @@ export async function notifyContentChange(
 
   await pushUrlsToIndexNow(urls);
   await pingSitemapToSearchEngines();
+
+  try {
+    const { pushUrlsToGoogleIndexing } = await import('./google-indexing-api');
+    const googleType = (action === 'unpublish' || action === 'delete') ? 'URL_DELETED' : 'URL_UPDATED';
+    pushUrlsToGoogleIndexing(urls, googleType).catch(e =>
+      console.error('[GoogleIndexing] Background push error:', e)
+    );
+  } catch (e) {
+    console.error('[GoogleIndexing] Import/init error:', e);
+  }
 }
 
 export async function pushArticleUrl(slug: string): Promise<void> {

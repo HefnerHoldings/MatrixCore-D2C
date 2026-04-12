@@ -13,7 +13,8 @@ export type WsEventType =
   | "visitor:new"
   | "fraud:alert"
   | "system:event"
-  | "content:published";
+  | "content:published"
+  | "notification:critical";
 
 export interface WsEvent {
   type: WsEventType;

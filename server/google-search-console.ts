@@ -74,6 +74,15 @@ async function getGSCConnection(): Promise<{ refreshToken: string; accountId: st
   return { refreshToken: conn[0].refreshToken, accountId: conn[0].accountId };
 }
 
+export class GSCAuthError extends Error {
+  public statusCode: number;
+  constructor(message: string, statusCode: number) {
+    super(message);
+    this.name = "GSCAuthError";
+    this.statusCode = statusCode;
+  }
+}
+
 async function getAccessToken(credentials: GSCCredentials): Promise<string> {
   const response = await fetch(OAUTH_TOKEN_URL, {
     method: "POST",
@@ -88,13 +97,19 @@ async function getAccessToken(credentials: GSCCredentials): Promise<string> {
 
   if (!response.ok) {
     const errorText = await response.text();
+    const isAuthError = response.status === 401 || response.status === 400;
     await db.update(adPlatformConnections)
       .set({
-        syncError: `Token refresh failed (${response.status}): ${errorText}`,
+        syncError: isAuthError
+          ? `INVALID_REFRESH_TOKEN: ${errorText}`
+          : `Token refresh failed (${response.status}): ${errorText}`,
         consecutiveErrors: sql`COALESCE(${adPlatformConnections.consecutiveErrors}, 0) + 1`,
         updatedAt: new Date(),
       })
       .where(eq(adPlatformConnections.platform, PLATFORM_KEY));
+    if (isAuthError) {
+      throw new GSCAuthError(`GSC refresh token is invalid or expired. Please re-connect.`, response.status);
+    }
     throw new Error(`GSC OAuth2 token refresh failed (${response.status}): ${errorText}`);
   }
 
@@ -391,6 +406,76 @@ export async function syncGSCData(): Promise<GSCSyncResult> {
   }
 
   return result;
+}
+
+export interface GSCComparisonResult {
+  current: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    position: number;
+    startDate: string;
+    endDate: string;
+  };
+  previous: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    position: number;
+    startDate: string;
+    endDate: string;
+  };
+  changes: {
+    clicks: { value: number; percent: number };
+    impressions: { value: number; percent: number };
+    ctr: { value: number; percent: number };
+    position: { value: number; percent: number };
+  };
+}
+
+export async function fetchPerformanceComparison(): Promise<GSCComparisonResult> {
+  const now = new Date();
+  const endDate = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const currentStart = new Date(endDate.getTime() - 28 * 24 * 60 * 60 * 1000);
+  const previousEnd = new Date(currentStart.getTime() - 1 * 24 * 60 * 60 * 1000);
+  const previousStart = new Date(previousEnd.getTime() - 28 * 24 * 60 * 60 * 1000);
+
+  const formatDate = (d: Date) => d.toISOString().split("T")[0];
+
+  const [currentData, previousData] = await Promise.all([
+    fetchSearchPerformance(formatDate(currentStart), formatDate(endDate), ["query"], 5000),
+    fetchSearchPerformance(formatDate(previousStart), formatDate(previousEnd), ["query"], 5000),
+  ]);
+
+  const sumMetrics = (rows: GSCPerformanceRow[] | undefined) => {
+    if (!rows || rows.length === 0) return { clicks: 0, impressions: 0, ctr: 0, position: 0 };
+    const totalClicks = rows.reduce((s, r) => s + r.clicks, 0);
+    const totalImpressions = rows.reduce((s, r) => s + r.impressions, 0);
+    const avgPosition = rows.reduce((s, r) => s + r.position * r.impressions, 0) / (totalImpressions || 1);
+    return {
+      clicks: totalClicks,
+      impressions: totalImpressions,
+      ctr: totalImpressions > 0 ? totalClicks / totalImpressions : 0,
+      position: Math.round(avgPosition * 10) / 10,
+    };
+  };
+
+  const current = sumMetrics(currentData.rows);
+  const previous = sumMetrics(previousData.rows);
+
+  const pctChange = (curr: number, prev: number) =>
+    prev === 0 ? (curr > 0 ? 100 : 0) : Math.round(((curr - prev) / prev) * 1000) / 10;
+
+  return {
+    current: { ...current, startDate: formatDate(currentStart), endDate: formatDate(endDate) },
+    previous: { ...previous, startDate: formatDate(previousStart), endDate: formatDate(previousEnd) },
+    changes: {
+      clicks: { value: current.clicks - previous.clicks, percent: pctChange(current.clicks, previous.clicks) },
+      impressions: { value: current.impressions - previous.impressions, percent: pctChange(current.impressions, previous.impressions) },
+      ctr: { value: Math.round((current.ctr - previous.ctr) * 10000) / 100, percent: pctChange(current.ctr, previous.ctr) },
+      position: { value: Math.round((current.position - previous.position) * 10) / 10, percent: pctChange(current.position, previous.position) },
+    },
+  };
 }
 
 export async function getQuickWinKeywords(): Promise<{
