@@ -47,3 +47,9 @@ id = "CWHBCNHasYwlL7W4zdEcq"
 uri = "file://.local/ai-ad-studio-research.md"
 type = "text"
 title = "AI Annonseproduksjon — Forskningsrapport"
+
+[[outputs]]
+id = "9O8hs7xx9hsjEmFBxn-bC"
+uri = "file://SYSTEM_ARCHITECTURE.md"
+type = "text"
+title = "Royal Tan — Komplett Systemarkitektur"
