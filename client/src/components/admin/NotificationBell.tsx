@@ -12,13 +12,13 @@ interface AdminNotification {
   createdAt: string;
 }
 
-const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string }> = {
-  fraud_flag: { icon: ShieldAlert, color: "text-red-500" },
-  woo_error: { icon: AlertTriangle, color: "text-orange-500" },
-  order_approval: { icon: AlertTriangle, color: "text-yellow-600" },
-  article_review: { icon: FileText, color: "text-stone-400" },
-  goal_reached: { icon: Target, color: "text-green-500" },
-  pipeline_stop: { icon: XCircle, color: "text-red-400" },
+const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: string }> = {
+  fraud_flag: { icon: ShieldAlert, color: "text-red-500", label: "Svindel" },
+  woo_error: { icon: AlertTriangle, color: "text-orange-500", label: "WooCommerce" },
+  order_approval: { icon: AlertTriangle, color: "text-yellow-600", label: "Ordre" },
+  article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel" },
+  goal_reached: { icon: Target, color: "text-green-500", label: "Mål" },
+  pipeline_stop: { icon: XCircle, color: "text-red-400", label: "Pipeline" },
 };
 
 function timeAgo(dateStr: string): string {
@@ -118,18 +118,18 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
 
       {open && (
         <div
-          className="absolute right-0 top-full mt-1 w-[380px] max-h-[480px] bg-white border border-stone-200 z-50 flex flex-col shadow-sm"
+          className="absolute right-0 top-full mt-1 w-[360px] max-h-[480px] bg-[#1C1C1C] border border-stone-700/50 z-50 flex flex-col"
           data-testid="notification-panel"
         >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-stone-100">
-            <h3 className="text-sm font-semibold text-stone-800">Varsler</h3>
+          <div className="flex items-center justify-between px-4 py-2.5 border-b border-stone-700/50">
+            <span className="text-xs font-medium text-stone-400 uppercase tracking-wider">Varsler</span>
             {unreadCount > 0 && (
               <button
                 onClick={markAllRead}
-                className="flex items-center gap-1 text-xs text-[#D4AF37] hover:text-[#B8972E] transition-colors"
+                className="flex items-center gap-1 text-[11px] text-[#D4AF37] hover:text-[#E5C76B] transition-colors"
                 data-testid="button-mark-all-read"
               >
-                <CheckCheck size={14} />
+                <CheckCheck size={12} />
                 Marker alle som lest
               </button>
             )}
@@ -137,36 +137,42 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
 
           <div className="overflow-y-auto flex-1" style={{ scrollbarWidth: "thin" }}>
             {(!notifications || notifications.length === 0) ? (
-              <div className="p-8 text-center text-stone-400 text-sm">
+              <div className="p-8 text-center text-stone-500 text-xs">
                 Ingen varsler ennå
               </div>
             ) : (
               notifications.map((notif) => {
-                const config = TYPE_CONFIG[notif.type] || { icon: Bell, color: "text-stone-400" };
+                const config = TYPE_CONFIG[notif.type] || { icon: Bell, color: "text-stone-500", label: "Varsel" };
                 const Icon = config.icon;
                 return (
                   <button
                     key={notif.id}
                     onClick={() => handleNotificationClick(notif)}
-                    className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-stone-50 border-b border-stone-100 ${
-                      !notif.isRead ? "bg-stone-50" : ""
+                    className={`w-full flex items-start gap-2.5 px-4 py-2.5 text-left transition-colors border-b border-stone-800/60 ${
+                      !notif.isRead
+                        ? "bg-stone-800/40 hover:bg-stone-800/60"
+                        : "hover:bg-stone-800/30"
                     }`}
                     data-testid={`notification-item-${notif.id}`}
                   >
-                    <div className={`mt-0.5 ${config.color}`}>
-                      <Icon size={16} />
+                    <div className={`mt-0.5 flex-shrink-0 ${config.color}`}>
+                      <Icon size={14} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className={`text-sm truncate ${!notif.isRead ? "font-semibold text-stone-800" : "text-stone-600"}`}>
-                          {notif.title}
-                        </p>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[10px] uppercase tracking-wide ${config.color}`}>
+                          {config.label}
+                        </span>
+                        <span className="text-[10px] text-stone-600">{timeAgo(notif.createdAt)}</span>
                         {!notif.isRead && (
-                          <span className="mt-1.5 w-2 h-2 bg-[#D4AF37] flex-shrink-0" />
+                          <span className="w-1.5 h-1.5 bg-[#D4AF37] flex-shrink-0 ml-auto" />
                         )}
                       </div>
-                      <p className="text-xs text-stone-500 mt-0.5 line-clamp-2">{notif.message}</p>
-                      <p className="text-[10px] text-stone-400 mt-1">{timeAgo(notif.createdAt)}</p>
+                      <p className={`text-[13px] leading-snug mt-0.5 ${
+                        !notif.isRead ? "text-stone-200" : "text-stone-400"
+                      }`}>
+                        {notif.message}
+                      </p>
                     </div>
                   </button>
                 );
