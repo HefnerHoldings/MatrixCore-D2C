@@ -46,6 +46,15 @@ interface IndexNowHistoryItem {
   timestamp: string;
 }
 
+interface GoogleIndexingHistoryItem {
+  url: string;
+  type: "URL_UPDATED" | "URL_DELETED";
+  success: boolean;
+  statusCode?: number;
+  error?: string;
+  timestamp: string;
+}
+
 interface GSCStatus {
   connected: boolean;
   siteUrl?: string;
@@ -176,6 +185,11 @@ export function SEOAuditTab() {
     queryFn: () => apiRequest<IndexNowHistoryItem[]>("/api/admin/indexnow/history"),
   });
 
+  const { data: googleIndexingHistory = [] } = useQuery<GoogleIndexingHistoryItem[]>({
+    queryKey: ["google-indexing-history"],
+    queryFn: () => apiRequest<GoogleIndexingHistoryItem[]>("/api/admin/google-indexing/history"),
+  });
+
   const fixMutation = useMutation({
     mutationFn: (checkId: string) => apiRequest<{ success: boolean; message: string; fixed: number }>(`/api/admin/seo-audit/fix/${checkId}`, {
       method: "POST",
@@ -190,6 +204,13 @@ export function SEOAuditTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["indexnow-history"] });
       queryClient.invalidateQueries({ queryKey: ["seo-audit"] });
+    },
+  });
+
+  const pushAllGoogleMutation = useMutation({
+    mutationFn: () => apiRequest<{ total: number; succeeded: number; failed: number }>("/api/admin/google-indexing/push-all", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["google-indexing-history"] });
     },
   });
 
@@ -399,6 +420,64 @@ export function SEOAuditTab() {
             {pushHistory.length === 0 && (
               <div className="p-6 text-center text-stone-400 text-sm">
                 Ingen push-historikk ennå. Publiser en artikkel eller trykk «Push alle URLer nå».
+              </div>
+            )}
+          </div>
+
+          <div className="border border-stone-200 bg-white" data-testid="panel-google-indexing">
+            <div className="p-4 border-b border-stone-100">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <UploadCloud size={18} className="text-blue-600" />
+                  <span className="font-medium text-stone-900">Google Indexing API — Direkte push</span>
+                </div>
+                <Button
+                  onClick={() => pushAllGoogleMutation.mutate()}
+                  disabled={pushAllGoogleMutation.isPending}
+                  className="bg-blue-600 text-white hover:bg-blue-700 text-sm px-4 py-2"
+                  data-testid="button-push-all-google"
+                >
+                  {pushAllGoogleMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Send size={14} className="mr-2" />}
+                  {pushAllGoogleMutation.isPending ? "Pusher..." : "Push alle til Google"}
+                </Button>
+              </div>
+              <p className="text-xs text-stone-500 mt-1">
+                Sender URL_UPDATED direkte til Google Indexing API for raskere indeksering. Bruker samme OAuth som Google Search Console.
+              </p>
+              {pushAllGoogleMutation.isSuccess && pushAllGoogleMutation.data && (
+                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 p-2 rounded" data-testid="google-indexing-bulk-result">
+                  Bulk push fullfort: {pushAllGoogleMutation.data.succeeded} OK, {pushAllGoogleMutation.data.failed} feilet av {pushAllGoogleMutation.data.total} totalt
+                </div>
+              )}
+            </div>
+
+            {googleIndexingHistory.length > 0 && (
+              <div className="divide-y divide-stone-50">
+                {googleIndexingHistory.slice(0, 10).map((item, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-2.5 text-xs" data-testid={`google-indexing-history-${i}`}>
+                    {item.success
+                      ? <CheckCircle2 size={14} className="text-green-500 shrink-0" />
+                      : <XCircle size={14} className="text-red-500 shrink-0" />}
+                    <span className="text-stone-600 truncate max-w-[250px]" title={item.url}>
+                      {item.url.replace(/^https?:\/\/[^/]+/, '')}
+                    </span>
+                    <Badge className={`text-xs px-1.5 py-0 font-medium ${item.type === 'URL_UPDATED' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>
+                      {item.type === 'URL_UPDATED' ? 'Oppdatert' : 'Slettet'}
+                    </Badge>
+                    {item.statusCode && <span className="text-stone-400">HTTP {item.statusCode}</span>}
+                    {item.error && <span className="text-red-500 truncate max-w-[200px]" title={item.error}>{item.error}</span>}
+                    <span className="text-stone-400 ml-auto flex items-center gap-1 shrink-0">
+                      <Clock size={12} />
+                      {new Date(item.timestamp).toLocaleString('nb-NO')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {googleIndexingHistory.length === 0 && (
+              <div className="p-6 text-center text-stone-400 text-sm">
+                Ingen Google Indexing-historikk ennå. Publiser en artikkel eller trykk «Push alle til Google».
               </div>
             )}
           </div>

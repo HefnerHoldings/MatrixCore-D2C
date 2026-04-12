@@ -279,3 +279,24 @@ export async function ensureAdminNotificationsTable(): Promise<void> {
     console.error('[Database] Failed to ensure admin notifications table:', message);
   }
 }
+
+export async function ensureGoogleIndexingLogTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "google_indexing_log" (
+        "id" serial PRIMARY KEY,
+        "url" text NOT NULL,
+        "type" text NOT NULL,
+        "success" boolean NOT NULL,
+        "status_code" integer,
+        "error" text,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gidx_log_created_idx" ON "google_indexing_log" ("created_at" DESC);`);
+    console.log('[Database] Google indexing log table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure google indexing log table:', message);
+  }
+}
