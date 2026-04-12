@@ -8,6 +8,7 @@ export type WsEventType =
   | "fraud:alert"
   | "system:event"
   | "content:published"
+  | "notification:critical"
   | "connected"
   | "pong";
 
@@ -50,6 +51,10 @@ const EVENT_QUERY_MAP: Record<string, string[]> = {
   "content:published": [
     "system-events",
     "system-health",
+  ],
+  "notification:critical": [
+    "admin-notif-unread",
+    "admin-notifications",
   ],
 };
 

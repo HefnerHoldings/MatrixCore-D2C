@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminDataProvider } from "@/contexts/AdminDataContext";
+import { useWebSocket } from "@/hooks/useWebSocket";
+import { toast } from "@/hooks/use-toast";
 import { 
   LayoutDashboard, 
   ShoppingCart,
@@ -313,6 +315,20 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       })
       .catch(() => setIsAuthenticated(false));
   }, []);
+
+  const { on: onWsEvent } = useWebSocket();
+
+  useEffect(() => {
+    const unsub = onWsEvent("notification:critical", (event) => {
+      const { type, title, message } = event.data as { type: string; title: string; message: string };
+      toast({
+        title: title as string,
+        description: message as string,
+        variant: "destructive",
+      });
+    });
+    return unsub;
+  }, [onWsEvent]);
 
   useEffect(() => {
     setSelectedArticleIds(new Set());
