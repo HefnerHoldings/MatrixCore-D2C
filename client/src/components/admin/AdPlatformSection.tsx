@@ -280,6 +280,8 @@ export function PlatformConnectionsSection() {
     refetchInterval: 60000,
   });
 
+  const googleConn = syncStatus?.connections.find((c: any) => c.platform === "google");
+
   const { data: accountsData, isLoading: accountsLoading, error: accountsError } = useQuery<{ accounts: GoogleAdsAccount[]; currentAccountId: string | null }>({
     queryKey: ["/api/auth/google-ads/accounts"],
     enabled: showAccountSelector || shouldShowAccountSelector || (googleConn?.status === "pending_account"),
@@ -354,8 +356,7 @@ export function PlatformConnectionsSection() {
     },
   });
 
-  const googleConn = syncStatus?.connections.find(c => c.platform === "google");
-  const metaConn = syncStatus?.connections.find(c => c.platform === "meta");
+  const metaConn = syncStatus?.connections.find((c: any) => c.platform === "meta");
   const isGooglePendingAccount = googleConn?.status === "pending_account";
   const isGoogleConnected = googleConn?.status === "connected";
   const missingDevToken = configStatus && !configStatus.config.hasDeveloperToken;
