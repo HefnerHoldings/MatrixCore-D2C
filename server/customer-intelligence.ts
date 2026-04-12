@@ -165,15 +165,14 @@ function aggregateCustomers(orders: WooOrder[], subscriptions: WooSubscription[]
     if (!agg.lastOrderDate || orderDate > agg.lastOrderDate) agg.lastOrderDate = orderDate;
 
     const status = order.status;
-    if (status === "completed" || status === "processing") {
+    const excludedStatuses = ["cancelled", "refunded", "failed", "fraud_held", "woo_failed", "woo_failed_permanent"];
+    if (excludedStatuses.includes(status)) {
+      if (status === "cancelled") agg.cancelledOrders++;
+      else if (status === "refunded") agg.refundedOrders++;
+      else agg.failedOrders++;
+    } else {
       agg.completedOrders++;
       agg.totalSpent += Math.round(parseFloat(order.total || "0"));
-    } else if (status === "cancelled") {
-      agg.cancelledOrders++;
-    } else if (status === "refunded") {
-      agg.refundedOrders++;
-    } else if (status === "failed") {
-      agg.failedOrders++;
     }
 
     if (order.billing?.email) agg.email = order.billing.email;

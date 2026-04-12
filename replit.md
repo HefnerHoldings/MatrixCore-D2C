@@ -33,7 +33,7 @@ Preferred communication style: Simple, everyday language.
 - **E-commerce Funnel**: Single-product, conversion-focused.
 - **AI Content Management System**: Automated article generation, outlining, topic proposals, and auto-improvement via Claude. Includes scheduled production with variations, auto-linking, and SEO/LLM scoring.
 - **Comprehensive Analytics**: Tracks page views, sessions, conversions, UTMs, visitor profiles, funnel visualization, customer journey, cohort analysis, and multi-touch attribution.
-- **E-Commerce Intelligence**: Fraud engine (risk scoring, IP velocity, address alias detection), CLV/RFM analysis, behavioral tracking. WooCommerce integration with webhook-based sync.
+- **E-Commerce Intelligence**: Fraud engine (risk scoring, IP velocity, address alias detection), CLV/RFM analysis, behavioral tracking. WooCommerce integration with webhook-based sync. Revenue counting: all orders count immediately (assume valid), only cancelled/refunded/fraud_held/failed orders are excluded. CLV = totalRevenue. Correcting adjustments happen automatically when order status changes.
 - **Article Management**: Supports soft-delete with `deletedAt` for content, with restore and permanent delete options.
 - **Tracking**: Client-side (purchase, checkout) and server-side (Enhanced Conversions) Google Ads & GA4 tracking. Admin activity is excluded from analytics.
 - **Admin Panel**: Secure, role-based access control (RBAC), dashboards, content/order management, customer intelligence, fraud review, marketing tools, and a notification center.
