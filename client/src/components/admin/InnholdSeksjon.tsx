@@ -1,9 +1,8 @@
 import { useState, useEffect } from "react";
 import { InnholdTab } from "@/components/admin/InnholdTab";
-import { ContentWorkspace } from "@/components/admin/ContentWorkspace";
 import { SEOAuditTab } from "@/components/admin/SEOAuditTab";
 
-type InnholdSection = "bibliotek" | "kalender" | "produksjon" | "seo" | "sider";
+type InnholdSection = "bibliotek" | "kalender" | "seo" | "sider";
 
 const sectionMap: Record<string, InnholdSection> = {
   bibliotek: "bibliotek",
@@ -12,9 +11,6 @@ const sectionMap: Record<string, InnholdSection> = {
   innhold: "bibliotek",
   kalender: "kalender",
   calendar: "kalender",
-  produksjon: "produksjon",
-  pipeline: "produksjon",
-  generate: "produksjon",
   seo: "seo",
   sider: "sider",
   pages: "sider",
@@ -66,7 +62,6 @@ export function InnholdSeksjon({
           onEditArticle={onEditArticle ?? (() => {})}
           onNewArticle={onNewArticle ?? (() => {})}
           onReviewArticle={onReviewArticle ?? (() => {})}
-          onNavigateToPipeline={() => setActiveSection("produksjon")}
           initialSubTab={
             activeSection === "kalender" ? "kalender"
             : activeSection === "sider" ? "sider"
@@ -75,14 +70,6 @@ export function InnholdSeksjon({
           hideSubNav={true}
           canEdit={canEdit}
           canDelete={canDelete}
-        />
-      )}
-
-      {activeSection === "produksjon" && (
-        <ContentWorkspace
-          onEditArticle={onEditArticle}
-          onNewArticle={onNewArticle}
-          onReviewArticle={onReviewArticle}
         />
       )}
 

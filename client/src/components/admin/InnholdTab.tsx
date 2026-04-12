@@ -87,7 +87,7 @@ interface InnholdTabProps {
   onEditArticle: (article: Article) => void;
   onNewArticle: () => void;
   onReviewArticle: (articleId: string) => void;
-  onNavigateToPipeline: () => void;
+  onNavigateToPipeline?: () => void;
   initialSubTab?: SubTabKey;
   hideSubNav?: boolean;
   canEdit?: boolean;

@@ -1615,42 +1615,42 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         .orb-container { position: relative; display: flex; align-items: center; justify-content: center; }
 
         .orb-panel {
-          background: rgba(15, 15, 20, 0.96); backdrop-filter: blur(20px);
-          border: 1px solid rgba(245, 200, 66, 0.2); border-radius: 16px;
-          box-shadow: 0 20px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05);
+          background: rgba(250, 250, 248, 0.98); backdrop-filter: blur(20px);
+          border: 1px solid rgba(168, 162, 158, 0.3); border-radius: 16px;
+          box-shadow: 0 20px 60px rgba(0,0,0,0.12), 0 0 0 1px rgba(0,0,0,0.05);
         }
         .orb-message-user {
-          background: rgba(245, 200, 66, 0.12); border: 1px solid rgba(245, 200, 66, 0.2);
-          border-radius: 12px 12px 4px 12px; color: #f5e8c0; padding: 10px 14px; max-width: 85%; align-self: flex-end;
+          background: rgba(212, 175, 55, 0.12); border: 1px solid rgba(212, 175, 55, 0.25);
+          border-radius: 12px 12px 4px 12px; color: #44403c; padding: 10px 14px; max-width: 85%; align-self: flex-end;
         }
         .orb-message-assistant {
-          background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
-          border-radius: 4px 12px 12px 12px; color: #e2e8f0; padding: 10px 14px; max-width: 90%; align-self: flex-start;
+          background: rgba(245, 245, 244, 0.8); border: 1px solid rgba(168, 162, 158, 0.2);
+          border-radius: 4px 12px 12px 12px; color: #1c1917; padding: 10px 14px; max-width: 90%; align-self: flex-start;
         }
         .orb-transcript {
-          background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3);
-          border-radius: 8px; color: #93c5fd; font-style: italic;
+          background: rgba(59, 130, 246, 0.06); border: 1px solid rgba(59, 130, 246, 0.15);
+          border-radius: 8px; color: #3b82f6; font-style: italic;
         }
         .orb-input {
-          background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15);
-          border-radius: 10px; color: #e2e8f0; resize: none; outline: none;
+          background: #fff; border: 1px solid rgba(168, 162, 158, 0.3);
+          border-radius: 10px; color: #1c1917; resize: none; outline: none;
           transition: border-color 0.2s;
         }
-        .orb-input:focus { border-color: rgba(245, 200, 66, 0.4); }
-        .orb-input::placeholder { color: rgba(255,255,255,0.3); }
+        .orb-input:focus { border-color: rgba(212, 175, 55, 0.6); }
+        .orb-input::placeholder { color: #a8a29e; }
         .orb-btn {
           border-radius: 8px; border: none; cursor: pointer; transition: all 0.2s;
           display: flex; align-items: center; justify-content: center;
         }
         .orb-btn-gold {
-          background: linear-gradient(135deg, #f5c842, #c8a200);
-          color: #1a0f00; font-weight: 600;
+          background: linear-gradient(135deg, #D4AF37, #c8a200);
+          color: #fff; font-weight: 600;
         }
-        .orb-btn-gold:hover { background: linear-gradient(135deg, #ffd44d, #dbb300); }
+        .orb-btn-gold:hover { background: linear-gradient(135deg, #E5C76B, #D4AF37); }
         .orb-btn-ghost {
-          background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7);
+          background: rgba(168, 162, 158, 0.1); color: #57534e;
         }
-        .orb-btn-ghost:hover { background: rgba(255,255,255,0.15); color: #fff; }
+        .orb-btn-ghost:hover { background: rgba(168, 162, 158, 0.2); color: #1c1917; }
         .orb-btn-voice-active {
           background: rgba(59, 130, 246, 0.25); color: #60a5fa;
           border: 1px solid rgba(59, 130, 246, 0.4);
@@ -1667,12 +1667,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         }
         .notification-dot {
           position: absolute; top: -3px; right: -3px; width: 14px; height: 14px;
-          background: #ef4444; border-radius: 50%; border: 2px solid #0f0f14;
+          background: #ef4444; border-radius: 50%; border: 2px solid #fafaf8;
           animation: orbPulse 2s ease-in-out infinite;
         }
         .live-indicator {
           position: absolute; top: -2px; left: -2px; width: 10px; height: 10px;
-          background: #22c55e; border-radius: 50%; border: 2px solid #0f0f14;
+          background: #22c55e; border-radius: 50%; border: 2px solid #fafaf8;
           animation: orbPulse 1.5s ease-in-out infinite;
         }
       `}</style>
@@ -1700,14 +1700,14 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
           style={{ ...panelStyle, display: "flex", flexDirection: "column", overflow: "hidden" }}
           data-testid="orb-panel"
         >
-          <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ padding: "14px 16px", borderBottom: "1px solid rgba(168,162,158,0.2)", display: "flex", alignItems: "center", gap: 10 }}>
             <div className="orb-container" style={{ position: "relative" }}>
               <OrbCanvas state={orbState} size={32} />
               {orbMode === "live" && realtimeConnected && <div className="live-indicator" />}
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ color: "#f5c842", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
-              <div style={{ color: "rgba(255,255,255,0.4)", fontSize: 11 }}>
+              <div style={{ color: "#B8860B", fontWeight: 700, fontSize: 14, letterSpacing: 0.5 }}>Orb AI</div>
+              <div style={{ color: "#78716c", fontSize: 11 }}>
                 {orbMode === "live" && realtimeConnected
                   ? (orbState === "idle" ? "Live — klar" : orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
                   : orbMode === "live" && realtimeConnecting
@@ -1755,12 +1755,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
           </div>
 
           {showNotifications && notifications.length > 0 && (
-            <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,0.08)", maxHeight: 140, overflowY: "auto" }}>
-              <div style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>Proaktive varsler</div>
+            <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(168,162,158,0.15)", maxHeight: 140, overflowY: "auto" }}>
+              <div style={{ color: "#78716c", fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 }}>Proaktive varsler</div>
               {notifications.map((n, i) => (
-                <div key={i} style={{ marginBottom: 6, padding: "8px 10px", background: n.severity === "error" ? "rgba(239,68,68,0.1)" : n.severity === "warning" ? "rgba(245,158,11,0.1)" : "rgba(59,130,246,0.1)", border: `1px solid ${n.severity === "error" ? "rgba(239,68,68,0.3)" : n.severity === "warning" ? "rgba(245,158,11,0.3)" : "rgba(59,130,246,0.3)"}`, borderRadius: 8 }}>
-                  <div style={{ color: "#f1f5f9", fontSize: 12, fontWeight: 600 }}>{n.title}</div>
-                  <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11 }}>{n.message}</div>
+                <div key={i} style={{ marginBottom: 6, padding: "8px 10px", background: n.severity === "error" ? "rgba(239,68,68,0.06)" : n.severity === "warning" ? "rgba(245,158,11,0.06)" : "rgba(59,130,246,0.06)", border: `1px solid ${n.severity === "error" ? "rgba(239,68,68,0.2)" : n.severity === "warning" ? "rgba(245,158,11,0.2)" : "rgba(59,130,246,0.2)"}`, borderRadius: 8 }}>
+                  <div style={{ color: "#1c1917", fontSize: 12, fontWeight: 600 }}>{n.title}</div>
+                  <div style={{ color: "#57534e", fontSize: 11 }}>{n.message}</div>
                 </div>
               ))}
             </div>
@@ -1776,7 +1776,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
                 {msg.toolsUsed && msg.toolsUsed.length > 0 && (
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
                     {msg.toolsUsed.slice(0, 4).map((t, j) => (
-                      <span key={j} style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", background: "rgba(255,255,255,0.06)", padding: "2px 6px", borderRadius: 4 }}>
+                      <span key={j} style={{ fontSize: 10, color: "#78716c", background: "rgba(168,162,158,0.1)", padding: "2px 6px", borderRadius: 4 }}>
                         {t.replace(/_/g, " ")}
                       </span>
                     ))}
@@ -1784,8 +1784,8 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
                 )}
 
                 {msg.confirmActions?.map((action, j) => (
-                  <div key={j} style={{ marginTop: 8, padding: "10px 12px", background: "rgba(245,200,66,0.08)", border: "1px solid rgba(245,200,66,0.25)", borderRadius: 10, maxWidth: "90%" }}>
-                    <div style={{ color: "#f5e8c0", fontSize: 12, marginBottom: 8 }}>{action.message}</div>
+                  <div key={j} style={{ marginTop: 8, padding: "10px 12px", background: "rgba(212,175,55,0.08)", border: "1px solid rgba(212,175,55,0.2)", borderRadius: 10, maxWidth: "90%" }}>
+                    <div style={{ color: "#44403c", fontSize: 12, marginBottom: 8 }}>{action.message}</div>
                     {action.status === "pending" && (
                       <div style={{ display: "flex", gap: 6 }}>
                         <button className="orb-btn orb-btn-gold" style={{ padding: "4px 12px", fontSize: 12, gap: 4 }} onClick={() => handleConfirmAction(i, j, true)} data-testid={`orb-confirm-approve-${i}-${j}`}>
@@ -1797,7 +1797,7 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
                       </div>
                     )}
                     {action.status === "approved" && <span style={{ color: "#22c55e", fontSize: 12 }}>Utført</span>}
-                    {action.status === "rejected" && <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Avbrutt</span>}
+                    {action.status === "rejected" && <span style={{ color: "#a8a29e", fontSize: 12 }}>Avbrutt</span>}
                   </div>
                 ))}
               </div>
@@ -1807,12 +1807,12 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
               <div style={{ padding: "6px 14px", background: "rgba(34, 197, 94, 0.06)", borderBottom: "1px solid rgba(34, 197, 94, 0.15)", display: "flex", alignItems: "center", gap: 6 }}>
                 <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e", animation: "orbPulse 1.5s ease-in-out infinite" }} />
                 <span style={{ color: "#22c55e", fontSize: 11, fontWeight: 500 }}>Sanntids voice-to-voice aktiv</span>
-                <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 10, marginLeft: "auto" }}>Snakk fritt — Orb lytter</span>
+                <span style={{ color: "#a8a29e", fontSize: 10, marginLeft: "auto" }}>Snakk fritt — Orb lytter</span>
               </div>
             )}
 
             {chatMutation.isPending && (
-              <div className="orb-message-assistant" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "rgba(255,255,255,0.5)" }}>
+              <div className="orb-message-assistant" style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, color: "#78716c" }}>
                 <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} /> Tenker...
               </div>
             )}
@@ -1826,14 +1826,14 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
             <div ref={messagesEndRef} />
           </div>
 
-          <div style={{ padding: "12px 14px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+          <div style={{ padding: "12px 14px", borderTop: "1px solid rgba(168,162,158,0.15)" }}>
             {orbMode === "live" && realtimeConnected && (
-              <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(34,197,94,0.6)", fontSize: 11 }}>
+              <div style={{ marginBottom: 8, textAlign: "center", color: "#16a34a", fontSize: 11 }}>
                 Sanntidsmodus — snakk direkte med Orb
               </div>
             )}
             {orbMode === "text" && voiceMode && (
-              <div style={{ marginBottom: 8, textAlign: "center", color: "rgba(255,255,255,0.3)", fontSize: 11 }}>
+              <div style={{ marginBottom: 8, textAlign: "center", color: "#a8a29e", fontSize: 11 }}>
                 Hold mellomrom for å snakke
               </div>
             )}
@@ -1891,11 +1891,11 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
           data-testid="orb-minimized-bar"
         >
           <OrbCanvas state={orbState} size={24} />
-          <span style={{ color: "#f5c842", fontSize: 13, fontWeight: 600 }}>Orb AI</span>
+          <span style={{ color: "#B8860B", fontSize: 13, fontWeight: 600 }}>Orb AI</span>
           {orbMode === "live" && realtimeConnected && (
-            <span style={{ color: "#22c55e", fontSize: 10, fontWeight: 500 }}>LIVE</span>
+            <span style={{ color: "#16a34a", fontSize: 10, fontWeight: 500 }}>LIVE</span>
           )}
-          <Maximize2 size={13} style={{ color: "rgba(255,255,255,0.4)" }} />
+          <Maximize2 size={13} style={{ color: "#78716c" }} />
         </div>
       )}
 
@@ -1923,14 +1923,15 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
       >
         {orbState !== "idle" && (
           <div style={{
-            background: "rgba(10,10,15,0.85)",
-            border: "1px solid rgba(255,255,255,0.1)",
+            background: "rgba(250,250,248,0.95)",
+            border: "1px solid rgba(168,162,158,0.3)",
             borderRadius: 6,
             padding: "3px 10px",
             fontSize: 11,
-            color: orbState === "listening" ? "#60a5fa" : orbState === "thinking" ? "#c084fc" : "#34d399",
+            color: orbState === "listening" ? "#3b82f6" : orbState === "thinking" ? "#9333ea" : "#16a34a",
             letterSpacing: 0.5,
             whiteSpace: "nowrap",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
           }}>
             {orbMode === "live" && realtimeConnected
               ? (orbState === "listening" ? "Live — lytter..." : orbState === "thinking" ? "Live — tenker..." : "Live — snakker...")
@@ -1940,14 +1941,15 @@ export function OrbWidget({ activeTab = "dashboard", expandedView, onNavigate, s
         )}
         {orbState === "idle" && !isOpen && (
           <div style={{
-            background: "rgba(10,10,15,0.70)",
-            border: "1px solid rgba(255,255,255,0.07)",
+            background: "rgba(250,250,248,0.85)",
+            border: "1px solid rgba(168,162,158,0.2)",
             borderRadius: 6,
             padding: "2px 8px",
             fontSize: 10,
-            color: "rgba(255,255,255,0.3)",
+            color: "#a8a29e",
             letterSpacing: 0.3,
             whiteSpace: "nowrap",
+            boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
           }}>
             trykk · hold · ×2 chat
           </div>

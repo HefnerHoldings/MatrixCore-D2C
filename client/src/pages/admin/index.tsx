@@ -37,6 +37,7 @@ import { ArticleStudio } from "./ArticleStudio";
 import { DashboardTab } from "@/components/admin/DashboardTab";
 import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
 import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
+import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
@@ -78,6 +79,7 @@ type ActiveTab =
   | "dashboard"
   | "salg"
   | "innhold"
+  | "autopilot"
   | "markedsforing"
   | "analyse"
   | "system"
@@ -101,9 +103,14 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
   innhold: [
     { key: "bibliotek", label: "Bibliotek", icon: FileText },
     { key: "kalender", label: "Kalender", icon: CalendarDays },
-    { key: "produksjon", label: "Produksjon", icon: Zap },
     { key: "seo", label: "SEO", icon: Search },
     { key: "sider", label: "Sider", icon: FileCode2 },
+  ],
+  autopilot: [
+    { key: "oversikt", label: "Pipeline", icon: Zap },
+    { key: "ko", label: "Kø & Status", icon: CalendarDays },
+    { key: "sokeord", label: "Søkeord & Planer", icon: Search },
+    { key: "innstillinger", label: "Innstillinger", icon: Settings },
   ],
   markedsforing: [
     { key: "oversikt", label: "Oversikt", icon: Target },
@@ -129,7 +136,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
 };
 
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "salg", "innhold", "markedsforing", "analyse", "system", "content-review"
+  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "analyse", "system", "content-review"
 ];
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
@@ -149,12 +156,14 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     attribution: "salg",
     innhold: "innhold",
     articles: "innhold",
-    produksjon: "innhold",
-    pipeline: "innhold",
-    generate: "innhold",
+    artikler: "innhold",
     seo: "innhold",
     calendar: "innhold",
     pages: "innhold",
+    autopilot: "autopilot",
+    produksjon: "autopilot",
+    pipeline: "autopilot",
+    generate: "autopilot",
     markedsforing: "markedsforing",
     marketing: "markedsforing",
     kampanjer: "markedsforing",
@@ -213,9 +222,9 @@ function resolveSubSection(initialTab?: string): string | null {
     fraud: "svindel",
     utm: "utm",
     attribution: "utm",
-    produksjon: "produksjon",
-    pipeline: "produksjon",
-    generate: "produksjon",
+    produksjon: "oversikt",
+    pipeline: "oversikt",
+    generate: "oversikt",
     seo: "seo",
     calendar: "kalender",
     pages: "sider",
@@ -346,13 +355,15 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       utm: "salg",
       attribution: "salg",
       articles: "innhold",
+      artikler: "innhold",
       innhold: "innhold",
       calendar: "innhold",
       pages: "innhold",
-      pipeline: "innhold",
-      produksjon: "innhold",
-      generate: "innhold",
       seo: "innhold",
+      autopilot: "autopilot",
+      pipeline: "autopilot",
+      produksjon: "autopilot",
+      generate: "autopilot",
       marketing: "markedsforing",
       markedsforing: "markedsforing",
       "ads-manager": "markedsforing",
@@ -428,9 +439,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       anmeldelser: "anmeldelser",
       nyhetsbrev: "nyhetsbrev",
       newsletter: "nyhetsbrev",
-      pipeline: "produksjon",
-      produksjon: "produksjon",
-      generate: "produksjon",
+      pipeline: "oversikt",
+      produksjon: "oversikt",
+      generate: "oversikt",
       seo: "seo",
       calendar: "kalender",
       pages: "sider",
@@ -458,7 +469,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
   const allNavItems: { id: ActiveTab; label: string; icon: LucideIcon; badge?: string; section: Section }[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, section: "dashboard" },
     { id: "salg", label: "Salg", icon: ShoppingCart, badge: "orders", section: "salg" },
-    { id: "innhold", label: "Innhold", icon: FileText, section: "innhold" },
+    { id: "innhold", label: "Artikler", icon: FileText, section: "innhold" },
+    { id: "autopilot", label: "Autopilot", icon: Zap, section: "innhold" },
     { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
     { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
     { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
@@ -670,6 +682,24 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
               }}
               canEdit={permissions.canEdit}
               canDelete={permissions.canDelete}
+            />
+          )}
+
+          {activeTab === "autopilot" && permissions.hasAccess("innhold") && (
+            <AutopilotSeksjon
+              initialSection={subSection || undefined}
+              onEditArticle={(article) => {
+                setStudioArticle(article);
+                setShowArticleStudio(true);
+              }}
+              onNewArticle={() => {
+                setStudioArticle(null);
+                setShowArticleStudio(true);
+              }}
+              onReviewArticle={(articleId) => {
+                setReviewArticleId(articleId);
+                setActiveTab("content-review");
+              }}
             />
           )}
 

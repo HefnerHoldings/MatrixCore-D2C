@@ -4,7 +4,7 @@ import type { TokenUsage } from "../anthropic";
 import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
 import type { ContentSchedule, PipelineSettings } from "@shared/schema";
 import { db } from "../db";
-import { eq, and, lte, isNull, sql, gte, inArray, lt, count } from "drizzle-orm";
+import { eq, and, lte, isNull, sql, gte, inArray, lt, count, or } from "drizzle-orm";
 import { contentPlanItems, contentPlans, articles, contentCosts, magicLinks, pipelineSettings, users, categories, aiFeedbackRules, pageViews } from "@shared/schema";
 import { sendReviewEmail } from "../email";
 import crypto from "crypto";
@@ -465,9 +465,13 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         and(
           eq(contentPlanItems.status, "approved"),
           isNull(contentPlanItems.articleId),
-          lte(contentPlanItems.publishDate, windowEnd)
+          or(
+            lte(contentPlanItems.publishDate, windowEnd),
+            lte(contentPlanItems.publishDate, now)
+          )
         )
       )
+      .orderBy(contentPlanItems.publishDate)
       .limit(3);
 
     console.log(`[Scheduler] Found ${dueItems.length} approved content plan item(s) due for auto-generation`);
