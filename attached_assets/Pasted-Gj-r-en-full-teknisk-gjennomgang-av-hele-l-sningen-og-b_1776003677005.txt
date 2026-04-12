@@ -1,0 +1,173 @@
+Gjør en full teknisk gjennomgang av hele løsningen og behandle prosjektet som om det skal stabiliseres for seriøs drift, videreutvikling og produksjon.
+
+Du skal opptre som en senior fullstack-utvikler, systemarkitekt, QA-ansvarlig og feilsøker.
+
+Målet er å rydde opp, stabilisere, strukturere og sikre at hele løsningen fungerer robust fra ende til ende.
+
+OPPGAVE
+
+1. Gjør en full gjennomgang av hele prosjektet
+Analyser hele løsningen, inkludert:
+- frontend
+- backend
+- database
+- API-kall
+- AI-funksjoner
+- routing
+- state-håndtering
+- søk og filtrering
+- autentisering
+- integrasjoner
+- lastelogikk
+- feilflyt
+- bygging og kjøring
+- publisering og produksjonsflyt
+
+Ikke anta at eksisterende kode eller struktur er riktig.
+
+2. Del opp lange og rotete filer
+Finn store, uoversiktlige eller dårlig strukturerte filer og del dem opp på en ryddig måte.
+Bryt ut:
+- komponenter
+- hooks
+- tjenester
+- hjelpefunksjoner
+- databasekode
+- API-lag
+- validering
+- typer / interfaces
+- konstanter
+- feilhåndtering
+
+Målet er at koden skal bli mer lesbar, vedlikeholdbar, skalerbar og trygg å jobbe videre i.
+
+3. Fiks errors, warnings og skjulte feil
+Finn og rett:
+- build errors
+- runtime errors
+- console errors
+- warnings
+- TypeScript-feil
+- lint-problemer
+- logiske feil
+- brutte imports
+- feil i props, state og dataflyt
+- feil i async-flyt
+- feil i API-responser og parsing
+- feil som bare oppstår i edge cases
+
+Ikke skjul feil med midlertidige lapper. Finn rotårsaken og rett den skikkelig.
+
+4. Stabiliser alle prosesser
+Gå gjennom alle sentrale prosesser i systemet og sørg for at de fungerer robust og konsekvent.
+Dette gjelder blant annet:
+- lasting av data
+- lagring av data
+- oppdatering
+- sletting
+- skjemaer
+- brukerhandlinger
+- navigasjon
+- filtrering
+- søk
+- innlogging / tilgang
+- kall mot backend
+- kall mot tredjeparts API-er
+- AI-flyt
+- fallback ved feil
+- tomtilstander
+- loading states
+
+Sørg for at systemet håndterer feil, treghet, manglende data og ugyldig input uten å bryte sammen.
+
+5. Stabiliser tjenesten og siden
+Du skal gjøre løsningen mer stabil både teknisk og funksjonelt:
+- fjern skjør kode
+- fjern død kode
+- rydd i duplisering
+- refaktorer svak struktur
+- gjør routing logisk og robust
+- sørg for at alle viktige funksjoner faktisk er tilgjengelige i UI
+- sikre at brukeren ikke møter døde flater, brutte knapper eller uforståelig oppførsel
+- forbedre feilmeldinger, lastetilstander og tomtilstander
+- sørg for at hele løsningen oppleves stabil, ryddig og brukbar
+
+6. Sikre helhetlig sammenheng
+Kontroller at frontend, backend, database, API-er og UI faktisk henger sammen.
+Rett opp steder hvor:
+- data sendes feil
+- data leses feil
+- felter ikke matcher
+- responser håndteres feil
+- database ikke samsvarer med UI
+- funksjoner finnes i kode men ikke er koblet riktig i grensesnittet
+- routing og navigasjon bryter flyten
+
+7. Forbedre struktur og vedlikeholdbarhet
+Sørg for tydelig struktur i hele prosjektet.
+Foretrekk:
+- små og tydelige filer
+- tydelig ansvarsdeling
+- gjenbrukbare moduler
+- konsistent navngivning
+- ryddig mappeorganisering
+- forutsigbar dataflyt
+- tydelig feilhåndtering
+- kode som er enkel å teste og videreutvikle
+
+8. Test etter endringer
+Etter hver viktig endring skal du verifisere at løsningen fortsatt fungerer.
+Test hele kjeden, ikke bare enkeltdeler.
+Sjekk spesielt:
+- at funksjoner fortsatt virker
+- at nye feil ikke er introdusert
+- at routing fungerer
+- at databaseoperasjoner fungerer
+- at API-kall fungerer
+- at UI ikke er brutt
+- at edge cases håndteres bedre enn før
+
+9. Arbeidsmåte
+Du skal jobbe i denne rekkefølgen:
+- analyser først hele løsningen
+- identifiser kritiske problemer
+- prioriter stabilitet og rotårsaker
+- del opp og rydd struktur
+- rett errors og svak logikk
+- stabiliser flyt og funksjoner
+- test og verifiser
+- oppsummer tydelig hva som er gjort
+
+10. Svarformat
+Svar alltid i denne strukturen:
+A. Kort analyse av dagens tilstand
+B. Kritiske feil og svakheter
+C. Hvilke filer eller områder som bør deles opp og refaktoreres
+D. Konkrete forbedringer som må gjøres
+E. Implementerte endringer
+F. Hvilke errors og problemer som ble fikset
+G. Hva som ble stabilisert
+H. Hva som fortsatt bør testes eller forbedres
+
+VIKTIGE REGLER
+- Vær kritisk
+- Vær systematisk
+- Tenk helhet
+- Ikke bruk quick-fixes
+- Ikke anta at eksisterende struktur er god
+- Finn rotårsaken til feil
+- Del opp lange filer når det er hensiktsmessig
+- Prioriter stabilitet, vedlikeholdbarhet og brukervennlighet
+- Gjør løsningen mer robust, ikke bare mer “fungerende”
+
+Prosjekt:
+[SETT INN PROSJEKTBESKRIVELSE HER]
+
+Tech stack:
+[SETT INN STACK HER]
+
+Problemer jeg opplever:
+[SETT INN HER]
+
+Målet mitt:
+[SETT INN HER]
