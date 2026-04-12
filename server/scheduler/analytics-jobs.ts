@@ -244,3 +244,34 @@ export async function processAutoTuning(): Promise<void> {
     console.error("[Scheduler] Auto-tuning error:", error);
   }
 }
+
+let lastGA4SyncDate: string | null = null;
+
+export async function processGA4Sync(): Promise<void> {
+  try {
+    const now = new Date();
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (norwayHour < 6 || norwayHour > 8) return;
+
+    const todayStr = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Oslo" });
+    if (lastGA4SyncDate === todayStr) return;
+
+    const { isGA4Configured, syncGA4DailyData, getSelectedPropertyId } = await import("../google-analytics");
+    if (!isGA4Configured()) return;
+
+    const propertyId = await getSelectedPropertyId();
+    if (!propertyId) return;
+
+    console.log("[GA4Sync] Starting daily GA4 data sync...");
+    const result = await syncGA4DailyData();
+    lastGA4SyncDate = todayStr;
+
+    if (result.errors.length > 0) {
+      console.error(`[GA4Sync] Completed with errors: ${result.errors.join(", ")}`);
+    } else {
+      console.log(`[GA4Sync] Done. Synced ${result.synced} day(s) of data.`);
+    }
+  } catch (error) {
+    console.error("[GA4Sync] Fatal error:", error);
+  }
+}

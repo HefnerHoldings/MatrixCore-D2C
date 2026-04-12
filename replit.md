@@ -25,7 +25,7 @@ Preferred communication style: Simple, everyday language.
 ### Core Features and Design Decisions
 - **E-commerce Funnel**: Single-product, conversion-focused.
 - **AI Content Management System**: Automates article generation, outlining, topic proposals, and auto-improvement. Includes scheduled production, auto-linking, and SEO/LLM scoring.
-- **Comprehensive Analytics**: Tracks page views, conversions, visitor profiles, funnel visualization, cohort analysis, and multi-touch attribution.
+- **Comprehensive Analytics**: Tracks page views, conversions, visitor profiles, funnel visualization, cohort analysis, and multi-touch attribution. Includes GA4 (Google Analytics 4) integration for cross-referencing internal tracking with GA4 metrics (sessions, bounce rate, avg session duration, pages/session). GA4 data is synced daily via `server/scheduler/analytics-jobs.ts` and cached in `ga4_daily_cache` table. The GSC OAuth flow (`/api/auth/gsc/authorize`) requests both `webmasters.readonly` and `analytics.readonly` scopes.
 - **E-Commerce Intelligence**: Features a fraud engine, CLV/RFM analysis, behavioral tracking, and WooCommerce integration.
 - **Admin Panel**: Secure, role-based access control (RBAC), with dashboards, content/order management, customer intelligence, fraud review, and marketing tools.
 - **Orb AI Real-Time Voice-to-Voice**: Integrates OpenAI Realtime API via WebSocket for real-time voice interaction, supporting VAD and function calls across 18+ tools.
