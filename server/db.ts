@@ -256,3 +256,26 @@ export async function ensureCreativeStudioTables(): Promise<void> {
     console.error('[Database] Failed to ensure creative studio tables:', message);
   }
 }
+
+export async function ensureAdminNotificationsTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "admin_notifications" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "type" text NOT NULL,
+        "title" text NOT NULL,
+        "message" text NOT NULL,
+        "link" text,
+        "is_read" boolean NOT NULL DEFAULT false,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "admin_notif_read_idx" ON "admin_notifications" ("is_read");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "admin_notif_created_idx" ON "admin_notifications" ("created_at");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "admin_notif_type_idx" ON "admin_notifications" ("type");`);
+    console.log('[Database] Admin notifications table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure admin notifications table:', message);
+  }
+}
