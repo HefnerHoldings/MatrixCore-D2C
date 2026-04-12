@@ -71,6 +71,7 @@ SITE_URL = "https://betakaroten.pro"
 SITE_DOMAIN = "betakaroten.pro"
 GOOGLE_ADS_CONVERSION_LABEL = "qVCfCOXU-oIcEKCV2PwC"
 INDEXNOW_API_KEY = "67e41b36bff1c1e91956120cb55bcc5f"
+BASE_URL = "https://betakaroten.plus"
 
 [postMerge]
 path = "scripts/post-merge.sh"
