@@ -5,7 +5,7 @@ import {
   Wrench, Copy, Check, Globe, Send, Clock, FileText,
   Bot, Zap, BarChart3, ExternalLink, ChevronDown, ChevronRight,
   Search, Link2, TrendingUp, ArrowUpRight, ArrowDownRight, Minus,
-  Database, Wifi, WifiOff, UploadCloud
+  Database, Wifi, WifiOff, UploadCloud, ChevronLeft, AlertCircle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -78,6 +78,31 @@ interface GSCIndexResult {
   verdict: string;
   lastCrawled: string | null;
   error?: string;
+}
+
+interface GSCComparison {
+  current: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    position: number;
+    startDate: string;
+    endDate: string;
+  };
+  previous: {
+    clicks: number;
+    impressions: number;
+    ctr: number;
+    position: number;
+    startDate: string;
+    endDate: string;
+  };
+  changes: {
+    clicks: { value: number; percent: number };
+    impressions: { value: number; percent: number };
+    ctr: { value: number; percent: number };
+    position: { value: number; percent: number };
+  };
 }
 
 const categoryLabels: Record<string, { label: string; icon: any }> = {
@@ -455,10 +480,38 @@ function OpportunityBadge({ opportunity }: { opportunity: string }) {
   return <Badge className={`${l.className} text-xs px-1.5 py-0 font-medium`}>{l.text}</Badge>;
 }
 
+function ChangeIndicator({ value, inverted = false }: { value: number; inverted?: boolean }) {
+  const isPositive = inverted ? value < 0 : value > 0;
+  const isNegative = inverted ? value > 0 : value < 0;
+  if (value === 0) return <Minus size={12} className="text-stone-400" />;
+  return (
+    <span className={`flex items-center gap-0.5 text-xs font-medium ${isPositive ? 'text-green-600' : isNegative ? 'text-red-500' : 'text-stone-400'}`}>
+      {isPositive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
+      {Math.abs(value)}%
+    </span>
+  );
+}
+
+const ROWS_PER_PAGE = 20;
+
 function GSCDashboard() {
   const queryClient = useQueryClient();
   const [showQuickWins, setShowQuickWins] = useState(true);
   const [showPerformance, setShowPerformance] = useState(true);
+  const [showComparison, setShowComparison] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [authError, setAuthError] = useState(false);
+
+  const gscFetch = async <T,>(url: string, options?: RequestInit): Promise<T> => {
+    try {
+      return await apiRequest<T>(url, options);
+    } catch (err: any) {
+      if (err?.status === 401 || err?.message?.includes("401") || err?.message?.includes("INVALID_REFRESH_TOKEN") || err?.message?.includes("re-connect")) {
+        setAuthError(true);
+      }
+      throw err;
+    }
+  };
 
   const { data: gscStatus, isLoading: statusLoading } = useQuery<GSCStatus>({
     queryKey: ["gsc-status"],
@@ -466,26 +519,39 @@ function GSCDashboard() {
     staleTime: 60_000,
   });
 
+  const needsReauth = authError || gscStatus?.syncError?.startsWith("INVALID_REFRESH_TOKEN");
+
   const { data: performanceData } = useQuery<{ rows?: GSCPerformanceRow[] }>({
     queryKey: ["gsc-performance"],
-    queryFn: () => apiRequest<{ rows?: GSCPerformanceRow[] }>("/api/gsc/performance?days=28&dimension=query"),
-    enabled: gscStatus?.connected === true,
+    queryFn: () => gscFetch<{ rows?: GSCPerformanceRow[] }>("/api/gsc/performance?days=28&dimension=query"),
+    enabled: gscStatus?.connected === true && !needsReauth,
     staleTime: 5 * 60_000,
+    retry: false,
   });
 
   const { data: quickWins } = useQuery<GSCQuickWin[]>({
     queryKey: ["gsc-quick-wins"],
-    queryFn: () => apiRequest<GSCQuickWin[]>("/api/gsc/quick-wins"),
-    enabled: gscStatus?.connected === true,
+    queryFn: () => gscFetch<GSCQuickWin[]>("/api/gsc/quick-wins"),
+    enabled: gscStatus?.connected === true && !needsReauth,
     staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const { data: comparison } = useQuery<GSCComparison>({
+    queryKey: ["gsc-comparison"],
+    queryFn: () => gscFetch<GSCComparison>("/api/gsc/comparison"),
+    enabled: gscStatus?.connected === true && !needsReauth,
+    staleTime: 10 * 60_000,
+    retry: false,
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => apiRequest<{ keywordsChecked: number; keywordsSaved: number; topKeywords: { keyword: string; clicks: number; impressions: number; position: number }[]; errors: string[] }>("/api/gsc/sync", { method: "POST" }),
+    mutationFn: () => gscFetch<{ keywordsChecked: number; keywordsSaved: number; topKeywords: { keyword: string; clicks: number; impressions: number; position: number }[]; errors: string[] }>("/api/gsc/sync", { method: "POST" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["gsc-status"] });
       queryClient.invalidateQueries({ queryKey: ["gsc-performance"] });
       queryClient.invalidateQueries({ queryKey: ["gsc-quick-wins"] });
+      queryClient.invalidateQueries({ queryKey: ["gsc-comparison"] });
     },
   });
 
@@ -545,9 +611,30 @@ function GSCDashboard() {
     }
   };
 
-  const topKeywords = performanceData?.rows
-    ?.sort((a, b) => b.clicks - a.clicks)
-    .slice(0, 20) || [];
+  const handleReconnect = async () => {
+    try {
+      const data = await apiRequest<{ authUrl: string }>("/api/auth/gsc/authorize");
+      if (data.authUrl) {
+        setAuthError(false);
+        window.open(data.authUrl, "_blank");
+        setTimeout(() => {
+          queryClient.invalidateQueries({ queryKey: ["gsc-status"] });
+          queryClient.invalidateQueries({ queryKey: ["gsc-performance"] });
+          queryClient.invalidateQueries({ queryKey: ["gsc-quick-wins"] });
+          queryClient.invalidateQueries({ queryKey: ["gsc-comparison"] });
+        }, 5000);
+      }
+    } catch {}
+  };
+
+  const allKeywords = performanceData?.rows
+    ?.sort((a, b) => b.clicks - a.clicks) || [];
+
+  const totalPages = Math.ceil(allKeywords.length / ROWS_PER_PAGE);
+  const paginatedKeywords = allKeywords.slice(
+    (currentPage - 1) * ROWS_PER_PAGE,
+    currentPage * ROWS_PER_PAGE
+  );
 
   return (
     <div className="space-y-4" data-testid="panel-gsc-dashboard">
@@ -559,6 +646,10 @@ function GSCDashboard() {
               <span className="font-medium text-stone-900">Google Search Console</span>
               {statusLoading ? (
                 <Badge className="bg-stone-100 text-stone-500 text-xs px-2 py-0.5">Laster...</Badge>
+              ) : needsReauth ? (
+                <Badge className="bg-red-100 text-red-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-reauth">
+                  <AlertCircle size={10} className="mr-1" /> Ugyldig tilkobling
+                </Badge>
               ) : gscStatus?.connected ? (
                 <Badge className="bg-green-100 text-green-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-connected">
                   <Wifi size={10} className="mr-1" /> Koblet til
@@ -570,7 +661,17 @@ function GSCDashboard() {
               )}
             </div>
             <div className="flex gap-2">
-              {gscStatus?.connected && (
+              {needsReauth && (
+                <Button
+                  onClick={handleReconnect}
+                  className="bg-red-600 text-white hover:bg-red-700 text-sm px-4 py-2"
+                  data-testid="button-gsc-reconnect"
+                >
+                  <Link2 size={14} className="mr-2" />
+                  Re-koble Google Search Console
+                </Button>
+              )}
+              {gscStatus?.connected && !needsReauth && (
                 <>
                   <Button
                     onClick={() => syncMutation.mutate()}
@@ -579,7 +680,7 @@ function GSCDashboard() {
                     data-testid="button-gsc-sync"
                   >
                     {syncMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <RefreshCw size={14} className="mr-2" />}
-                    {syncMutation.isPending ? "Synker..." : "Manuell synk"}
+                    {syncMutation.isPending ? "Synker..." : "Synk nå"}
                   </Button>
                   <Button
                     onClick={() => submitSitemapsMutation.mutate()}
@@ -592,16 +693,9 @@ function GSCDashboard() {
                   </Button>
                 </>
               )}
-              {!gscStatus?.connected && !statusLoading && (
+              {!gscStatus?.connected && !statusLoading && !needsReauth && (
                 <Button
-                  onClick={async () => {
-                    try {
-                      const data = await apiRequest<{ authUrl: string }>("/api/auth/gsc/authorize");
-                      if (data.authUrl) {
-                        window.open(data.authUrl, "_blank");
-                      }
-                    } catch {}
-                  }}
+                  onClick={handleReconnect}
                   className="bg-blue-600 text-white hover:bg-blue-700 text-sm px-4 py-2"
                   data-testid="button-gsc-connect"
                 >
@@ -611,24 +705,35 @@ function GSCDashboard() {
               )}
             </div>
           </div>
-          {gscStatus?.connected && (
+
+          {needsReauth && (
+            <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700 flex items-start gap-2" data-testid="gsc-reauth-warning">
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <div>
+                <p className="font-medium">Tilkoblingen til Google Search Console er ugyldig</p>
+                <p className="text-xs mt-1 text-red-600">Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt.</p>
+              </div>
+            </div>
+          )}
+
+          {gscStatus?.connected && !needsReauth && (
             <div className="flex gap-6 mt-3 text-xs text-stone-500">
               {gscStatus.siteUrl && (
                 <span>Nettsted: <span className="text-stone-700 font-medium">{gscStatus.siteUrl}</span></span>
               )}
               {gscStatus.lastSuccessfulSync && (
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1" data-testid="gsc-last-sync">
                   <Clock size={11} />
-                  Siste synk: {new Date(gscStatus.lastSuccessfulSync).toLocaleString('nb-NO')}
+                  Sist synkronisert: {new Date(gscStatus.lastSuccessfulSync).toLocaleString('nb-NO')}
                 </span>
               )}
-              {gscStatus.syncError && (
+              {gscStatus.syncError && !gscStatus.syncError.startsWith("INVALID_REFRESH_TOKEN") && (
                 <span className="text-red-500">Feil: {gscStatus.syncError}</span>
               )}
             </div>
           )}
           {syncMutation.isSuccess && (
-            <div className="mt-2 text-xs text-green-600 flex items-center gap-1">
+            <div className="mt-2 text-xs text-green-600 flex items-center gap-1" data-testid="gsc-sync-success">
               <CheckCircle2 size={12} />
               Synk fullført: {syncMutation.data?.keywordsSaved || 0} søkeord lagret
             </div>
@@ -656,9 +761,78 @@ function GSCDashboard() {
         </div>
       </div>
 
-      {gscStatus?.connected && (
+      {gscStatus?.connected && !needsReauth && (
         <>
-          {topKeywords.length > 0 && (
+          {comparison && (
+            <div className="border border-stone-200 bg-white" data-testid="gsc-comparison">
+              <button
+                onClick={() => setShowComparison(!showComparison)}
+                className="w-full flex items-center justify-between p-4 hover:bg-stone-50 transition-colors"
+                data-testid="button-toggle-comparison"
+              >
+                <div className="flex items-center gap-2">
+                  <TrendingUp size={18} className="text-blue-600" />
+                  <span className="font-medium text-stone-900">Historisk sammenligning (28 dager)</span>
+                </div>
+                {showComparison ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
+              </button>
+              {showComparison && (
+                <div className="border-t border-stone-100 p-4">
+                  <div className="text-xs text-stone-400 mb-4">
+                    {comparison.current.startDate} – {comparison.current.endDate} vs. {comparison.previous.startDate} – {comparison.previous.endDate}
+                  </div>
+                  <div className="grid grid-cols-4 gap-4">
+                    <div className="bg-stone-50 p-4 rounded" data-testid="comparison-clicks">
+                      <div className="text-xs text-stone-500 mb-1">Klikk</div>
+                      <div className="text-2xl font-bold text-stone-900">{comparison.current.clicks.toLocaleString('nb-NO')}</div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <ChangeIndicator value={comparison.changes.clicks.percent} />
+                        <span className="text-xs text-stone-400">
+                          ({comparison.changes.clicks.value > 0 ? '+' : ''}{comparison.changes.clicks.value.toLocaleString('nb-NO')})
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-400 mt-1">Forrige: {comparison.previous.clicks.toLocaleString('nb-NO')}</div>
+                    </div>
+                    <div className="bg-stone-50 p-4 rounded" data-testid="comparison-impressions">
+                      <div className="text-xs text-stone-500 mb-1">Visninger</div>
+                      <div className="text-2xl font-bold text-stone-900">{comparison.current.impressions.toLocaleString('nb-NO')}</div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <ChangeIndicator value={comparison.changes.impressions.percent} />
+                        <span className="text-xs text-stone-400">
+                          ({comparison.changes.impressions.value > 0 ? '+' : ''}{comparison.changes.impressions.value.toLocaleString('nb-NO')})
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-400 mt-1">Forrige: {comparison.previous.impressions.toLocaleString('nb-NO')}</div>
+                    </div>
+                    <div className="bg-stone-50 p-4 rounded" data-testid="comparison-ctr">
+                      <div className="text-xs text-stone-500 mb-1">CTR</div>
+                      <div className="text-2xl font-bold text-stone-900">{(comparison.current.ctr * 100).toFixed(1)}%</div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <ChangeIndicator value={comparison.changes.ctr.percent} />
+                        <span className="text-xs text-stone-400">
+                          ({comparison.changes.ctr.value > 0 ? '+' : ''}{comparison.changes.ctr.value.toFixed(1)}pp)
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-400 mt-1">Forrige: {(comparison.previous.ctr * 100).toFixed(1)}%</div>
+                    </div>
+                    <div className="bg-stone-50 p-4 rounded" data-testid="comparison-position">
+                      <div className="text-xs text-stone-500 mb-1">Gj.sn. posisjon</div>
+                      <div className="text-2xl font-bold text-stone-900">{comparison.current.position.toFixed(1)}</div>
+                      <div className="flex items-center gap-2 mt-1">
+                        <ChangeIndicator value={comparison.changes.position.percent} inverted />
+                        <span className="text-xs text-stone-400">
+                          ({comparison.changes.position.value > 0 ? '+' : ''}{comparison.changes.position.value.toFixed(1)})
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-400 mt-1">Forrige: {comparison.previous.position.toFixed(1)}</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {allKeywords.length > 0 && (
             <div className="border border-stone-200 bg-white" data-testid="gsc-top-keywords">
               <button
                 onClick={() => setShowPerformance(!showPerformance)}
@@ -668,38 +842,74 @@ function GSCDashboard() {
                 <div className="flex items-center gap-2">
                   <BarChart3 size={18} className="text-stone-600" />
                   <span className="font-medium text-stone-900">Topp søkeord (siste 28 dager)</span>
-                  <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{topKeywords.length}</Badge>
+                  <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{allKeywords.length}</Badge>
                 </div>
                 {showPerformance ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
               </button>
               {showPerformance && (
-                <div className="border-t border-stone-100 overflow-x-auto">
-                  <table className="w-full text-sm" data-testid="table-gsc-keywords">
-                    <thead>
-                      <tr className="border-b border-stone-100 text-xs text-stone-500">
-                        <th className="text-left p-3 font-medium">Søkeord</th>
-                        <th className="text-right p-3 font-medium">Klikk</th>
-                        <th className="text-right p-3 font-medium">Visninger</th>
-                        <th className="text-right p-3 font-medium">CTR</th>
-                        <th className="text-right p-3 font-medium">Posisjon</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {topKeywords.map((row, i) => (
-                        <tr key={i} className="border-b border-stone-50 hover:bg-stone-50" data-testid={`gsc-keyword-row-${i}`}>
-                          <td className="p-3 text-stone-800 font-medium">{row.keys[0]}</td>
-                          <td className="p-3 text-right text-stone-700">{row.clicks}</td>
-                          <td className="p-3 text-right text-stone-500">{row.impressions.toLocaleString('nb-NO')}</td>
-                          <td className="p-3 text-right text-stone-500">{(row.ctr * 100).toFixed(1)}%</td>
-                          <td className="p-3 text-right">
-                            <span className={`font-medium ${row.position <= 10 ? 'text-green-600' : row.position <= 20 ? 'text-amber-600' : 'text-stone-500'}`}>
-                              {row.position.toFixed(1)}
-                            </span>
-                          </td>
+                <div className="border-t border-stone-100">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm" data-testid="table-gsc-keywords">
+                      <thead>
+                        <tr className="border-b border-stone-100 text-xs text-stone-500">
+                          <th className="text-left p-3 font-medium">Søkeord</th>
+                          <th className="text-right p-3 font-medium">Klikk</th>
+                          <th className="text-right p-3 font-medium">Visninger</th>
+                          <th className="text-right p-3 font-medium">CTR</th>
+                          <th className="text-right p-3 font-medium">Posisjon</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {paginatedKeywords.map((row, i) => (
+                          <tr key={i} className="border-b border-stone-50 hover:bg-stone-50" data-testid={`gsc-keyword-row-${(currentPage - 1) * ROWS_PER_PAGE + i}`}>
+                            <td className="p-3 text-stone-800 font-medium">{row.keys[0]}</td>
+                            <td className="p-3 text-right text-stone-700">{row.clicks}</td>
+                            <td className="p-3 text-right text-stone-500">{row.impressions.toLocaleString('nb-NO')}</td>
+                            <td className="p-3 text-right text-stone-500">{(row.ctr * 100).toFixed(1)}%</td>
+                            <td className="p-3 text-right">
+                              <span className={`font-medium ${row.position <= 10 ? 'text-green-600' : row.position <= 20 ? 'text-amber-600' : 'text-stone-500'}`}>
+                                {row.position.toFixed(1)}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between px-4 py-3 border-t border-stone-100" data-testid="gsc-pagination">
+                      <span className="text-xs text-stone-500">
+                        Viser {(currentPage - 1) * ROWS_PER_PAGE + 1}–{Math.min(currentPage * ROWS_PER_PAGE, allKeywords.length)} av {allKeywords.length}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                          disabled={currentPage === 1}
+                          className="h-7 text-xs border-stone-200 px-2"
+                          data-testid="button-page-prev"
+                        >
+                          <ChevronLeft size={14} />
+                          Forrige
+                        </Button>
+                        <span className="text-xs text-stone-600 font-medium px-2" data-testid="text-page-info">
+                          Side {currentPage} av {totalPages}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                          disabled={currentPage === totalPages}
+                          className="h-7 text-xs border-stone-200 px-2"
+                          data-testid="button-page-next"
+                        >
+                          Neste
+                          <ChevronRight size={14} />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

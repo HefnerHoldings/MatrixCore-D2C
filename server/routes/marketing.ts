@@ -1243,6 +1243,10 @@ export function registerMarketingRoutes(app: Express) {
       const result = await syncGSCData();
       res.json(result);
     } catch (error: any) {
+      const { GSCAuthError } = await import("../google-search-console");
+      if (error instanceof GSCAuthError) {
+        return res.status(401).json({ error: error.message, authError: true });
+      }
       res.status(500).json({ error: error.message });
     }
   });
@@ -1265,6 +1269,10 @@ export function registerMarketingRoutes(app: Express) {
       );
       res.json(data);
     } catch (error: any) {
+      const { GSCAuthError } = await import("../google-search-console");
+      if (error instanceof GSCAuthError) {
+        return res.status(401).json({ error: error.message, authError: true });
+      }
       res.status(500).json({ error: error.message });
     }
   });
@@ -1275,6 +1283,24 @@ export function registerMarketingRoutes(app: Express) {
       const keywords = await getQuickWinKeywords();
       res.json(keywords);
     } catch (error: any) {
+      const { GSCAuthError } = await import("../google-search-console");
+      if (error instanceof GSCAuthError) {
+        return res.status(401).json({ error: error.message, authError: true });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/gsc/comparison", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const { fetchPerformanceComparison } = await import("../google-search-console");
+      const comparison = await fetchPerformanceComparison();
+      res.json(comparison);
+    } catch (error: any) {
+      const { GSCAuthError } = await import("../google-search-console");
+      if (error instanceof GSCAuthError) {
+        return res.status(401).json({ error: error.message, authError: true });
+      }
       res.status(500).json({ error: error.message });
     }
   });

@@ -1,7 +1,8 @@
 # Betakaroten.plus - Royal Tan Command Center
 
 ## Overview
-Betakaroten.plus is a full-stack web application designed to manage the Royal Tan betakaroten subscription service. It features a luxury dark/gold aesthetic and a comprehensive admin panel, "MatrixCORE," which serves as the central hub for all business operations. The project aims to integrate advanced AI and data-driven strategies to maximize market potential, providing a single source of truth for content production, analytics, marketing, and e-commerce. Key capabilities include an AI Content Production Pipeline, self-learning analytics, a Content Intelligence Engine, and intent-based article templates.
+
+Betakaroten.plus is a full-stack web application designed to manage the Royal Tan betakaroten subscription service. It features a luxury dark/gold aesthetic for public pages and a comprehensive admin panel, "MatrixCORE," serving as the central hub for all business operations. The project integrates advanced AI and data-driven strategies for content production, analytics, marketing, and e-commerce, aiming to be the single source of truth for maximizing market potential and growth. Key capabilities include an AI Content Production Pipeline, self-learning analytics, a Content Intelligence Engine, and intent-based article templates.
 
 ## User Preferences
 Preferred communication style: Simple, everyday language.
@@ -37,6 +38,12 @@ Preferred communication style: Simple, everyday language.
 - **Global Search**: Admin-wide search overlay for quick navigation and data lookup.
 - **PDF Report Export**: Server-side PDF generation for various reports with branded formatting.
 - **Video Studio**: Video generation and editing capabilities for ad creatives, including Remotion templates, Ken Burns effect, trimming, and merging for various platform formats.
+- **Scheduled Content Production**: A full-auto pipeline managing monthly planning, keyword research, auto-generation, AI feedback, and budget/ROI tracking.
+- **AI Memory System**: Enables continuous learning from feedback rules.
+- **A/B Testing**: Supports headline/CTA variants with impression and conversion tracking.
+- **SEO & Search Integration**: Includes dynamic sitemap index and `robots.txt`, JSON-LD structured data, SEO tools (keyword tracking, Core Web Vitals, audit engine with auto-fix), Google Search Console integration, IndexNow, and `llms.txt`.
+- **Image Pipeline**: AI-first image generation via Claude-prompted gpt-image-1, with Pexels API fallback.
+- **Hypothesis-Driven Cross-Platform Retargeting System**: A closed-loop system for optimizing retargeting based on drop-off reasons, including Google Enhanced Conversions, Meta Custom Audiences, and an Exit-Intent AI Chat.
 
 ## External Dependencies
 ### Third-Party Services
@@ -57,4 +64,6 @@ Preferred communication style: Simple, everyday language.
 - **Image Processing**: `sharp`
 - **Security**: `bcryptjs`, `express-rate-limit`
 - **PDF Generation**: `pdfkit`
-- **Video**: `remotion`, `fluent-ffmpeg`
+- **Machine Learning**: `ml-kmeans`, `@tensorflow/tfjs`
+- **Web Scraping**: `puppeteer`
+- **Video**: `remotion`, `@remotion/renderer`, `@remotion/cli`, `fluent-ffmpeg`
