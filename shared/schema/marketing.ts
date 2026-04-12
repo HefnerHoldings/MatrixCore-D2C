@@ -81,6 +81,9 @@ export const adCampaigns = pgTable("ad_campaigns", {
   utmSource: text("utm_source"),
   utmMedium: text("utm_medium"),
   shareToken: varchar("share_token").unique(),
+  pricingModel: text("pricing_model").default("cpm"),
+  partnerId: varchar("partner_id"),
+  costPerUnit: integer("cost_per_unit"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -93,6 +96,49 @@ export const insertAdCampaignSchema = createInsertSchema(adCampaigns).omit({
 
 export type InsertAdCampaign = z.infer<typeof insertAdCampaignSchema>;
 export type AdCampaign = typeof adCampaigns.$inferSelect;
+
+export const adSets = pgTable("ad_sets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  name: text("name").notNull(),
+  format: text("format").notNull().default("native"),
+  bannerSizes: text("banner_sizes").array().default(sql`'{}'::text[]`),
+  placementTypes: text("placement_types").array().default(sql`'{}'::text[]`),
+  status: text("status").notNull().default("active"),
+  targeting: jsonb("targeting"),
+  budget: integer("budget"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_sets_campaign_idx").on(table.campaignId),
+  index("ad_sets_format_idx").on(table.format),
+]);
+
+export const insertAdSetSchema = createInsertSchema(adSets).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertAdSet = z.infer<typeof insertAdSetSchema>;
+export type AdSet = typeof adSets.$inferSelect;
+
+export const campaignLandingPages = pgTable("campaign_landing_pages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull(),
+  url: text("url").notNull(),
+  label: text("label"),
+  isDefault: boolean("is_default").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("campaign_lp_campaign_idx").on(table.campaignId),
+]);
+
+export const insertCampaignLandingPageSchema = createInsertSchema(campaignLandingPages).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCampaignLandingPage = z.infer<typeof insertCampaignLandingPageSchema>;
+export type CampaignLandingPage = typeof campaignLandingPages.$inferSelect;
 
 export const adCreatives = pgTable("ad_creatives", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -153,12 +199,18 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   roas: text("roas").default("0"),
   ctr: text("ctr").default("0"),
   notes: text("notes"),
+  adSetId: varchar("ad_set_id"),
+  landingPageId: varchar("landing_page_id"),
+  adFormat: text("ad_format"),
+  bannerSize: text("banner_size"),
+  placementType: text("placement_type"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("ad_variants_creative_idx").on(table.creativeId),
   index("ad_variants_campaign_idx").on(table.campaignId),
   index("ad_variants_utm_idx").on(table.utmContent),
+  index("ad_variants_adset_idx").on(table.adSetId),
 ]);
 
 export const insertAdCreativeVariantSchema = createInsertSchema(adCreativeVariants).omit({
@@ -336,11 +388,17 @@ export const impressionEvents = pgTable("impression_events", {
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   referer: text("referer"),
+  adSetId: varchar("ad_set_id"),
+  bannerSize: text("banner_size"),
+  placementType: text("placement_type"),
+  publisherDomain: text("publisher_domain"),
+  impressionId: text("impression_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("impression_events_variant_idx").on(table.variantId),
   index("impression_events_campaign_idx").on(table.campaignId),
   index("impression_events_created_idx").on(table.createdAt),
+  index("impression_events_impression_id_idx").on(table.impressionId),
 ]);
 
 export const insertImpressionEventSchema = createInsertSchema(impressionEvents).omit({
@@ -349,6 +407,36 @@ export const insertImpressionEventSchema = createInsertSchema(impressionEvents).
 });
 export type InsertImpressionEvent = z.infer<typeof insertImpressionEventSchema>;
 export type ImpressionEvent = typeof impressionEvents.$inferSelect;
+
+export const clickEvents = pgTable("click_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  adSetId: varchar("ad_set_id"),
+  landingPageUrl: text("landing_page_url"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmContent: text("utm_content"),
+  adFormat: text("ad_format"),
+  bannerSize: text("banner_size"),
+  placementType: text("placement_type"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  referer: text("referer"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("click_events_variant_idx").on(table.variantId),
+  index("click_events_campaign_idx").on(table.campaignId),
+  index("click_events_created_idx").on(table.createdAt),
+]);
+
+export const insertClickEventSchema = createInsertSchema(clickEvents).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertClickEvent = z.infer<typeof insertClickEventSchema>;
+export type ClickEvent = typeof clickEvents.$inferSelect;
 
 export const marketingExperiments = pgTable("marketing_experiments", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

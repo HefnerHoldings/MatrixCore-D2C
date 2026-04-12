@@ -51,6 +51,9 @@ import type {
   SiteSetting,
   AiArticleChange, InsertAiArticleChange,
   ImpressionEvent, InsertImpressionEvent,
+  AdSet, InsertAdSet,
+  CampaignLandingPage, InsertCampaignLandingPage,
+  ClickEvent, InsertClickEvent,
   AdminNotification, InsertAdminNotification,
   CreativeProject, InsertCreativeProject,
   CreativeAsset, InsertCreativeAsset,
@@ -397,6 +400,22 @@ export interface IStorage {
   createImpressionEvent(data: InsertImpressionEvent): Promise<ImpressionEvent>;
   getImpressionEventsByVariant(variantId: string, days?: number): Promise<ImpressionEvent[]>;
   getImpressionEventsByCampaign(campaignId: string, days?: number): Promise<ImpressionEvent[]>;
+  getImpressionByImpressionId(impressionId: string, withinHours?: number, variantId?: string): Promise<ImpressionEvent | undefined>;
+
+  createAdSet(data: InsertAdSet): Promise<AdSet>;
+  getAdSets(): Promise<AdSet[]>;
+  getAdSet(id: string): Promise<AdSet | undefined>;
+  getAdSetsByCampaign(campaignId: string): Promise<AdSet[]>;
+  updateAdSet(id: string, data: Partial<InsertAdSet>): Promise<AdSet | undefined>;
+  deleteAdSet(id: string): Promise<boolean>;
+
+  createCampaignLandingPage(data: InsertCampaignLandingPage): Promise<CampaignLandingPage>;
+  getCampaignLandingPages(campaignId: string): Promise<CampaignLandingPage[]>;
+  getCampaignLandingPage(id: string): Promise<CampaignLandingPage | undefined>;
+  updateCampaignLandingPage(id: string, data: Partial<InsertCampaignLandingPage>): Promise<CampaignLandingPage | undefined>;
+  deleteCampaignLandingPage(id: string): Promise<boolean>;
+
+  createClickEvent(data: InsertClickEvent): Promise<ClickEvent>;
 
   getAdCampaignByShareToken(token: string): Promise<AdCampaign | undefined>;
   updateAdCampaignShareToken(id: string, token: string): Promise<AdCampaign | undefined>;
