@@ -2,6 +2,7 @@
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 export const modules: ModuleMap = {
   "./components/mockups/review-email/ReviewEmail.tsx": () => import("../components/mockups/review-email/ReviewEmail.tsx"),
+  "./components/mockups/review-page/ReviewPage.tsx": () => import("../components/mockups/review-page/ReviewPage.tsx"),
   "./components/mockups/review-wizard-variants/GamifiedDesktop.tsx": () => import("../components/mockups/review-wizard-variants/GamifiedDesktop.tsx"),
   "./components/mockups/review-wizard-variants/GamifiedProgress.tsx": () => import("../components/mockups/review-wizard-variants/GamifiedProgress.tsx"),
   "./components/mockups/review-wizard-variants/PremiumStepped.tsx": () => import("../components/mockups/review-wizard-variants/PremiumStepped.tsx"),
@@ -12,7 +13,6 @@ export const modules: ModuleMap = {
   "./components/mockups/review-wizard-variants/VisualJourneyDesktop.tsx": () => import("../components/mockups/review-wizard-variants/VisualJourneyDesktop.tsx"),
   "./components/mockups/review-wizard-variants/WarmConversation.tsx": () => import("../components/mockups/review-wizard-variants/WarmConversation.tsx"),
   "./components/mockups/review-wizard-variants/WarmConversationDesktop.tsx": () => import("../components/mockups/review-wizard-variants/WarmConversationDesktop.tsx"),
-  "./components/mockups/review-page/ReviewPage.tsx": () => import("../components/mockups/review-page/ReviewPage.tsx"),
   "./components/mockups/vg-artikel-variations/InfluencerStory.tsx": () => import("../components/mockups/vg-artikel-variations/InfluencerStory.tsx"),
   "./components/mockups/vg-artikel-variations/QuizFunnel.tsx": () => import("../components/mockups/vg-artikel-variations/QuizFunnel.tsx"),
   "./components/mockups/vg-artikel-variations/ScienceReport.tsx": () => import("../components/mockups/vg-artikel-variations/ScienceReport.tsx"),
