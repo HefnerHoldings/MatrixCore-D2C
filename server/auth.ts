@@ -86,6 +86,40 @@ export async function seedSuperAdmin() {
   }
 }
 
+export async function seedAdminKaisa() {
+  const kaisaEmail = "kaisa@hefnerholdings.com";
+  const kaisaPassword = process.env.KAISA_ADMIN_PASSWORD;
+
+  if (!kaisaPassword) {
+    console.warn('[Auth] KAISA_ADMIN_PASSWORD not set, skipping Kaisa admin seed');
+    return;
+  }
+
+  try {
+    const existing = await db.select().from(users).where(eq(users.email, kaisaEmail)).limit(1);
+
+    if (existing.length === 0) {
+      const hashedPassword = await bcrypt.hash(kaisaPassword, 12);
+      await db.insert(users).values({
+        username: kaisaEmail,
+        email: kaisaEmail,
+        password: hashedPassword,
+        role: "admin",
+        displayName: "Kaisa",
+        active: true,
+      });
+      console.log(`[Auth] Admin created: ${kaisaEmail}`);
+    } else {
+      if (existing[0].role !== "admin" && existing[0].role !== "superadmin") {
+        await db.update(users).set({ role: "admin" }).where(eq(users.id, existing[0].id));
+        console.log(`[Auth] Updated existing user to admin: ${kaisaEmail}`);
+      }
+    }
+  } catch (error) {
+    console.error("[Auth] Error seeding admin Kaisa:", error);
+  }
+}
+
 export async function adminLogin(req: Request, res: Response) {
   const { username, password } = req.body;
   

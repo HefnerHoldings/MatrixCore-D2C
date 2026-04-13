@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, requireAdmin } from "./auth";
+import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, seedAdminKaisa, requireAdmin } from "./auth";
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
@@ -146,6 +146,7 @@ export async function registerRoutes(
   app.use(csrfProtection);
 
   await seedSuperAdmin();
+  await seedAdminKaisa();
   await ensureRetryCountColumn();
   await ensurePerformanceIndexes();
 
