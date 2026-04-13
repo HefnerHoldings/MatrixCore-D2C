@@ -37,7 +37,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform based in Norway, sp
     - **Orb AI Assistant**: GPT-4o powered admin copilot with 18+ tools, voice support, memory, and proactive notifications.
     - **Content Production**: Claude-based generation of Norwegian SEO articles, GEO-optimized with strategic CTAs and dual SEO+LLM scoring.
     - **Kreativt Verksted (Creative Studio)**: A 5-step AI-driven ad production wizard (Brief → Angles → Content → Production → Review) that composites real product photos onto AI-generated scenes.
-    - **Creative Intelligence Engines**: A structured AI pipeline (`model-router`, `angle-engine`, `copy-engine`, `visual-engine`, `compliance-engine`, `critic-engine`, `orchestrator`) for sophisticated ad creative generation and optimization, ensuring EFSA compliance and brand consistency.
+    - **Creative Intelligence Engines**: A structured AI pipeline (`model-router`, `angle-engine`, `copy-engine`, `visual-engine`, `compliance-engine`, `critic-engine`, `orchestrator`) for sophisticated ad creative generation and optimization, ensuring EFSA compliance and brand consistency. Full system documentation at `docs/CREATIVE-INTELLIGENCE-SYSTEM.md`.
     - **Ads Analysis**: GPT-4o-mini for campaign scoring and recommendations.
     - **Rapportverkstedet**: Natural language to visual report generation via specialized tools.
     - **Prediction Engine**: Real-time conversion probability and visitor clustering using TensorFlow.js and K-Means.
