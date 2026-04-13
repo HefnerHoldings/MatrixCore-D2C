@@ -16,7 +16,7 @@ interface VGCtaBoxProps {
 const DEFAULT_CTA_TEXTS: Record<string, string> = {
   a: "Kom i gang nå",
   b: "Kjøp Royal Tan her",
-  c: "Prøv i dag — fri frakt",
+  c: "Bestill i dag — fri frakt",
 };
 
 export function VGCtaBox({ ctaId, position, forceText, scrollTargetId, href, heading }: VGCtaBoxProps) {
