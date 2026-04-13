@@ -5,7 +5,7 @@ import { orderLookupLimiter, publicLimiter, orderDataSchema, abandonedCartSchema
 import { lookupCustomerByPhone, createSubscriptionOrder } from "../woocommerce";
 import { runFraudCheck, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
-import { sendFraudAlert } from "../email";
+import { sendFraudAlert, sendOrderConfirmationEmail } from "../email";
 import { db } from "../db";
 import { orders, customers, conversions, pendingConversions } from "@shared/schema";
 import { sql, eq, gt } from "drizzle-orm";
@@ -360,6 +360,24 @@ export function registerOrderRoutes(app: Express) {
           status: "completed",
           value: ORDER_TOTAL_KR,
         });
+
+        try {
+          if (parsed.data.email) {
+            await sendOrderConfirmationEmail({
+              customerEmail: parsed.data.email,
+              firstName: parsed.data.firstName,
+              orderNumber: wooResult.orderId ? `RT-${wooResult.orderId}` : localOrder.id.slice(0, 12),
+              productName: 'Royal Tan — 30 dagers forbruk',
+              productDescription: 'Velkomstpakke',
+              productPrice: 179,
+              shippingPrice: 49,
+              totalPrice: ORDER_TOTAL_KR,
+              subscriptionInfo: 'Etter velkomsttilbudet vil du motta 3 måneders forbruk hver 3. måned for kr 299/mnd. Totalt kr 897 + frakt 49 kr = kr 946 per forsendelse.',
+            });
+          }
+        } catch (confirmEmailErr) {
+          console.error('[Email] Failed to send order confirmation:', confirmEmailErr);
+        }
 
         res.json({
           success: true,
