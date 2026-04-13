@@ -3,8 +3,9 @@ import { MarketingTab } from "@/components/admin/MarketingTab";
 import { KampanjerTab } from "@/components/admin/KampanjerTab";
 import { NewsletterTab } from "@/components/NewsletterTab";
 import { IntelligenceDashboard } from "@/components/admin/IntelligenceDashboard";
+import { CampaignPageWizard } from "@/components/admin/CampaignPageWizard";
 
-type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev" | "intelligence";
+type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev" | "intelligence" | "kampanjesider";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
   oversikt: "oversikt",
@@ -24,6 +25,8 @@ const sectionMap: Record<string, MarkedsforingSection> = {
   senter: "kampanjer",
   intelligence: "intelligence",
   "creative-intelligence": "intelligence",
+  kampanjesider: "kampanjesider",
+  "campaign-pages": "kampanjesider",
 };
 
 interface MarkedsforingSeksjonProps {
@@ -72,6 +75,8 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
       {activeSection === "nyhetsbrev" && <NewsletterTab />}
 
       {activeSection === "intelligence" && <IntelligenceDashboard />}
+
+      {activeSection === "kampanjesider" && <CampaignPageWizard />}
     </div>
   );
 }

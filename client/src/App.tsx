@@ -39,6 +39,7 @@ const TilbudPage = lazy(() => import("@/pages/landing/TilbudPage"));
 const VitenskapPage = lazy(() => import("@/pages/landing/VitenskapPage"));
 const VGArtikelPage = lazy(() => import("@/pages/landing/VGArtikelPage"));
 const VGVideoPage = lazy(() => import("@/pages/landing/VGVideoPage"));
+const DynamicCampaignPage = lazy(() => import("@/pages/landing/DynamicCampaignPage"));
 const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
@@ -255,6 +256,7 @@ function Router() {
         <Route path="/lp/vg-artikel" component={VGArtikelPage} />
         <Route path="/lp/vg-video" component={VGVideoPage} />
         <Route path="/lp/film" component={FilmPage} />
+        <Route path="/lp/:slug" component={DynamicCampaignPage} />
         <Route path="/partner/:section*" component={PartnerPortal} />
         <Route path="/partner" component={PartnerPortal} />
         <Route path="/app/:rest*" component={PortalApp} />
