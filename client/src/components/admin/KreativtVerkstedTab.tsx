@@ -36,6 +36,8 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
       mediaType: "images",
       variantCount: 2,
       tone: "professional",
+      preferredEngine: "auto",
+      qualityGateEnabled: true,
     };
     if (briefData) {
       if (briefData.platform && typeof briefData.platform === "string") base.platforms = [briefData.platform];

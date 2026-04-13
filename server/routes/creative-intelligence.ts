@@ -31,7 +31,13 @@ import { generateStrategyBrief, buildStrategyContext } from "../engines/strategy
 import { runReadOnlyAnalysis } from "../engines/analysis-engine";
 import * as brandResearch from "../engines/brand-research-engine";
 import * as galleryAi from "../engines/gallery-ai-engine";
-import { brandGalleryAssets, brandResearchScans } from "@shared/schema";
+import { brandGalleryAssets, brandResearchScans, generationEngines, qualityGateEvaluations, generationAttempts } from "@shared/schema";
+import {
+  getAvailableEngines, getAllEngines, getEngineBySlug, seedDefaultEngines,
+  runGenerationPipeline, getGenerationHistory, getEngineStats,
+  type GenerationRequest,
+} from "../engines/generation-router";
+import { desc as descOrder } from "drizzle-orm";
 
 const generateBriefSchema = z.object({
   productId: z.string().min(1),
@@ -1171,4 +1177,185 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
       res.status(500).json({ error: "Bulk-sletting feilet" });
     }
   });
+
+  app.get("/api/creative-intelligence/engines", requireAdmin, async (req, res) => {
+    try {
+      const type = req.query.type as "image" | "video" | undefined;
+      const engines = type ? await getAvailableEngines(type) : await getAllEngines();
+      res.json(engines);
+    } catch (error) {
+      console.error("Failed to fetch engines:", error);
+      res.status(500).json({ error: "Kunne ikke hente motorer" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/engines/seed", requireAdmin, async (_req, res) => {
+    try {
+      await seedDefaultEngines();
+      const engines = await getAllEngines();
+      res.json({ seeded: true, engines });
+    } catch (error) {
+      console.error("Failed to seed engines:", error);
+      res.status(500).json({ error: "Kunne ikke initialisere motorer" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/engines/:slug", requireAdmin, async (req, res) => {
+    try {
+      const { slug } = req.params;
+      const updateSchema = z.object({
+        priority: z.number().optional(),
+        available: z.enum(["active", "inactive", "maintenance"]).optional(),
+        config: z.record(z.unknown()).optional(),
+      });
+      const parsed = updateSchema.parse(req.body);
+      const [updated] = await db.update(generationEngines)
+        .set({ ...parsed, updatedAt: new Date() } as any)
+        .where(eq(generationEngines.slug, slug))
+        .returning();
+      if (!updated) return res.status(404).json({ error: "Motor ikke funnet" });
+      res.json(updated);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      console.error("Failed to update engine:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere motor" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/engines/stats", requireAdmin, async (_req, res) => {
+    try {
+      const stats = await getEngineStats();
+      res.json(stats);
+    } catch (error) {
+      console.error("Failed to fetch engine stats:", error);
+      res.status(500).json({ error: "Kunne ikke hente motorstatistikk" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/generate", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        prompt: z.string().min(1),
+        type: z.enum(["image", "video"]).default("image"),
+        preferredEngine: z.string().optional(),
+        width: z.number().optional(),
+        height: z.number().optional(),
+        quality: z.enum(["standard", "high"]).optional(),
+        contentType: z.string().optional(),
+        qualityGate: z.object({
+          enabled: z.boolean().default(false),
+          threshold: z.number().min(0).max(100).optional(),
+          maxAttempts: z.number().min(1).max(5).optional(),
+          targetAudience: z.string().optional(),
+          intendedMessage: z.string().optional(),
+        }).optional(),
+      });
+
+      const parsed = schema.parse(req.body);
+
+      const request: GenerationRequest = {
+        prompt: parsed.prompt,
+        type: parsed.type,
+        preferredEngine: parsed.preferredEngine,
+        params: parsed.type === "image"
+          ? {
+              prompt: parsed.prompt,
+              width: parsed.width,
+              height: parsed.height,
+              quality: parsed.quality,
+              contentType: parsed.contentType,
+            }
+          : {
+              prompt: parsed.prompt,
+              mode: "text-to-video" as const,
+            },
+        qualityGateConfig: parsed.qualityGate
+          ? {
+              enabled: parsed.qualityGate.enabled,
+              threshold: parsed.qualityGate.threshold,
+              maxAttempts: parsed.qualityGate.maxAttempts,
+              targetAudience: parsed.qualityGate.targetAudience,
+              intendedMessage: parsed.qualityGate.intendedMessage,
+            }
+          : undefined,
+      };
+
+      const result = await runGenerationPipeline(request);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      console.error("Failed to run generation pipeline:", error);
+      res.status(500).json({ error: "Generering feilet" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/quality-gate/history", requireAdmin, async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 20;
+      const evaluations = await db.select().from(qualityGateEvaluations)
+        .orderBy(descOrder(qualityGateEvaluations.createdAt))
+        .limit(limit);
+      res.json(evaluations);
+    } catch (error) {
+      console.error("Failed to fetch quality gate history:", error);
+      res.status(500).json({ error: "Kunne ikke hente kvalitetshistorikk" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/generation-history/:groupId", requireAdmin, async (req, res) => {
+    try {
+      const history = await getGenerationHistory(req.params.groupId);
+      res.json(history);
+    } catch (error) {
+      console.error("Failed to fetch generation history:", error);
+      res.status(500).json({ error: "Kunne ikke hente genereringshistorikk" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/gallery/:id/reference", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const schema = z.object({
+        isCanonicalReference: z.boolean(),
+        referenceAngle: z.enum(["front", "side", "detail", "tablet", "label", "top"]).optional(),
+        referenceType: z.enum(["product", "packaging", "ingredient", "lifestyle"]).optional(),
+      });
+      const parsed = schema.parse(req.body);
+
+      await db.execute(
+        sql`UPDATE brand_gallery_assets SET 
+          is_canonical_reference = ${parsed.isCanonicalReference ? 'true' : 'false'},
+          reference_angle = ${parsed.referenceAngle || null},
+          reference_type = ${parsed.referenceType || null}
+        WHERE id = ${id}`
+      );
+
+      const [updated] = await db.select().from(brandGalleryAssets).where(eq(brandGalleryAssets.id, id));
+      res.json(updated);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      console.error("Failed to update reference status:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere referansestatus" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/product-references", requireAdmin, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const refs = await db.execute(
+        sql`SELECT * FROM brand_gallery_assets WHERE is_canonical_reference = 'true' ${
+          productId ? sql`AND product_id = ${productId}` : sql``
+        } ORDER BY reference_angle, created_at DESC`
+      );
+      res.json(refs.rows || []);
+    } catch (error) {
+      console.error("Failed to fetch product references:", error);
+      res.status(500).json({ error: "Kunne ikke hente produktreferanser" });
+    }
+  });
+
+  seedDefaultEngines().catch(err => {
+    console.error("[GenerationRouter] Failed to seed engines on startup:", err);
+  });
+>>>>>>> b229019 (feat: Multi-Motor Generation & Quality Gate Engine (Task #78))
 }

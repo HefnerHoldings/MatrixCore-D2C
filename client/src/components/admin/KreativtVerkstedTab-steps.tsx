@@ -1,8 +1,10 @@
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/admin-utils";
 import {
   Sparkles, ChevronRight, ChevronLeft, Check,
   Image as ImageIcon, Loader2,
-  RefreshCw, Film, Camera,
+  RefreshCw, Film, Camera, Cpu, Shield,
 } from "lucide-react";
 import {
   type BriefData, type AngleData, type VariantContent,
@@ -152,6 +154,8 @@ export function Step1Brief({
         </div>
       </div>
 
+      <EngineSelectionPanel brief={brief} setBrief={setBrief} />
+
       <div className="flex justify-end">
         <button
           onClick={onNext}
@@ -161,6 +165,71 @@ export function Step1Brief({
         >
           Neste: Vinkler <ChevronRight size={14} />
         </button>
+      </div>
+    </div>
+  );
+}
+
+function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief: React.Dispatch<React.SetStateAction<BriefData>> }) {
+  const { data: engines = [] } = useQuery<Array<{ slug: string; name: string; type: string; available: string; stats: { passRate: number; avgScore: number } | null }>>({
+    queryKey: ["ci-engines-brief"],
+    queryFn: () => apiRequest("/api/creative-intelligence/engines"),
+  });
+
+  const relevantEngines = engines.filter(e =>
+    e.available === "active" &&
+    (brief.mediaType === "video" ? e.type === "video" :
+     brief.mediaType === "both" ? true :
+     e.type === "image")
+  );
+
+  return (
+    <div className="mb-5 p-4 border border-stone-200 bg-stone-50/50" data-testid="engine-selection-panel">
+      <div className="flex items-center gap-2 mb-3">
+        <Cpu size={14} className="text-[#D4AF37]" />
+        <span className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">Motor & Quality Gate</span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-[10px] text-stone-500 uppercase mb-1">Foretrukket motor</label>
+          <select
+            value={brief.preferredEngine}
+            onChange={(e) => setBrief(p => ({ ...p, preferredEngine: e.target.value }))}
+            className="w-full text-sm border border-stone-200 px-3 py-2 bg-white focus:outline-none focus:ring-1 focus:ring-stone-300"
+            data-testid="select-preferred-engine"
+          >
+            <option value="auto">Auto (intelligent routing)</option>
+            {relevantEngines.map(e => (
+              <option key={e.slug} value={e.slug}>
+                {e.name}{e.stats ? ` — ${e.stats.passRate}% pass, snitt ${e.stats.avgScore}` : ""}
+              </option>
+            ))}
+          </select>
+          <p className="text-[10px] text-stone-400 mt-1">Auto velger den beste motoren basert pa prioritet og ytelse.</p>
+        </div>
+
+        <div>
+          <label className="block text-[10px] text-stone-500 uppercase mb-1">Quality Gate</label>
+          <button
+            onClick={() => setBrief(p => ({ ...p, qualityGateEnabled: !p.qualityGateEnabled }))}
+            className={`flex items-center gap-2 w-full px-3 py-2 text-sm font-medium border transition-colors ${
+              brief.qualityGateEnabled
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                : "bg-white text-stone-500 border-stone-200"
+            }`}
+            data-testid="toggle-quality-gate"
+          >
+            <Shield size={14} />
+            {brief.qualityGateEnabled ? "Quality Gate aktiv" : "Quality Gate inaktiv"}
+            {brief.qualityGateEnabled && <Check size={12} className="ml-auto" />}
+          </button>
+          <p className="text-[10px] text-stone-400 mt-1">
+            {brief.qualityGateEnabled
+              ? "AI evaluerer hvert bilde pa 6 kriterier. Score under 70 trigger automatisk regenerering."
+              : "Bilder genereres uten kvalitetskontroll."}
+          </p>
+        </div>
       </div>
     </div>
   );

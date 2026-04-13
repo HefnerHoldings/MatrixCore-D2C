@@ -512,6 +512,88 @@ export async function ensureIntelligenceTables(): Promise<void> {
   }
 }
 
+export async function ensureGenerationEngineTables(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "generation_engines" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "slug" text NOT NULL UNIQUE,
+        "type" text NOT NULL DEFAULT 'image',
+        "provider" text NOT NULL,
+        "model_id" text NOT NULL,
+        "priority" integer DEFAULT 0,
+        "cost_per_generation" real DEFAULT 0,
+        "available" text NOT NULL DEFAULT 'active',
+        "capabilities" jsonb,
+        "config" jsonb,
+        "stats" jsonb,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_engines_slug_idx" ON "generation_engines" ("slug");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_engines_type_idx" ON "generation_engines" ("type");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_engines_priority_idx" ON "generation_engines" ("priority");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "quality_gate_evaluations" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "generation_id" text,
+        "engine_slug" text,
+        "content_type" text NOT NULL DEFAULT 'image',
+        "prompt" text,
+        "image_url" text,
+        "overall_score" integer DEFAULT 0,
+        "passed" text NOT NULL DEFAULT 'false',
+        "scores" jsonb,
+        "feedback" jsonb,
+        "product_reference_used" text,
+        "perspective_match" text,
+        "attempt_number" integer DEFAULT 1,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "qg_eval_generation_idx" ON "quality_gate_evaluations" ("generation_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "qg_eval_engine_idx" ON "quality_gate_evaluations" ("engine_slug");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "qg_eval_passed_idx" ON "quality_gate_evaluations" ("passed");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "generation_attempts" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "group_id" text NOT NULL,
+        "attempt_number" integer NOT NULL DEFAULT 1,
+        "engine_slug" text NOT NULL,
+        "prompt" text NOT NULL,
+        "content_type" text NOT NULL DEFAULT 'image',
+        "result_url" text,
+        "quality_score" integer,
+        "passed" text NOT NULL DEFAULT 'false',
+        "feedback" jsonb,
+        "duration_ms" integer,
+        "status" text NOT NULL DEFAULT 'pending',
+        "error" text,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_attempts_group_idx" ON "generation_attempts" ("group_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_attempts_engine_idx" ON "generation_attempts" ("engine_slug");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "gen_attempts_status_idx" ON "generation_attempts" ("status");`);
+
+    const bgaCheck = await pool.query(`SELECT to_regclass('brand_gallery_assets') AS exists`);
+    if (bgaCheck.rows[0]?.exists) {
+      await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "is_canonical_reference" text DEFAULT 'false'`);
+      await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "reference_angle" text`);
+      await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "reference_type" text`);
+    }
+
+    console.log('[Database] Generation engine tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure generation engine tables:', message);
+  }
+}
+
 export async function ensureGoogleIndexingLogTable(): Promise<void> {
   try {
     await pool.query(`
