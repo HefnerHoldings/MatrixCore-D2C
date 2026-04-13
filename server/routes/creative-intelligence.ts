@@ -19,6 +19,12 @@ import * as strategyEngine from "../engines/strategy-engine";
 import * as orchestrator from "../engines/orchestrator";
 import { getAllModelConfigs, getEngineTierMap } from "../engines/model-router";
 import { z } from "zod";
+import { runAnglePhase, runFullPipeline, buildCreativeDNA, type PipelineInput } from "../engines/orchestrator";
+import { generatePlatformCopy, rewriteCopy, compressCopy } from "../engines/copy-engine";
+import { buildVisualPlan } from "../engines/visual-engine";
+import { runFullComplianceCheck } from "../engines/compliance-engine";
+import { runFullCritic } from "../engines/critic-engine";
+import type { GeneratedAngle } from "../engines/angle-engine";
 
 const generateBriefSchema = z.object({
   productId: z.string().min(1),
@@ -26,6 +32,32 @@ const generateBriefSchema = z.object({
   funnelStage: z.string().min(1),
   targetAudience: z.string().optional(),
 });
+
+const DEFAULT_PRODUCT_PROFILE = {
+  name: "Royal Tan",
+  description: "Norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber.",
+  ingredients: "Betakaroten 20mg, Kollagen 300mg, Vitamin C 200mg, Vitamin E 12mg, Sink 10mg, Biotin 200µg, Selen 100µg, Piperin 1.5mg, Kobber 1mg",
+  price: "349,- (intro 179,-)",
+  usp: "Den eneste betakaroten-formelen med kollagen og svart gulrot for dyp, gylden brunfarge uten oransje skjær",
+};
+
+const DEFAULT_BRAND_RULES = {
+  tone: "Premium men tilgjengelig, troverdig og naturlig",
+  forbiddenClaims: [
+    "kurerer", "helbreder", "behandler", "medisinsk", "vil bli brun",
+    "garantert resultat", "erstatter solkrem", "100% effektiv",
+    "klinisk bevist", "mirakel", "revolusjonerende",
+  ],
+  approvedClaims: [
+    "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress",
+    "bidrar til normal pigmentering", "naturlig glød", "stråle innenfra",
+    "hudens naturlige farge", "bidrar til normalt hår og negler",
+  ],
+  primaryColor: "#D4AF37",
+  secondaryColor: "#1C1C1C",
+  fontFamily: "Inter, sans-serif",
+  productTopRule: true,
+};
 
 export function registerCreativeIntelligenceRoutes(app: Express) {
 
@@ -520,6 +552,252 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
       });
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch overview" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/angles", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        objective: z.string().min(1),
+        targetAudience: z.string().min(1),
+        message: z.string().min(1),
+        tone: z.string().default("professional"),
+        platforms: z.array(z.string()).min(1),
+        performancePatterns: z.string().optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const input: PipelineInput = {
+        productProfile: DEFAULT_PRODUCT_PROFILE,
+        brandRules: DEFAULT_BRAND_RULES,
+        strategyBrief: {
+          objective: params.objective,
+          targetAudience: params.targetAudience,
+          message: params.message,
+          tone: params.tone,
+          platforms: params.platforms,
+        },
+        mediaLibrary: [],
+      };
+
+      const angles = await runAnglePhase(input);
+      res.json({ angles });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate angles:", error);
+      res.status(500).json({ error: "Kunne ikke generere vinklinger" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/copy", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        angle: z.object({
+          id: z.string(),
+          title: z.string(),
+          hook: z.string(),
+          hookCategory: z.string(),
+          trigger: z.string(),
+          summary: z.string(),
+          recommendedPlatform: z.string(),
+          score: z.number(),
+          audienceMatch: z.string(),
+        }),
+        platforms: z.array(z.string()).min(1),
+        tone: z.string().default("professional"),
+        funnelStage: z.enum(["cold", "warm", "hot"]).default("warm"),
+      });
+      const params = schema.parse(req.body);
+
+      const copySet = await generatePlatformCopy({
+        angle: params.angle as GeneratedAngle,
+        productProfile: {
+          name: DEFAULT_PRODUCT_PROFILE.name,
+          description: DEFAULT_PRODUCT_PROFILE.description,
+          price: DEFAULT_PRODUCT_PROFILE.price,
+        },
+        toneRules: {
+          tone: params.tone,
+          language: "Norsk bokmål",
+          approvedClaims: DEFAULT_BRAND_RULES.approvedClaims,
+          forbiddenClaims: DEFAULT_BRAND_RULES.forbiddenClaims,
+        },
+        platforms: params.platforms,
+        funnelStage: params.funnelStage,
+      });
+
+      res.json({ copySet });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate copy:", error);
+      res.status(500).json({ error: "Kunne ikke generere tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/visual", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        angle: z.object({
+          id: z.string(),
+          title: z.string(),
+          hook: z.string(),
+          hookCategory: z.string(),
+          trigger: z.string(),
+          summary: z.string(),
+          recommendedPlatform: z.string(),
+          score: z.number(),
+          audienceMatch: z.string(),
+        }),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const visualPlan = buildVisualPlan({
+        angle: params.angle as GeneratedAngle,
+        platform: params.platform,
+        mediaLibrary: [],
+        brandRules: {
+          primaryColor: DEFAULT_BRAND_RULES.primaryColor,
+          secondaryColor: DEFAULT_BRAND_RULES.secondaryColor,
+          fontFamily: DEFAULT_BRAND_RULES.fontFamily,
+          productTopRule: DEFAULT_BRAND_RULES.productTopRule,
+        },
+      });
+
+      res.json({ visualPlan });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to build visual plan:", error);
+      res.status(500).json({ error: "Kunne ikke bygge visuell plan" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/compliance", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        texts: z.record(z.string()),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const result = await runFullComplianceCheck({
+        texts: params.texts,
+        platform: params.platform,
+        productRules: {
+          forbiddenClaims: DEFAULT_BRAND_RULES.forbiddenClaims,
+          approvedClaims: DEFAULT_BRAND_RULES.approvedClaims,
+          disclaimerRequired: true,
+          disclaimerText: "Kosttilskudd erstatter ikke et variert kosthold.",
+        },
+      });
+
+      res.json({ compliance: result });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run compliance check:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre compliance-sjekk" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/critic", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        texts: z.record(z.string()),
+        angle: z.object({
+          hookCategory: z.string(),
+          trigger: z.string(),
+          title: z.string(),
+        }),
+        funnelStage: z.enum(["cold", "warm", "hot"]).default("warm"),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const result = await runFullCritic(params);
+      res.json({ critic: result });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run critic:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre kritikk" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/rewrite", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        text: z.string().min(1),
+        instruction: z.string().min(1),
+      });
+      const params = schema.parse(req.body);
+
+      const rewritten = await rewriteCopy(params.text, params.instruction);
+      res.json({ text: rewritten });
+    } catch (error: any) {
+      console.error("Failed to rewrite copy:", error);
+      res.status(500).json({ error: "Kunne ikke omskrive tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/compress", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        text: z.string().min(1),
+        maxChars: z.number().int().min(10).max(500),
+      });
+      const params = schema.parse(req.body);
+
+      const compressed = await compressCopy(params.text, params.maxChars);
+      res.json({ text: compressed });
+    } catch (error: any) {
+      console.error("Failed to compress copy:", error);
+      res.status(500).json({ error: "Kunne ikke komprimere tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/pipeline", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        objective: z.string().min(1),
+        targetAudience: z.string().min(1),
+        message: z.string().min(1),
+        tone: z.string().default("professional"),
+        platforms: z.array(z.string()).min(1),
+        selectedAngleIds: z.array(z.string()).optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const input: PipelineInput = {
+        productProfile: DEFAULT_PRODUCT_PROFILE,
+        brandRules: DEFAULT_BRAND_RULES,
+        strategyBrief: {
+          objective: params.objective,
+          targetAudience: params.targetAudience,
+          message: params.message,
+          tone: params.tone,
+          platforms: params.platforms,
+        },
+        mediaLibrary: [],
+        selectedAngleIds: params.selectedAngleIds,
+      };
+
+      const result = await runFullPipeline(input);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run pipeline:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre kreativ pipeline" });
     }
   });
 }

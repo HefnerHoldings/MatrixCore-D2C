@@ -3,6 +3,11 @@ import { orchestrationRuns, llmRuns } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import type { InsertOrchestrationRun, InsertLlmRun, OrchestrationRun, LlmRun } from "@shared/schema";
 import { getModelForEngine, type EngineType } from "./model-router";
+import { generateAngles, scoreAngles, classifyAngles, type AngleInput, type GeneratedAngle } from './angle-engine';
+import { generatePlatformCopy, type CopyInput, type GeneratedCopySet } from './copy-engine';
+import { buildVisualPlan, type VisualInput, type VisualPlan } from './visual-engine';
+import { runFullComplianceCheck, type ComplianceInput, type ComplianceResult } from './compliance-engine';
+import { runFullCritic, type CriticInput, type CriticResult } from './critic-engine';
 
 export async function getAllOrchestrationRuns(): Promise<OrchestrationRun[]> {
   return db.select().from(orchestrationRuns).orderBy(desc(orchestrationRuns.createdAt)).limit(50);
@@ -44,7 +49,7 @@ interface EngineStep {
   execute: () => Promise<unknown>;
 }
 
-interface PipelineResult {
+interface DbPipelineResult {
   orchestrationRunId: string;
   results: Record<string, unknown>;
   status: "completed" | "failed";
@@ -55,7 +60,7 @@ export async function runPipeline(
   pipelineType: string,
   steps: EngineStep[],
   inputData?: unknown
-): Promise<PipelineResult> {
+): Promise<DbPipelineResult> {
   const orchestrationRun = await createOrchestrationRun({
     pipelineType,
     status: "running",
@@ -142,4 +147,252 @@ export function validateContract(
   const obj = engineOutput as Record<string, unknown>;
   const missing = requiredFields.filter(f => !(f in obj) || obj[f] === null || obj[f] === undefined);
   return { valid: missing.length === 0, missing };
+}
+
+export interface CreativeDNA {
+  hookCategory: string;
+  trigger: string;
+  format: string;
+  tone: string;
+  funnelStage: 'cold' | 'warm' | 'hot';
+  ctaType: 'soft' | 'hard';
+  platform: string;
+  angleId: string;
+  complianceScore: number;
+  criticScore: number;
+}
+
+export interface PipelineInput {
+  productProfile: AngleInput['productProfile'];
+  brandRules: AngleInput['brandRules'] & {
+    primaryColor: string;
+    secondaryColor: string;
+    fontFamily: string;
+    productTopRule: boolean;
+  };
+  strategyBrief: AngleInput['strategyBrief'];
+  mediaLibrary: VisualInput['mediaLibrary'];
+  performancePatterns?: string;
+  selectedAngleIds?: string[];
+}
+
+export interface PipelineVariant {
+  angle: GeneratedAngle;
+  copySet: GeneratedCopySet;
+  visualPlan: VisualPlan;
+  complianceResult: ComplianceResult;
+  criticResult: CriticResult;
+  creativeDna: CreativeDNA;
+}
+
+export interface PipelineResult {
+  angles: GeneratedAngle[];
+  selectedAngles: GeneratedAngle[];
+  variants: PipelineVariant[];
+  summary: {
+    totalVariants: number;
+    passedCompliance: number;
+    averageCriticScore: number;
+    averageComplianceScore: number;
+  };
+}
+
+export async function runAnglePhase(input: PipelineInput): Promise<GeneratedAngle[]> {
+  const angleInput: AngleInput = {
+    productProfile: input.productProfile,
+    strategyBrief: input.strategyBrief,
+    brandRules: input.brandRules,
+    performancePatterns: input.performancePatterns,
+  };
+
+  const raw = await generateAngles(angleInput);
+  const scored = scoreAngles(raw);
+  return scored;
+}
+
+export async function runCopyPhase(
+  angle: GeneratedAngle,
+  input: PipelineInput
+): Promise<GeneratedCopySet> {
+  const funnelStage: CopyInput['funnelStage'] =
+    ['education', 'news'].includes(angle.hookCategory) ? 'cold' :
+    ['social_proof', 'aspiration', 'ugc'].includes(angle.hookCategory) ? 'warm' : 'hot';
+
+  const copyInput: CopyInput = {
+    angle,
+    productProfile: {
+      name: input.productProfile.name,
+      description: input.productProfile.description,
+      price: input.productProfile.price,
+    },
+    toneRules: {
+      tone: input.strategyBrief.tone,
+      language: 'Norsk bokmål',
+      approvedClaims: input.brandRules.approvedClaims,
+      forbiddenClaims: input.brandRules.forbiddenClaims,
+    },
+    platforms: input.strategyBrief.platforms,
+    funnelStage,
+  };
+
+  return generatePlatformCopy(copyInput);
+}
+
+export function runVisualPhase(
+  angle: GeneratedAngle,
+  platform: string,
+  input: PipelineInput
+): VisualPlan {
+  const visualInput: VisualInput = {
+    angle,
+    platform,
+    mediaLibrary: input.mediaLibrary || [],
+    brandRules: {
+      primaryColor: input.brandRules.primaryColor,
+      secondaryColor: input.brandRules.secondaryColor,
+      fontFamily: input.brandRules.fontFamily,
+      productTopRule: input.brandRules.productTopRule,
+    },
+  };
+
+  return buildVisualPlan(visualInput);
+}
+
+export async function runCompliancePhase(
+  copySet: GeneratedCopySet,
+  platform: string,
+  input: PipelineInput
+): Promise<ComplianceResult> {
+  const allTexts: Record<string, string> = {};
+  for (const pc of copySet.platformCopies) {
+    for (const [field, value] of Object.entries(pc.fields)) {
+      allTexts[`${pc.platform}_${field}`] = value;
+    }
+  }
+
+  const complianceInput: ComplianceInput = {
+    texts: allTexts,
+    platform,
+    productRules: {
+      forbiddenClaims: input.brandRules.forbiddenClaims,
+      approvedClaims: input.brandRules.approvedClaims,
+      disclaimerRequired: true,
+      disclaimerText: 'Kosttilskudd erstatter ikke et variert kosthold.',
+    },
+  };
+
+  return runFullComplianceCheck(complianceInput);
+}
+
+export async function runCriticPhase(
+  copySet: GeneratedCopySet,
+  angle: GeneratedAngle,
+  platform: string,
+  funnelStage: 'cold' | 'warm' | 'hot'
+): Promise<CriticResult> {
+  const allTexts: Record<string, string> = {};
+  for (const pc of copySet.platformCopies) {
+    for (const [field, value] of Object.entries(pc.fields)) {
+      allTexts[`${pc.platform}_${field}`] = value;
+    }
+  }
+
+  const criticInput: CriticInput = {
+    texts: allTexts,
+    angle: {
+      hookCategory: angle.hookCategory,
+      trigger: angle.trigger,
+      title: angle.title,
+    },
+    funnelStage,
+    platform,
+  };
+
+  return runFullCritic(criticInput);
+}
+
+export function buildCreativeDNA(
+  angle: GeneratedAngle,
+  copySet: GeneratedCopySet,
+  complianceResult: ComplianceResult,
+  criticResult: CriticResult,
+  platform: string,
+  tone: string,
+  funnelStage: 'cold' | 'warm' | 'hot'
+): CreativeDNA {
+  const allTexts = copySet.platformCopies
+    .flatMap(pc => Object.values(pc.fields))
+    .join(' ')
+    .toLowerCase();
+
+  const ctaType: 'soft' | 'hard' =
+    /kjøp|bestill|siste sjanse|nå/i.test(allTexts) ? 'hard' : 'soft';
+
+  return {
+    hookCategory: angle.hookCategory,
+    trigger: angle.trigger,
+    format: 'image',
+    tone,
+    funnelStage,
+    ctaType,
+    platform,
+    angleId: angle.id,
+    complianceScore: complianceResult.complianceScore,
+    criticScore: criticResult.overallScore,
+  };
+}
+
+export async function runFullPipeline(input: PipelineInput): Promise<PipelineResult> {
+  const angles = await runAnglePhase(input);
+
+  const selectedAngles = input.selectedAngleIds
+    ? angles.filter(a => input.selectedAngleIds!.includes(a.id))
+    : angles.slice(0, 3);
+
+  const variants: PipelineVariant[] = [];
+  const primaryPlatform = input.strategyBrief.platforms[0] || 'meta';
+
+  for (const angle of selectedAngles) {
+    const funnelStage: 'cold' | 'warm' | 'hot' =
+      ['education', 'news'].includes(angle.hookCategory) ? 'cold' :
+      ['social_proof', 'aspiration', 'ugc'].includes(angle.hookCategory) ? 'warm' : 'hot';
+
+    const copySet = await runCopyPhase(angle, input);
+    const visualPlan = runVisualPhase(angle, primaryPlatform, input);
+    const complianceResult = await runCompliancePhase(copySet, primaryPlatform, input);
+    const criticResult = await runCriticPhase(copySet, angle, primaryPlatform, funnelStage);
+    const creativeDna = buildCreativeDNA(
+      angle, copySet, complianceResult, criticResult,
+      primaryPlatform, input.strategyBrief.tone, funnelStage
+    );
+
+    variants.push({
+      angle,
+      copySet,
+      visualPlan,
+      complianceResult,
+      criticResult,
+      creativeDna,
+    });
+  }
+
+  const passedCompliance = variants.filter(v => v.complianceResult.passed).length;
+  const avgCritic = variants.length > 0
+    ? Math.round(variants.reduce((s, v) => s + v.criticResult.overallScore, 0) / variants.length)
+    : 0;
+  const avgCompliance = variants.length > 0
+    ? Math.round(variants.reduce((s, v) => s + v.complianceResult.complianceScore, 0) / variants.length)
+    : 0;
+
+  return {
+    angles,
+    selectedAngles,
+    variants,
+    summary: {
+      totalVariants: variants.length,
+      passedCompliance,
+      averageCriticScore: avgCritic,
+      averageComplianceScore: avgCompliance,
+    },
+  };
 }

@@ -19,6 +19,12 @@ export interface AngleData {
   description: string;
   emoji: string;
   recommendedPlatforms: string[];
+  title?: string;
+  hookCategory?: string;
+  trigger?: string;
+  summary?: string;
+  score?: number;
+  audienceMatch?: string;
 }
 
 export interface PlatformText {
@@ -52,6 +58,36 @@ export interface ProductionAsset {
 export interface VariantReview {
   variantIndex: number;
   status: "pending" | "approved" | "rejected";
+  complianceResult?: {
+    complianceScore: number;
+    passed: boolean;
+    warnings: Array<{ field: string; text: string; severity: string; reason: string; suggestion: string }>;
+    blockedClaims: string[];
+    safeRewrites: Record<string, string>;
+    manualReviewRequired: boolean;
+  };
+  criticResult?: {
+    overallScore: number;
+    hookStrength: number;
+    genericityScore: number;
+    clarityScore: number;
+    funnelFitScore: number;
+    weaknessReport: string[];
+    improvementSuggestions: string[];
+    verdict: string;
+  };
+  creativeDna?: {
+    hookCategory: string;
+    trigger: string;
+    format: string;
+    tone: string;
+    funnelStage: string;
+    ctaType: string;
+    platform: string;
+    angleId: string;
+    complianceScore: number;
+    criticScore: number;
+  };
 }
 
 export interface Campaign {

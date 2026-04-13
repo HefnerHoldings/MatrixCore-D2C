@@ -76,7 +76,16 @@ npm run check        # TypeScript typecheck
 ### AI Systems
 - **Orb AI Assistant** (GPT-4o): Admin copilot with 18+ tools, voice support (WebSocket/WebRTC), memory system, proactive notifications, UI highlighting
 - **Content Production** (Claude): Norwegian SEO articles, GEO-optimized (Answer-First), auto-widgets, strategic CTAs, SEO+LLM dual scoring
-- **Kreativt Verksted** (Claude): 5-step ad production wizard — Brief → Vinkler → Innhold → Produksjon → Review. AI never generates the product; real photos composited on AI scenes.
+- **Kreativt Verksted** (Claude): 5-step ad production wizard — Brief → Vinkler → Innhold → Produksjon → Review. AI never generates the product; real photos composited on AI scenes. Now uses Creative Intelligence engine pipeline.
+- **Creative Intelligence Engines** (`server/engines/`): Structured AI pipeline with 5 engines + orchestrator:
+  - **Model Router** (`model-router.ts`): Routes AI calls to reasoning (large) or fast (cheap) models
+  - **Angle Engine** (`angle-engine.ts`): Generates strategic angles with hook classification, trigger mapping, scoring
+  - **Copy Engine** (`copy-engine.ts`): Platform-specific text with character limits (Meta, VG, Google, TikTok, Snapchat)
+  - **Visual Engine** (`visual-engine.ts`): Hero asset selection, scene plans, layout plans, enforces `product_top` rule
+  - **Compliance Engine** (`compliance-engine.ts`): EFSA claims check, platform policy check, safe rewrites
+  - **Critic Engine** (`critic-engine.ts`): Hook strength, genericity, clarity, funnel fit scoring
+  - **Orchestrator** (`orchestrator.ts`): Runs full pipeline and builds Creative DNA tags per variant
+  - **Routes**: `/api/admin/creative-intelligence/*` (angles, copy, visual, compliance, critic, rewrite, compress, pipeline)
 - **Ads Analysis** (GPT-4o-mini): Campaign/variant scoring 0-100, Norwegian recommendations, 15-min cache
 - **Rapportverkstedet** (Claude): Natural language → visual reports via 10 specialized tools, SSE streaming
 - **Prediction Engine** (TensorFlow.js + K-Means): Real-time conversion probability, visitor clustering (14 features), optimal treatment selection
