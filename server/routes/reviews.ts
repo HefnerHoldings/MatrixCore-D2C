@@ -466,6 +466,69 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 
+  app.patch("/api/reviews/supplement", publicLimiter, async (req, res) => {
+    try {
+      const { reviewToken, opplevdVerdi, brukervennlighet, abonnementOpplevelse, ekstraKommentar } = req.body;
+      if (!reviewToken) return res.status(400).json({ error: "Token er påkrevd" });
+
+      const review = await storage.getProductReviewByToken(reviewToken);
+      if (!review) return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+
+      const updates: Record<string, unknown> = {};
+      if (opplevdVerdi) updates.opplevdVerdi = clampInt(opplevdVerdi, 1, 5);
+      if (brukervennlighet) updates.brukervennlighet = clampInt(brukervennlighet, 1, 5);
+
+      const supplementParts: string[] = [];
+      if (abonnementOpplevelse) supplementParts.push(`Abonnementsopplevelse: ${clampInt(abonnementOpplevelse, 1, 5)}/5`);
+      if (ekstraKommentar) supplementParts.push(`Ekstra kommentar: ${ekstraKommentar}`);
+
+      if (supplementParts.length > 0) {
+        const existingContent = review.content || "";
+        updates.content = existingContent + `\n\n[SERVICE] ${supplementParts.join(" | ")}`;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await storage.updateProductReview(review.id, updates);
+      }
+
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Supplement save error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre tilleggsinformasjon" });
+    }
+  });
+
+  app.post("/api/reviews/bonus-interest", publicLimiter, async (req, res) => {
+    try {
+      const { reviewToken, videoInterest, interviewInterest, phone, contactTime } = req.body;
+      if (!reviewToken) return res.status(400).json({ error: "Token er påkrevd" });
+
+      const review = await storage.getProductReviewByToken(reviewToken);
+      if (!review) return res.status(404).json({ error: "Anmeldelse ikke funnet" });
+
+      const bonusNotes: string[] = [];
+      if (videoInterest) bonusNotes.push("VIDEO_INTEREST");
+      if (interviewInterest) {
+        bonusNotes.push("INTERVIEW_INTEREST");
+        if (phone) bonusNotes.push(`PHONE:${phone}`);
+        if (contactTime) bonusNotes.push(`CONTACT_TIME:${contactTime}`);
+      }
+
+      if (bonusNotes.length > 0) {
+        const existingContent = review.content || "";
+        const bonusTag = `\n\n[BONUS] ${bonusNotes.join(" | ")}`;
+        await storage.updateProductReview(review.id, {
+          content: existingContent + bonusTag,
+        });
+      }
+
+      res.json({ success: true });
+    } catch (error: unknown) {
+      logger.error("Reviews", "Bonus interest save error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre bonusinteresse" });
+    }
+  });
+
   app.post("/api/admin/reviews/:id/mark-reward-sent", requireAdmin, async (req, res) => {
     try {
       const review = await storage.markProductReviewRewardSent(req.params.id);

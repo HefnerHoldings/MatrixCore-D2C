@@ -373,7 +373,7 @@ export async function sendReviewRequestEmail(params: {
     await client.emails.send({
       from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
       to: params.customerEmail,
-      subject: 'Hvordan var opplevelsen din med Royal Tan? ✨',
+      subject: `Hei ${escapeHtml(params.firstName)} — hvordan går det med gløden?`,
       html: `
         <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:16px">
           <div style="background:#1C1C1C;padding:28px 40px 20px;text-align:center">
@@ -392,53 +392,74 @@ export async function sendReviewRequestEmail(params: {
             </tr></table>
             <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by Vita Pura</p>
           </div>
-          <div style="background:#FAF8F5;padding:32px 40px 24px">
-            <h2 style="color:#1C1C1C;margin:0 0 6px;font-size:22px;font-weight:400;font-family:Georgia,serif">
-              Hei ${escapeHtml(params.firstName)},
+          <div style="background:#FAF8F5;padding:0 40px 28px;position:relative">
+            <h2 style="color:#1C1C1C;margin:0 0 8px;padding-top:28px;font-size:24px;font-weight:400;font-family:Georgia,serif">
+              Hei ${escapeHtml(params.firstName)}!
             </h2>
-            <p style="color:#666;line-height:1.7;margin:0 0 20px;font-size:14px">
-              Nå som du har brukt Royal Tan en stund, vil vi gjerne høre hva du synes.
+            <p style="color:#666;line-height:1.7;margin:0 0 24px;font-size:14px">
+              Du har nå brukt Royal Tan en stund, og vi er nysgjerrige — hvordan går det med gløden? Din ærlige tilbakemelding betyr utrolig mye for oss, uansett om den er positiv eller negativ.
             </p>
-            <div style="background:#fff;border-radius:12px;padding:24px 28px;border:1px solid #e8e4de;margin-bottom:20px;text-align:center">
-              <p style="margin:0 0 14px;font-size:28px;letter-spacing:4px">⭐⭐⭐⭐⭐</p>
-              <h3 style="color:#1C1C1C;margin:0 0 6px;font-size:18px;font-weight:600;font-family:Georgia,serif">
-                Hvordan var opplevelsen din?
-              </h3>
-              <p style="color:#999;margin:0 0 16px;font-size:13px">
-                Din tilbakemelding hjelper andre kunder
-              </p>
-              <a href="${params.reviewUrl}" style="display:inline-block;background:linear-gradient(135deg,#D4AF37,#E5C76B,#D4AF37);color:#1C1C1C;padding:13px 36px;border-radius:50px;text-decoration:none;font-weight:700;font-size:14px;letter-spacing:0.03em">Skriv din anmeldelse</a>
-              <p style="color:#aaa;margin:14px 0 0;font-size:12px">
-                Det tar kun 2 minutter
-              </p>
-            </div>
-            <div style="background:#1C1C1C;border-radius:12px;padding:20px 24px">
-              <table cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
-                <td style="width:44px;vertical-align:top">
-                  <div style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#D4AF37,#E5C76B);text-align:center;line-height:44px;font-size:20px">🎁</div>
-                </td>
-                <td style="padding-left:16px;vertical-align:top">
-                  <p style="color:#D4AF37;margin:0 0 2px;font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase">Belønning</p>
-                  <p style="color:#ccc;margin:0;font-size:13px;line-height:1.5">
-                    Del din ærlige erfaring og motta en rabattkode på <strong style="color:#D4AF37">100 kr</strong> — uansett om den er positiv eller negativ.
-                  </p>
+
+            <div style="background:#fff;border-radius:12px;padding:28px;border:1px solid #e8e4de;margin-bottom:20px;text-align:center">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td align="center">
+                  <table cellpadding="0" cellspacing="0" border="0"><tr>
+                    ${[1,2,3,4,5].map(() => `<td style="padding:0 3px"><img src="https://betakaroten.plus/star-gold.png" alt="*" width="32" height="32" style="display:block" onerror="this.outerHTML='&#9733;'" /></td>`).join('')}
+                  </tr></table>
                 </td>
               </tr></table>
+              <h3 style="color:#1C1C1C;margin:12px 0 6px;font-size:20px;font-weight:600;font-family:Georgia,serif">
+                Hvordan liker du Royal Tan?
+              </h3>
+              <p style="color:#999;margin:0 0 20px;font-size:13px">
+                Det tar bare 2-3 minutter
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center">
+                <a href="${params.reviewUrl}" style="display:inline-block;background:#1C1C1C;color:#D4AF37;padding:14px 44px;border-radius:50px;text-decoration:none;font-weight:700;font-size:15px;letter-spacing:0.03em">Del din opplevelse</a>
+              </td></tr></table>
+            </div>
+
+            <div style="background:linear-gradient(135deg,#1C1C1C,#2a2a2a);border-radius:12px;padding:24px 28px">
+              <p style="color:#D4AF37;margin:0 0 16px;font-size:13px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;text-align:center">
+                Vår takk til deg
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td width="33%" style="padding:0 6px;text-align:center;vertical-align:top">
+                  <div style="background:rgba(212,175,55,0.08);border-radius:10px;padding:16px 10px;border:1px solid rgba(212,175,55,0.15)">
+                    <p style="color:#D4AF37;margin:0 0 4px;font-size:20px;font-weight:700;font-family:Georgia,serif">100 kr</p>
+                    <p style="color:#999;margin:0;font-size:10px;line-height:1.4;text-transform:uppercase;letter-spacing:0.05em">Tekst + bilder</p>
+                  </div>
+                </td>
+                <td width="33%" style="padding:0 6px;text-align:center;vertical-align:top">
+                  <div style="background:rgba(212,175,55,0.08);border-radius:10px;padding:16px 10px;border:1px solid rgba(212,175,55,0.15)">
+                    <p style="color:#D4AF37;margin:0 0 4px;font-size:20px;font-weight:700;font-family:Georgia,serif">500 kr</p>
+                    <p style="color:#999;margin:0;font-size:10px;line-height:1.4;text-transform:uppercase;letter-spacing:0.05em">Videoanmeldelse</p>
+                  </div>
+                </td>
+                <td width="33%" style="padding:0 6px;text-align:center;vertical-align:top">
+                  <div style="background:rgba(212,175,55,0.08);border-radius:10px;padding:16px 10px;border:1px solid rgba(212,175,55,0.15)">
+                    <p style="color:#D4AF37;margin:0 0 4px;font-size:20px;font-weight:700;font-family:Georgia,serif">5 000 kr</p>
+                    <p style="color:#999;margin:0;font-size:10px;line-height:1.4;text-transform:uppercase;letter-spacing:0.05em">Intervju*</p>
+                  </div>
+                </td>
+              </tr></table>
+              <p style="color:#666;margin:14px 0 0;font-size:11px;text-align:center;line-height:1.5">
+                *Eller 1 års gratis forbruk av valgfritt Vita Pura / Virena-produkt
+              </p>
             </div>
           </div>
-          <div style="background:#1C1C1C;padding:24px 40px 28px">
-            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px"><tr>
-              <td align="center" style="padding:0 12px;font-size:16px">☀️<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">Naturlig glød</span></td>
-              <td align="center" style="padding:0 12px;font-size:16px">✨<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">21 virkestoffer</span></td>
-              <td align="center" style="padding:0 12px;font-size:16px">🛡️<br><span style="color:#666;font-size:9px;text-transform:uppercase;letter-spacing:0.1em">14 dagers angrerett</span></td>
-            </tr></table>
-            <div style="border-top:1px solid #2a2a2a;padding-top:16px;text-align:center">
-              <p style="color:#555;font-size:11px;margin:0 0 8px">Denne e-posten ble sendt fordi du har bestilt fra Royal Tan.</p>
-              <p style="color:#666;font-size:11px;margin:0">
-                <a href="https://betakaroten.plus/personvern" style="color:#666;text-decoration:none">Personvern</a> · 
-                <a href="https://betakaroten.plus/vilkar" style="color:#666;text-decoration:none">Vilkår</a>
+
+          <div style="background:#1C1C1C;padding:20px 40px 24px">
+            <div style="border-top:1px solid #2a2a2a;padding-top:14px;text-align:center">
+              <p style="color:#555;font-size:11px;margin:0 0 8px">
+                Denne e-posten ble sendt fordi du er kunde hos Royal Tan.
               </p>
-              <p style="color:#444;font-size:10px;margin:12px 0 0">© 2026 Royal Tan™ — Vita Pura AS</p>
+              <p style="color:#666;font-size:11px;margin:0">
+                <a href="https://betakaroten.plus/integritetspolicy" style="color:#666;text-decoration:none">Personvern</a> &middot;
+                <a href="https://betakaroten.plus/vilkar" style="color:#666;text-decoration:none">Vilkår</a> &middot;
+                <a href="https://betakaroten.plus/angrerett-retur" style="color:#666;text-decoration:none">Avmeld</a>
+              </p>
+              <p style="color:#444;font-size:10px;margin:12px 0 0">&copy; 2026 Royal Tan &mdash; Vita Pura AS</p>
             </div>
           </div>
         </div>
@@ -448,6 +469,133 @@ export async function sendReviewRequestEmail(params: {
     return true;
   } catch (error) {
     console.error('[Email] Failed to send review request email:', error);
+    return false;
+  }
+}
+
+export async function sendOrderConfirmationEmail(params: {
+  customerEmail: string;
+  firstName: string;
+  orderNumber: string;
+  productName: string;
+  productDescription: string;
+  productPrice: number;
+  shippingPrice: number;
+  totalPrice: number;
+  subscriptionInfo?: string;
+}): Promise<boolean> {
+  try {
+    const { client, fromEmail } = await getResendClient();
+
+    const subscriptionBlock = params.subscriptionInfo ? `
+      <div style="margin-bottom:30px">
+        <h3 style="margin:0 0 12px;font-size:13px;text-transform:uppercase;letter-spacing:0.05em;color:#1C1C1C;font-weight:600">Ditt abonnement</h3>
+        <div style="font-size:13px;color:#666;line-height:1.6">
+          <p style="margin:0 0 8px">${escapeHtml(params.subscriptionInfo)}</p>
+          <p style="margin:0 0 8px"><strong style="color:#1C1C1C">Levering:</strong> Rett i postkassen innen 1-2 uker.</p>
+          <p style="margin:0"><strong style="color:#1C1C1C">Ingen bindingstid.</strong> Kontakt kundeservice innen 14 dager etter fakturadato for å avslutte. Du har også 14 dagers angrerett på første forsendelse.</p>
+        </div>
+      </div>
+    ` : '';
+
+    await client.emails.send({
+      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
+      to: params.customerEmail,
+      subject: `Takk for din bestilling, ${escapeHtml(params.firstName)}!`,
+      html: `
+        <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:8px;background:#fff">
+          <div style="background:#1C1C1C;color:#fff;position:relative">
+            <div style="padding:32px 40px 24px;text-align:center;position:relative;z-index:2">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                <td align="center">
+                  <table cellpadding="0" cellspacing="0" border="0"><tr>
+                    <td style="width:40px;height:1px;background:linear-gradient(to right,transparent,#D4AF37)"></td>
+                    <td style="padding:0 12px">
+                      <h1 style="margin:0;font-size:22px;letter-spacing:0.15em;font-weight:400;font-family:Georgia,serif">
+                        <span style="color:#D4AF37">ROYAL</span> <span style="color:#fff">TAN</span>
+                      </h1>
+                    </td>
+                    <td style="width:40px;height:1px;background:linear-gradient(to left,transparent,#D4AF37)"></td>
+                  </tr></table>
+                </td>
+              </tr></table>
+              <p style="color:#777;margin:6px 0 0;font-size:9px;letter-spacing:0.3em;text-transform:uppercase">by Vita Pura</p>
+            </div>
+            <div style="padding:0 40px 30px;text-align:center">
+              <h2 style="font-family:Georgia,serif;font-size:28px;margin:0 0 8px;font-weight:400;color:#fff">Takk for din bestilling</h2>
+              <p style="margin:0;color:#D4AF37;font-size:13px;letter-spacing:0.05em;text-transform:uppercase">
+                Ordre <span style="color:#fff">#${escapeHtml(params.orderNumber)}</span>
+              </p>
+            </div>
+          </div>
+
+          <div style="padding:40px;background:#fff">
+            <p style="font-size:16px;margin:0 0 16px;color:#1C1C1C;line-height:1.5">
+              Kjære ${escapeHtml(params.firstName)},<br><br>
+              Vi har mottatt din bestilling, og pakken din vil snart bli gjort klar. Du vil snarlig motta en ordrebekreftelse på e-post.
+            </p>
+
+            <div style="margin:40px 0;border-top:1px solid #f0ebe3;padding-top:30px;padding-bottom:10px">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                ${['Bestilt', 'Behandles', 'Sendes', 'Levert'].map((label, i) => `
+                  <td width="25%" style="text-align:center;vertical-align:top">
+                    <div style="width:24px;height:24px;border-radius:12px;margin:0 auto 8px;background:${i === 0 ? '#D4AF37' : '#fff'};border:2px solid ${i === 0 ? '#D4AF37' : '#f0ebe3'}"></div>
+                    <p style="margin:0;font-size:10px;color:${i === 0 ? '#1C1C1C' : '#999'};text-transform:uppercase;letter-spacing:0.05em;font-weight:${i === 0 ? '600' : '400'}">${label}</p>
+                  </td>
+                `).join('')}
+              </tr></table>
+            </div>
+
+            <div style="background:#FAF8F5;border-radius:8px;padding:24px;margin-bottom:30px;border:1px solid #f0ebe3">
+              <h3 style="margin:0 0 20px;font-size:14px;text-transform:uppercase;letter-spacing:0.1em;color:#1C1C1C;border-bottom:1px solid #e8e4de;padding-bottom:12px">Ordresammendrag</h3>
+              <div style="margin-bottom:20px">
+                <p style="margin:0 0 4px;font-size:15px;font-weight:600;color:#1C1C1C;font-family:Georgia,serif">${escapeHtml(params.productName)}</p>
+                <p style="margin:0 0 8px;font-size:13px;color:#666">${escapeHtml(params.productDescription)}</p>
+                <p style="margin:0;font-size:14px;color:#1C1C1C">kr ${params.productPrice},-</p>
+              </div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:12px;font-size:13px;color:#666">
+                <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+                  <td style="padding:4px 0;color:#666;font-size:13px">Frakt</td>
+                  <td style="padding:4px 0;color:#666;font-size:13px;text-align:right">kr ${params.shippingPrice},-</td>
+                </tr></table>
+              </div>
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e8e4de;padding-top:12px"><tr>
+                <td style="padding-top:12px;font-size:16px;font-weight:600;color:#1C1C1C">Totalt</td>
+                <td style="padding-top:12px;font-size:16px;font-weight:600;color:#C9A432;text-align:right">kr ${params.totalPrice},-</td>
+              </tr></table>
+            </div>
+
+            ${subscriptionBlock}
+
+            <div style="background:#1C1C1C;color:#fff;border-radius:8px;padding:24px;text-align:center">
+              <h3 style="margin:0 0 12px;font-size:16px;font-family:Georgia,serif;font-weight:400;color:#D4AF37">Trenger du hjelp?</h3>
+              <p style="margin:0 0 16px;font-size:13px;color:#aaa">Vårt kundesenter er åpent Mandag - Torsdag: 09:00 - 15:00</p>
+              <p style="font-size:13px;margin:0">
+                <a href="mailto:support@vitapura.com" style="color:#fff;text-decoration:none">support@vitapura.com</a>
+                <span style="color:#555;margin:0 12px">|</span>
+                <span style="color:#fff">Tlf: 37 00 59 23</span>
+              </p>
+            </div>
+          </div>
+
+          <div style="background:#FAF8F5;padding:24px 40px;text-align:center;border-top:1px solid #e8e4de">
+            <p style="color:#999;font-size:11px;margin:0 0 8px;line-height:1.5">
+              Denne e-posten ble sendt til deg i forbindelse med din bestilling hos Royal Tan.
+            </p>
+            <p style="color:#666;font-size:11px;margin:0 0 12px">
+              <a href="https://betakaroten.plus/vilkar" style="color:#666;text-decoration:none">Kjøpsbetingelser</a> &middot;
+              <a href="https://betakaroten.plus/integritetspolicy" style="color:#666;text-decoration:none">Personvern</a> &middot;
+              <a href="https://betakaroten.plus/angrerett-retur" style="color:#666;text-decoration:none">Angrerett</a>
+            </p>
+            <p style="color:#999;font-size:10px;margin:0;text-transform:uppercase;letter-spacing:0.05em">&copy; 2026 Royal Tan &mdash; Vita Pura AS</p>
+          </div>
+        </div>
+      `,
+    });
+    console.log(`[Email] Order confirmation email sent to ${params.customerEmail}`);
+    return true;
+  } catch (error) {
+    console.error('[Email] Failed to send order confirmation email:', error);
     return false;
   }
 }
