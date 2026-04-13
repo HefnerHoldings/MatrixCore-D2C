@@ -314,6 +314,163 @@ export async function ensureJobQueueTable(): Promise<void> {
   }
 }
 
+export async function ensureIntelligenceTables(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "products" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "slug" text NOT NULL UNIQUE,
+        "description" text,
+        "economics_id" varchar REFERENCES "product_economics"("id"),
+        "status" text NOT NULL DEFAULT 'active',
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "product_profiles" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "product_id" varchar NOT NULL REFERENCES "products"("id"),
+        "summary" text,
+        "usps" jsonb DEFAULT '[]'::jsonb,
+        "allowed_claims" jsonb DEFAULT '[]'::jsonb,
+        "forbidden_claims" jsonb DEFAULT '[]'::jsonb,
+        "audiences" jsonb DEFAULT '[]'::jsonb,
+        "objections" jsonb DEFAULT '[]'::jsonb,
+        "purchase_drivers" jsonb DEFAULT '[]'::jsonb,
+        "visual_priority_rule" text,
+        "ingredients" jsonb,
+        "price_info" jsonb,
+        "version" integer DEFAULT 1,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "brandbooks" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "product_id" varchar REFERENCES "products"("id"),
+        "name" text NOT NULL,
+        "version" integer DEFAULT 1,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "brand_rules" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "brandbook_id" varchar NOT NULL REFERENCES "brandbooks"("id"),
+        "category" text NOT NULL,
+        "rule_type" text NOT NULL,
+        "value" jsonb NOT NULL,
+        "priority" integer DEFAULT 0,
+        "platform_exception" text,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "creative_dna" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "variant_id" varchar REFERENCES "ad_creative_variants"("id"),
+        "hook" text,
+        "trigger" text,
+        "tone" text,
+        "format_pattern" text,
+        "cta_type" text,
+        "funnel_stage" text,
+        "platform" text,
+        "visual_priority" text,
+        "product_prominence_score" real,
+        "education_vs_direct_score" real,
+        "trust_vs_aspiration_score" real,
+        "performance_data" jsonb,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "product_playbooks" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "product_id" varchar NOT NULL REFERENCES "products"("id"),
+        "winning_patterns" jsonb DEFAULT '[]'::jsonb,
+        "losing_patterns" jsonb DEFAULT '[]'::jsonb,
+        "hook_rankings" jsonb DEFAULT '[]'::jsonb,
+        "tone_rankings" jsonb DEFAULT '[]'::jsonb,
+        "platform_insights" jsonb,
+        "last_updated_from" text,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "strategy_briefs" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "product_id" varchar REFERENCES "products"("id"),
+        "goal" text NOT NULL,
+        "funnel_stage" text NOT NULL,
+        "primary_hook" text,
+        "secondary_hooks" jsonb DEFAULT '[]'::jsonb,
+        "test_variables" jsonb DEFAULT '[]'::jsonb,
+        "fixed_variables" jsonb DEFAULT '[]'::jsonb,
+        "recommended_formats" jsonb DEFAULT '[]'::jsonb,
+        "target_audience" text,
+        "tone_directive" text,
+        "brief_json" jsonb,
+        "status" text NOT NULL DEFAULT 'draft',
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "test_hypotheses" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "strategy_brief_id" varchar REFERENCES "strategy_briefs"("id"),
+        "hypothesis" text NOT NULL,
+        "variable" text NOT NULL,
+        "expected_outcome" text,
+        "actual_outcome" text,
+        "status" text NOT NULL DEFAULT 'pending',
+        "confidence_score" real,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "updated_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "llm_runs" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "engine" text NOT NULL,
+        "model" text NOT NULL,
+        "input_tokens" integer DEFAULT 0,
+        "output_tokens" integer DEFAULT 0,
+        "duration_ms" integer DEFAULT 0,
+        "status" text NOT NULL DEFAULT 'success',
+        "error" text,
+        "metadata" jsonb,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "orchestration_runs" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "pipeline_type" text NOT NULL,
+        "status" text NOT NULL DEFAULT 'running',
+        "steps" jsonb DEFAULT '[]'::jsonb,
+        "input_data" jsonb,
+        "output_data" jsonb,
+        "total_duration_ms" integer,
+        "error" text,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "completed_at" timestamp
+      );
+    `);
+    console.log('[Database] Intelligence tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure intelligence tables:', message);
+  }
+}
+
 export async function ensureGoogleIndexingLogTable(): Promise<void> {
   try {
     await pool.query(`

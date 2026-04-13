@@ -37,7 +37,7 @@ The platform integrates AI-driven content production, multi-platform ad tracking
 
 ### Data Storage
 - **ORM**: Drizzle ORM with PostgreSQL
-- **Schema**: 5 domain files in `shared/schema/` — core, orders, content, marketing, system
+- **Schema**: 6 domain files in `shared/schema/` — core, orders, content, marketing, system, intelligence
 - **TypeScript aliases**: `@/` → `client/src/`, `@shared/` → `shared/`
 
 ### Scripts
@@ -87,6 +87,7 @@ npm run check        # TypeScript typecheck
 - **Artikler**: Article library, content calendar, SEO tools, page management
 - **Autopilot**: Content pipeline, queue management, keyword research, settings
 - **Markedsføring**: Campaign manager, Creative Studio, A/B testing, audiences, newsletter
+- **Kreativ Intelligens**: Product Profiles, Brandbook, Creative DNA, Playbook, Strategy Briefs — AI brain layer with model router and orchestrator (`server/engines/`)
 - **Ads Partners**: Partner dashboard, campaign management, URL builder, tracking reports, AI analysis
 - **Analyse**: Traffic analytics, content performance, visitor profiles, tracking health, reviews, AI report builder
 - **System**: Operations, settings, portal user management
