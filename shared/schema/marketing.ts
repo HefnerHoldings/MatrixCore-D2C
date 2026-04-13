@@ -804,6 +804,71 @@ export const insertCreativeDnaTagSchema = createInsertSchema(creativeDnaTags).om
 export type InsertCreativeDnaTag = z.infer<typeof insertCreativeDnaTagSchema>;
 export type CreativeDnaTag = typeof creativeDnaTags.$inferSelect;
 
+export const CAMPAIGN_PAGE_TYPES = ["conversion_lp", "native_advertorial", "editorial_review"] as const;
+export type CampaignPageType = typeof CAMPAIGN_PAGE_TYPES[number];
+
+export const CAMPAIGN_PAGE_STATUSES = ["draft", "review", "published", "archived"] as const;
+export type CampaignPageStatus = typeof CAMPAIGN_PAGE_STATUSES[number];
+
+export interface CampaignPageSection {
+  id: string;
+  type: string;
+  content: Record<string, unknown>;
+  order: number;
+}
+
+export interface CampaignPageSeoMeta {
+  title: string;
+  description: string;
+  keywords?: string;
+  ogImage?: string;
+  noIndex?: boolean;
+}
+
+export const campaignPages = pgTable("campaign_pages", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id"),
+  pageType: text("page_type").notNull().default("conversion_lp"),
+  title: text("title").notNull(),
+  slug: text("slug").notNull().unique(),
+  status: text("status").notNull().default("draft"),
+  sections: jsonb("sections").$type<CampaignPageSection[]>().default(sql`'[]'::jsonb`),
+  seoMeta: jsonb("seo_meta").$type<CampaignPageSeoMeta>(),
+  angle: text("angle"),
+  tone: text("tone"),
+  productProfileId: varchar("product_profile_id"),
+  messageMatchScore: real("message_match_score"),
+  messageMatchDetails: jsonb("message_match_details").$type<{ adText: string; lpSummary: string; matchedElements: string[]; suggestions: string[] }>(),
+  abVariantOf: varchar("ab_variant_of"),
+  abVariantLabel: text("ab_variant_label"),
+  utmSource: text("utm_source"),
+  utmMedium: text("utm_medium"),
+  utmCampaign: text("utm_campaign"),
+  utmContent: text("utm_content"),
+  conversionChecks: jsonb("conversion_checks").$type<{ hasHero: boolean; hasUsp: boolean; hasSocialProof: boolean; hasCta: boolean; isMobileOptimized: boolean }>(),
+  views: integer("views").default(0),
+  conversions: integer("conversions").default(0),
+  generationInput: jsonb("generation_input"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  publishedAt: timestamp("published_at"),
+}, (table) => [
+  index("campaign_pages_campaign_idx").on(table.campaignId),
+  index("campaign_pages_slug_idx").on(table.slug),
+  index("campaign_pages_type_idx").on(table.pageType),
+  index("campaign_pages_status_idx").on(table.status),
+  index("campaign_pages_ab_variant_idx").on(table.abVariantOf),
+]);
+
+export const insertCampaignPageSchema = createInsertSchema(campaignPages).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  publishedAt: true,
+});
+export type InsertCampaignPage = z.infer<typeof insertCampaignPageSchema>;
+export type CampaignPage = typeof campaignPages.$inferSelect;
+
 export const analysisRuns = pgTable("analysis_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   type: text("type").notNull().default("campaign"),

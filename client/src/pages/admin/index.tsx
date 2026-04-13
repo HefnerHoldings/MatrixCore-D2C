@@ -132,6 +132,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "malgrupper", label: "Målgrupper", icon: Users },
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
     { key: "intelligence", label: "Intelligence", icon: Sparkles },
+    { key: "kampanjesider", label: "Kampanjesider", icon: FileText },
   ],
   "kreativ-intelligens": [
     { key: "research", label: "Research", icon: Search },

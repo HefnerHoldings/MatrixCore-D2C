@@ -64,6 +64,7 @@ import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
 import { registerAdsPartnerReportRoutes } from "./routes/ads-partner-reports";
 import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligence";
+import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -566,6 +567,7 @@ export async function registerRoutes(
   registerReportRoutes(app);
   registerAdsPartnerReportRoutes(app);
   registerCreativeIntelligenceRoutes(app);
+  registerCampaignPageRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

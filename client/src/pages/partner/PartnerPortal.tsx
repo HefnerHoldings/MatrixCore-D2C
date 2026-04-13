@@ -4,7 +4,7 @@ import { useLocation } from "wouter";
 import { queryClient } from "@/lib/queryClient";
 import {
   LogIn, LogOut, LayoutDashboard, Megaphone, PlusCircle,
-  Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image
+  Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image, FileText
 } from "lucide-react";
 import { Oversikt } from "./sections/Oversikt";
 import { Kampanjer } from "./sections/Kampanjer";
@@ -14,6 +14,7 @@ import { Rapporter } from "./sections/Rapporter";
 import { AiAnalyse } from "./sections/AiAnalyse";
 import { Assets } from "./sections/Assets";
 import { PerformanceAnalytics } from "./sections/PerformanceAnalytics";
+import { CampaignPages } from "./sections/CampaignPages";
 
 export interface PartnerInfo {
   id: string;
@@ -29,7 +30,7 @@ interface PartnerSession {
   partner?: PartnerInfo;
 }
 
-type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets" | "ytelsesanalyse";
+type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets" | "ytelsesanalyse" | "kampanjesider";
 
 const SECTION_PATHS: Record<Section, string> = {
   "oversikt": "/partner",
@@ -40,11 +41,13 @@ const SECTION_PATHS: Record<Section, string> = {
   "ai-analyse": "/partner/ai-analyse",
   "assets": "/partner/assets",
   "ytelsesanalyse": "/partner/ytelsesanalyse",
+  "kampanjesider": "/partner/kampanjesider",
 };
 
 const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; writeOnly?: boolean }[] = [
   { id: "oversikt", label: "Oversikt", icon: LayoutDashboard },
   { id: "kampanjer", label: "Kampanjer", icon: Megaphone },
+  { id: "kampanjesider", label: "Kampanjesider", icon: FileText },
   { id: "ads-builder", label: "Ads Builder", icon: PlusCircle, writeOnly: true },
   { id: "assets", label: "Assets", icon: Image },
   { id: "url-builder", label: "URL Builder", icon: Link2 },
@@ -54,7 +57,8 @@ const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; wri
 ];
 
 function resolveSection(pathname: string): Section {
-  if (pathname.startsWith("/partner/kampanjer")) return "kampanjer";
+  if (pathname.startsWith("/partner/kampanjer") && !pathname.startsWith("/partner/kampanjesider")) return "kampanjer";
+  if (pathname.startsWith("/partner/kampanjesider")) return "kampanjesider";
   if (pathname.startsWith("/partner/ads-builder")) return "ads-builder";
   if (pathname.startsWith("/partner/assets")) return "assets";
   if (pathname.startsWith("/partner/url-builder")) return "url-builder";
@@ -262,6 +266,7 @@ function PortalLayout({
       case "rapporter": return <Rapporter partner={partner} />;
       case "ytelsesanalyse": return <PerformanceAnalytics partner={partner} />;
       case "ai-analyse": return <AiAnalyse partner={partner} />;
+      case "kampanjesider": return <CampaignPages partner={partner} />;
       default: return <Oversikt partner={partner} />;
     }
   };
