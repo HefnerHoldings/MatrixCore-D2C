@@ -13,6 +13,7 @@ import { UrlBuilder } from "./sections/UrlBuilder";
 import { Rapporter } from "./sections/Rapporter";
 import { AiAnalyse } from "./sections/AiAnalyse";
 import { Assets } from "./sections/Assets";
+import { PerformanceAnalytics } from "./sections/PerformanceAnalytics";
 
 export interface PartnerInfo {
   id: string;
@@ -28,7 +29,7 @@ interface PartnerSession {
   partner?: PartnerInfo;
 }
 
-type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets";
+type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets" | "ytelsesanalyse";
 
 const SECTION_PATHS: Record<Section, string> = {
   "oversikt": "/partner",
@@ -38,6 +39,7 @@ const SECTION_PATHS: Record<Section, string> = {
   "rapporter": "/partner/rapporter",
   "ai-analyse": "/partner/ai-analyse",
   "assets": "/partner/assets",
+  "ytelsesanalyse": "/partner/ytelsesanalyse",
 };
 
 const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; writeOnly?: boolean }[] = [
@@ -47,6 +49,7 @@ const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; wri
   { id: "assets", label: "Assets", icon: Image },
   { id: "url-builder", label: "URL Builder", icon: Link2 },
   { id: "rapporter", label: "Rapporter", icon: FileBarChart },
+  { id: "ytelsesanalyse", label: "Ytelsesanalyse", icon: FileBarChart },
   { id: "ai-analyse", label: "AI Analyse", icon: Brain },
 ];
 
@@ -56,6 +59,7 @@ function resolveSection(pathname: string): Section {
   if (pathname.startsWith("/partner/assets")) return "assets";
   if (pathname.startsWith("/partner/url-builder")) return "url-builder";
   if (pathname.startsWith("/partner/rapporter")) return "rapporter";
+  if (pathname.startsWith("/partner/ytelsesanalyse")) return "ytelsesanalyse";
   if (pathname.startsWith("/partner/ai-analyse")) return "ai-analyse";
   return "oversikt";
 }
@@ -256,6 +260,7 @@ function PortalLayout({
       case "assets": return <Assets partner={partner} />;
       case "url-builder": return <UrlBuilder partner={partner} />;
       case "rapporter": return <Rapporter partner={partner} />;
+      case "ytelsesanalyse": return <PerformanceAnalytics partner={partner} />;
       case "ai-analyse": return <AiAnalyse partner={partner} />;
       default: return <Oversikt partner={partner} />;
     }

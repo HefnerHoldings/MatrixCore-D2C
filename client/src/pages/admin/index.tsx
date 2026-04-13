@@ -33,6 +33,7 @@ import {
   Handshake,
   Brain,
   Image,
+  AlertTriangle,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -44,6 +45,7 @@ import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
 import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
 import KreativIntelligensTab from "@/components/admin/KreativIntelligensTab";
+import PerformanceAnalyticsTab from "@/components/admin/PerformanceAnalyticsTab";
 import { AdsPartnersSeksjon } from "@/components/admin/AdsPartnersSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
@@ -89,6 +91,7 @@ type ActiveTab =
   | "autopilot"
   | "markedsforing"
   | "kreativ-intelligens"
+  | "ytelsesanalyse"
   | "ads-partners"
   | "analyse"
   | "system"
@@ -139,6 +142,14 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "playbook", label: "Playbook", icon: Star },
     { key: "strategy-briefs", label: "Strategibriefs", icon: Wand2 },
   ],
+  "ytelsesanalyse": [
+    { key: "demographics", label: "Demografi", icon: Users },
+    { key: "matrix", label: "Ytelsesmatrise", icon: BarChart3 },
+    { key: "fatigue", label: "Creative Fatigue", icon: AlertTriangle },
+    { key: "landing-pages", label: "Landingssider", icon: Link2 },
+    { key: "suggestions", label: "Targeting", icon: Target },
+    { key: "reports", label: "AI Rapporter", icon: Sparkles },
+  ],
   "ads-partners": [
     { key: "oversikt", label: "Oversikt", icon: BarChart3 },
     { key: "partnere-kampanjer", label: "Partnere & Kampanjer", icon: Users },
@@ -162,7 +173,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
 };
 
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "kreativ-intelligens", "ads-partners", "analyse", "system", "content-review"
+  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "kreativ-intelligens", "ytelsesanalyse", "ads-partners", "analyse", "system", "content-review"
 ];
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
@@ -207,6 +218,8 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     "kreativ-intelligens": "kreativ-intelligens",
     "creative-intelligence": "kreativ-intelligens",
     intelligence: "kreativ-intelligens",
+    ytelsesanalyse: "ytelsesanalyse",
+    "performance-analytics": "ytelsesanalyse",
     partnere: "ads-partners",
     "ads-partners": "ads-partners",
     "url-builder": "ads-partners",
@@ -286,6 +299,8 @@ function resolveSubSection(initialTab?: string): string | null {
     "ai-analyse": "ai-analyse",
     "kreativ-intelligens": "research",
     "creative-intelligence": "research",
+    ytelsesanalyse: "demographics",
+    "performance-analytics": "demographics",
     "product-profiles": "product-profiles",
     "brandbook": "brandbook",
     "creative-dna": "creative-dna",
@@ -456,6 +471,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       "ai-analyse": "ads-partners",
       "kreativ-intelligens": "kreativ-intelligens",
       "creative-intelligence": "kreativ-intelligens",
+      ytelsesanalyse: "ytelsesanalyse",
+      "performance-analytics": "ytelsesanalyse",
       annonsestudio: "markedsforing",
       "kreativt-verksted": "markedsforing",
       "content-analytics": "analyse",
@@ -530,6 +547,8 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       "ai-analyse": "ai-analyse",
       "kreativ-intelligens": "research",
       "creative-intelligence": "research",
+      ytelsesanalyse: "demographics",
+      "performance-analytics": "demographics",
       "product-profiles": "product-profiles",
       "brandbook": "brandbook",
       "creative-dna": "creative-dna",
@@ -586,6 +605,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     { id: "autopilot", label: "Autopilot", icon: Zap, section: "innhold" },
     { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
     { id: "kreativ-intelligens", label: "Kreativ Intelligens", icon: Brain, section: "markedsforing" },
+    { id: "ytelsesanalyse", label: "Ytelsesanalyse", icon: BarChart3, section: "markedsforing" },
     { id: "ads-partners", label: "Ads Partners", icon: Handshake, section: "ads-partners" },
     { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
     { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
@@ -839,6 +859,12 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
           {activeTab === "kreativ-intelligens" && permissions.hasAccess("markedsforing") && (
             <ErrorBoundary fallbackTitle="Kreativ Intelligens kunne ikke lastes">
               <KreativIntelligensTab initialSection={subSection || undefined} />
+            </ErrorBoundary>
+          )}
+
+          {activeTab === "ytelsesanalyse" && permissions.hasAccess("markedsforing") && (
+            <ErrorBoundary fallbackTitle="Ytelsesanalyse kunne ikke lastes">
+              <PerformanceAnalyticsTab initialSection={subSection || undefined} />
             </ErrorBoundary>
           )}
 

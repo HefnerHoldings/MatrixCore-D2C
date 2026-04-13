@@ -770,3 +770,160 @@ export async function syncMetaAdsData(accountId: string, accessToken: string, st
   console.log(`[MetaAds] Synced ${campaigns.length} campaigns, ${ads.length} ads`);
   return { campaigns: campaigns.length, ads: ads.length };
 }
+
+export interface MetaDemographicRow {
+  campaignId: string;
+  campaignName: string;
+  adId: string;
+  adName: string;
+  date: string;
+  ageRange: string | null;
+  gender: string | null;
+  region: string | null;
+  placement: string | null;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  spend: number;
+  revenue: number;
+  ctr: string;
+}
+
+export async function fetchMetaDemographicBreakdown(
+  accountId: string,
+  accessToken: string,
+  dateRange: { startDate: string; endDate: string }
+): Promise<MetaDemographicRow[]> {
+  if (accessToken) {
+    setMetaDbCredentials(accessToken, accountId);
+  }
+
+  const actId = accountId.startsWith("act_") ? accountId : `act_${accountId}`;
+  const results: MetaDemographicRow[] = [];
+
+  try {
+    const ageGenderData = await fetchAllPages<any>(
+      `/${actId}/insights`,
+      accessToken,
+      {
+        fields: "campaign_id,campaign_name,impressions,clicks,spend,actions,action_values",
+        breakdowns: "age,gender",
+        time_range: JSON.stringify({ since: dateRange.startDate, until: dateRange.endDate }),
+        level: "campaign",
+        limit: "500",
+      }
+    );
+
+    for (const row of ageGenderData) {
+      const conversions = getConversions(row.actions);
+      const revenue = getConversions(row.action_values);
+      const impressions = parseInt(row.impressions || "0");
+      const clicks = parseInt(row.clicks || "0");
+      const spend = spendToKroner(row.spend || "0");
+      results.push({
+        campaignId: row.campaign_id || "",
+        campaignName: row.campaign_name || "",
+        adId: row.campaign_id || "",
+        adName: row.campaign_name || "",
+        date: row.date_start || dateRange.startDate,
+        ageRange: row.age || null,
+        gender: row.gender || null,
+        region: null,
+        placement: null,
+        impressions,
+        clicks,
+        conversions,
+        spend,
+        revenue,
+        ctr: impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0",
+      });
+    }
+  } catch (err) {
+    console.warn("[MetaAds] Age/gender breakdown failed:", err);
+  }
+
+  try {
+    const regionData = await fetchAllPages<any>(
+      `/${actId}/insights`,
+      accessToken,
+      {
+        fields: "campaign_id,campaign_name,impressions,clicks,spend,actions,action_values",
+        breakdowns: "region",
+        time_range: JSON.stringify({ since: dateRange.startDate, until: dateRange.endDate }),
+        level: "campaign",
+        limit: "200",
+      }
+    );
+
+    for (const row of regionData) {
+      const conversions = getConversions(row.actions);
+      const revenue = getConversions(row.action_values);
+      const impressions = parseInt(row.impressions || "0");
+      const clicks = parseInt(row.clicks || "0");
+      const spend = spendToKroner(row.spend || "0");
+      results.push({
+        campaignId: row.campaign_id || "",
+        campaignName: row.campaign_name || "",
+        adId: row.campaign_id || "",
+        adName: row.campaign_name || "",
+        date: row.date_start || dateRange.startDate,
+        ageRange: null,
+        gender: null,
+        region: row.region || null,
+        placement: null,
+        impressions,
+        clicks,
+        conversions,
+        spend,
+        revenue,
+        ctr: impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0",
+      });
+    }
+  } catch (err) {
+    console.warn("[MetaAds] Region breakdown failed:", err);
+  }
+
+  try {
+    const placementData = await fetchAllPages<any>(
+      `/${actId}/insights`,
+      accessToken,
+      {
+        fields: "campaign_id,campaign_name,impressions,clicks,spend,actions,action_values",
+        breakdowns: "publisher_platform,platform_position",
+        time_range: JSON.stringify({ since: dateRange.startDate, until: dateRange.endDate }),
+        level: "campaign",
+        limit: "200",
+      }
+    );
+
+    for (const row of placementData) {
+      const conversions = getConversions(row.actions);
+      const revenue = getConversions(row.action_values);
+      const impressions = parseInt(row.impressions || "0");
+      const clicks = parseInt(row.clicks || "0");
+      const spend = spendToKroner(row.spend || "0");
+      const placement = [row.publisher_platform, row.platform_position].filter(Boolean).join(" — ");
+      results.push({
+        campaignId: row.campaign_id || "",
+        campaignName: row.campaign_name || "",
+        adId: row.campaign_id || "",
+        adName: row.campaign_name || "",
+        date: row.date_start || dateRange.startDate,
+        ageRange: null,
+        gender: null,
+        region: null,
+        placement: placement || null,
+        impressions,
+        clicks,
+        conversions,
+        spend,
+        revenue,
+        ctr: impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : "0",
+      });
+    }
+  } catch (err) {
+    console.warn("[MetaAds] Placement breakdown failed:", err);
+  }
+
+  return results;
+}

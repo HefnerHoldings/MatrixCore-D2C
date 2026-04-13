@@ -912,4 +912,61 @@ export function registerPartnerRoutes(app: Express) {
       res.status(500).json({ error: "Kunne ikke hente galleri" });
     }
   });
+
+  app.get("/api/partner/performance-analytics/demographics", requirePartnerAuth, async (req, res) => {
+    try {
+      const utmSources = req.session.partnerUtmSources || [];
+      const { getPartnerDemographicData } = await import("../services/performance-analytics-service");
+      const data = await getPartnerDemographicData(utmSources, {
+        startDate: req.query.startDate ? new Date(req.query.startDate as string) : undefined,
+        endDate: req.query.endDate ? new Date(req.query.endDate as string) : undefined,
+        dimension: req.query.dimension as string | undefined,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[Partner] Demographics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente demografiske data" });
+    }
+  });
+
+  app.get("/api/partner/performance-analytics/landing-pages", requirePartnerAuth, async (req, res) => {
+    try {
+      const utmSources = req.session.partnerUtmSources || [];
+      if (utmSources.length === 0) return res.json([]);
+      const { adCampaigns: adCampaignsTable } = await import("@shared/schema");
+      const campaigns = await db.select({ id: adCampaignsTable.id }).from(adCampaignsTable)
+        .where(inArray(adCampaignsTable.utmSource, utmSources));
+      if (campaigns.length === 0) return res.json([]);
+      const { getLandingPageAttribution } = await import("../services/performance-analytics-service");
+      const allResults: any[] = [];
+      for (const c of campaigns) {
+        const data = await getLandingPageAttribution({
+          campaignId: c.id,
+          startDate: req.query.startDate ? new Date(req.query.startDate as string) : undefined,
+          endDate: req.query.endDate ? new Date(req.query.endDate as string) : undefined,
+        });
+        allResults.push(...data);
+      }
+      res.json(allResults);
+    } catch (error) {
+      console.error("[Partner] Landing pages error:", error);
+      res.status(500).json({ error: "Kunne ikke hente landingssidedata" });
+    }
+  });
+
+  app.get("/api/partner/performance-analytics/reports", requirePartnerAuth, async (req, res) => {
+    try {
+      const { getCampaignReports } = await import("../services/performance-analytics-service");
+      const partnerId = req.session.partnerId;
+      const data = await getCampaignReports({
+        reportType: "weekly",
+        partnerId: partnerId || undefined,
+        limit: parseInt(req.query.limit as string) || 5,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[Partner] Reports error:", error);
+      res.status(500).json({ error: "Kunne ikke hente rapporter" });
+    }
+  });
 }

@@ -792,9 +792,9 @@ export const creativeDnaTags = pgTable("creative_dna_tags", {
   productSlug: text("product_slug"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
-  index("creative_dna_variant_idx").on(table.variantId),
-  index("creative_dna_campaign_idx").on(table.campaignId),
-  index("creative_dna_product_idx").on(table.productSlug),
+  index("creative_dna_tags_variant_idx").on(table.variantId),
+  index("creative_dna_tags_campaign_idx").on(table.campaignId),
+  index("creative_dna_tags_product_idx").on(table.productSlug),
 ]);
 
 export const insertCreativeDnaTagSchema = createInsertSchema(creativeDnaTags).omit({
@@ -824,4 +824,66 @@ export const analysisRuns = pgTable("analysis_runs", {
   index("analysis_runs_campaign_idx").on(table.campaignId),
   index("analysis_runs_product_idx").on(table.productSlug),
   index("analysis_runs_status_idx").on(table.status),
+]);
+
+export const adDemographicPerformance = pgTable("ad_demographic_performance", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  platform: text("platform").notNull(),
+  campaignId: text("campaign_id"),
+  campaignName: text("campaign_name"),
+  adId: text("ad_id"),
+  adName: text("ad_name"),
+  date: timestamp("date").notNull(),
+  ageRange: text("age_range").default("all").notNull(),
+  gender: text("gender").default("all").notNull(),
+  region: text("region").default("all").notNull(),
+  device: text("device").default("all").notNull(),
+  placement: text("placement").default("all").notNull(),
+  impressions: integer("impressions").default(0),
+  clicks: integer("clicks").default(0),
+  conversions: integer("conversions").default(0),
+  spend: integer("spend").default(0),
+  revenue: integer("revenue").default(0),
+  ctr: text("ctr").default("0"),
+  cpa: integer("cpa").default(0),
+  roas: text("roas").default("0"),
+  syncedAt: timestamp("synced_at").defaultNow().notNull(),
+}, (table) => [
+  index("ad_demo_perf_platform_date_idx").on(table.platform, table.date),
+  index("ad_demo_perf_campaign_idx").on(table.campaignId, table.date),
+  index("ad_demo_perf_ad_idx").on(table.adId, table.date),
+  index("ad_demo_perf_age_idx").on(table.ageRange),
+  index("ad_demo_perf_gender_idx").on(table.gender),
+  uniqueIndex("ad_demo_perf_uniq").on(table.platform, table.adId, table.date, table.ageRange, table.gender, table.region, table.device, table.placement),
+]);
+
+export const insertAdDemographicPerformanceSchema = createInsertSchema(adDemographicPerformance).omit({
+  id: true,
+  syncedAt: true,
+});
+export type InsertAdDemographicPerformance = z.infer<typeof insertAdDemographicPerformanceSchema>;
+export type AdDemographicPerformance = typeof adDemographicPerformance.$inferSelect;
+
+export const campaignReports = pgTable("campaign_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  reportType: text("report_type").notNull().default("weekly"),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  summary: text("summary"),
+  topVariants: jsonb("top_variants").$type<Array<{ id: string; label: string; roas: number; cpa: number; impressions: number }>>().default(sql`'[]'::jsonb`),
+  bottomVariants: jsonb("bottom_variants").$type<Array<{ id: string; label: string; roas: number; cpa: number; impressions: number }>>().default(sql`'[]'::jsonb`),
+  demographicInsights: jsonb("demographic_insights").$type<Array<{ dimension: string; value: string; roas: number; ctr: number; impressions: number }>>().default(sql`'[]'::jsonb`),
+  landingPagePerformance: jsonb("landing_page_performance").$type<Array<{ url: string; visits: number; conversions: number; convRate: number }>>().default(sql`'[]'::jsonb`),
+  fatigueAlerts: jsonb("fatigue_alerts").$type<Array<{ variantId: string; label: string; peakRoas: number; currentRoas: number; daysSincePeak: number }>>().default(sql`'[]'::jsonb`),
+  recommendations: jsonb("recommendations").$type<string[]>().default(sql`'[]'::jsonb`),
+  targetingSuggestions: jsonb("targeting_suggestions").$type<Array<{ creative: string; suggestion: string; rationale: string }>>().default(sql`'[]'::jsonb`),
+  aiGeneratedContent: text("ai_generated_content"),
+  campaignId: varchar("campaign_id"),
+  partnerId: varchar("partner_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("campaign_reports_type_idx").on(table.reportType),
+  index("campaign_reports_period_idx").on(table.periodStart, table.periodEnd),
+  index("campaign_reports_campaign_idx").on(table.campaignId),
+  index("campaign_reports_partner_idx").on(table.partnerId),
 ]);
