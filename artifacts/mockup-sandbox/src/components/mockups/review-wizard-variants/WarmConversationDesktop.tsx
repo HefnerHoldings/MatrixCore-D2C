@@ -7,9 +7,10 @@ export function WarmConversationDesktop() {
 
   // Step 1 State
   const [solbrunFarge, setSolbrunFarge] = useState<number>(5);
-  const [hudkvalitet, setHudkvalitet] = useState<number>(4);
+  const [hudHaarNegler, setHudHaarNegler] = useState<number>(4);
+  const [merketForskjell, setMerketForskjell] = useState<string[]>(["Dypere, naturlig brunfarge", "Sterkere negler"]);
   const [resultathastighet, setResultathastighet] = useState<string>("2-4 uker");
-  const [besteMedRoyalTan, setBesteMedRoyalTan] = useState<string>("Den jevne, fine gløden jeg fikk uten å sole meg, og at magen tålte det så godt.");
+  const [besteMedRoyalTan, setBesteMedRoyalTan] = useState<string>("Den jevne, fine gløden jeg fikk uten å sole meg, og at neglene mine ble så mye sterkere.");
 
   // Step 2 State
   const [overallRating, setOverallRating] = useState<number>(5);
@@ -179,8 +180,9 @@ export function WarmConversationDesktop() {
       <div className="space-y-12">
         <div className="flex flex-col space-y-4">
           <label className="text-xl font-['Playfair_Display'] text-[#1C1C1C]">
-            Hvor fornøyd er du med den solbrune fargen?
+            Hvor fornøyd er du med den naturlige brunfargen?
           </label>
+          <p className="text-stone-400 text-sm font-light">Betakaroten og black carrot gir en dyp, naturlig glød</p>
           <StarRating value={solbrunFarge} onChange={setSolbrunFarge} size={36} />
         </div>
 
@@ -188,9 +190,46 @@ export function WarmConversationDesktop() {
 
         <div className="flex flex-col space-y-4">
           <label className="text-xl font-['Playfair_Display'] text-[#1C1C1C]">
-            Merker du forskjell på hudkvaliteten?
+            Merker du forskjell på hud, hår og negler?
           </label>
-          <StarRating value={hudkvalitet} onChange={setHudkvalitet} size={36} />
+          <p className="text-stone-400 text-sm font-light">Kollagen, biotin, sink og kobber styrker hud, hår og negler</p>
+          <StarRating value={hudHaarNegler} onChange={setHudHaarNegler} size={36} />
+        </div>
+
+        <div className="h-px w-full bg-gradient-to-r from-stone-200 to-transparent"></div>
+
+        <div className="flex flex-col space-y-4">
+          <label className="text-xl font-['Playfair_Display'] text-[#1C1C1C]">
+            Hvilke forbedringer har du merket?
+          </label>
+          <p className="text-stone-400 text-sm font-light">Velg alle som passer</p>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              "Dypere, naturlig brunfarge",
+              "Friskere og mer glødende hud",
+              "Sterkere negler",
+              "Tykkere og sunnere hår",
+              "Færre fine linjer/rynker",
+              "Jevnere hudtone",
+              "Mer smidig hud",
+              "Bedre pigmentering"
+            ].map(opt => (
+              <button
+                key={opt}
+                data-testid={`checkbox-improvement-${opt}`}
+                onClick={() => setMerketForskjell(prev => 
+                  prev.includes(opt) ? prev.filter(v => v !== opt) : [...prev, opt]
+                )}
+                className={`py-3 px-4 rounded-xl text-sm text-left transition-all duration-300 ${
+                  merketForskjell.includes(opt) 
+                    ? "bg-[#D4AF37]/10 border-[#D4AF37] text-[#1C1C1C] border-2 font-medium" 
+                    : "bg-white border-stone-200 text-stone-500 border hover:border-[#D4AF37] hover:bg-stone-50"
+                }`}
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="h-px w-full bg-gradient-to-r from-stone-200 to-transparent"></div>
@@ -203,6 +242,7 @@ export function WarmConversationDesktop() {
             {["Innen 1 uke", "1-2 uker", "2-4 uker", "Over 4 uker"].map(opt => (
               <button
                 key={opt}
+                data-testid={`button-speed-${opt}`}
                 onClick={() => setResultathastighet(opt)}
                 className={`py-4 px-6 rounded-xl text-sm transition-all duration-300 whitespace-nowrap ${
                   resultathastighet === opt 
@@ -223,11 +263,12 @@ export function WarmConversationDesktop() {
             Hva var det BESTE med Royal Tan for deg?
           </label>
           <textarea 
+            data-testid="textarea-best-thing"
             value={besteMedRoyalTan}
             onChange={(e) => setBesteMedRoyalTan(e.target.value)}
             className="w-full bg-white border border-stone-200 rounded-xl p-6 text-[#1C1C1C] text-lg focus:outline-none focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]/30 transition-all resize-none font-light shadow-sm"
             rows={4}
-            placeholder="Fortell gjerne om din favoritt-ting..."
+            placeholder="F.eks. gløden i huden, sterkere negler, dypere farge..."
           />
         </div>
       </div>
@@ -555,18 +596,25 @@ export function WarmConversationDesktop() {
               <p className="text-stone-400 text-xs uppercase tracking-wider">Din produktopplevelse</p>
               <div className="grid grid-cols-3 gap-3">
                 <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                  <span className="text-sm">Solbrun farge:</span>
+                  <span className="text-sm">Brunfarge:</span>
                   <span className="font-medium">{solbrunFarge}/5</span>
                 </div>
                 <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                  <span className="text-sm">Hudkvalitet:</span>
-                  <span className="font-medium">{hudkvalitet}/5</span>
+                  <span className="text-sm">Hud/hår/negler:</span>
+                  <span className="font-medium">{hudHaarNegler}/5</span>
                 </div>
                 <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
                   <span className="text-sm">Resultater:</span>
                   <span className="font-medium text-xs">{resultathastighet}</span>
                 </div>
               </div>
+              {merketForskjell.length > 0 && (
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {merketForskjell.map(f => (
+                    <span key={f} className="text-xs bg-[#D4AF37]/10 text-[#1C1C1C] px-3 py-1 rounded-full border border-[#D4AF37]/20">{f}</span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           
