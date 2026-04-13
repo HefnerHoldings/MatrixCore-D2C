@@ -1173,6 +1173,551 @@ STEG 5: REVIEW & LAGRING
 
 ---
 
+## 11b. Creative Intelligence Engine — Komplett arkitektur
+
+> Creative Intelligence er lærningskjernen som forbinder Kreativt Verksted, Kampanjesystemet og Performance Analytics til et lukket feedback-system. Målet er å transformere plattformen fra et verktøy som «genererer annonser» til et **Ad Operating System** som lærer å selge hvert produkt mer effektivt over tid.
+
+### Arkitekturoversikt
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│                    CREATIVE INTELLIGENCE LAYER                      │
+│                                                                      │
+│  ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────────────┐  │
+│  │ Product   │   │ Brandbook│   │ Strategy │   │ Brand Research   │  │
+│  │ Engine    │──▶│ Engine   │──▶│ Engine   │   │ Engine           │  │
+│  └──────────┘   └──────────┘   └─────┬────┘   └────────┬─────────┘  │
+│                                      │                  │            │
+│                                      ▼                  ▼            │
+│  ┌──────────────────────────────────────────────────────────────┐    │
+│  │                     ORCHESTRATOR                              │    │
+│  │  Pipeline: Angle → Copy → Visual → Compliance → Critic       │    │
+│  │  Logging:  orchestration_runs + llm_runs                      │    │
+│  └─────────┬────────────┬────────────┬───────────┬──────────────┘    │
+│            │            │            │           │                    │
+│       ┌────▼────┐  ┌────▼────┐  ┌───▼───┐  ┌───▼────┐              │
+│       │  Angle  │  │  Copy   │  │Visual │  │Compli- │              │
+│       │  Engine │  │  Engine │  │Engine │  │ance    │              │
+│       └─────────┘  └─────────┘  └───────┘  └────────┘              │
+│            │                                     │                    │
+│       ┌────▼─────────────────────────────────────▼───────────────┐   │
+│       │               CRITIC ENGINE                               │   │
+│       │  hookStrength · genericityScore · funnelFitScore          │   │
+│       └──────────────────────────┬────────────────────────────────┘   │
+│                                  │                                    │
+│                                  ▼                                    │
+│  ┌──────────────────────────────────────────────────────────────┐    │
+│  │              LEARNING LOOP (Closed Feedback)                  │    │
+│  │                                                                │    │
+│  │  Analysis Engine ──▶ Playbook Engine                          │    │
+│  │  (winning/losing)     (cumulative knowledge)                  │    │
+│  │                                                                │    │
+│  │  Inputs: impressions, clicks, conversions, ROAS, CPA          │    │
+│  │  Outputs: winningHooks, winningCtas, doNotRepeat,             │    │
+│  │           nextTestRecommendations                              │    │
+│  └──────────────────────────────────────────────────────────────┘    │
+│                                                                      │
+│  ┌──────────────────────────────────────────────────────────────┐    │
+│  │              MODEL ROUTER                                      │    │
+│  │  Tier mapping: reasoning (0.3) · fast (0.5) · multimodal (0.3)│    │
+│  │  Model: claude-sonnet-4-20250514 for all tiers                        │    │
+│  └──────────────────────────────────────────────────────────────┘    │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+### 11b.1 Modulær motorarkitektur
+
+Alle motorer ligger i `server/engines/`. De deles i tre kategorier: **AI-prosessorer** som kaller Claude via Model Router, **CRUD-moduler** som håndterer databaseoperasjoner for domeneentiteter, og **koordineringsmoduler** som orkestrerer flyt mellom motorer.
+
+| Motor | Fil | Kategori | Tier | Beskrivelse |
+|---|---|---|---|---|
+| **Product Engine** | `product-engine.ts` | CRUD | — | DB-operasjoner for produkter og produktprofiler. Bygger strukturerte profiler fra rå produktdata (USP-er, målgrupper, innvendinger, kjøpsdrivere). Seed-funksjon for Royal Tan. Kaller ikke LLM. |
+| **Brandbook Engine** | `brandbook-engine.ts` | CRUD | — | DB-operasjoner for brandbooks og merkevareregler. Parser regler i kategorier: `tone`, `visual`, `layout`, `logo`. Seed-funksjon for Royal Tan-brandbook. Kaller ikke LLM. |
+| **Strategy Engine** | `strategy-engine.ts` | Hybrid | — | CRUD for strategi-briefs og hypoteser + regelbasert brief-generering basert på produktprofil, brandregler og playbook. Velger primærhook, testvariabler og anbefalte formater per funnel-steg. Kaller ikke LLM direkte. |
+| **Angle Engine** | `angle-engine.ts` | AI | `reasoning` | Genererer 7 strategiske markedsføringsvinklinger via Claude. Scorer og klassifiserer etter hook-kategori, emosjonell trigger, plattform og målgruppematch. |
+| **Copy Engine** | `copy-engine.ts` | AI | `fast` | Genererer plattformtilpasset annonsetekst (6 plattformer) via Claude. Validerer tegngrenser. Støtter rewrite og komprimering av eksisterende tekst. |
+| **Visual Engine** | `visual-engine.ts` | Regelbasert | — | Bygger visuelle planer: hero-asset-utvalg via tag-matching, scenebeskrivelse, layout med produktplassering. Håndhever `productTopRule`. Kaller ikke LLM. |
+| **Compliance Engine** | `compliance-engine.ts` | Hybrid | `fast` | Dobbelt sjekk: 1) Regex mot 9 EFSA-forbudte mønstre (regelbasert), 2) LLM-basert kontekstanalyse via Claude. Genererer trygge omskrivninger for blokkert innhold. |
+| **Critic Engine** | `critic-engine.ts` | Hybrid | `reasoning` | Scorer generert innhold regelbasert (`hookStrength`, `genericityScore`, `funnelFitScore`) + LLM-baserte forbedringsforslag. Detekterer generisk output (14 norske fraser). |
+| **Analysis Engine** | `analysis-engine.ts` | Regelbasert | — | Analyserer ytelsesdata fra kampanjer. Mapper performance til Creative DNA Tags. Identifiserer vinnende/tapende mønstre per hook, CTA og visuelt mønster. Kaller ikke LLM. |
+| **Playbook Engine** | `playbook-engine.ts` | CRUD/Logikk | — | Oppdaterer produktets kumulative kunnskapsbase (`learning_loop_playbooks`). Merger nye vinnere/tapere med eksisterende via `mergeUnique()`. Bygger læringsoversikt. Kaller ikke LLM. |
+| **Brand Research** | `brand-research-engine.ts` | AI | `reasoning` | Crawler konkurrent/merkevare-domener via HTTP, ekstraherer HTML-data regelbasert, analyserer brand voice via Claude. Overfører funn til brandbook. |
+| **Orchestrator** | `orchestrator.ts` | Koordinering | — | Sentralt koordineringspunkt. Kjører pipelines sekvensielt med DB-logging (orchestration_runs + llm_runs), bygger Creative DNA, og kobler kampanjeanalyse til playbook-oppdatering. |
+
+### 11b.2 Model Router — AI-modellhåndtering
+
+**Fil:** `server/engines/model-router.ts`
+
+Alle AI-kall rutes gjennom en sentralisert router som mapper motortype → modelltier → modellkonfigurasjon.
+
+```
+ENGINE → TIER MAPPING:
+┌─────────────┬──────────────┬──────────────────────────────┬────────────┐
+│ Engine      │ Tier         │ Model                        │ Temp       │
+├─────────────┼──────────────┼──────────────────────────────┼────────────┤
+│ strategy    │ reasoning    │ claude-sonnet-4-20250514             │ 0.3        │
+│ angle       │ reasoning    │ claude-sonnet-4-20250514             │ 0.3        │
+│ analysis    │ reasoning    │ claude-sonnet-4-20250514             │ 0.3        │
+│ critic      │ reasoning    │ claude-sonnet-4-20250514             │ 0.3        │
+│ copy        │ fast         │ claude-sonnet-4-20250514             │ 0.5        │
+│ product     │ fast         │ claude-sonnet-4-20250514             │ 0.5        │
+│ brandbook   │ fast         │ claude-sonnet-4-20250514             │ 0.5        │
+│ compliance  │ fast         │ claude-sonnet-4-20250514             │ 0.5        │
+│ visual      │ multimodal   │ claude-sonnet-4-20250514             │ 0.3        │
+└─────────────┴──────────────┴──────────────────────────────┴────────────┘
+
+Max tokens: reasoning=4096, fast=2048, multimodal=4096
+```
+
+**Nøkkelfunksjoner:**
+- `routeModelCall(req)` — Utfører LLM-kall med riktig modell/temperatur
+- `parseJsonArray(text)` / `parseJsonObject(text)` — Parser JSON fra LLM-respons
+- `getModelForEngine(engine)` — Returnerer modellkonfigurasjon for gitt motor
+- `getAllModelConfigs()` — Returnerer alle konfigurasjoner (eksponert via API)
+
+### 11b.3 Creative DNA — Strukturert identitet
+
+Hver annonsekampanje-variant tagges med et `CreativeDNA`-objekt som gjør det mulig å attribuere ytelse til spesifikke kreative komponenter.
+
+**Database-tabell:** `creative_dna` (i `shared/schema/intelligence.ts`)
+
+| Felt | Type | Beskrivelse |
+|---|---|---|
+| `variantId` | FK → `ad_creative_variants` | Kobling til annonsevariant |
+| `hook` | text | Hook-tekst brukt |
+| `trigger` | text | Emosjonell trigger (nysgjerrighet, tilhørighet, etc.) |
+| `tone` | text | Tone (promotional, educational, emotional, direct, etc.) |
+| `formatPattern` | text | Visuelt mønster (lifestyle, product_shot, ugc_style) |
+| `ctaType` | text | CTA-type: `soft` (les mer) eller `hard` (kjøp nå) |
+| `funnelStage` | text | `cold` / `warm` / `hot` |
+| `platform` | text | Meta, Google, VG, TikTok, Snapchat |
+| `visualPriority` | text | Visuell prioritet (product_top, etc.) |
+| `productProminenceScore` | real | 0-1 score for produktsynlighet |
+| `educationVsDirectScore` | real | Akse: edukativt ↔ direkte salg |
+| `trustVsAspirationScore` | real | Akse: tillit ↔ aspirasjon |
+| `performanceData` | jsonb | Ytelsesdata koblet til denne DNA-en |
+
+**DNA-bygging** skjer automatisk i orchestrator.ts:
+```
+hookCategory ← angle.hookCategory
+trigger ← angle.trigger
+ctaType ← regex-analyse av generert tekst (hard: kjøp/bestill/nå, ellers soft)
+funnelStage ← avledet fra hookCategory
+complianceScore ← fra compliance-engine
+criticScore ← fra critic-engine
+```
+
+### 11b.4 Full Pipeline — Sekvensielt stegflyt
+
+**Funksjon:** `runFullPipeline()` i `orchestrator.ts`
+
+```
+INPUT: PipelineInput
+├── productProfile: { name, description, ingredients, price, usp }
+├── brandRules: { tone, forbidden/approved claims, colors, font, productTopRule }
+├── strategyBrief: { objective, targetAudience, message, tone, platforms }
+├── mediaLibrary: Array<{ id, name, url, type, angle, tags }>
+└── performancePatterns?: string (fra playbook)
+
+STEG 1: ANGLE PHASE
+├── generateAngles() → 7 vinklinger via Claude (reasoning tier)
+├── scoreAngles() → Sorter etter score
+└── Velg topp 3 (eller brukerspesifiserte)
+
+For HVER valgt vinkel:
+  STEG 2: COPY PHASE
+  ├── Avled funnelStage fra hookCategory
+  │   cold: education, news
+  │   warm: social_proof, aspiration, ugc
+  │   hot: fear_of_missing_out, problem_solution, emotional
+  ├── generatePlatformCopy() → Tekst for alle valgte plattformer
+  └── Validerer tegngrenser per plattform
+
+  STEG 3: VISUAL PHASE
+  ├── selectHeroAsset() → Velger fra mediebibliotek (tag-matching)
+  ├── buildScenePlan() → Mood, belysning, bakgrunn, produktplassering
+  ├── buildLayoutPlan() → Produktposisjon, tekstposisjon, CTA-posisjon
+  └── productTopEnforced: true (alltid for Royal Tan)
+
+  STEG 4: COMPLIANCE PHASE
+  ├── runClaimsCheck() → 9 regex-mønstre (EFSA)
+  │   BLOKKERT: garantert resultat, medisinsk, sykdomspåstand, erstatter solkrem
+  │   HØY: uverifisert vitenskap, absolutt sikkerhet, legeanbefaling
+  │   MEDIUM: overdrevet språk, implisert resultatgaranti
+  ├── runPolicyCheck() → Plattform-spesifikke regler
+  ├── runAIComplianceReview() → LLM kontekstanalyse (fast tier)
+  └── Genererer safeRewrites for blokkert innhold
+
+  STEG 5: CRITIC PHASE
+  ├── scoreHookStrength() → Spørsmål, tall, trigger-ord, personalisering
+  ├── detectGenericOutput() → 14 norske generiske fraser
+  ├── scoreFunnelFit() → Matcher CTA/språk til funnel-steg
+  ├── suggestImprovements() → 3-5 forslag via LLM
+  └── verdict: excellent (80+) | good (60+) | needs_work (40+) | weak (<40)
+
+  STEG 6: DNA TAGGING
+  └── buildCreativeDNA() → Strukturert identitet per variant
+
+OUTPUT: PipelineResult
+├── angles: alle genererte vinklinger
+├── selectedAngles: valgte vinklinger
+├── variants[]: Array av PipelineVariant
+│   ├── angle, copySet, visualPlan
+│   ├── complianceResult, criticResult
+│   └── creativeDna
+└── summary: { totalVariants, passedCompliance, avgCriticScore, avgComplianceScore }
+```
+
+### 11b.5 Plattformspesifikasjoner — Tegngrenser
+
+| Plattform | Felt | Maks tegn |
+|---|---|---|
+| **Meta Feed** | headline / primaryText / description | 40 / 125 / 30 |
+| **Meta Stories** | headlineOverlay / ctaText | 30 / 20 |
+| **VG Native** | headline / bodyText | 50 / 90 |
+| **Google Display** | headline1 / headline2 / description | 30 / 30 / 90 |
+| **TikTok** | hookScript / overlayText / cta | 100 / 50 / 20 |
+| **Snapchat** | headline / body | 34 / 45 |
+
+CTA-tilpasning etter funnel-steg:
+- **Cold**: Les mer, Se mer, Oppdag
+- **Warm**: Prøv nå, Bestill, Se tilbud
+- **Hot**: Kjøp nå, Bestill nå, Siste sjanse
+
+### 11b.6 EFSA Compliance — Forbudte mønstre
+
+| Mønster | Årsak | Alvorlighet |
+|---|---|---|
+| `vil bli brun / garantert brun / sikker brun` | Lovnad om garantert resultat | BLOKKERT |
+| `kurerer / helbreder / behandler / medisinsk` | Medisinsk påstand | BLOKKERT |
+| `forebygger sykdom / beskytter mot kreft` | Sykdomspåstand | BLOKKERT |
+| `erstatter solkrem / trenger ikke solkrem` | Farlig helsepåstand | BLOKKERT |
+| `klinisk bevist / 100% effektiv` | Uverifisert vitenskap | HØY |
+| `ingen bivirkninger / 100% trygt` | Absolutt sikkerhet | HØY |
+| `lege anbefaler / doktor anbefaler` | Uspesifisert medisinsk anbefaling | HØY |
+| `mirakel / revolusjonerende / banebrytende` | Overdrevet språk | MEDIUM |
+| `før og etter / dramatisk forskjell` | Implisert resultatgaranti | MEDIUM |
+
+**Godkjente påstander (EFSA):**
+- Bidrar til normal hud
+- Bidrar til beskyttelse av celler mot oksidativt stress
+- Bidrar til normal pigmentering
+- Naturlig glød / stråle innenfra
+- Hudens naturlige farge
+- Bidrar til normalt hår og negler
+
+### 11b.7 Learning Loop — Lukket feedback-system
+
+#### Analysis Engine (`analysis-engine.ts`)
+
+Analyserer ytelsesdata fra kampanjevarianter og mapper resultater tilbake til Creative DNA.
+
+```
+INPUT: campaignId og/eller productSlug
+
+STEG 1: Hent alle varianter med ytelsesdata
+STEG 2: Klassifiser hver variant:
+  ├── extractHookFromText() → Hook fra første setning
+  ├── classifyTone() → promotional/educational/emotional/direct/problem_solution/neutral
+  └── classifyVisualPattern() → lifestyle/product_shot/ugc_style/standard
+
+STEG 3: Beregn ytelse per dimensjon:
+  ├── hookPerformance: { [hook]: { impressions, clicks, conversions, roas, ctr } }
+  ├── ctaPerformance: { [cta]: { ... } }
+  └── visualPatternPerformance: { [pattern]: { ... } }
+
+STEG 4: Identifiser mønstre:
+  ├── winningPatterns: score > 60, sortert synkende
+  └── losingPatterns: score < 40, sortert stigende
+
+STEG 5: Generer anbefalinger:
+  └── nextTestRecommendations: [{ recommendation, rationale, priority }]
+
+OUTPUT: AnalysisResult
+├── winningPatterns[], losingPatterns[]
+├── hookPerformance, ctaPerformance, visualPatternPerformance
+├── nextTestRecommendations[]
+├── summary (tekstlig oppsummering)
+└── variantsAnalyzed (antall)
+```
+
+#### Playbook Engine (`playbook-engine.ts`)
+
+Vedlikeholder en kumulativ kunnskapsbase per produkt som vokser over tid.
+
+**Database-tabell:** `learning_loop_playbooks` (definert i `shared/schema/marketing.ts`)
+
+| Felt | Type | Beskrivelse |
+|---|---|---|
+| `productSlug` | text (unique) | Unik produktidentifikator |
+| `productName` | text | Produkt visningsnavn |
+| `winningHooks` | jsonb (string[]) | Liste over hooks som fungerer |
+| `winningCtas` | jsonb (string[]) | CTAer med best ROAS |
+| `winningVisualPatterns` | jsonb (string[]) | Visuelle mønstre som konverterer |
+| `winningTriggers` | jsonb (string[]) | Emosjonelle triggere som virker |
+| `losingPatterns` | jsonb (string[]) | Mønstre som underpresterer |
+| `doNotRepeat` | jsonb (string[]) | Subset av losingPatterns filtrert på `score > 50` |
+| `bestPerformingTone` | text | Tone med best ytelse |
+| `bestAudience` | text | Målgruppe med best ytelse |
+| `avgWinningRoas` | real | Gjennomsnittlig ROAS for vinnende mønstre |
+| `avgWinningCtr` | real | Gjennomsnittlig CTR for beste hook |
+| `totalAnalysisRuns` | integer | Antall analyser utført |
+| `lastAnalysisAt` | timestamp | Tidspunkt for siste analyse |
+
+**Merge-logikk:** Nye funn **merges** med eksisterende data via `mergeUnique()` — playbooken vokser monotont og sletter aldri gammel kunnskap.
+
+**`doNotRepeat`-filtrering:** `losingPatterns` med `score > 50` legges i `doNotRepeat`. Merk: analysis-engine bruker score som en **relativ viktighetsrangering** (0-100), ikke som en ytelsesskala — høyere score = mer signifikant tapende mønster. Dermed betyr `score > 50` "de mest signifikante taperne".
+
+#### Campaign Analysis Flow
+
+```
+runCampaignAnalysisFlow(campaignId, productSlug?)
+  1. Hent kampanje fra DB
+  2. Opprett analysisRun (status: "running")
+  3. runFullAnalysis() → AnalysisResult
+  4. applyPlaybookUpdate() → Merge med eksisterende playbook
+  5. Lagre resultater i analysisRuns
+  → Returnerer: { analysisRunId, analysis, playbookUpdated, productSlug }
+
+runProductAnalysisFlow(productSlug)
+  → Analyserer alle varianter for et produkt (på tvers av kampanjer)
+```
+
+**Database-tabell:** `analysis_runs`
+
+Lagrer historikk over alle analyser med komplett resultat: winningPatterns, losingPatterns, hookPerformance, ctaPerformance, visualPatternPerformance, nextTestRecommendations.
+
+### 11b.8 Strategy Briefs & Test-hypoteser
+
+**Strategy Engine** genererer strukturerte briefs basert på:
+1. Produktprofil (USP-er, målgrupper, påstander)
+2. Brandregler (tone, layout, visuelle krav)
+3. Playbook (vinnende mønstre fra tidligere)
+4. Funnel-steg (cold/warm/hot)
+
+**Testvariabler per funnel-steg:**
+- Cold: hook_category, educational_depth, awareness_cta
+- Warm: social_proof_type, offer_framing, urgency_level
+- Hot: discount_type, scarcity, direct_cta_variant
+
+**Testhypoteser** opprettes automatisk ved brief-generering:
+```
+Eksempel:
+{
+  hypothesis: "Education-hook med forskningstilnærming gir høyere CTR enn emotional hook",
+  variable: "hook_category",
+  expectedOutcome: "CTR > 2.5%",
+  status: "pending"
+}
+```
+
+### 11b.9 Brand Research Engine
+
+**Fil:** `server/engines/brand-research-engine.ts`
+
+Automatisert markedsforskning som crawler konkurrentdomener og ekstraherer brand voice.
+
+```
+crawlDomain(domain, productId?)
+  1. Hent HTML fra opp til 10 sider
+  2. Ekstraher: headings, paragraphs, CTAs, images, meta
+  3. AI-analyse av brand voice:
+     ├── toneWords, avoidWords, voiceStyle
+     ├── colorPalette, typography
+     ├── keyMessages, emotionalTone
+     ├── targetAudienceInferred
+     ├── brandPersonality, visualStyle
+     └── Lagres i brandResearchScans
+  4. Ekstraher og lagre bilder i brandGalleryAssets
+
+applyResearchToBrandbook(scanId, brandbookId)
+  → Overfører funn som brand_rules til valgt brandbook
+```
+
+### 11b.10 Database-skjema
+
+Skjemaet er fordelt over to filer. Tabeller brukt av **Orchestrator/Pipeline** er i `intelligence.ts`, mens tabeller brukt av **Analysis/Learning Loop** er i `marketing.ts`.
+
+#### `shared/schema/intelligence.ts` — Produktkunnskap & Pipeline
+
+| Tabell | Beskrivelse |
+|---|---|
+| `products` | Produktkatalog (navn, slug, status) |
+| `product_profiles` | Strukturert produktkunnskap (USP, claims, audiences, objections, ingredients, priceInfo) |
+| `brandbooks` | Merkevarehåndbok per produkt |
+| `brand_rules` | Individuelle regler (tone/visual/layout/logo) med prioritet og plattform-unntak |
+| `creative_dna` | Strukturert identitet per variant (hook, trigger, tone, ctaType, funnelStage, scores) |
+| `product_playbooks` | Strukturert playbook per produkt (winningPatterns, hookRankings, platformInsights) |
+| `strategy_briefs` | Strategiske briefs med mål, hooks, testvariabler, toneDirective |
+| `test_hypotheses` | Hypoteser koblet til briefs med expected/actual outcome |
+| `llm_runs` | Logging av alle AI-kall (engine, model, tokens, durationMs, status) |
+| `orchestration_runs` | Pipeline-kjøringer med steg-status, I/O-data og varighet |
+| `brand_gallery_assets` | Mediebibliotek per produkt (kategori, tags, dimensjoner) |
+| `brand_research_scans` | Crawl-resultater med brand voice-analyse (tone, farger, typografi) |
+
+#### `shared/schema/marketing.ts` — Learning Loop & Analysis
+
+| Tabell | Beskrivelse |
+|---|---|
+| `learning_loop_playbooks` | Kumulativ playbook brukt av Playbook Engine (winningHooks/Ctas/Triggers, doNotRepeat, avgRoas/Ctr) |
+| `creative_dna_tags` | DNA-tags per variant brukt av Analysis Engine (hook, trigger, cta, tone, visualPattern, copyFramework) |
+| `analysis_runs` | Historikk over analyser med komplett resultat (winningPatterns, hookPerformance, ctaPerformance, etc.) |
+
+> **Merk:** Det finnes to parallelle playbook/DNA-systemer: `product_playbooks` + `creative_dna` (intelligence.ts) for pipeline-generering, og `learning_loop_playbooks` + `creative_dna_tags` (marketing.ts) for kampanjeanalyse. Playbook Engine opererer på `learning_loop_playbooks`, mens Orchestrator bruker `creative_dna` for pipeline-output.
+
+### 11b.11 API-endepunkter
+
+**Fil:** `server/routes/creative-intelligence.ts` (1071 linjer, 60+ endepunkter)
+
+#### Produktkunnskap
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/products` | Alle produkter |
+| POST | `/api/creative-intelligence/products` | Opprett produkt |
+| PUT | `/api/creative-intelligence/products/:id` | Oppdater produkt |
+| DELETE | `/api/creative-intelligence/products/:id` | Slett produkt |
+| GET | `/api/creative-intelligence/profiles` | Alle produktprofiler |
+| GET | `/api/creative-intelligence/profiles/:productId` | Profil per produkt |
+| POST | `/api/creative-intelligence/profiles` | Opprett profil |
+| PUT | `/api/creative-intelligence/profiles/:id` | Oppdater profil |
+| POST | `/api/creative-intelligence/seed-royal-tan` | Seed Royal Tan data |
+
+#### Brandbook & Regler
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/brandbooks` | Alle brandbooks |
+| POST | `/api/creative-intelligence/brandbooks` | Opprett brandbook |
+| PUT | `/api/creative-intelligence/brandbooks/:id` | Oppdater brandbook |
+| GET | `/api/creative-intelligence/brand-rules/:brandbookId` | Regler per brandbook |
+| POST | `/api/creative-intelligence/brand-rules` | Opprett regel |
+| PUT | `/api/creative-intelligence/brand-rules/:id` | Oppdater regel |
+| DELETE | `/api/creative-intelligence/brand-rules/:id` | Slett regel |
+
+#### Creative DNA
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/creative-dna` | Alle DNA-tags (limit param) |
+| POST | `/api/creative-intelligence/creative-dna` | Opprett DNA |
+| PUT | `/api/creative-intelligence/creative-dna/:id` | Oppdater DNA |
+| DELETE | `/api/creative-intelligence/creative-dna/:id` | Slett DNA |
+
+#### Playbooks
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/playbooks` | Alle playbooks |
+| GET | `/api/creative-intelligence/playbooks/:productId` | Playbook per produkt |
+| POST | `/api/creative-intelligence/playbooks` | Opprett playbook |
+| PUT | `/api/creative-intelligence/playbooks/:id` | Oppdater playbook |
+| DELETE | `/api/creative-intelligence/playbooks/:id` | Slett playbook |
+
+#### Strategy Briefs & Hypoteser
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/strategy-briefs` | Alle briefs |
+| POST | `/api/creative-intelligence/strategy-briefs` | Opprett brief |
+| PUT | `/api/creative-intelligence/strategy-briefs/:id` | Oppdater brief |
+| DELETE | `/api/creative-intelligence/strategy-briefs/:id` | Slett brief + hypoteser |
+| POST | `/api/creative-intelligence/strategy-briefs/generate` | AI-generer brief |
+| GET | `/api/creative-intelligence/hypotheses` | Alle hypoteser |
+| GET | `/api/creative-intelligence/hypotheses/:briefId` | Hypoteser per brief |
+| POST | `/api/creative-intelligence/hypotheses` | Opprett hypotese |
+| PUT | `/api/creative-intelligence/hypotheses/:id` | Oppdater hypotese |
+| DELETE | `/api/creative-intelligence/hypotheses/:id` | Slett hypotese |
+
+#### AI Pipeline (Kreativ produksjon)
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| POST | `/api/admin/creative-intelligence/angles` | Generer vinklinger |
+| POST | `/api/admin/creative-intelligence/copy` | Generer annonsetekst |
+| POST | `/api/admin/creative-intelligence/visual` | Bygg visuell plan |
+| POST | `/api/admin/creative-intelligence/compliance` | Kjør compliance-sjekk |
+| POST | `/api/admin/creative-intelligence/critic` | Kjør kritikk |
+| POST | `/api/admin/creative-intelligence/rewrite` | Omskriv tekst |
+| POST | `/api/admin/creative-intelligence/compress` | Komprimer tekst |
+| POST | `/api/admin/creative-intelligence/pipeline` | Kjør full pipeline |
+
+#### Performance Analytics & Learning Loop
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| POST | `/api/admin/intelligence/analyze-campaign` | Analyser kampanje + oppdater playbook |
+| POST | `/api/admin/intelligence/analyze-product` | Analyser alle varianter for produkt |
+| GET | `/api/admin/intelligence/playbooks` | Learning loop playbooks |
+| GET | `/api/admin/intelligence/playbook/:productSlug` | Playbook per produkt |
+| GET | `/api/admin/intelligence/learning-summary/:productSlug` | Læringsoversikt |
+| GET | `/api/admin/intelligence/recommendations/:productSlug` | Anbefalinger |
+| POST | `/api/admin/intelligence/strategy-brief` | Generer strategianbefaling |
+| GET | `/api/admin/intelligence/analysis-history` | Analysehistorikk |
+| GET | `/api/admin/intelligence/overview` | Samlet oversikt |
+
+#### Brand Research & Galleri
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/research/scans` | Alle skanninger |
+| GET | `/api/creative-intelligence/research/scans/:id` | Skanning per ID |
+| POST | `/api/creative-intelligence/research/scan` | Start ny skanning |
+| POST | `/api/creative-intelligence/research/apply-to-brandbook` | Overfør til brandbook |
+| DELETE | `/api/creative-intelligence/research/scans/:id` | Slett skanning |
+| GET | `/api/creative-intelligence/gallery` | Alle galleri-assets |
+| POST | `/api/creative-intelligence/gallery` | Opprett asset |
+| PUT | `/api/creative-intelligence/gallery/:id` | Oppdater asset |
+| DELETE | `/api/creative-intelligence/gallery/:id` | Slett asset |
+
+#### System & Observabilitet
+| Metode | Endpoint | Beskrivelse |
+|---|---|---|
+| GET | `/api/creative-intelligence/orchestration-runs` | Pipeline-historikk |
+| GET | `/api/creative-intelligence/orchestration-runs/:id` | Detaljer per kjøring |
+| PUT | `/api/creative-intelligence/orchestration-runs/:id` | Oppdater kjøring |
+| DELETE | `/api/creative-intelligence/orchestration-runs/:id` | Slett kjøring |
+| GET | `/api/creative-intelligence/llm-runs` | LLM-kallhistorikk |
+| GET | `/api/creative-intelligence/model-config` | Modellkonfigurasjon |
+| GET | `/api/creative-intelligence/overview` | Systemtellere |
+
+### 11b.12 Performance Analytics — Prediksjon & Segmentering
+
+#### Prediction Engine (`server/prediction-engine.ts`)
+
+ML-basert konverteringsprediksjon med TensorFlow.js og K-means clustering.
+
+**14 atferdsfeatures:**
+
+| # | Feature | Beskrivelse |
+|---|---|---|
+| 1 | `total_pages` | Antall sidevisninger |
+| 2 | `total_time_s` | Total tid på nettstedet (sekunder) |
+| 3 | `max_scroll_depth` | Maksimal scrolldybde (0-100) |
+| 4 | `avg_scroll_depth` | Gjennomsnittlig scrolldybde |
+| 5 | `cta_click_count` | Antall CTA-klikk |
+| 6 | `exit_intent_count` | Antall exit-intent hendelser |
+| 7 | `form_interactions` | Antall skjemainteraksjoner |
+| 8 | `pages_before_checkout` | Sider besøkt før checkout |
+| 9 | `content_depth` | Innholdsdybde (antall kategorier besøkt) |
+| 10 | `device_mobile` | Mobil enhet (0/1) |
+| 11 | `traffic_source_paid` | Betalt trafikk (0/1) |
+| 12 | `visit_count` | Totalt antall besøk |
+| 13 | `time_of_day` | Klokkeslett normalisert 0-1 |
+| 14 | `funnel_depth` | Funnel-dybde (0-5) |
+
+**Modellarkitektur:** Dense neural network (TensorFlow.js), lagret til `/tmp/conversion-model/`. Min-max skalering, retraining basert på 90 dagers data.
+
+#### Segment Service (`server/services/segment-service.ts`)
+
+Dynamisk audience-segmentering med støtte for 5 datakilde-typer:
+
+| Kilde | Tilgjengelige felt |
+|---|---|
+| `order` | phone, email, city, order_value, utm_source/medium/campaign, fraud_score, status |
+| `customer` | subscription_status, total_renewals, clv, rfm_segment, total_orders, total_revenue |
+| `behavior` | max_scroll_depth, cta_click_count, visit_count |
+| `funnel` | funnel_step |
+| `ml` | visitor_cluster, conversion_probability |
+
+**Operatorer:** equals, not_equals, contains, greater_than, less_than, in_last_days, is_not_null, in_list
+
+**Audience Sync:** SHA-256 hashing av PII før sending til Meta (Custom Audience API) og Google (Customer Match). Støtter value-based audiences (CLV) og lookalike-opprettelse.
+
+---
+
 ## 12. Ads Partners — Komplett arkitektur
 
 ### Admin-side (MatrixCORE → Ads Partners)
@@ -1352,6 +1897,26 @@ Kringkaster live-hendelser:
 | `server/prediction-engine.ts` | ML prediksjonsmotor |
 | `server/services/ads-ai-analysis-service.ts` | AI kampanjeanalyse |
 | `server/routes/reports.ts` | Rapportverkstedet |
+
+### Creative Intelligence
+| Fil | Innhold |
+|---|---|
+| `server/engines/orchestrator.ts` | Sentralt pipeline-koordineringspunkt, Creative DNA-bygging |
+| `server/engines/model-router.ts` | AI-modellruting (tier → modell → temperatur) |
+| `server/engines/angle-engine.ts` | Genererer strategiske vinklinger (7 per kjøring) |
+| `server/engines/copy-engine.ts` | Plattformtilpasset annonsetekst (6 plattformer) |
+| `server/engines/visual-engine.ts` | Visuell plan, hero-asset, layoutregler |
+| `server/engines/compliance-engine.ts` | EFSA compliance + safe rewrites |
+| `server/engines/critic-engine.ts` | Kvalitetsvurdering, generisitetsdeteksjon |
+| `server/engines/analysis-engine.ts` | Ytelsesanalyse, mønsteridentifikasjon |
+| `server/engines/playbook-engine.ts` | Kumulativ læring per produkt |
+| `server/engines/strategy-engine.ts` | Strategibriefs, testhypoteser |
+| `server/engines/product-engine.ts` | Produktkatalog og profiler |
+| `server/engines/brandbook-engine.ts` | Brandbook og merkevareregler |
+| `server/engines/brand-research-engine.ts` | Automatisert markedsforskning |
+| `server/routes/creative-intelligence.ts` | 60+ API-endepunkter for hele CI-laget |
+| `server/services/segment-service.ts` | Audience-segmentering med 5 datakilde-typer |
+| `shared/schema/intelligence.ts` | DB-skjema: products, profiles, DNA, playbooks, briefs |
 
 ### E-handel
 | Fil | Innhold |
