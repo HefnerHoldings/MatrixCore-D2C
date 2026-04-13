@@ -59,7 +59,7 @@ export const SCENES: SceneConfig[] = [
     fallbackPoster: skinImg2,
     storyboardDuration: 8,
     voiceOver:
-      "Mange nordmenn bruker timer i solen — uten å bli skikkelig brune. Andre har prøvd betakaroten, men endte opp med oransje skjær. Problemet er ikke mangelen på sol. Det er hva som skjer inne i huden din.",
+      "Mange nordmenn bruker timer i solen — uten å bli skikkelig brune. Andre har brukt betakaroten, men endte opp med oransje skjær. Problemet er ikke mangelen på sol. Det er hva som skjer inne i huden din.",
     overlayTitle: "Problemet er ikke solen.",
     overlaySubtitle: "Det er hva som skjer inne i kroppen din.",
   },
@@ -147,7 +147,7 @@ export const SCENES: SceneConfig[] = [
     fallbackPoster: womanImg,
     storyboardDuration: 7,
     voiceOver:
-      "Over 50 000 nordmenn har allerede prøvd Royal Tan. Mange rapporterer dypere brunfarge, bedre toleranse mot sol, og sterkere hår og negler — allerede etter 4 til 6 uker.",
+      "Over 50 000 nordmenn har allerede valgt Royal Tan. Mange rapporterer dypere brunfarge, bedre toleranse mot sol, og sterkere hår og negler — allerede etter 4 til 6 uker.",
     socialProof: {
       count: "50 000+",
       quote: "For første gang i livet ble jeg faktisk brun",

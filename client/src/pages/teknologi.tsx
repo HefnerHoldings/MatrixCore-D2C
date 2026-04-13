@@ -503,7 +503,7 @@ export default function Teknologi() {
               </h2>
               <div className="space-y-4 text-stone-600 text-lg leading-relaxed mb-10 text-left max-w-2xl mx-auto">
                 <p>
-                  Hvis du har prøvd betakaroten-tilskudd før uten å se resultater, er du ikke alene. De fleste formler mangler bio-enhancers som sikrer at kroppen faktisk tar opp virkestoffene.
+                  Hvis du har brukt betakaroten-tilskudd før uten å se resultater, er du ikke alene. De fleste formler mangler bio-enhancers som sikrer at kroppen faktisk tar opp virkestoffene.
                 </p>
                 <p>
                   Royal Tan er bygget annerledes. En systemformel der hvert ledd – fra pigmentbyggende ingredienser til opptak og hudstøtte – er designet for å virke sammen.
