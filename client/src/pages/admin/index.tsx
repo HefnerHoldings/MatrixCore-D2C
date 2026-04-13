@@ -31,6 +31,8 @@ import {
   Settings,
   Sparkles,
   Handshake,
+  Brain,
+  Image,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -41,6 +43,7 @@ import { SalgSeksjon } from "@/components/admin/SalgSeksjon";
 import { InnholdSeksjon } from "@/components/admin/InnholdSeksjon";
 import { AutopilotSeksjon } from "@/components/admin/AutopilotSeksjon";
 import { MarkedsforingSeksjon } from "@/components/admin/MarkedsforingSeksjon";
+import KreativIntelligensTab from "@/components/admin/KreativIntelligensTab";
 import { AdsPartnersSeksjon } from "@/components/admin/AdsPartnersSeksjon";
 import { AnalyseSeksjon } from "@/components/admin/AnalyseSeksjon";
 import { SystemSeksjon } from "@/components/admin/SystemSeksjon";
@@ -85,6 +88,7 @@ type ActiveTab =
   | "innhold"
   | "autopilot"
   | "markedsforing"
+  | "kreativ-intelligens"
   | "ads-partners"
   | "analyse"
   | "system"
@@ -124,6 +128,16 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "ab-testing", label: "AB-Testing", icon: BarChart2 },
     { key: "malgrupper", label: "Målgrupper", icon: Users },
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
+    { key: "intelligence", label: "Intelligence", icon: Sparkles },
+  ],
+  "kreativ-intelligens": [
+    { key: "research", label: "Research", icon: Search },
+    { key: "product-profiles", label: "Produktprofiler", icon: Target },
+    { key: "brandbook", label: "Brandbook", icon: Palette },
+    { key: "gallery", label: "Galleri", icon: Image },
+    { key: "creative-dna", label: "Kreativ DNA", icon: Sparkles },
+    { key: "playbook", label: "Playbook", icon: Star },
+    { key: "strategy-briefs", label: "Strategibriefs", icon: Wand2 },
   ],
   "ads-partners": [
     { key: "oversikt", label: "Oversikt", icon: BarChart3 },
@@ -148,7 +162,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
 };
 
 const VALID_TABS: ActiveTab[] = [
-  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "ads-partners", "analyse", "system", "content-review"
+  "dashboard", "salg", "innhold", "autopilot", "markedsforing", "kreativ-intelligens", "ads-partners", "analyse", "system", "content-review"
 ];
 
 function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string): ActiveTab {
@@ -190,6 +204,9 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     malgrupper: "markedsforing",
     newsletter: "markedsforing",
     nyhetsbrev: "markedsforing",
+    "kreativ-intelligens": "kreativ-intelligens",
+    "creative-intelligence": "kreativ-intelligens",
+    intelligence: "kreativ-intelligens",
     partnere: "ads-partners",
     "ads-partners": "ads-partners",
     "url-builder": "ads-partners",
@@ -259,12 +276,24 @@ function resolveSubSection(initialTab?: string): string | null {
     malgrupper: "malgrupper",
     nyhetsbrev: "nyhetsbrev",
     newsletter: "nyhetsbrev",
+    intelligence: "intelligence",
+    "creative-intelligence": "intelligence",
     partnere: "partnere-kampanjer",
     "ads-partners": "oversikt",
     "partnere-kampanjer": "partnere-kampanjer",
     "url-builder": "url-builder",
     "sporingsrapporter": "sporingsrapporter",
     "ai-analyse": "ai-analyse",
+    "kreativ-intelligens": "research",
+    "creative-intelligence": "research",
+    "product-profiles": "product-profiles",
+    "brandbook": "brandbook",
+    "creative-dna": "creative-dna",
+    "playbook": "playbook",
+    "strategy-briefs": "strategy-briefs",
+    "research": "research",
+    "gallery": "gallery",
+    "galleri": "gallery",
     ytelse: "innholdsytelse",
     "content-analytics": "innholdsytelse",
     "content-budget": "innholdsytelse",
@@ -417,12 +446,16 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       malgrupper: "markedsforing",
       newsletter: "markedsforing",
       nyhetsbrev: "markedsforing",
+      intelligence: "markedsforing",
+      "creative-intelligence": "markedsforing",
       partnere: "ads-partners",
       "ads-partners": "ads-partners",
       "partnere-kampanjer": "ads-partners",
       "url-builder": "ads-partners",
       "sporingsrapporter": "ads-partners",
       "ai-analyse": "ads-partners",
+      "kreativ-intelligens": "kreativ-intelligens",
+      "creative-intelligence": "kreativ-intelligens",
       annonsestudio: "markedsforing",
       "kreativt-verksted": "markedsforing",
       "content-analytics": "analyse",
@@ -487,12 +520,24 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       reports: "rapporter",
       nyhetsbrev: "nyhetsbrev",
       newsletter: "nyhetsbrev",
+      intelligence: "intelligence",
+      "creative-intelligence": "intelligence",
       partnere: "partnere-kampanjer",
       "ads-partners": "oversikt",
       "partnere-kampanjer": "partnere-kampanjer",
       "url-builder": "url-builder",
       "sporingsrapporter": "sporingsrapporter",
       "ai-analyse": "ai-analyse",
+      "kreativ-intelligens": "research",
+      "creative-intelligence": "research",
+      "product-profiles": "product-profiles",
+      "brandbook": "brandbook",
+      "creative-dna": "creative-dna",
+      "playbook": "playbook",
+      "research": "research",
+      "gallery": "gallery",
+      "galleri": "gallery",
+      "strategy-briefs": "strategy-briefs",
       pipeline: "oversikt",
       produksjon: "oversikt",
       generate: "oversikt",
@@ -540,6 +585,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
     { id: "innhold", label: "Artikler", icon: FileText, section: "innhold" },
     { id: "autopilot", label: "Autopilot", icon: Zap, section: "innhold" },
     { id: "markedsforing", label: "Markedsføring", icon: Target, section: "markedsforing" },
+    { id: "kreativ-intelligens", label: "Kreativ Intelligens", icon: Brain, section: "markedsforing" },
     { id: "ads-partners", label: "Ads Partners", icon: Handshake, section: "ads-partners" },
     { id: "analyse", label: "Analyse", icon: TrendingUp, section: "analyse" },
     { id: "system", label: "System", icon: Cpu, badge: "fraud", section: "system" },
@@ -787,6 +833,12 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 prefillSegment={tabFilter?.prefillSegment}
                 studioBriefData={studioBriefData}
               />
+            </ErrorBoundary>
+          )}
+
+          {activeTab === "kreativ-intelligens" && permissions.hasAccess("markedsforing") && (
+            <ErrorBoundary fallbackTitle="Kreativ Intelligens kunne ikke lastes">
+              <KreativIntelligensTab initialSection={subSection || undefined} />
             </ErrorBoundary>
           )}
 

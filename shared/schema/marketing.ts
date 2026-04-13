@@ -745,3 +745,83 @@ export const insertVideoRenderJobSchema = createInsertSchema(videoRenderJobs).om
 });
 export type InsertVideoRenderJob = z.infer<typeof insertVideoRenderJobSchema>;
 export type VideoRenderJob = typeof videoRenderJobs.$inferSelect;
+
+export const learningLoopPlaybooks = pgTable("learning_loop_playbooks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productSlug: text("product_slug").notNull(),
+  productName: text("product_name").notNull(),
+  winningHooks: jsonb("winning_hooks").$type<string[]>().default(sql`'[]'::jsonb`),
+  winningTriggers: jsonb("winning_triggers").$type<string[]>().default(sql`'[]'::jsonb`),
+  winningCtas: jsonb("winning_ctas").$type<string[]>().default(sql`'[]'::jsonb`),
+  winningVisualPatterns: jsonb("winning_visual_patterns").$type<string[]>().default(sql`'[]'::jsonb`),
+  losingPatterns: jsonb("losing_patterns").$type<string[]>().default(sql`'[]'::jsonb`),
+  doNotRepeat: jsonb("do_not_repeat").$type<string[]>().default(sql`'[]'::jsonb`),
+  bestPerformingTone: text("best_performing_tone"),
+  bestAudience: text("best_audience"),
+  avgWinningRoas: real("avg_winning_roas"),
+  avgWinningCtr: real("avg_winning_ctr"),
+  totalAnalysisRuns: integer("total_analysis_runs").default(0),
+  notes: text("notes"),
+  lastAnalysisAt: timestamp("last_analysis_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("learning_loop_playbooks_slug_idx").on(table.productSlug),
+]);
+
+export const insertLearningLoopPlaybookSchema = createInsertSchema(learningLoopPlaybooks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertLearningLoopPlaybook = z.infer<typeof insertLearningLoopPlaybookSchema>;
+export type LearningLoopPlaybook = typeof learningLoopPlaybooks.$inferSelect;
+
+export const creativeDnaTags = pgTable("creative_dna_tags", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  hook: text("hook"),
+  trigger: text("trigger"),
+  cta: text("cta"),
+  tone: text("tone"),
+  visualPattern: text("visual_pattern"),
+  copyFramework: text("copy_framework"),
+  angleType: text("angle_type"),
+  audienceSegment: text("audience_segment"),
+  productSlug: text("product_slug"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_dna_variant_idx").on(table.variantId),
+  index("creative_dna_campaign_idx").on(table.campaignId),
+  index("creative_dna_product_idx").on(table.productSlug),
+]);
+
+export const insertCreativeDnaTagSchema = createInsertSchema(creativeDnaTags).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCreativeDnaTag = z.infer<typeof insertCreativeDnaTagSchema>;
+export type CreativeDnaTag = typeof creativeDnaTags.$inferSelect;
+
+export const analysisRuns = pgTable("analysis_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull().default("campaign"),
+  campaignId: varchar("campaign_id"),
+  productSlug: text("product_slug"),
+  status: text("status").notNull().default("pending"),
+  winningPatterns: jsonb("winning_patterns").$type<Array<{ pattern: string; score: number; occurrences: number }>>().default(sql`'[]'::jsonb`),
+  losingPatterns: jsonb("losing_patterns").$type<Array<{ pattern: string; score: number; occurrences: number }>>().default(sql`'[]'::jsonb`),
+  hookPerformance: jsonb("hook_performance").$type<Record<string, { impressions: number; clicks: number; conversions: number; roas: number; ctr: number }>>().default(sql`'{}'::jsonb`),
+  ctaPerformance: jsonb("cta_performance").$type<Record<string, { impressions: number; clicks: number; conversions: number; roas: number; ctr: number }>>().default(sql`'{}'::jsonb`),
+  visualPatternPerformance: jsonb("visual_pattern_performance").$type<Record<string, { impressions: number; clicks: number; conversions: number; roas: number; ctr: number }>>().default(sql`'{}'::jsonb`),
+  nextTestRecommendations: jsonb("next_test_recommendations").$type<Array<{ recommendation: string; rationale: string; priority: string }>>().default(sql`'[]'::jsonb`),
+  summary: text("summary"),
+  variantsAnalyzed: integer("variants_analyzed").default(0),
+  playbookUpdated: boolean("playbook_updated").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("analysis_runs_campaign_idx").on(table.campaignId),
+  index("analysis_runs_product_idx").on(table.productSlug),
+  index("analysis_runs_status_idx").on(table.status),
+]);

@@ -1,0 +1,1248 @@
+1. Bygg den som et system med 6 motorer, ikke én
+A. Produktmotor
+
+Ansvar:
+
+lese produktdata
+hente info fra side, database, tidligere kampanjer
+lage en strukturert produktprofil
+identifisere claims, USP-er, risiko, målgruppeantakelser
+
+Output:
+
+product_profile
+allowed_claims
+risk_flags
+core_hooks
+
+Denne skal ikke skrive annonser. Den skal forstå produktet.
+
+B. Strategimotor
+
+Ansvar:
+
+velge hvilken type kampanje som skal lages
+avgjøre om dere optimaliserer for CTR, CVR, CPA eller ROAS
+velge primære og sekundære vinkler
+velge testretning
+
+Output:
+
+strategy_brief
+test_hypotheses
+priority_angles
+
+Denne skal være kynisk. Ikke kreativ for kreativitetens skyld.
+
+C. Kreativ motor
+
+Ansvar:
+
+generere hooks
+annonsetekster
+bildeprompts
+videokonsepter
+scene-for-scene
+CTA-varianter
+
+Output:
+
+creative_variants[]
+
+Denne skal aldri jobbe uten input fra strategi og produktprofil.
+
+D. Compliance-motor
+
+Ansvar:
+
+sjekke claims
+tone ned risikable formuleringer
+markere ting som må gjennom manuell kontroll
+foreslå tryggere alternativer
+
+Output:
+
+compliance_score
+blocked_phrases
+safe_rewrites
+
+Hvis dere selger kosttilskudd og ikke bygger dette laget, så ber dere om trøbbel.
+
+E. Analyse- og læringsmotor
+
+Ansvar:
+
+hente inn resultatdata
+knytte performance til creative DNA
+finne mønstre
+avgjøre hva som faktisk vinner
+
+Output:
+
+performance_insights
+winning_patterns
+losing_patterns
+next_test_recommendations
+
+Dette er den viktigste motoren på sikt.
+
+F. Orkestrator
+
+Ansvar:
+
+styre flyt
+velge hvilke motorer som skal kjøres
+sende riktig kontekst videre
+begrense tokens og kost
+håndtere fallback mellom modeller
+
+Output:
+
+hele arbeidsflyten
+
+Denne skal være dum og streng, ikke “smart”. Regler først, improvisasjon etterpå.
+
+2. Bruk en felles datastruktur for hele systemet
+
+Hvis dere ikke standardiserer objektene tidlig, blir dette et rotete mareritt.
+
+Bygg rundt disse kjernestrukturene:
+
+{
+  "product_profile": {
+    "id": "royal-tan",
+    "name": "Royal Tan",
+    "category": "supplement",
+    "core_usps": [],
+    "ingredients": [],
+    "allowed_claims": [],
+    "forbidden_claims": [],
+    "target_audiences": [],
+    "objections": [],
+    "purchase_drivers": []
+  },
+  "strategy_brief": {
+    "goal": "cvr",
+    "funnel_stage": "cold",
+    "primary_hook": "education",
+    "secondary_hook": "glow",
+    "trigger_set": ["curiosity", "trust"],
+    "test_hypotheses": []
+  },
+  "creative_dna": {
+    "hook": "education",
+    "trigger": "curiosity",
+    "tone": "professional",
+    "format": "ugc",
+    "intent": "cold",
+    "cta_type": "soft"
+  },
+  "performance_result": {
+    "platform": "google",
+    "ctr": 0,
+    "cvr": 0,
+    "cpc": 0,
+    "cpa": 0,
+    "roas": 0,
+    "impressions": 0,
+    "clicks": 0,
+    "conversions": 0
+  }
+}
+
+Alt i systemet bør mappe mot dette.
+
+3. Lag “Creative DNA” som førsteordens objekt
+
+Dette er helt sentralt.
+
+Hver eneste annonsevariant må få metadata som sier:
+
+hvilken hook den bruker
+hvilken trigger den spiller på
+hvilket format den er laget for
+hvilken tone den har
+hvilket funnel-steg den er ment for
+hva slags CTA den bruker
+
+Eksempel:
+
+{
+  "variant_id": "ad_1042",
+  "creative_dna": {
+    "hook": "education",
+    "trigger": "curiosity",
+    "format": "image",
+    "tone": "professional",
+    "intent": "cold",
+    "cta_type": "soft"
+  }
+}
+
+Hvis dere ikke gjør dette, har dere A/B-testing uten læring.
+
+4. Ikke bruk én modell til alt
+
+Når dere har tilgang til mange modeller, må dere bruke det smart.
+
+Typisk fordeling
+
+En stor resonnerende modell:
+
+produktanalyse
+strategi
+mønstergjenkjenning
+planlegging
+
+En rask og billig modell:
+
+variasjonsgenerering
+omskrivinger
+CTA-varianter
+bulk-produksjon
+
+En streng modell eller regelbasert sjekk:
+
+compliance
+strukturvalidering
+JSON-reparasjon
+klassifisering
+
+Eventuelt multimodal modell:
+
+analysere bilder/video-stills
+vurdere kreativer opp mot budskap
+beskrive visuelle forskjeller
+
+Poenget:
+Ikke bruk Ferrari til å handle melk.
+
+5. Orkestratoren må være eksplisitt, ikke agent-kaos
+
+Ikke bygg dette som “en agent som finner ut av alt selv”. Det blir bare dyrt og ustabilt.
+
+Bygg det som en styrt pipeline:
+
+Flyt
+Hent produktkontekst
+Bygg produktprofil
+Velg strategi
+Generer varianter
+Kjør compliance
+Lagre creative DNA
+Publiser / eksporter
+Hent resultatdata
+Analyser mønstre
+Foreslå neste test
+
+Dette kan være semi-agentisk, men med faste steg.
+
+6. Skill mellom generering og beslutning
+
+Dette er en klassisk feil.
+
+Ikke la samme modell:
+
+lage teksten
+bedømme teksten
+velge vinneren
+forklare hvorfor
+
+Det gir selvbekreftende søppel.
+
+Bruk separat pass:
+
+Pass 1
+
+Generer varianter
+
+Pass 2
+
+Klassifiser variantene
+
+Pass 3
+
+Scor dem opp mot strategi og compliance
+
+Pass 4
+
+Når data kommer inn: lær fra faktisk resultat, ikke modellens smak
+
+7. Bygg hypoteser som objekter
+
+Ikke test “ads”. Test hypoteser.
+
+Eksempel:
+
+{
+  "hypothesis_id": "hyp_22",
+  "statement": "Educational hooks will outperform direct-buy hooks on cold traffic for Royal Tan",
+  "variables": {
+    "hook": ["education", "direct_sell"]
+  },
+  "success_metric": "ctr",
+  "secondary_metric": "cvr"
+}
+
+Da blir A/B-testing faktisk nyttig.
+
+8. Læringsmotoren må skrive tilbake til systemet
+
+Det holder ikke å vise rapport.
+
+Når en test er ferdig må motoren oppdatere:
+
+produkt playbook
+prioriterte hooks
+hvilke triggere som virker
+hvilke formater som underpresterer
+hvilke claims som fører til problemer eller svak ytelse
+
+Eksempel:
+
+{
+  "product_playbook_update": {
+    "preferred_hooks": ["education", "glow", "summer_prep"],
+    "avoid_hooks": ["hard_sell"],
+    "preferred_cta_for_cold": ["learn_more", "discover"],
+    "notes": [
+      "Educational sitelinks outperform direct-sell language on cold search traffic"
+    ]
+  }
+}
+
+Det er sånn systemet blir smartere over tid.
+
+9. Ha tre minnenivåer
+Korttidsminne
+
+For én jobb:
+
+brief
+valgt målgruppe
+valgte plattformer
+Produktminne
+
+Per produkt:
+
+USP-er
+claimsrammer
+vinnende vinkler
+historiske innsigelser
+kreative mønstre
+Globalt læringsminne
+
+På tvers:
+
+hvilke mønstre som ofte virker i visse kategorier
+hvilke formater som ofte feiler
+hvilke strategier som gir gode resultater per kanal
+
+Men ikke bland disse.
+Global læring må aldri overstyre produktspesifikk læring blindt.
+
+10. UI-et må styre motoren, ikke bare samle input
+
+Det du viste tidligere er greit som start, men for svakt.
+
+Legg inn en tydelig strategiseksjon:
+
+Ny seksjon i brief
+Mål: CTR / CVR / CPA / ROAS
+Funnel stage: cold / warm / hot
+Primær hypotese
+Hva som testes denne runden:
+hook
+CTA
+format
+trigger
+tone
+
+Da vet motoren hva den skal variere, og hva som skal holdes konstant.
+
+Hvis ikke tester dere flere ting samtidig og lærer lite.
+
+11. Dere trenger en “kritikermotor”
+
+En av de mest undervurderte komponentene.
+
+Den skal ikke skrive. Den skal angripe outputen.
+
+Den skal spørre:
+
+er dette generisk?
+høres dette ut som alle andre?
+er hooken svak?
+er budskapet diffust?
+er CTA feil for funnel-stage?
+motsier dette produktprofilen?
+er dette for aggressivt?
+
+Output:
+
+svakheter
+forbedringsforslag
+score per variant
+
+Det gjør systemet mye skarpere.
+
+12. Bygg observability fra dag én
+
+Hvis dere ikke logger dette, blir dere blinde:
+
+hvilken modell ble brukt
+promptversjon
+produktprofilversjon
+strategi-ID
+variant-ID
+creative DNA
+compliance-utfall
+publiserings-ID
+performance-data
+
+Dere må kunne spore:
+“Denne annonsen vant. Hvorfor? Hvilken prompt? Hvilken strategi? Hvilket DNA?”
+
+Hvis ikke kan dere ikke forbedre motoren systematisk.
+
+13. Praktisk arkitektur i Replit
+
+En enkel, riktig måte å tenke på:
+
+Backend-moduler
+orchestrator/
+models/
+engines/product_engine/
+engines/strategy_engine/
+engines/creative_engine/
+engines/compliance_engine/
+engines/analysis_engine/
+engines/critic_engine/
+integrations/meta/
+integrations/google/
+storage/
+schemas/
+Nøkkeltabeller
+products
+product_profiles
+campaigns
+strategy_briefs
+creative_variants
+creative_dna
+performance_results
+test_hypotheses
+playbook_updates
+compliance_reviews
+llm_runs
+
+Ikke gjør det mer fancy enn nødvendig i starten.
+
+14. Prioritert MVP, så dere ikke sporer av
+
+Bygg dette i rekkefølge:
+
+Fase 1
+produktprofil
+strategibrief
+creative DNA
+generering
+compliance
+lagring
+Fase 2
+performance import fra Meta/Google
+analyse koblet til creative DNA
+review med automatiske innsikter
+Fase 3
+playbook per produkt
+hypotesedrevet testforslag
+automatisk neste-runde-generering
+Fase 4
+multimodal analyse av creatives
+automatisk budsjettforslag
+mer avansert kanalorkestrering
+
+Hvis dere prøver å bygge alt samtidig, blir det et jævla museum av halvferdige ideer.
+
+15. Den brutale sannheten om hvor dere vinner
+
+Dere vinner ikke fordi dere har tilgang til mange modeller.
+
+Dere vinner hvis dere klarer å gjøre dette:
+
+strukturere produktforståelse
+tagge kreativ logikk
+koble performance til mønstre
+bruke læringen til neste generasjon
+
+Det er der moat-en ligger.
+
+Alle kan generere tekst.
+Nesten ingen bygger lærende kreativ infrastruktur.
+
+Min anbefaling: bygg disse tre først
+
+Hvis jeg skulle valgt de tre viktigste komponentene nå, ville jeg tatt:
+
+1. Product Profile Builder
+
+Fra side + manuelt input + historikk
+
+2. Creative DNA + Variant Registry
+
+Så alt blir målbart
+
+3. Analysis Engine + Product Playbook
+
+Så systemet faktisk lærer
+
+Det er kjernen.
+
+Jeg kan skissere dette videre som et konkret teknisk blueprint for Replit med:
+
+modulstruktur
+databaseoppsett
+orkestratorflyt
+eksempel på kall mellom motorene
+
+Det er det naturlige neste steget.
+
+ja gjør det, vi må gi den tilgang til et galleri av bilder, videoer, samt brandbook. men den må også kunne generere videoer og bilder, beste er at produkt bilde blir lagt toppen
+
+Ja. Her er et konkret blueprint for Replit, bygget for det dere faktisk prøver å lage:
+
+En orkestrert kreativ motor som
+
+forstår produkt
+leser brandbook
+bruker eget galleri av bilder/video
+genererer nye annonser
+lærer av performance over tid
+prioriterer produktbildet øverst når det er riktig valg
+
+Jeg deler det i 6 deler:
+
+arkitektur
+datamodell
+flyt
+motorer
+media/galleri/brandbook
+MVP-rekkefølge
+1. Systemarkitektur
+
+Ikke bygg dette som én agent. Bygg det som en styrt pipeline.
+
+Kjernekomponenter
+Frontend app
+brief
+strategivalg
+variantoversikt
+review
+media library
+brandbook manager
+API/backend
+auth
+campaign management
+asset ingestion
+orchestration
+model routing
+analytics ingestion
+LLM orchestrator
+velger motor
+velger modell
+passer på struktur og kost
+håndterer fallback
+Knowledge layer
+product profiles
+brandbook
+claims rules
+creative playbooks
+performance history
+Media layer
+produktbilder
+lifestyle-bilder
+UGC-klipp
+video snippets
+approved brand assets
+generated assets
+Analysis layer
+performance import
+creative DNA mapping
+winner detection
+test recommendations
+2. Foreslått mappestruktur i Replit
+
+Hold det ryddig fra start.
+
+/app
+  /frontend
+    /pages
+    /components
+    /features
+      /brief
+      /strategy
+      /creative
+      /review
+      /brandbook
+      /media-library
+  /backend
+    /api
+    /orchestrator
+    /engines
+      /product-engine
+      /strategy-engine
+      /creative-engine
+      /media-engine
+      /compliance-engine
+      /critic-engine
+      /analysis-engine
+      /generation-engine
+    /integrations
+      /meta
+      /google
+      /storage
+      /image-generation
+      /video-generation
+    /schemas
+    /db
+    /jobs
+    /utils
+  /shared
+    /types
+    /constants
+    /prompts
+    /rules
+3. Datamodell: det dere faktisk trenger
+
+Ikke overkompliser det. Men strukturen må være riktig.
+
+products
+{
+  "id": "royal_tan",
+  "name": "Royal Tan",
+  "category": "supplement",
+  "status": "active"
+}
+product_profiles
+{
+  "product_id": "royal_tan",
+  "summary": "Betakarotenprodukt for naturlig glød og sommerforberedelse",
+  "usps": [
+    "20 mg betakaroten",
+    "støtter hud med utvalgte vitaminer og mineraler",
+    "bygger opp nivåer over tid"
+  ],
+  "allowed_claims": [],
+  "forbidden_claims": [],
+  "target_audiences": [],
+  "objections": [],
+  "purchase_drivers": [],
+  "priority_visual_rule": "product_packshot_first"
+}
+brandbooks
+{
+  "id": "brandbook_royal_tan_v3",
+  "brand_name": "Royal Tan",
+  "tone_words": ["premium", "ren", "trygg", "sommerlig"],
+  "avoid_words": ["medisinsk", "overlovende", "aggressiv"],
+  "color_rules": [],
+  "logo_rules": [],
+  "layout_rules": [],
+  "visual_rules": [
+    "produktbildet skal prioriteres høyt",
+    "varme toner",
+    "ren bakgrunn eller naturlig kontekst"
+  ]
+}
+media_assets
+{
+  "id": "asset_001",
+  "type": "image",
+  "subtype": "product_packshot",
+  "product_id": "royal_tan",
+  "tags": ["approved", "front", "clean-background", "hero"],
+  "orientation": "square",
+  "brand_safe": true,
+  "performance_score": 0.82,
+  "storage_url": "...",
+  "thumbnail_url": "...",
+  "metadata": {
+    "dominant_style": "clean",
+    "contains_product": true,
+    "contains_human": false
+  }
+}
+campaigns
+{
+  "id": "camp_2026_summer_royal_tan",
+  "product_id": "royal_tan",
+  "goal": "cvr",
+  "platforms": ["meta", "google"],
+  "status": "draft"
+}
+strategy_briefs
+{
+  "campaign_id": "camp_2026_summer_royal_tan",
+  "funnel_stage": "cold",
+  "primary_hook": "education",
+  "secondary_hook": "glow",
+  "primary_metric": "ctr",
+  "test_variables": ["hook", "cta"],
+  "fixed_variables": ["tone", "product_image_position"],
+  "notes": "bruk approved product packshots først"
+}
+creative_variants
+{
+  "id": "variant_101",
+  "campaign_id": "camp_2026_summer_royal_tan",
+  "format": "image_ad",
+  "headline": "...",
+  "primary_text": "...",
+  "cta": "Les mer",
+  "image_asset_id": "asset_001",
+  "generated_image_asset_id": null,
+  "generated_video_asset_id": null,
+  "status": "approved_pending_publish"
+}
+creative_dna
+{
+  "variant_id": "variant_101",
+  "hook": "education",
+  "trigger": "curiosity",
+  "tone": "professional",
+  "format_pattern": "product-first-static",
+  "cta_type": "soft",
+  "visual_priority": "product_top",
+  "funnel_stage": "cold"
+}
+performance_results
+{
+  "variant_id": "variant_101",
+  "platform": "meta",
+  "impressions": 12000,
+  "clicks": 410,
+  "ctr": 0.0341,
+  "cpc": 5.72,
+  "conversions": 21,
+  "cvr": 0.0512,
+  "roas": 2.9
+}
+playbooks
+{
+  "product_id": "royal_tan",
+  "winning_hooks": ["education", "glow", "summer_prep"],
+  "winning_visual_patterns": ["product_top", "clean_packshot", "soft_summer_palette"],
+  "losing_patterns": ["hard_sell_cold"],
+  "updated_at": "2026-04-12"
+}
+llm_runs
+
+Logg absolutt alt.
+
+{
+  "id": "run_8891",
+  "engine": "creative-engine",
+  "model": "x-model",
+  "campaign_id": "camp_2026_summer_royal_tan",
+  "input_hash": "...",
+  "output_schema": "creative_variant_v2",
+  "status": "success"
+}
+4. Flyten dere bør bygge
+
+Dette er kjernen.
+
+Steg 1: Velg produkt
+
+Brukeren velger produkt først, ikke kampanje først.
+
+Systemet henter:
+
+product profile
+brandbook
+approved media
+tidligere vinnere
+claims-regler
+siste playbook
+Steg 2: Bygg strategibrief
+
+Brukeren velger:
+
+plattform
+mål
+funnel stage
+hva som testes
+
+Systemet foreslår:
+
+primær hook
+sekundær hook
+passende tone
+passende format
+beste medietype
+Steg 3: Media engine velger visuell retning
+
+Her bestemmer systemet:
+
+bruk eksisterende produktbilde?
+bruk galleri?
+generer nytt bilde?
+generer video?
+miks approved media + generert bakgrunn?
+
+Regel for dere:
+Når produktet er fysisk og kjøpsnært, skal systemet normalt starte med:
+
+produktbilde øverst / først
+tydelig packshot
+deretter støttevisuals
+
+Ikke la AI finne på diffuse reklamebilder når packshot er det som burde bære annonsen.
+
+Steg 4: Creative engine genererer varianter
+
+Basert på:
+
+strategy_brief
+product_profile
+brandbook
+playbook
+selected media plan
+
+Den lager:
+
+tekstvarianter
+bildeprompt
+videostruktur
+scene-for-scene
+CTA-varianter
+Steg 5: Compliance + critic
+
+To separate sjekker:
+
+compliance sjekker claims og risiko
+critic sjekker om resultatet er generisk, svakt eller feil for funnel stage
+Steg 6: Publisering / eksport
+
+Variantene sendes til:
+
+Meta
+Google
+intern review
+eksportformat
+Steg 7: Analyse
+
+Systemet henter data inn og kobler resultat til:
+
+hook
+trigger
+format
+visual pattern
+CTA
+funnel stage
+Steg 8: Oppdater playbook
+
+Ikke bare vis tall.
+Skriv læring tilbake til produktets playbook.
+
+5. Motorene dere faktisk bør bygge
+A. Product Engine
+
+Ansvar:
+
+lese nettside
+lese produktbeskrivelser
+lese brandbook
+tolke claims
+hente tidligere vinnerdata
+bygge en strukturert profil
+
+Output:
+
+product_profile
+core_hooks
+allowed_claims
+visual_priorities
+B. Strategy Engine
+
+Ansvar:
+
+definere testhypotese
+velge primær og sekundær hook
+velge format
+velge om fokus er CTR eller CVR
+velge hva som holdes konstant
+
+Output:
+
+strategy_brief
+C. Media Engine
+
+Dette er viktig hos dere.
+
+Ansvar:
+
+hente passende bilder/videoer fra galleri
+rangere assets
+sjekke brandbook-regler
+avgjøre om generering trengs
+tvinge produktbilde først når relevant
+
+Output:
+
+media_plan
+
+Eksempel:
+
+{
+  "hero_asset": "asset_001",
+  "support_assets": ["asset_014", "asset_032"],
+  "generation_needed": true,
+  "generation_type": "background_extension",
+  "visual_rule": "product_top"
+}
+D. Creative Engine
+
+Ansvar:
+
+generere tekster
+generere hooks
+generere prompts
+generere scene-for-scene videoidéer
+
+Output:
+
+creative_variants[]
+E. Generation Engine
+
+Ansvar:
+
+sende prompts til bilde/video-generatorer
+generere nye media assets
+lagre dem tilbake i biblioteket
+merke dem som generated
+
+Output:
+
+generated_asset_ids
+F. Compliance Engine
+
+Ansvar:
+
+blokkere for sterke påstander
+merke ting som trenger manuell kontroll
+skrive trygge alternativer
+G. Critic Engine
+
+Ansvar:
+
+finne svak hook
+finne generisk tekst
+finne mismatch mot funnel stage
+finne visuelle valg som svekker produktet
+H. Analysis Engine
+
+Ansvar:
+
+mappe performance mot DNA
+finne mønstre
+oppdatere playbook
+anbefale neste test
+6. Galleri, video, bilder og brandbook
+
+Dette må ikke være et passivt filarkiv. Det må være søkbart og rangerbart.
+
+Media library må støtte:
+bilder
+produktbilder
+lifestyle-bilder
+UGC-klipp
+studio-videoer
+brandbook-filer
+logoer
+fonter
+godkjente templates
+tidligere genererte assets
+Hvert asset må få metadata
+
+Ikke valgfritt.
+
+For bilde:
+
+product shown: ja/nei
+product prominence: lav/middels/høy
+human present: ja/nei
+mood
+background type
+orientation
+platform suitability
+brand-safe
+compliance-safe
+historical performance
+
+For video:
+
+length
+hook speed
+face visible
+voiceover yes/no
+captions yes/no
+product visible within first 2 sec yes/no
+UGC/studio/motion
+performance_score
+Brandbook ingestion
+
+Brandbook må ikke bare lastes opp som PDF og glemmes.
+
+Bygg en prosess:
+
+last opp brandbook
+parse tekst og sider
+trekk ut regler
+lag brand_rules.json
+
+Eksempel:
+
+{
+  "tone": {
+    "must_be": ["ren", "premium", "trygg"],
+    "must_not_be": ["mass market", "medisinsk", "hypey"]
+  },
+  "visual": {
+    "product_should_be_visible": true,
+    "product_priority": "high",
+    "top_alignment_preferred": true,
+    "clean_layout": true
+  },
+  "copy": {
+    "headline_style": "kort og tydelig",
+    "avoid_exaggeration": true
+  }
+}
+
+Da kan alle motorer bruke reglene.
+
+7. Produktbildet øverst: hvordan dere løser det riktig
+
+Det du sier er viktig: produktbildet bør ligge øverst.
+
+Det må ikke være en løs preferanse. Det må være en regel i media engine + layout engine.
+
+Løsning
+
+Legg inn et felt per produkt / brand:
+
+{
+  "visual_priority_rule": "product_top"
+}
+
+Og en layoutregel:
+
+{
+  "layout_constraints": {
+    "hero_position": "top",
+    "min_product_visibility": 0.7
+  }
+}
+
+Så når motoren lager bilde/video:
+
+produktet må være synlig tidlig
+packshot skal være øverst eller første fokus
+supporting visuals bygges rundt produktet
+Når regelen kan brytes
+
+Kun hvis:
+
+formatet er ren UGC
+formatet er explainer-video
+eller analysis engine har bevist at annen struktur gir bedre resultat
+
+Ikke la kreative modeller overstyre dette fordi de “synes” noe annet ser fint ut.
+
+8. Foreslått orkestratorflyt
+
+Dette er en nøktern pipeline:
+
+[User selects product]
+   ->
+[Load product profile + brandbook + gallery + playbook]
+   ->
+[Strategy engine builds test plan]
+   ->
+[Media engine selects assets and visual plan]
+   ->
+[Creative engine generates copy + prompts + scenes]
+   ->
+[Generation engine creates image/video when needed]
+   ->
+[Compliance engine reviews]
+   ->
+[Critic engine scores and suggests fixes]
+   ->
+[Save variants + DNA]
+   ->
+[Publish/export]
+   ->
+[Fetch performance data]
+   ->
+[Analysis engine updates playbook]
+9. Modellbruk: hvordan dere bør tenke
+
+Du sa dere har tilgang til alle modeller. Bra. Bruk dem forskjellig.
+
+Stor resonnerende modell
+
+Bruk til:
+
+product engine
+strategy engine
+analysis engine
+critic engine
+Rask billig modell
+
+Bruk til:
+
+variantgenerering
+tekstomskriving
+CTA-variasjoner
+tagging
+JSON-normalisering
+Multimodal modell
+
+Bruk til:
+
+analysere bilder
+analysere videoer
+lese brandbook visuelt
+vurdere om produktet faktisk er tydelig nok i kreative filer
+Generative media modeller
+
+Bruk til:
+
+bildeutvidelser
+nye konsepter
+bakgrunnsvarianter
+enkle promo-videoer
+scene-stills / motion prompts
+10. Review-steget må endres
+
+Dette er sannsynligvis der dere kan bli best.
+
+Ikke bare vis:
+
+CTR
+CPC
+ROAS
+
+Vis:
+
+vinnende hook
+vinnende trigger
+best visual pattern
+om produktet var tydelig nok
+om produkt-topp-layout slo lifestyle-først
+anbefalt neste test
+
+Eksempel:
+
+Hva vant
+Education-hook slo direct sell på cold traffic
+Product-top image slo lifestyle-first i CTR
+Soft CTA slo hard CTA i første touch
+Hva bør testes videre
+samme hook, men sterkere offer
+samme layout, men kortere headline
+samme packshot, men mer sommerlig bakgrunn
+11. MVP: bygg i denne rekkefølgen
+Fase 1
+product profiles
+brandbook parser
+media library
+strategy brief
+creative DNA
+basic creative generation
+Fase 2
+media engine med produkt-top-regel
+compliance engine
+critic engine
+generering av bilder
+Fase 3
+videogenerering
+performance import fra Meta/Google
+analysis engine
+playbook auto-update
+Fase 4
+auto test recommendations
+smartere asset ranking
+multimodal scoring av creatives
+automatisert neste test-loop
+12. Den tekniske feilen dere må unngå
+
+Ikke bygg dette slik:
+
+prompt i frontend
+ett API-kall
+ett LLM-svar
+lagre blob
+
+Det blir ubrukelig over tid.
+
+Bygg det slik:
+
+strukturert input
+flere motorer
+strenge skjema
+logging
+versjonering
+læring tilbake i systemet
+
+Ellers ender dere med en dyr tekstgenerator, ikke en motor.
+
+13. Mitt konkrete råd for første sprint
+
+Bygg disse 5 tingene først:
+
+1. Product Profile Builder
+
+Henter sideinfo + manuell input + tidligere data
+
+2. Brandbook Parser
+
+Gjør PDF/tekst om til faktiske regler
+
+3. Media Library med metadata
+
+Spesielt product packshots, UGC og brand-approved assets
+
+4. Media Engine med product_top-logikk
+
+Så produktbildet faktisk prioriteres
+
+5. Creative DNA + Variant Registry
+
+Så dere kan lære av det som publiseres
+
+Det er den reelle kjernen.
+
+14. Det dere egentlig bygger
+
+Ikke et annonseverktøy.
+
+Dere bygger:
+et lærende kreativt operativsystem for ett produkt og én brand av gangen
+
+Det er riktig måte å tenke på.
+
+15. En enkel regelpakke dere bør hardkode med en gang
+
+For fysiske forbrukerprodukter som Royal Tan:
+
+produktet skal være synlig tidlig
+product packshot skal prioriteres i hero-posisjon
+brandbook-regler overstyrer kreativ frihet
+testing må være hypotesedrevet
+hver variant må ha Creative DNA
+performance må skrives tilbake til playbook
+tekst, visual og CTA skal evalueres separat
+
+Disse reglene vil spare dere for mye dumskap.

@@ -1,0 +1,314 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, varchar, timestamp, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod";
+import { productEconomics } from "./marketing";
+import { adCreativeVariants } from "./marketing";
+
+export const products = pgTable("products", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  description: text("description"),
+  economicsId: varchar("economics_id").references(() => productEconomics.id),
+  status: text("status").notNull().default("active"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("products_slug_idx").on(table.slug),
+]);
+
+export const insertProductSchema = createInsertSchema(products).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProduct = z.infer<typeof insertProductSchema>;
+export type Product = typeof products.$inferSelect;
+
+export const productProfiles = pgTable("product_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id).notNull(),
+  summary: text("summary"),
+  usps: jsonb("usps").$type<string[]>().default(sql`'[]'::jsonb`),
+  allowedClaims: jsonb("allowed_claims").$type<string[]>().default(sql`'[]'::jsonb`),
+  forbiddenClaims: jsonb("forbidden_claims").$type<string[]>().default(sql`'[]'::jsonb`),
+  audiences: jsonb("audiences").$type<string[]>().default(sql`'[]'::jsonb`),
+  objections: jsonb("objections").$type<string[]>().default(sql`'[]'::jsonb`),
+  purchaseDrivers: jsonb("purchase_drivers").$type<string[]>().default(sql`'[]'::jsonb`),
+  visualPriorityRule: text("visual_priority_rule"),
+  ingredients: jsonb("ingredients").$type<Array<{ name: string; amount: string }>>(),
+  priceInfo: jsonb("price_info").$type<{ price: number; currency: string }>(),
+  version: integer("version").default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_profiles_product_idx").on(table.productId),
+]);
+
+export const insertProductProfileSchema = createInsertSchema(productProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductProfile = z.infer<typeof insertProductProfileSchema>;
+export type ProductProfile = typeof productProfiles.$inferSelect;
+
+export const brandbooks = pgTable("brandbooks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  name: text("name").notNull(),
+  version: integer("version").default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("brandbooks_product_idx").on(table.productId),
+]);
+
+export const insertBrandbookSchema = createInsertSchema(brandbooks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertBrandbook = z.infer<typeof insertBrandbookSchema>;
+export type Brandbook = typeof brandbooks.$inferSelect;
+
+export const brandRules = pgTable("brand_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  brandbookId: varchar("brandbook_id").references(() => brandbooks.id).notNull(),
+  category: text("category").notNull(),
+  ruleType: text("rule_type").notNull(),
+  value: jsonb("value").notNull(),
+  priority: integer("priority").default(0),
+  platformException: text("platform_exception"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("brand_rules_brandbook_idx").on(table.brandbookId),
+  index("brand_rules_category_idx").on(table.category),
+]);
+
+export const insertBrandRuleSchema = createInsertSchema(brandRules).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertBrandRule = z.infer<typeof insertBrandRuleSchema>;
+export type BrandRule = typeof brandRules.$inferSelect;
+
+export const creativeDna = pgTable("creative_dna", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  variantId: varchar("variant_id").references(() => adCreativeVariants.id),
+  hook: text("hook"),
+  trigger: text("trigger"),
+  tone: text("tone"),
+  formatPattern: text("format_pattern"),
+  ctaType: text("cta_type"),
+  funnelStage: text("funnel_stage"),
+  platform: text("platform"),
+  visualPriority: text("visual_priority"),
+  productProminenceScore: real("product_prominence_score"),
+  educationVsDirectScore: real("education_vs_direct_score"),
+  trustVsAspirationScore: real("trust_vs_aspiration_score"),
+  performanceData: jsonb("performance_data"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("creative_dna_variant_idx").on(table.variantId),
+  index("creative_dna_hook_idx").on(table.hook),
+  index("creative_dna_platform_idx").on(table.platform),
+  index("creative_dna_funnel_idx").on(table.funnelStage),
+]);
+
+export const insertCreativeDnaSchema = createInsertSchema(creativeDna).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertCreativeDna = z.infer<typeof insertCreativeDnaSchema>;
+export type CreativeDna = typeof creativeDna.$inferSelect;
+
+export const productPlaybooks = pgTable("product_playbooks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id).notNull(),
+  winningPatterns: jsonb("winning_patterns").$type<Array<{ pattern: string; evidence: string; score: number }>>().default(sql`'[]'::jsonb`),
+  losingPatterns: jsonb("losing_patterns").$type<Array<{ pattern: string; evidence: string; score: number }>>().default(sql`'[]'::jsonb`),
+  hookRankings: jsonb("hook_rankings").$type<Array<{ hook: string; avgCtr: number; avgRoas: number; sampleSize: number }>>().default(sql`'[]'::jsonb`),
+  toneRankings: jsonb("tone_rankings").$type<Array<{ tone: string; avgCtr: number; avgRoas: number; sampleSize: number }>>().default(sql`'[]'::jsonb`),
+  platformInsights: jsonb("platform_insights").$type<Record<string, { bestHook: string; bestTone: string; avgRoas: number }>>(),
+  lastUpdatedFrom: text("last_updated_from"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("product_playbooks_product_idx").on(table.productId),
+]);
+
+export const insertProductPlaybookSchema = createInsertSchema(productPlaybooks).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertProductPlaybook = z.infer<typeof insertProductPlaybookSchema>;
+export type ProductPlaybook = typeof productPlaybooks.$inferSelect;
+
+export const strategyBriefs = pgTable("strategy_briefs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  goal: text("goal").notNull(),
+  funnelStage: text("funnel_stage").notNull(),
+  primaryHook: text("primary_hook"),
+  secondaryHooks: jsonb("secondary_hooks").$type<string[]>().default(sql`'[]'::jsonb`),
+  testVariables: jsonb("test_variables").$type<string[]>().default(sql`'[]'::jsonb`),
+  fixedVariables: jsonb("fixed_variables").$type<string[]>().default(sql`'[]'::jsonb`),
+  recommendedFormats: jsonb("recommended_formats").$type<string[]>().default(sql`'[]'::jsonb`),
+  targetAudience: text("target_audience"),
+  toneDirective: text("tone_directive"),
+  briefJson: jsonb("brief_json"),
+  status: text("status").notNull().default("draft"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("strategy_briefs_product_idx").on(table.productId),
+  index("strategy_briefs_status_idx").on(table.status),
+]);
+
+export const insertStrategyBriefSchema = createInsertSchema(strategyBriefs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertStrategyBrief = z.infer<typeof insertStrategyBriefSchema>;
+export type StrategyBrief = typeof strategyBriefs.$inferSelect;
+
+export const testHypotheses = pgTable("test_hypotheses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  strategyBriefId: varchar("strategy_brief_id").references(() => strategyBriefs.id),
+  hypothesis: text("hypothesis").notNull(),
+  variable: text("variable").notNull(),
+  expectedOutcome: text("expected_outcome"),
+  actualOutcome: text("actual_outcome"),
+  status: text("status").notNull().default("pending"),
+  confidenceScore: real("confidence_score"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("test_hypotheses_brief_idx").on(table.strategyBriefId),
+  index("test_hypotheses_status_idx").on(table.status),
+]);
+
+export const insertTestHypothesisSchema = createInsertSchema(testHypotheses).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertTestHypothesis = z.infer<typeof insertTestHypothesisSchema>;
+export type TestHypothesis = typeof testHypotheses.$inferSelect;
+
+export const llmRuns = pgTable("llm_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  engine: text("engine").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").default(0),
+  outputTokens: integer("output_tokens").default(0),
+  durationMs: integer("duration_ms").default(0),
+  status: text("status").notNull().default("success"),
+  error: text("error"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("llm_runs_engine_idx").on(table.engine),
+  index("llm_runs_created_idx").on(table.createdAt),
+]);
+
+export const insertLlmRunSchema = createInsertSchema(llmRuns).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertLlmRun = z.infer<typeof insertLlmRunSchema>;
+export type LlmRun = typeof llmRuns.$inferSelect;
+
+export const orchestrationRuns = pgTable("orchestration_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  pipelineType: text("pipeline_type").notNull(),
+  status: text("status").notNull().default("running"),
+  steps: jsonb("steps").$type<Array<{ engine: string; status: string; durationMs?: number; error?: string }>>().default(sql`'[]'::jsonb`),
+  inputData: jsonb("input_data"),
+  outputData: jsonb("output_data"),
+  totalDurationMs: integer("total_duration_ms"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("orchestration_runs_pipeline_idx").on(table.pipelineType),
+  index("orchestration_runs_status_idx").on(table.status),
+  index("orchestration_runs_created_idx").on(table.createdAt),
+]);
+
+export const insertOrchestrationRunSchema = createInsertSchema(orchestrationRuns).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+export type InsertOrchestrationRun = z.infer<typeof insertOrchestrationRunSchema>;
+export type OrchestrationRun = typeof orchestrationRuns.$inferSelect;
+
+export const brandGalleryAssets = pgTable("brand_gallery_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  category: text("category").notNull().default("other"),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  objectPath: text("object_path"),
+  mimeType: text("mime_type"),
+  fileSize: integer("file_size"),
+  width: integer("width"),
+  height: integer("height"),
+  tags: jsonb("tags").$type<string[]>().default(sql`'[]'::jsonb`),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  sortOrder: integer("sort_order").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("brand_gallery_product_idx").on(table.productId),
+  index("brand_gallery_category_idx").on(table.category),
+]);
+
+export const insertBrandGalleryAssetSchema = createInsertSchema(brandGalleryAssets).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertBrandGalleryAsset = z.infer<typeof insertBrandGalleryAssetSchema>;
+export type BrandGalleryAsset = typeof brandGalleryAssets.$inferSelect;
+
+export const brandResearchScans = pgTable("brand_research_scans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  domain: text("domain").notNull(),
+  pages: jsonb("pages").$type<Array<{ url: string; title: string; description: string; screenshot?: string }>>().default(sql`'[]'::jsonb`),
+  extractedTexts: jsonb("extracted_texts").$type<Array<{ page: string; headings: string[]; paragraphs: string[]; ctas: string[] }>>().default(sql`'[]'::jsonb`),
+  extractedImages: jsonb("extracted_images").$type<Array<{ url: string; alt: string; page: string; type: string }>>().default(sql`'[]'::jsonb`),
+  brandVoiceAnalysis: jsonb("brand_voice_analysis").$type<{
+    toneWords: string[];
+    avoidWords: string[];
+    voiceStyle: string;
+    colorPalette: string[];
+    typography: string[];
+    keyMessages: string[];
+    emotionalTone: string;
+    targetAudienceInferred: string;
+    brandPersonality: string;
+    visualStyle: string;
+  }>(),
+  status: text("status").notNull().default("pending"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("brand_research_product_idx").on(table.productId),
+  index("brand_research_status_idx").on(table.status),
+]);
+
+export const insertBrandResearchScanSchema = createInsertSchema(brandResearchScans).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+export type InsertBrandResearchScan = z.infer<typeof insertBrandResearchScanSchema>;
+export type BrandResearchScan = typeof brandResearchScans.$inferSelect;

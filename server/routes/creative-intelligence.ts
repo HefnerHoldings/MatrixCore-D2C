@@ -1,0 +1,1070 @@
+import type { Express } from "express";
+import { requireAdmin } from "../auth";
+import { db } from "../db";
+import { sql } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
+import {
+  products, productProfiles, brandbooks, brandRules,
+  creativeDna, productPlaybooks, strategyBriefs, testHypotheses,
+  llmRuns, orchestrationRuns,
+  insertProductSchema, insertProductProfileSchema,
+  insertBrandbookSchema, insertBrandRuleSchema,
+  insertCreativeDnaSchema, insertProductPlaybookSchema,
+  insertStrategyBriefSchema, insertTestHypothesisSchema,
+  insertOrchestrationRunSchema,
+} from "@shared/schema";
+import * as productEngine from "../engines/product-engine";
+import * as brandbookEngine from "../engines/brandbook-engine";
+import * as strategyEngine from "../engines/strategy-engine";
+import * as orchestrator from "../engines/orchestrator";
+import { getAllModelConfigs, getEngineTierMap } from "../engines/model-router";
+import { z } from "zod";
+import { runAnglePhase, runFullPipeline, buildCreativeDNA, type PipelineInput } from "../engines/orchestrator";
+import { generatePlatformCopy, rewriteCopy, compressCopy } from "../engines/copy-engine";
+import { buildVisualPlan } from "../engines/visual-engine";
+import { runFullComplianceCheck } from "../engines/compliance-engine";
+import { runFullCritic } from "../engines/critic-engine";
+import type { GeneratedAngle } from "../engines/angle-engine";
+import { runCampaignAnalysisFlow, runProductAnalysisFlow, getAnalysisHistory } from "../engines/orchestrator";
+import { buildProductLearningSummary, getAllPlaybooks, getPlaybook } from "../engines/playbook-engine";
+import { generateStrategyBrief, buildStrategyContext } from "../engines/strategy-engine";
+import { runReadOnlyAnalysis } from "../engines/analysis-engine";
+import * as brandResearch from "../engines/brand-research-engine";
+import { brandGalleryAssets, brandResearchScans } from "@shared/schema";
+
+const generateBriefSchema = z.object({
+  productId: z.string().min(1),
+  goal: z.string().min(1),
+  funnelStage: z.string().min(1),
+  targetAudience: z.string().optional(),
+});
+
+const DEFAULT_PRODUCT_PROFILE = {
+  name: "Royal Tan",
+  description: "Norsk premium betakarotentilskudd som gir naturlig, gylden glød innenfra. Inneholder betakaroten (20mg), kollagen (300mg), vitamin C, E, sink, biotin og kobber.",
+  ingredients: "Betakaroten 20mg, Kollagen 300mg, Vitamin C 200mg, Vitamin E 12mg, Sink 10mg, Biotin 200µg, Selen 100µg, Piperin 1.5mg, Kobber 1mg",
+  price: "349,- (intro 179,-)",
+  usp: "Den eneste betakaroten-formelen med kollagen og svart gulrot for dyp, gylden brunfarge uten oransje skjær",
+};
+
+const DEFAULT_BRAND_RULES = {
+  tone: "Premium men tilgjengelig, troverdig og naturlig",
+  forbiddenClaims: [
+    "kurerer", "helbreder", "behandler", "medisinsk", "vil bli brun",
+    "garantert resultat", "erstatter solkrem", "100% effektiv",
+    "klinisk bevist", "mirakel", "revolusjonerende",
+  ],
+  approvedClaims: [
+    "bidrar til normal hud", "bidrar til beskyttelse av celler mot oksidativt stress",
+    "bidrar til normal pigmentering", "naturlig glød", "stråle innenfra",
+    "hudens naturlige farge", "bidrar til normalt hår og negler",
+  ],
+  primaryColor: "#D4AF37",
+  secondaryColor: "#1C1C1C",
+  fontFamily: "Inter, sans-serif",
+  productTopRule: true,
+};
+
+export function registerCreativeIntelligenceRoutes(app: Express) {
+
+  app.get("/api/creative-intelligence/products", requireAdmin, async (_req, res) => {
+    try {
+      const result = await productEngine.getAllProducts();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch products" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/products", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductSchema.parse(req.body);
+      const product = await productEngine.createProduct(parsed);
+      res.json(product);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create product" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/products/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductSchema.partial().parse(req.body);
+      const product = await productEngine.updateProduct(req.params.id, parsed);
+      if (!product) return res.status(404).json({ error: "Not found" });
+      res.json(product);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update product" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/profiles", requireAdmin, async (_req, res) => {
+    try {
+      const result = await productEngine.getAllProfiles();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch profiles" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/profiles/:productId", requireAdmin, async (req, res) => {
+    try {
+      const profile = await productEngine.getProfileByProductId(req.params.productId);
+      if (!profile) return res.status(404).json({ error: "Not found" });
+      res.json(profile);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch profile" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/profiles", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductProfileSchema.parse(req.body);
+      const profile = await productEngine.createProfile(parsed);
+      res.json(profile);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create profile" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/profiles/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductProfileSchema.partial().parse(req.body);
+      const profile = await productEngine.updateProfile(req.params.id, parsed);
+      if (!profile) return res.status(404).json({ error: "Not found" });
+      res.json(profile);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update profile" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/seed-royal-tan", requireAdmin, async (_req, res) => {
+    try {
+      const result = await db.transaction(async (tx) => {
+        const seedResult = await productEngine.seedRoyalTanProfile(tx as any);
+        const brandResult = await brandbookEngine.seedRoyalTanBrandbook(seedResult.product.id, tx as any);
+        return { ...seedResult, brandbook: brandResult.brandbook, brandRulesCount: brandResult.rules.length };
+      });
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to seed Royal Tan data" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/brandbooks", requireAdmin, async (_req, res) => {
+    try {
+      const result = await brandbookEngine.getAllBrandbooks();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch brandbooks" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/brandbooks", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertBrandbookSchema.parse(req.body);
+      const book = await brandbookEngine.createBrandbook(parsed);
+      res.json(book);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create brandbook" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/brandbooks/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertBrandbookSchema.partial().parse(req.body);
+      const book = await brandbookEngine.updateBrandbook(req.params.id, parsed);
+      if (!book) return res.status(404).json({ error: "Not found" });
+      res.json(book);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update brandbook" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/brand-rules/:brandbookId", requireAdmin, async (req, res) => {
+    try {
+      const rules = await brandbookEngine.getRulesByBrandbookId(req.params.brandbookId);
+      res.json(rules);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch brand rules" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/brand-rules", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertBrandRuleSchema.parse(req.body);
+      const rule = await brandbookEngine.createBrandRule(parsed);
+      res.json(rule);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create brand rule" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/brand-rules/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertBrandRuleSchema.partial().parse(req.body);
+      const rule = await brandbookEngine.updateBrandRule(req.params.id, parsed);
+      if (!rule) return res.status(404).json({ error: "Not found" });
+      res.json(rule);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update brand rule" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/brand-rules/:id", requireAdmin, async (req, res) => {
+    try {
+      await brandbookEngine.deleteBrandRule(req.params.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete brand rule" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/creative-dna", requireAdmin, async (req, res) => {
+    try {
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
+      const result = await db.select().from(creativeDna).orderBy(desc(creativeDna.createdAt)).limit(limit);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch creative DNA" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/creative-dna", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertCreativeDnaSchema.parse(req.body);
+      const [dna] = await db.insert(creativeDna).values(parsed).returning();
+      res.json(dna);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create creative DNA" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/creative-dna/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertCreativeDnaSchema.partial().parse(req.body);
+      const [dna] = await db.update(creativeDna)
+        .set({ ...parsed, updatedAt: new Date() } as any)
+        .where(eq(creativeDna.id, req.params.id))
+        .returning();
+      if (!dna) return res.status(404).json({ error: "Not found" });
+      res.json(dna);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update creative DNA" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/creative-dna/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(creativeDna).where(eq(creativeDna.id, req.params.id));
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete creative DNA" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/playbooks", requireAdmin, async (_req, res) => {
+    try {
+      const result = await db.select().from(productPlaybooks);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch playbooks" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/playbooks/:productId", requireAdmin, async (req, res) => {
+    try {
+      const [playbook] = await db.select().from(productPlaybooks).where(eq(productPlaybooks.productId, req.params.productId));
+      if (!playbook) return res.status(404).json({ error: "Not found" });
+      res.json(playbook);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch playbook" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/playbooks", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductPlaybookSchema.parse(req.body);
+      const [playbook] = await db.insert(productPlaybooks).values(parsed as any).returning();
+      res.json(playbook);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create playbook" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/playbooks/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertProductPlaybookSchema.partial().parse(req.body);
+      const [playbook] = await db.update(productPlaybooks)
+        .set({ ...parsed, updatedAt: new Date() } as any)
+        .where(eq(productPlaybooks.id, req.params.id))
+        .returning();
+      if (!playbook) return res.status(404).json({ error: "Not found" });
+      res.json(playbook);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update playbook" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/playbooks/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(productPlaybooks).where(eq(productPlaybooks.id, req.params.id));
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete playbook" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/strategy-briefs", requireAdmin, async (_req, res) => {
+    try {
+      const result = await strategyEngine.getAllStrategyBriefs();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch strategy briefs" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/strategy-briefs", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertStrategyBriefSchema.parse(req.body);
+      const brief = await strategyEngine.createStrategyBrief(parsed);
+      res.json(brief);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create strategy brief" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/strategy-briefs/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertStrategyBriefSchema.partial().parse(req.body);
+      const brief = await strategyEngine.updateStrategyBrief(req.params.id, parsed);
+      if (!brief) return res.status(404).json({ error: "Not found" });
+      res.json(brief);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update strategy brief" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/strategy-briefs/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(testHypotheses).where(eq(testHypotheses.strategyBriefId, req.params.id));
+      await db.delete(strategyBriefs).where(eq(strategyBriefs.id, req.params.id));
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete strategy brief" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/products/:id", requireAdmin, async (req, res) => {
+    try {
+      await db.delete(productProfiles).where(eq(productProfiles.productId, req.params.id));
+      await db.delete(products).where(eq(products.id, req.params.id));
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete product" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/strategy-briefs/generate", requireAdmin, async (req, res) => {
+    try {
+      const { productId, goal, funnelStage, targetAudience } = generateBriefSchema.parse(req.body);
+      const profile = await productEngine.getProfileByProductId(productId);
+      if (!profile) return res.status(404).json({ error: "Product profile not found" });
+
+      const bbooks = await brandbookEngine.getAllBrandbooks();
+      const productBook = bbooks.find(b => b.productId === productId);
+      const rules = productBook ? await brandbookEngine.getRulesByBrandbookId(productBook.id) : [];
+
+      const [playbook] = await db.select().from(productPlaybooks).where(eq(productPlaybooks.productId, productId));
+
+      const briefData = strategyEngine.buildStrategyBrief({
+        goal,
+        funnelStage,
+        productProfile: profile,
+        brandRules: rules,
+        playbook: playbook || null,
+        targetAudience,
+      });
+
+      const result = await db.transaction(async () => {
+        const validatedBriefData = insertStrategyBriefSchema.parse({
+          ...briefData,
+          goal,
+          funnelStage,
+        });
+        const brief = await strategyEngine.createStrategyBrief(validatedBriefData);
+        const hypothesesData = strategyEngine.generateHypotheses(brief);
+        const savedHypotheses = [];
+        for (const h of hypothesesData) {
+          const validatedH = insertTestHypothesisSchema.parse({
+            ...h,
+            hypothesis: h.hypothesis ?? "",
+            variable: h.variable ?? "",
+          });
+          const saved = await strategyEngine.createTestHypothesis(validatedH);
+          savedHypotheses.push(saved);
+        }
+        return { brief, hypotheses: savedHypotheses };
+      });
+
+      res.json(result);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to generate strategy brief" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/hypotheses", requireAdmin, async (_req, res) => {
+    try {
+      const result = await strategyEngine.getAllHypotheses();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch hypotheses" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/hypotheses/:briefId", requireAdmin, async (req, res) => {
+    try {
+      const result = await strategyEngine.getHypothesesByBriefId(req.params.briefId);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch hypotheses" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/hypotheses", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertTestHypothesisSchema.parse(req.body);
+      const hyp = await strategyEngine.createTestHypothesis(parsed);
+      res.json(hyp);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to create hypothesis" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/hypotheses/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertTestHypothesisSchema.partial().parse(req.body);
+      const hyp = await strategyEngine.updateTestHypothesis(req.params.id, parsed);
+      if (!hyp) return res.status(404).json({ error: "Not found" });
+      res.json(hyp);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update hypothesis" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/hypotheses/:id", requireAdmin, async (req, res) => {
+    try {
+      await strategyEngine.deleteTestHypothesis(req.params.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete hypothesis" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/orchestration-runs", requireAdmin, async (_req, res) => {
+    try {
+      const result = await orchestrator.getAllOrchestrationRuns();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch orchestration runs" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/orchestration-runs/:id", requireAdmin, async (req, res) => {
+    try {
+      const run = await orchestrator.getOrchestrationRunById(req.params.id);
+      if (!run) return res.status(404).json({ error: "Not found" });
+      res.json(run);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch orchestration run" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/orchestration-runs/:id", requireAdmin, async (req, res) => {
+    try {
+      const parsed = insertOrchestrationRunSchema.partial().parse(req.body);
+      const run = await orchestrator.updateOrchestrationRun(req.params.id, parsed as any);
+      if (!run) return res.status(404).json({ error: "Not found" });
+      res.json(run);
+    } catch (e) {
+      if (e instanceof z.ZodError) return res.status(400).json({ error: "Ugyldig data", details: e.errors });
+      res.status(500).json({ error: "Failed to update orchestration run" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/orchestration-runs/:id", requireAdmin, async (req, res) => {
+    try {
+      await orchestrator.deleteOrchestrationRun(req.params.id);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete orchestration run" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/llm-runs", requireAdmin, async (_req, res) => {
+    try {
+      const result = await orchestrator.getRecentLlmRuns();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch LLM runs" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/model-config", requireAdmin, async (_req, res) => {
+    try {
+      res.json({
+        models: getAllModelConfigs(),
+        engineMapping: getEngineTierMap(),
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch model config" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/overview", requireAdmin, async (_req, res) => {
+    try {
+      const [productCount] = await db.select({ count: sql<number>`count(*)` }).from(products);
+      const [profileCount] = await db.select({ count: sql<number>`count(*)` }).from(productProfiles);
+      const [brandbookCount] = await db.select({ count: sql<number>`count(*)` }).from(brandbooks);
+      const [dnaCount] = await db.select({ count: sql<number>`count(*)` }).from(creativeDna);
+      const [playbookCount] = await db.select({ count: sql<number>`count(*)` }).from(productPlaybooks);
+      const [briefCount] = await db.select({ count: sql<number>`count(*)` }).from(strategyBriefs);
+      const [llmCount] = await db.select({ count: sql<number>`count(*)` }).from(llmRuns);
+
+      res.json({
+        products: Number(productCount.count),
+        profiles: Number(profileCount.count),
+        brandbooks: Number(brandbookCount.count),
+        creativeDna: Number(dnaCount.count),
+        playbooks: Number(playbookCount.count),
+        strategyBriefs: Number(briefCount.count),
+        llmRuns: Number(llmCount.count),
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch overview" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/angles", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        objective: z.string().min(1),
+        targetAudience: z.string().min(1),
+        message: z.string().min(1),
+        tone: z.string().default("professional"),
+        platforms: z.array(z.string()).min(1),
+        performancePatterns: z.string().optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const input: PipelineInput = {
+        productProfile: DEFAULT_PRODUCT_PROFILE,
+        brandRules: DEFAULT_BRAND_RULES,
+        strategyBrief: {
+          objective: params.objective,
+          targetAudience: params.targetAudience,
+          message: params.message,
+          tone: params.tone,
+          platforms: params.platforms,
+        },
+        mediaLibrary: [],
+      };
+
+      const angles = await runAnglePhase(input);
+      res.json({ angles });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate angles:", error);
+      res.status(500).json({ error: "Kunne ikke generere vinklinger" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/copy", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        angle: z.object({
+          id: z.string(),
+          title: z.string(),
+          hook: z.string(),
+          hookCategory: z.string(),
+          trigger: z.string(),
+          summary: z.string(),
+          recommendedPlatform: z.string(),
+          score: z.number(),
+          audienceMatch: z.string(),
+        }),
+        platforms: z.array(z.string()).min(1),
+        tone: z.string().default("professional"),
+        funnelStage: z.enum(["cold", "warm", "hot"]).default("warm"),
+      });
+      const params = schema.parse(req.body);
+
+      const copySet = await generatePlatformCopy({
+        angle: params.angle as GeneratedAngle,
+        productProfile: {
+          name: DEFAULT_PRODUCT_PROFILE.name,
+          description: DEFAULT_PRODUCT_PROFILE.description,
+          price: DEFAULT_PRODUCT_PROFILE.price,
+        },
+        toneRules: {
+          tone: params.tone,
+          language: "Norsk bokmål",
+          approvedClaims: DEFAULT_BRAND_RULES.approvedClaims,
+          forbiddenClaims: DEFAULT_BRAND_RULES.forbiddenClaims,
+        },
+        platforms: params.platforms,
+        funnelStage: params.funnelStage,
+      });
+
+      res.json({ copySet });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to generate copy:", error);
+      res.status(500).json({ error: "Kunne ikke generere tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/visual", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        angle: z.object({
+          id: z.string(),
+          title: z.string(),
+          hook: z.string(),
+          hookCategory: z.string(),
+          trigger: z.string(),
+          summary: z.string(),
+          recommendedPlatform: z.string(),
+          score: z.number(),
+          audienceMatch: z.string(),
+        }),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const visualPlan = buildVisualPlan({
+        angle: params.angle as GeneratedAngle,
+        platform: params.platform,
+        mediaLibrary: [],
+        brandRules: {
+          primaryColor: DEFAULT_BRAND_RULES.primaryColor,
+          secondaryColor: DEFAULT_BRAND_RULES.secondaryColor,
+          fontFamily: DEFAULT_BRAND_RULES.fontFamily,
+          productTopRule: DEFAULT_BRAND_RULES.productTopRule,
+        },
+      });
+
+      res.json({ visualPlan });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to build visual plan:", error);
+      res.status(500).json({ error: "Kunne ikke bygge visuell plan" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/compliance", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        texts: z.record(z.string()),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const result = await runFullComplianceCheck({
+        texts: params.texts,
+        platform: params.platform,
+        productRules: {
+          forbiddenClaims: DEFAULT_BRAND_RULES.forbiddenClaims,
+          approvedClaims: DEFAULT_BRAND_RULES.approvedClaims,
+          disclaimerRequired: true,
+          disclaimerText: "Kosttilskudd erstatter ikke et variert kosthold.",
+        },
+      });
+
+      res.json({ compliance: result });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run compliance check:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre compliance-sjekk" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/critic", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        texts: z.record(z.string()),
+        angle: z.object({
+          hookCategory: z.string(),
+          trigger: z.string(),
+          title: z.string(),
+        }),
+        funnelStage: z.enum(["cold", "warm", "hot"]).default("warm"),
+        platform: z.string().default("meta"),
+      });
+      const params = schema.parse(req.body);
+
+      const result = await runFullCritic(params);
+      res.json({ critic: result });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run critic:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre kritikk" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/rewrite", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        text: z.string().min(1),
+        instruction: z.string().min(1),
+      });
+      const params = schema.parse(req.body);
+
+      const rewritten = await rewriteCopy(params.text, params.instruction);
+      res.json({ text: rewritten });
+    } catch (error: any) {
+      console.error("Failed to rewrite copy:", error);
+      res.status(500).json({ error: "Kunne ikke omskrive tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/compress", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        text: z.string().min(1),
+        maxChars: z.number().int().min(10).max(500),
+      });
+      const params = schema.parse(req.body);
+
+      const compressed = await compressCopy(params.text, params.maxChars);
+      res.json({ text: compressed });
+    } catch (error: any) {
+      console.error("Failed to compress copy:", error);
+      res.status(500).json({ error: "Kunne ikke komprimere tekst" });
+    }
+  });
+
+  app.post("/api/admin/creative-intelligence/pipeline", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        objective: z.string().min(1),
+        targetAudience: z.string().min(1),
+        message: z.string().min(1),
+        tone: z.string().default("professional"),
+        platforms: z.array(z.string()).min(1),
+        selectedAngleIds: z.array(z.string()).optional(),
+      });
+      const params = schema.parse(req.body);
+
+      const input: PipelineInput = {
+        productProfile: DEFAULT_PRODUCT_PROFILE,
+        brandRules: DEFAULT_BRAND_RULES,
+        strategyBrief: {
+          objective: params.objective,
+          targetAudience: params.targetAudience,
+          message: params.message,
+          tone: params.tone,
+          platforms: params.platforms,
+        },
+        mediaLibrary: [],
+        selectedAngleIds: params.selectedAngleIds,
+      };
+
+      const result = await runFullPipeline(input);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to run pipeline:", error);
+      res.status(500).json({ error: "Kunne ikke kjøre kreativ pipeline" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/analyze-campaign", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        campaignId: z.string().min(1),
+        productSlug: z.string().optional(),
+      });
+      const { campaignId, productSlug } = schema.parse(req.body);
+      const result = await runCampaignAnalysisFlow(campaignId, productSlug);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Campaign analysis failed:", error);
+      res.status(500).json({ error: error.message || "Analyse feilet" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/analyze-product", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productSlug: z.string().min(1),
+      });
+      const { productSlug } = schema.parse(req.body);
+      const result = await runProductAnalysisFlow(productSlug);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Product analysis failed:", error);
+      res.status(500).json({ error: error.message || "Produktanalyse feilet" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/playbooks", requireAdmin, async (_req, res) => {
+    try {
+      const playbooks = await getAllPlaybooks();
+      res.json(playbooks);
+    } catch (error) {
+      console.error("Failed to get playbooks:", error);
+      res.status(500).json({ error: "Kunne ikke hente playbooks" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/playbook/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const playbook = await getPlaybook(productSlug);
+      if (!playbook) {
+        return res.status(404).json({ error: "Playbook ikke funnet" });
+      }
+      res.json(playbook);
+    } catch (error) {
+      console.error("Failed to get playbook:", error);
+      res.status(500).json({ error: "Kunne ikke hente playbook" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/learning-summary/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const summary = await buildProductLearningSummary(productSlug);
+      res.json(summary);
+    } catch (error) {
+      console.error("Failed to get learning summary:", error);
+      res.status(500).json({ error: "Kunne ikke hente læringsoversikt" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/recommendations/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const summary = await buildProductLearningSummary(productSlug);
+      res.json({
+        recommendations: summary.recommendations,
+        topHooks: summary.topHooks,
+        topCtas: summary.topCtas,
+        avoidPatterns: summary.avoidPatterns,
+      });
+    } catch (error) {
+      console.error("Failed to get recommendations:", error);
+      res.status(500).json({ error: "Kunne ikke hente anbefalinger" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/strategy-brief", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productSlug: z.string().min(1),
+        objective: z.string().min(1),
+        targetAudience: z.string().optional(),
+        budget: z.number().optional(),
+        platform: z.string().optional(),
+      });
+      const input = schema.parse(req.body);
+      const brief = await generateStrategyBrief(input);
+      const context = buildStrategyContext(brief);
+      res.json({ brief, context });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Strategy brief failed:", error);
+      res.status(500).json({ error: "Kunne ikke generere strategianbefaling" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/analysis-history", requireAdmin, async (req, res) => {
+    try {
+      const campaignId = req.query.campaignId as string | undefined;
+      const productSlug = req.query.productSlug as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+      const history = await getAnalysisHistory({ campaignId, productSlug, limit });
+      res.json(history);
+    } catch (error) {
+      console.error("Failed to get analysis history:", error);
+      res.status(500).json({ error: "Kunne ikke hente analysehistorikk" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/overview", requireAdmin, async (_req, res) => {
+    try {
+      const analysis = await runReadOnlyAnalysis();
+      const playbooks = await getAllPlaybooks();
+      res.json({
+        analysis,
+        playbooks,
+        playbookCount: playbooks.length,
+      });
+    } catch (error) {
+      console.error("Failed to get intelligence overview:", error);
+      res.status(500).json({ error: "Kunne ikke hente oversikt" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/research/scans", requireAdmin, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const scans = productId
+        ? await brandResearch.getScansByProductId(productId)
+        : await brandResearch.getAllScans();
+      res.json(scans);
+    } catch (error) {
+      console.error("Failed to get scans:", error);
+      res.status(500).json({ error: "Kunne ikke hente skanninger" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/research/scans/:id", requireAdmin, async (req, res) => {
+    try {
+      const scan = await brandResearch.getScanById(req.params.id);
+      if (!scan) return res.status(404).json({ error: "Skanning ikke funnet" });
+      res.json(scan);
+    } catch (error) {
+      console.error("Failed to get scan:", error);
+      res.status(500).json({ error: "Kunne ikke hente skanning" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/research/scan", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        domain: z.string().min(3),
+        productId: z.string().optional(),
+      });
+      const { domain, productId } = schema.parse(req.body);
+      const scan = await brandResearch.crawlDomain(domain, productId);
+      res.json(scan);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Research scan failed:", error);
+      res.status(500).json({ error: "Skanning feilet: " + error.message });
+    }
+  });
+
+  app.post("/api/creative-intelligence/research/apply-to-brandbook", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        scanId: z.string().min(1),
+        brandbookId: z.string().min(1),
+      });
+      const { scanId, brandbookId } = schema.parse(req.body);
+      await brandResearch.applyResearchToBrandbook(scanId, brandbookId);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Apply research failed:", error);
+      res.status(500).json({ error: "Kunne ikke overføre til brandbook: " + error.message });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/research/scans/:id", requireAdmin, async (req, res) => {
+    try {
+      await brandResearch.deleteScan(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete scan:", error);
+      res.status(500).json({ error: "Kunne ikke slette skanning" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/gallery", requireAdmin, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const assets = await brandResearch.getAllGalleryAssets(productId);
+      res.json(assets);
+    } catch (error) {
+      console.error("Failed to get gallery:", error);
+      res.status(500).json({ error: "Kunne ikke hente galleri" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productId: z.string().optional(),
+        category: z.string().min(1),
+        name: z.string().min(1),
+        url: z.string().min(1),
+        objectPath: z.string().optional(),
+        mimeType: z.string().optional(),
+        fileSize: z.number().optional(),
+        width: z.number().optional(),
+        height: z.number().optional(),
+        tags: z.array(z.string()).optional(),
+        metadata: z.record(z.unknown()).optional(),
+      });
+      const data = schema.parse(req.body);
+      const asset = await brandResearch.createGalleryAsset(data);
+      res.json(asset);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to create gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke lagre asset" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/gallery/:id", requireAdmin, async (req, res) => {
+    try {
+      const asset = await brandResearch.updateGalleryAsset(req.params.id, req.body);
+      res.json(asset);
+    } catch (error) {
+      console.error("Failed to update gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere asset" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/gallery/:id", requireAdmin, async (req, res) => {
+    try {
+      await brandResearch.deleteGalleryAsset(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke slette asset" });
+    }
+  });
+}

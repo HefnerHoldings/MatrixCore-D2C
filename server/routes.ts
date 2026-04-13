@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -63,6 +63,7 @@ import { registerCreativeStudioRoutes } from "./routes/creative-studio";
 import { registerStudioRoutes } from "./routes/studio";
 import { registerAdTrackingRoutes } from "./routes/ad-tracking";
 import { registerAdsPartnerReportRoutes } from "./routes/ads-partner-reports";
+import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligence";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -140,6 +141,7 @@ export async function registerRoutes(
   await ensureGoogleIndexingLogTable();
   await ensureContentPlanItemsUpdatedAt();
   await ensureJobQueueTable();
+  await ensureIntelligenceTables();
   setupAuth(app);
   app.use(csrfProtection);
 
@@ -561,6 +563,7 @@ export async function registerRoutes(
   registerAdTrackingRoutes(app);
   registerReportRoutes(app);
   registerAdsPartnerReportRoutes(app);
+  registerCreativeIntelligenceRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

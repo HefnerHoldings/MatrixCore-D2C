@@ -7,11 +7,22 @@ import {
   type Step, type BriefData, type AngleData, type VariantContent,
   type ProductionAsset, type VariantReview, type Campaign,
   type KreativtVerkstedTabProps,
-  STEPS, CHAR_LIMITS, getAngleEmoji,
+  STEPS, CHAR_LIMITS,
 } from "./KreativtVerkstedTab-types";
 import {
   Step1Brief, Step2Vinkler, Step3Innhold, Step4Produksjon, Step5Review,
 } from "./KreativtVerkstedTab-steps";
+
+const HOOK_CATEGORY_EMOJI: Record<string, string> = {
+  education: "🔬",
+  social_proof: "👥",
+  problem_solution: "💡",
+  fear_of_missing_out: "⏰",
+  ugc: "📱",
+  emotional: "❤️",
+  aspiration: "✨",
+  news: "📢",
+};
 
 export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerkstedTabProps) {
   const [step, setStep] = useState<Step>(1);
@@ -72,22 +83,33 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
     setAnglesLoading(true);
     setAnglesError("");
     try {
-      const res = await apiRequest<{ angles: Array<{ type: string; hook: string; recommendedPlatform: string; recommendedCTA: string }> }>("/api/admin/ads/generate-angles", {
+      const res = await apiRequest<{ angles: Array<{
+        id: string; title: string; hook: string; hookCategory: string;
+        trigger: string; summary: string; recommendedPlatform: string;
+        score: number; audienceMatch: string;
+      }> }>("/api/admin/creative-intelligence/angles", {
         method: "POST",
         body: JSON.stringify({
-          productContext: brief.message,
+          objective: brief.campaignName,
           targetAudience: brief.targetAudience,
-          campaignGoal: brief.campaignName,
-          seasonOrSituation: "",
+          message: brief.message,
+          tone: brief.tone,
+          platforms: brief.platforms,
         }),
         headers: { "Content-Type": "application/json" },
       });
-      const mapped: AngleData[] = (res.angles || []).map((a, i) => ({
-        id: `angle-${i}`,
+      const mapped: AngleData[] = (res.angles || []).map((a) => ({
+        id: a.id,
         hook: a.hook,
-        description: `${a.type} — ${a.recommendedCTA}`,
-        emoji: getAngleEmoji(a.type),
+        description: `${a.summary} — Score: ${a.score}/10`,
+        emoji: HOOK_CATEGORY_EMOJI[a.hookCategory] || "✨",
         recommendedPlatforms: [a.recommendedPlatform],
+        title: a.title,
+        hookCategory: a.hookCategory,
+        trigger: a.trigger,
+        summary: a.summary,
+        score: a.score,
+        audienceMatch: a.audienceMatch,
       }));
       setAngles(mapped);
       setSelectedAngleIds(new Set());
@@ -98,27 +120,102 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
     }
   }, [brief]);
 
-  const generateContent = useCallback(() => {
+  const generateContent = useCallback(async () => {
     setContentLoading(true);
     const selectedAngles = angles.filter(a => selectedAngleIds.has(a.id));
-    const contents: VariantContent[] = selectedAngles.map((angle) => ({
-      angleId: angle.id,
-      angleName: angle.hook,
-      platformTexts: brief.platforms.map(p => ({
-        platform: p,
-        text: `${angle.hook}\n\nPerfekt for ${brief.targetAudience}. ${brief.message}`,
-        charLimit: CHAR_LIMITS[p] || 125,
-      })),
-      visualDirection: {
-        imageStyle: "product",
-        sceneDescription: "",
-        productAngle: "front",
-      },
-    }));
-    setVariantContents(contents);
-    setActiveVariantTab(0);
-    setActivePlatformTab(0);
-    setContentLoading(false);
+
+    try {
+      const contents: VariantContent[] = [];
+
+      for (const angle of selectedAngles) {
+        try {
+          const res = await apiRequest<{ copySet: {
+            angleId: string; angleName: string;
+            platformCopies: Array<{ platform: string; fields: Record<string, string> }>;
+          } }>("/api/admin/creative-intelligence/copy", {
+            method: "POST",
+            body: JSON.stringify({
+              angle: {
+                id: angle.id,
+                title: angle.title || angle.hook.substring(0, 40),
+                hook: angle.hook,
+                hookCategory: angle.hookCategory || "education",
+                trigger: angle.trigger || "",
+                summary: angle.summary || angle.description,
+                recommendedPlatform: angle.recommendedPlatforms[0] || "Meta",
+                score: angle.score || 5,
+                audienceMatch: angle.audienceMatch || "",
+              },
+              platforms: brief.platforms,
+              tone: brief.tone,
+              funnelStage: ["education", "news"].includes(angle.hookCategory || "") ? "cold" :
+                           ["social_proof", "aspiration", "ugc"].includes(angle.hookCategory || "") ? "warm" : "hot",
+            }),
+            headers: { "Content-Type": "application/json" },
+          });
+
+          const platformTexts = brief.platforms.map(p => {
+            const pc = res.copySet.platformCopies.find(c => c.platform === p);
+            const combinedText = pc ? Object.values(pc.fields).join('\n\n') : '';
+            return {
+              platform: p,
+              text: combinedText || `${angle.hook}\n\nPerfekt for ${brief.targetAudience}. ${brief.message}`,
+              charLimit: CHAR_LIMITS[p] || 125,
+            };
+          });
+
+          contents.push({
+            angleId: angle.id,
+            angleName: angle.title || angle.hook,
+            platformTexts,
+            visualDirection: {
+              imageStyle: "product",
+              sceneDescription: "",
+              productAngle: "front",
+            },
+          });
+        } catch {
+          contents.push({
+            angleId: angle.id,
+            angleName: angle.title || angle.hook,
+            platformTexts: brief.platforms.map(p => ({
+              platform: p,
+              text: `${angle.hook}\n\nPerfekt for ${brief.targetAudience}. ${brief.message}`,
+              charLimit: CHAR_LIMITS[p] || 125,
+            })),
+            visualDirection: {
+              imageStyle: "product",
+              sceneDescription: "",
+              productAngle: "front",
+            },
+          });
+        }
+      }
+
+      setVariantContents(contents);
+      setActiveVariantTab(0);
+      setActivePlatformTab(0);
+    } catch {
+      const contents: VariantContent[] = selectedAngles.map((angle) => ({
+        angleId: angle.id,
+        angleName: angle.title || angle.hook,
+        platformTexts: brief.platforms.map(p => ({
+          platform: p,
+          text: `${angle.hook}\n\nPerfekt for ${brief.targetAudience}. ${brief.message}`,
+          charLimit: CHAR_LIMITS[p] || 125,
+        })),
+        visualDirection: {
+          imageStyle: "product",
+          sceneDescription: "",
+          productAngle: "front",
+        },
+      }));
+      setVariantContents(contents);
+      setActiveVariantTab(0);
+      setActivePlatformTab(0);
+    } finally {
+      setContentLoading(false);
+    }
   }, [angles, selectedAngleIds, brief]);
 
   const startProduction = useCallback(() => {
@@ -150,6 +247,7 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
           ));
           if (prog === 100 && idx === assets.length - 1) {
             setProductionRunning(false);
+            runReviewChecks();
           }
         }, (si + 1) * 1200 + idx * 800);
       });
@@ -158,11 +256,112 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
     setVariantReviews(variantContents.map((_, vi) => ({ variantIndex: vi, status: "pending" })));
   }, [variantContents, brief.mediaType]);
 
+  const runReviewChecks = useCallback(async () => {
+    const updatedReviews: VariantReview[] = [];
+
+    for (let vi = 0; vi < variantContents.length; vi++) {
+      const vc = variantContents[vi];
+      const angle = angles.find(a => a.id === vc.angleId);
+      const texts: Record<string, string> = {};
+      for (const pt of vc.platformTexts) {
+        texts[pt.platform] = pt.text;
+      }
+
+      let complianceResult: VariantReview['complianceResult'] = undefined;
+      let criticResult: VariantReview['criticResult'] = undefined;
+      let creativeDna: VariantReview['creativeDna'] = undefined;
+
+      try {
+        const compRes = await apiRequest<{ compliance: VariantReview['complianceResult'] }>("/api/admin/creative-intelligence/compliance", {
+          method: "POST",
+          body: JSON.stringify({ texts, platform: brief.platforms[0] || "meta" }),
+          headers: { "Content-Type": "application/json" },
+        });
+        complianceResult = compRes.compliance;
+      } catch {
+        complianceResult = undefined;
+      }
+
+      try {
+        const critRes = await apiRequest<{ critic: VariantReview['criticResult'] }>("/api/admin/creative-intelligence/critic", {
+          method: "POST",
+          body: JSON.stringify({
+            texts,
+            angle: {
+              hookCategory: angle?.hookCategory || "education",
+              trigger: angle?.trigger || "",
+              title: angle?.title || vc.angleName,
+            },
+            funnelStage: ["education", "news"].includes(angle?.hookCategory || "") ? "cold" :
+                         ["social_proof", "aspiration", "ugc"].includes(angle?.hookCategory || "") ? "warm" : "hot",
+            platform: brief.platforms[0] || "meta",
+          }),
+          headers: { "Content-Type": "application/json" },
+        });
+        criticResult = critRes.critic;
+      } catch {
+        criticResult = undefined;
+      }
+
+      if (complianceResult && criticResult) {
+        const funnelStage = ["education", "news"].includes(angle?.hookCategory || "") ? "cold" :
+                            ["social_proof", "aspiration", "ugc"].includes(angle?.hookCategory || "") ? "warm" : "hot";
+
+        creativeDna = {
+          hookCategory: angle?.hookCategory || "education",
+          trigger: angle?.trigger || "",
+          format: brief.mediaType === "video" ? "video" : "image",
+          tone: brief.tone,
+          funnelStage,
+          ctaType: /kjøp|bestill|siste sjanse|nå/i.test(Object.values(texts).join(' ')) ? "hard" as const : "soft" as const,
+          platform: brief.platforms[0] || "meta",
+          angleId: vc.angleId,
+          complianceScore: complianceResult.complianceScore,
+          criticScore: criticResult.overallScore,
+        };
+      }
+
+      updatedReviews.push({
+        variantIndex: vi,
+        status: "pending",
+        complianceResult,
+        criticResult,
+        creativeDna,
+      });
+    }
+
+    setVariantReviews(updatedReviews);
+  }, [variantContents, angles, brief]);
+
   const handleSaveToCampaign = useCallback(async () => {
     if (!selectedCampaignId) return;
+
+    const nonRejected = variantReviews.filter(vr => vr.status !== "rejected");
+    const missingDna = nonRejected.some(vr => !vr.creativeDna);
+    const missingCompliance = nonRejected.some(vr => !vr.complianceResult);
+    const missingCritic = nonRejected.some(vr => !vr.criticResult);
+    if (missingDna || missingCompliance || missingCritic) {
+      setSaveStatus("error");
+      setTimeout(() => setSaveStatus("idle"), 3000);
+      return;
+    }
+
+    const hasBlockedCompliance = nonRejected.some(
+      vr => vr.complianceResult && !vr.complianceResult.passed
+    );
+    if (hasBlockedCompliance) {
+      setSaveStatus("error");
+      setTimeout(() => setSaveStatus("idle"), 3000);
+      return;
+    }
+
     setSaveStatus("saving");
     try {
-      for (const vc of variantContents) {
+      for (let i = 0; i < variantContents.length; i++) {
+        const vc = variantContents[i];
+        const review = variantReviews[i];
+        if (review?.status === "rejected") continue;
+
         await apiRequest("/api/admin/ads/creatives", {
           method: "POST",
           body: JSON.stringify({
@@ -173,7 +372,13 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
             description: brief.message,
             callToAction: "SHOP_NOW",
             aiGenerated: true,
-            generationContext: { brief, angle: vc.angleId },
+            generationContext: {
+              brief,
+              angle: vc.angleId,
+              creativeDna: review?.creativeDna,
+              complianceScore: review?.complianceResult?.complianceScore,
+              criticScore: review?.criticResult?.overallScore,
+            },
           }),
           headers: { "Content-Type": "application/json" },
         });
@@ -184,7 +389,7 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
       setSaveStatus("error");
       setTimeout(() => setSaveStatus("idle"), 3000);
     }
-  }, [selectedCampaignId, variantContents, brief]);
+  }, [selectedCampaignId, variantContents, variantReviews, brief]);
 
   const handleExportZip = useCallback(async () => {
     try {
