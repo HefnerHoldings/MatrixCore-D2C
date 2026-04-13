@@ -1357,5 +1357,4 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
   seedDefaultEngines().catch(err => {
     console.error("[GenerationRouter] Failed to seed engines on startup:", err);
   });
->>>>>>> b229019 (feat: Multi-Motor Generation & Quality Gate Engine (Task #78))
 }

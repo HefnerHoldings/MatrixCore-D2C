@@ -451,6 +451,12 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
       }
     }
 
+    try {
+      await processAutopilotScheduler();
+    } catch (err) {
+      console.error("[Scheduler] Autopilot scheduler error:", err);
+    }
+
     const weekKey = `${now.getFullYear()}-W${Math.ceil(((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000 + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)}`;
     if (dayOfWeek === 1 && hour >= 6 && hour <= 8 && lastWeeklyReportKey !== weekKey) {
       lastWeeklyReportKey = weekKey;
@@ -465,5 +471,34 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
     }
   } catch (error) {
     console.error("[Scheduler] Marketing AI scheduled jobs error:", error);
+  }
+}
+
+let lastAutopilotRunKey: string | null = null;
+
+async function processAutopilotScheduler(): Promise<void> {
+  try {
+    const { getAutopilotConfig, runAutopilotProduction } = await import("../engines/autopilot-engine");
+    const config = await getAutopilotConfig();
+
+    if (!config.enabled) return;
+
+    const now = new Date();
+    const norwayDay = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", weekday: "narrow" }).length > 0
+      ? new Date(now.toLocaleString("en-US", { timeZone: "Europe/Oslo" })).getDay().toString()
+      : "0");
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+
+    if (norwayDay !== config.scheduleDayOfWeek) return;
+    if (norwayHour < config.scheduleHour || norwayHour > config.scheduleHour + 1) return;
+
+    const weekKey = `autopilot-${now.getFullYear()}-W${Math.ceil(((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000 + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)}`;
+    if (lastAutopilotRunKey === weekKey) return;
+    lastAutopilotRunKey = weekKey;
+
+    console.log("[Scheduler] Triggering weekly autopilot production run...");
+    await runAutopilotProduction("scheduler");
+  } catch (err) {
+    console.error("[Scheduler] Autopilot scheduler error:", err);
   }
 }

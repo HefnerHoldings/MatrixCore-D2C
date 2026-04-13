@@ -5,6 +5,7 @@ import {
   TrendingUp, Target, BarChart3, Layers, ArrowRight
 } from "lucide-react";
 import type { PartnerInfo } from "../PartnerPortal";
+import { AutopilotReport } from "@/components/partner/AutopilotReport";
 
 interface OverviewData {
   visitors: number; uniqueVisitors: number; pageViews: number;
@@ -315,6 +316,8 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
             </div>
           </div>
         )}
+
+        <AutopilotReport />
       </div>
     </div>
   );
