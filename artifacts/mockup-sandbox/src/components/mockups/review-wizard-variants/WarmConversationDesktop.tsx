@@ -147,7 +147,7 @@ export function WarmConversationDesktop() {
                 <Camera className="text-[#D4AF37]" size={18} />
               </div>
               <div>
-                <p className="text-white font-medium">Tekst + bilder</p>
+                <p className="text-white font-medium">Fyll ut skjema med tekst + bilder</p>
                 <p className="text-stone-400 text-sm">Gavekort på <span className="text-[#D4AF37] font-semibold">100 kr</span></p>
               </div>
             </div>
