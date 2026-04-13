@@ -25,6 +25,10 @@ import { buildVisualPlan } from "../engines/visual-engine";
 import { runFullComplianceCheck } from "../engines/compliance-engine";
 import { runFullCritic } from "../engines/critic-engine";
 import type { GeneratedAngle } from "../engines/angle-engine";
+import { runCampaignAnalysisFlow, runProductAnalysisFlow, getAnalysisHistory } from "../engines/orchestrator";
+import { buildProductLearningSummary, getAllPlaybooks, getPlaybook } from "../engines/playbook-engine";
+import { generateStrategyBrief, buildStrategyContext } from "../engines/strategy-engine";
+import { runReadOnlyAnalysis } from "../engines/analysis-engine";
 
 const generateBriefSchema = z.object({
   productId: z.string().min(1),
@@ -798,6 +802,142 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
       }
       console.error("Failed to run pipeline:", error);
       res.status(500).json({ error: "Kunne ikke kjøre kreativ pipeline" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/analyze-campaign", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        campaignId: z.string().min(1),
+        productSlug: z.string().optional(),
+      });
+      const { campaignId, productSlug } = schema.parse(req.body);
+      const result = await runCampaignAnalysisFlow(campaignId, productSlug);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Campaign analysis failed:", error);
+      res.status(500).json({ error: error.message || "Analyse feilet" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/analyze-product", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productSlug: z.string().min(1),
+      });
+      const { productSlug } = schema.parse(req.body);
+      const result = await runProductAnalysisFlow(productSlug);
+      res.json(result);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Product analysis failed:", error);
+      res.status(500).json({ error: error.message || "Produktanalyse feilet" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/playbooks", requireAdmin, async (_req, res) => {
+    try {
+      const playbooks = await getAllPlaybooks();
+      res.json(playbooks);
+    } catch (error) {
+      console.error("Failed to get playbooks:", error);
+      res.status(500).json({ error: "Kunne ikke hente playbooks" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/playbook/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const playbook = await getPlaybook(productSlug);
+      if (!playbook) {
+        return res.status(404).json({ error: "Playbook ikke funnet" });
+      }
+      res.json(playbook);
+    } catch (error) {
+      console.error("Failed to get playbook:", error);
+      res.status(500).json({ error: "Kunne ikke hente playbook" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/learning-summary/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const summary = await buildProductLearningSummary(productSlug);
+      res.json(summary);
+    } catch (error) {
+      console.error("Failed to get learning summary:", error);
+      res.status(500).json({ error: "Kunne ikke hente læringsoversikt" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/recommendations/:productSlug", requireAdmin, async (req, res) => {
+    try {
+      const { productSlug } = req.params;
+      const summary = await buildProductLearningSummary(productSlug);
+      res.json({
+        recommendations: summary.recommendations,
+        topHooks: summary.topHooks,
+        topCtas: summary.topCtas,
+        avoidPatterns: summary.avoidPatterns,
+      });
+    } catch (error) {
+      console.error("Failed to get recommendations:", error);
+      res.status(500).json({ error: "Kunne ikke hente anbefalinger" });
+    }
+  });
+
+  app.post("/api/admin/intelligence/strategy-brief", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productSlug: z.string().min(1),
+        objective: z.string().min(1),
+        targetAudience: z.string().optional(),
+        budget: z.number().optional(),
+        platform: z.string().optional(),
+      });
+      const input = schema.parse(req.body);
+      const brief = await generateStrategyBrief(input);
+      const context = buildStrategyContext(brief);
+      res.json({ brief, context });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Strategy brief failed:", error);
+      res.status(500).json({ error: "Kunne ikke generere strategianbefaling" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/analysis-history", requireAdmin, async (req, res) => {
+    try {
+      const campaignId = req.query.campaignId as string | undefined;
+      const productSlug = req.query.productSlug as string | undefined;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 20;
+      const history = await getAnalysisHistory({ campaignId, productSlug, limit });
+      res.json(history);
+    } catch (error) {
+      console.error("Failed to get analysis history:", error);
+      res.status(500).json({ error: "Kunne ikke hente analysehistorikk" });
+    }
+  });
+
+  app.get("/api/admin/intelligence/overview", requireAdmin, async (_req, res) => {
+    try {
+      const analysis = await runReadOnlyAnalysis();
+      const playbooks = await getAllPlaybooks();
+      res.json({
+        analysis,
+        playbooks,
+        playbookCount: playbooks.length,
+      });
+    } catch (error) {
+      console.error("Failed to get intelligence overview:", error);
+      res.status(500).json({ error: "Kunne ikke hente oversikt" });
     }
   });
 }

@@ -8,6 +8,9 @@ import { generatePlatformCopy, type CopyInput, type GeneratedCopySet } from './c
 import { buildVisualPlan, type VisualInput, type VisualPlan } from './visual-engine';
 import { runFullComplianceCheck, type ComplianceInput, type ComplianceResult } from './compliance-engine';
 import { runFullCritic, type CriticInput, type CriticResult } from './critic-engine';
+import { analysisRuns, adCampaigns, adCreativeVariants } from "@shared/schema";
+import { runFullAnalysis, type AnalysisResult } from "./analysis-engine";
+import { applyPlaybookUpdate } from "./playbook-engine";
 
 export async function getAllOrchestrationRuns(): Promise<OrchestrationRun[]> {
   return db.select().from(orchestrationRuns).orderBy(desc(orchestrationRuns.createdAt)).limit(50);
@@ -395,4 +398,141 @@ export async function runFullPipeline(input: PipelineInput): Promise<PipelineRes
       averageComplianceScore: avgCompliance,
     },
   };
+}
+
+export interface CampaignAnalysisFlowResult {
+  analysisRunId: string;
+  analysis: AnalysisResult;
+  playbookUpdated: boolean;
+  productSlug: string | null;
+}
+
+export async function runCampaignAnalysisFlow(
+  campaignId: string,
+  productSlug?: string
+): Promise<CampaignAnalysisFlowResult> {
+  const [campaign] = await db.select().from(adCampaigns)
+    .where(eq(adCampaigns.id, campaignId));
+
+  if (!campaign) {
+    throw new Error(`Kampanje ${campaignId} ikke funnet`);
+  }
+
+  const slug = productSlug || campaign.name.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 40);
+  const productName = campaign.name;
+
+  const [run] = await db.insert(analysisRuns)
+    .values({
+      type: "campaign",
+      campaignId,
+      productSlug: slug,
+      status: "running",
+    })
+    .returning();
+
+  try {
+    const analysis = await runFullAnalysis(campaignId, slug);
+
+    let playbookUpdated = false;
+    if (analysis.variantsAnalyzed > 0) {
+      await applyPlaybookUpdate(slug, productName, analysis);
+      playbookUpdated = true;
+    }
+
+    await db.update(analysisRuns)
+      .set({
+        status: "completed",
+        winningPatterns: analysis.winningPatterns,
+        losingPatterns: analysis.losingPatterns,
+        hookPerformance: analysis.hookPerformance,
+        ctaPerformance: analysis.ctaPerformance,
+        visualPatternPerformance: analysis.visualPatternPerformance,
+        nextTestRecommendations: analysis.nextTestRecommendations,
+        summary: analysis.summary,
+        variantsAnalyzed: analysis.variantsAnalyzed,
+        playbookUpdated,
+      })
+      .where(eq(analysisRuns.id, run.id));
+
+    return {
+      analysisRunId: run.id,
+      analysis,
+      playbookUpdated,
+      productSlug: slug,
+    };
+  } catch (error) {
+    await db.update(analysisRuns)
+      .set({ status: "failed", summary: error instanceof Error ? error.message : "Ukjent feil" })
+      .where(eq(analysisRuns.id, run.id));
+    throw error;
+  }
+}
+
+export async function runProductAnalysisFlow(productSlug: string): Promise<CampaignAnalysisFlowResult> {
+  const [run] = await db.insert(analysisRuns)
+    .values({
+      type: "product",
+      productSlug,
+      status: "running",
+    })
+    .returning();
+
+  try {
+    const analysis = await runFullAnalysis(undefined, productSlug);
+
+    let playbookUpdated = false;
+    if (analysis.variantsAnalyzed > 0) {
+      await applyPlaybookUpdate(productSlug, productSlug, analysis);
+      playbookUpdated = true;
+    }
+
+    await db.update(analysisRuns)
+      .set({
+        status: "completed",
+        winningPatterns: analysis.winningPatterns,
+        losingPatterns: analysis.losingPatterns,
+        hookPerformance: analysis.hookPerformance,
+        ctaPerformance: analysis.ctaPerformance,
+        visualPatternPerformance: analysis.visualPatternPerformance,
+        nextTestRecommendations: analysis.nextTestRecommendations,
+        summary: analysis.summary,
+        variantsAnalyzed: analysis.variantsAnalyzed,
+        playbookUpdated,
+      })
+      .where(eq(analysisRuns.id, run.id));
+
+    return {
+      analysisRunId: run.id,
+      analysis,
+      playbookUpdated,
+      productSlug,
+    };
+  } catch (error) {
+    await db.update(analysisRuns)
+      .set({ status: "failed", summary: error instanceof Error ? error.message : "Ukjent feil" })
+      .where(eq(analysisRuns.id, run.id));
+    throw error;
+  }
+}
+
+export async function getAnalysisHistory(options?: { campaignId?: string; productSlug?: string; limit?: number }) {
+  const limit = options?.limit || 20;
+
+  if (options?.campaignId) {
+    return db.select().from(analysisRuns)
+      .where(eq(analysisRuns.campaignId, options.campaignId))
+      .orderBy(analysisRuns.createdAt)
+      .limit(limit);
+  }
+
+  if (options?.productSlug) {
+    return db.select().from(analysisRuns)
+      .where(eq(analysisRuns.productSlug, options.productSlug))
+      .orderBy(analysisRuns.createdAt)
+      .limit(limit);
+  }
+
+  return db.select().from(analysisRuns)
+    .orderBy(analysisRuns.createdAt)
+    .limit(limit);
 }

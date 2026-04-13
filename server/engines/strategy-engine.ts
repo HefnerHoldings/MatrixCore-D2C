@@ -3,6 +3,7 @@ import { strategyBriefs, testHypotheses } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import type { InsertStrategyBrief, InsertTestHypothesis, StrategyBrief, TestHypothesis, ProductProfile, ProductPlaybook } from "@shared/schema";
 import type { BrandRule } from "@shared/schema";
+import { getPlaybook } from "./playbook-engine";
 
 export async function getAllStrategyBriefs(): Promise<StrategyBrief[]> {
   return db.select().from(strategyBriefs).orderBy(desc(strategyBriefs.createdAt));
@@ -178,4 +179,121 @@ export function generateHypotheses(brief: StrategyBrief): Partial<InsertTestHypo
   }
 
   return hypotheses;
+}
+
+export interface LearningLoopStrategyBriefInput {
+  productSlug: string;
+  objective: string;
+  targetAudience?: string;
+  budget?: number;
+  platform?: string;
+}
+
+export interface LearningLoopStrategyBrief {
+  recommendedHooks: string[];
+  recommendedCtas: string[];
+  recommendedTone: string;
+  avoidPatterns: string[];
+  playbookInsights: string[];
+  suggestedVariantCount: number;
+  budgetAllocation: string;
+}
+
+export async function generateStrategyBrief(input: LearningLoopStrategyBriefInput): Promise<LearningLoopStrategyBrief> {
+  const playbook = await getPlaybook(input.productSlug);
+
+  const brief: LearningLoopStrategyBrief = {
+    recommendedHooks: [],
+    recommendedCtas: ["SHOP_NOW"],
+    recommendedTone: "neutral",
+    avoidPatterns: [],
+    playbookInsights: [],
+    suggestedVariantCount: 3,
+    budgetAllocation: "Fordel jevnt mellom varianter",
+  };
+
+  if (!playbook) {
+    brief.playbookInsights.push("Ingen playbook funnet — dette er første kampanje for produktet. Anbefaler bred testing.");
+    brief.suggestedVariantCount = 4;
+    return brief;
+  }
+
+  applyPlaybookToLearningBrief(playbook, brief, input);
+
+  return brief;
+}
+
+function applyPlaybookToLearningBrief(
+  playbook: any,
+  brief: LearningLoopStrategyBrief,
+  input: LearningLoopStrategyBriefInput
+): void {
+  const hooks = (playbook.winningHooks as string[]) || [];
+  const ctas = (playbook.winningCtas as string[]) || [];
+  const triggers = (playbook.winningTriggers as string[]) || [];
+  const losing = (playbook.losingPatterns as string[]) || [];
+  const doNotRepeat = (playbook.doNotRepeat as string[]) || [];
+
+  if (hooks.length > 0) {
+    brief.recommendedHooks = hooks.slice(0, 5);
+    brief.playbookInsights.push(`Vinnende hooks fra tidligere: ${hooks.slice(0, 3).join(", ")}`);
+  }
+
+  if (ctas.length > 0) {
+    brief.recommendedCtas = ctas.slice(0, 3);
+    brief.playbookInsights.push(`Beste CTAer: ${ctas.slice(0, 3).join(", ")}`);
+  }
+
+  if (triggers.length > 0) {
+    brief.recommendedTone = triggers[0];
+    brief.playbookInsights.push(`Beste tone/trigger: ${triggers[0]}`);
+  }
+
+  if (playbook.bestPerformingTone) {
+    brief.recommendedTone = playbook.bestPerformingTone;
+  }
+
+  brief.avoidPatterns = [...new Set([...losing, ...doNotRepeat])].slice(0, 10);
+
+  if (brief.avoidPatterns.length > 0) {
+    brief.playbookInsights.push(`Unngå disse mønstrene: ${brief.avoidPatterns.slice(0, 3).join(", ")}`);
+  }
+
+  if (playbook.avgWinningRoas) {
+    brief.playbookInsights.push(`Historisk vinnende ROAS: ${playbook.avgWinningRoas.toFixed(1)}x`);
+  }
+
+  if (playbook.totalAnalysisRuns && playbook.totalAnalysisRuns > 3) {
+    brief.suggestedVariantCount = 2;
+    brief.budgetAllocation = "Konsentrer budsjett på vinnende mønstre, med 20% til nye tester";
+    brief.playbookInsights.push(`${playbook.totalAnalysisRuns} analyser kjørt — playbook er moden, fokuser på optimalisering`);
+  } else {
+    brief.suggestedVariantCount = 4;
+    brief.budgetAllocation = "Fordel jevnt — fortsatt i utforskningsfase";
+    brief.playbookInsights.push("Playbook er ung — fortsett å teste bredt");
+  }
+}
+
+export function buildStrategyContext(brief: LearningLoopStrategyBrief): string {
+  const lines: string[] = [];
+  lines.push("=== PLAYBOOK-INNSIKT ===");
+
+  if (brief.playbookInsights.length > 0) {
+    for (const insight of brief.playbookInsights) {
+      lines.push(`• ${insight}`);
+    }
+  }
+
+  if (brief.recommendedHooks.length > 0) {
+    lines.push(`\nAnbefalte hooks: ${brief.recommendedHooks.join(", ")}`);
+  }
+
+  if (brief.avoidPatterns.length > 0) {
+    lines.push(`\nUnngå: ${brief.avoidPatterns.join(", ")}`);
+  }
+
+  lines.push(`\nAnbefalt antall varianter: ${brief.suggestedVariantCount}`);
+  lines.push(`Budsjettfordeling: ${brief.budgetAllocation}`);
+
+  return lines.join("\n");
 }

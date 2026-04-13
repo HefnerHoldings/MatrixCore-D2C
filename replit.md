@@ -31,8 +31,9 @@ The platform integrates AI-driven content production, multi-platform ad tracking
 - **Runtime**: Node.js with Express, TypeScript (tsx runner)
 - **AI**: Anthropic Claude (content/ads), OpenAI GPT-4o (Orb assistant, analysis)
 - **ML**: TensorFlow.js (conversion prediction), ml-kmeans (visitor clustering)
-- **Routes**: 45 modular route files in `server/routes/`
+- **Routes**: 46 modular route files in `server/routes/`
 - **Services**: 9 business logic services in `server/services/`
+- **Engines**: 4 engine files in `server/engines/` (analysis, playbook, strategy, orchestrator)
 - **Scheduler**: 5 job modules in `server/scheduler/` (content, analytics, ecommerce, marketing)
 
 ### Data Storage
@@ -95,7 +96,7 @@ npm run check        # TypeScript typecheck
 - **Salg**: Orders, customers, UTM attribution, fraud review
 - **Artikler**: Article library, content calendar, SEO tools, page management
 - **Autopilot**: Content pipeline, queue management, keyword research, settings
-- **Markedsføring**: Campaign manager, Creative Studio, A/B testing, audiences, newsletter
+- **Markedsføring**: Campaign manager, Creative Studio, A/B testing, audiences, newsletter, Creative Intelligence (analysis/playbook learning loop)
 - **Kreativ Intelligens**: Product Profiles, Brandbook, Creative DNA, Playbook, Strategy Briefs — AI brain layer with model router and orchestrator (`server/engines/`)
 - **Ads Partners**: Partner dashboard, campaign management, URL builder, tracking reports, AI analysis
 - **Analyse**: Traffic analytics, content performance, visitor profiles, tracking health, reviews, AI report builder
