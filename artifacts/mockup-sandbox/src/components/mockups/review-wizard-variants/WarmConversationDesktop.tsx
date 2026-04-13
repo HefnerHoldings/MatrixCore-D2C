@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Star, Upload, FileVideo, CheckCircle, Camera, PlayCircle, Quote, ThumbsUp, ChevronRight, ChevronLeft, Award } from "lucide-react";
+import { Star, Upload, FileVideo, CheckCircle, Camera, PlayCircle, Quote, ThumbsUp, ChevronRight, ChevronLeft, Award, Gift, Video, Mic } from "lucide-react";
 
 export function WarmConversationDesktop() {
-  const [step, setStep] = useState(2);
+  const [step, setStep] = useState(1);
   const [isAnimating, setIsAnimating] = useState(false);
 
   // Step 1 State
@@ -130,8 +130,49 @@ export function WarmConversationDesktop() {
       <div className="space-y-4">
         <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Hei! Så koselig å se deg her.</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Vi vil gjerne høre om din opplevelse med Royal Tan. La oss starte med det viktigste — gløden din.
+          Vi vil gjerne høre om din opplevelse med Royal Tan. Alle tilbakemeldinger setter vi stor pris på — og som takk gir vi deg noe tilbake.
         </p>
+      </div>
+
+      <div className="bg-gradient-to-br from-[#1C1C1C] to-[#2a2a2a] p-8 rounded-2xl text-white relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-40 h-40 bg-gradient-to-bl from-[#D4AF37]/15 to-transparent rounded-bl-full pointer-events-none"></div>
+        <div className="relative z-10">
+          <div className="flex items-center gap-3 mb-6">
+            <Gift className="text-[#D4AF37]" size={22} />
+            <h3 className="font-['Playfair_Display'] text-xl text-[#D4AF37]">Vår takk til deg</h3>
+          </div>
+          <div className="space-y-4">
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-full bg-[#D4AF37]/15 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <Camera className="text-[#D4AF37]" size={18} />
+              </div>
+              <div>
+                <p className="text-white font-medium">Tekst + bilder</p>
+                <p className="text-stone-400 text-sm">Gavekort på <span className="text-[#D4AF37] font-semibold">100 kr</span></p>
+              </div>
+            </div>
+            <div className="h-px bg-stone-700/50"></div>
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-full bg-[#D4AF37]/15 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <Video className="text-[#D4AF37]" size={18} />
+              </div>
+              <div>
+                <p className="text-white font-medium">Videoanmeldelse</p>
+                <p className="text-stone-400 text-sm">Gavekort på <span className="text-[#D4AF37] font-semibold">500 kr</span></p>
+              </div>
+            </div>
+            <div className="h-px bg-stone-700/50"></div>
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-full bg-[#D4AF37]/15 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <Mic className="text-[#D4AF37]" size={18} />
+              </div>
+              <div>
+                <p className="text-white font-medium">Stille til intervju</p>
+                <p className="text-stone-400 text-sm">Velg mellom <span className="text-[#D4AF37] font-semibold">1 år gratis</span> Vita Pura/Virena-produkt eller gavekort på <span className="text-[#D4AF37] font-semibold">5 000 kr</span></p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="space-y-12">
