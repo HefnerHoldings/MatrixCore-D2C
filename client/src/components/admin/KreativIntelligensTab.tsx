@@ -9,11 +9,11 @@ import {
   FileText, Palette, MessageSquare, ExternalLink, ArrowRight,
   Camera, Tag, Grid, List, Filter, Star, Video, Download,
   Check, Square, CheckSquare, Zap, SlidersHorizontal,
-  FolderTree, Award,
+  FolderTree, Award, Cpu, Shield, BarChart3, Film,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
-type IntelligenceSection = "product-profiles" | "brandbook" | "creative-dna" | "playbook" | "strategy-briefs" | "research" | "gallery";
+type IntelligenceSection = "product-profiles" | "brandbook" | "creative-dna" | "playbook" | "strategy-briefs" | "research" | "gallery" | "engines";
 
 interface KreativIntelligensProps {
   initialSection?: string;
@@ -192,6 +192,7 @@ const sectionConfig: Array<{ id: IntelligenceSection; label: string; icon: typeo
   { id: "creative-dna", label: "Kreativ DNA", icon: Dna },
   { id: "playbook", label: "Playbook", icon: Trophy },
   { id: "strategy-briefs", label: "Strategibriefs", icon: Lightbulb },
+  { id: "engines", label: "Motorer & Quality Gate", icon: Cpu },
 ];
 
 export default function KreativIntelligensTab({ initialSection }: KreativIntelligensProps) {
@@ -207,6 +208,8 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
     "research": "research",
     "gallery": "gallery",
     "galleri": "gallery",
+    "engines": "engines",
+    "motorer": "engines",
   };
 
   const resolveSection = (s?: string): IntelligenceSection => {
@@ -279,6 +282,7 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
       {activeSection === "creative-dna" && <CreativeDnaSection />}
       {activeSection === "playbook" && <PlaybookSection />}
       {activeSection === "strategy-briefs" && <StrategyBriefsSection />}
+      {activeSection === "engines" && <EnginesQualityGateSection />}
     </div>
   );
 }
@@ -2048,6 +2052,394 @@ function StrategyBriefsSection() {
               )}
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface EngineItem {
+  id: string;
+  name: string;
+  slug: string;
+  type: string;
+  provider: string;
+  modelId: string;
+  priority: number;
+  costPerGeneration: number | null;
+  available: string;
+  capabilities: { modes: string[]; maxResolution?: string; supportsEditing?: boolean; supportsVideo?: boolean } | null;
+  stats: {
+    totalGenerations: number;
+    totalPassed: number;
+    passRate: number;
+    avgScore: number;
+    byContentType: Record<string, { generations: number; passed: number; passRate: number }>;
+  } | null;
+}
+
+interface QualityGateEval {
+  id: string;
+  generationId: string | null;
+  engineSlug: string | null;
+  contentType: string;
+  prompt: string | null;
+  imageUrl: string | null;
+  overallScore: number;
+  passed: string;
+  scores: {
+    composition: number;
+    brandMatch: number;
+    productAccuracy: number;
+    technicalQuality: number;
+    audienceRelevance: number;
+    messageMatch: number;
+  } | null;
+  feedback: {
+    strengths: string[];
+    weaknesses: string[];
+    suggestions: string[];
+    improvedPrompt?: string;
+  } | null;
+  perspectiveMatch: string | null;
+  attemptNumber: number;
+  createdAt: string;
+}
+
+function EnginesQualityGateSection() {
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<"engines" | "quality-gate" | "stats">("engines");
+
+  const { data: engines = [], isLoading: enginesLoading } = useQuery<EngineItem[]>({
+    queryKey: ["ci-engines"],
+    queryFn: () => apiRequest<EngineItem[]>("/api/creative-intelligence/engines"),
+  });
+
+  const { data: qgHistory = [], isLoading: qgLoading } = useQuery<QualityGateEval[]>({
+    queryKey: ["ci-quality-gate-history"],
+    queryFn: () => apiRequest<QualityGateEval[]>("/api/creative-intelligence/quality-gate/history?limit=30"),
+  });
+
+  const seedMutation = useMutation({
+    mutationFn: () => apiRequest("/api/creative-intelligence/engines/seed", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-engines"] });
+      toast({ title: "Motorer initialisert" });
+    },
+  });
+
+  const updateEngineMutation = useMutation({
+    mutationFn: ({ slug, data }: { slug: string; data: Record<string, unknown> }) =>
+      apiRequest(`/api/creative-intelligence/engines/${slug}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+        headers: { "Content-Type": "application/json" },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-engines"] });
+      toast({ title: "Motor oppdatert" });
+    },
+  });
+
+  const imageEngines = engines.filter(e => e.type === "image");
+  const videoEngines = engines.filter(e => e.type === "video");
+
+  return (
+    <div data-testid="section-engines">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-sm font-semibold text-stone-700 uppercase tracking-wide">Motorer & Quality Gate</h2>
+        {engines.length === 0 && (
+          <button
+            onClick={() => seedMutation.mutate()}
+            disabled={seedMutation.isPending}
+            className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50"
+            data-testid="button-seed-engines"
+          >
+            {seedMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
+            Initialiser motorer
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-1 mb-4">
+        {(["engines", "quality-gate", "stats"] as const).map(tab => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-3 py-1.5 text-xs font-medium border transition-colors ${
+              activeTab === tab
+                ? "border-[#D4AF37] bg-[#D4AF37]/10 text-stone-800"
+                : "border-stone-200 bg-white text-stone-500 hover:border-stone-300"
+            }`}
+            data-testid={`engines-tab-${tab}`}
+          >
+            {tab === "engines" ? "Motorregister" : tab === "quality-gate" ? "Quality Gate" : "Ytelsesstatistikk"}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "engines" && (
+        <div className="space-y-4">
+          {enginesLoading ? (
+            <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>
+          ) : engines.length === 0 ? (
+            <div className="bg-white border border-stone-200 p-8 text-center">
+              <Cpu size={32} className="mx-auto text-stone-300 mb-3" />
+              <p className="text-sm text-stone-500">Ingen motorer registrert.</p>
+              <p className="text-xs text-stone-400 mt-1">Klikk "Initialiser motorer" for a sette opp standard bilde- og videomotorer.</p>
+            </div>
+          ) : (
+            <>
+              <div className="mb-3">
+                <span className="text-xs font-medium text-stone-600 uppercase tracking-wide">Bildemotorer ({imageEngines.length})</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {imageEngines.map(engine => (
+                  <EngineCard key={engine.id} engine={engine} onUpdate={(data) => updateEngineMutation.mutate({ slug: engine.slug, data })} />
+                ))}
+              </div>
+              <div className="mt-4 mb-3">
+                <span className="text-xs font-medium text-stone-600 uppercase tracking-wide">Videomotorer ({videoEngines.length})</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {videoEngines.map(engine => (
+                  <EngineCard key={engine.id} engine={engine} onUpdate={(data) => updateEngineMutation.mutate({ slug: engine.slug, data })} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === "quality-gate" && (
+        <div className="space-y-3">
+          {qgLoading ? (
+            <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>
+          ) : qgHistory.length === 0 ? (
+            <div className="bg-white border border-stone-200 p-8 text-center">
+              <Shield size={32} className="mx-auto text-stone-300 mb-3" />
+              <p className="text-sm text-stone-500">Ingen Quality Gate-evalueringer enna.</p>
+              <p className="text-xs text-stone-400 mt-1">Evalueringer vises her nar bilder genereres med Quality Gate aktivert.</p>
+            </div>
+          ) : (
+            qgHistory.map(eval_ => (
+              <QualityGateCard key={eval_.id} evaluation={eval_} />
+            ))
+          )}
+        </div>
+      )}
+
+      {activeTab === "stats" && (
+        <div className="space-y-4">
+          {engines.length === 0 ? (
+            <div className="bg-white border border-stone-200 p-8 text-center">
+              <BarChart3 size={32} className="mx-auto text-stone-300 mb-3" />
+              <p className="text-sm text-stone-500">Ingen statistikk tilgjengelig enna.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {engines.filter(e => e.stats && e.stats.totalGenerations > 0).map(engine => (
+                <div key={engine.id} className="bg-white border border-stone-200 p-4" data-testid={`engine-stats-${engine.slug}`}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Cpu size={14} className="text-stone-400" />
+                      <span className="text-sm font-medium text-stone-800">{engine.name}</span>
+                    </div>
+                    <span className={`text-[10px] px-1.5 py-0.5 font-medium ${
+                      (engine.stats?.passRate || 0) >= 80 ? "bg-emerald-100 text-emerald-700" :
+                      (engine.stats?.passRate || 0) >= 60 ? "bg-amber-100 text-amber-700" :
+                      "bg-red-100 text-red-700"
+                    }`}>{engine.stats?.passRate || 0}% pass</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-stone-400">Genereringer</span>
+                      <p className="font-medium text-stone-700">{engine.stats?.totalGenerations || 0}</p>
+                    </div>
+                    <div>
+                      <span className="text-stone-400">Godkjent</span>
+                      <p className="font-medium text-stone-700">{engine.stats?.totalPassed || 0}</p>
+                    </div>
+                    <div>
+                      <span className="text-stone-400">Snitt-score</span>
+                      <p className="font-medium text-stone-700">{engine.stats?.avgScore || 0}/100</p>
+                    </div>
+                    <div>
+                      <span className="text-stone-400">Type</span>
+                      <p className="font-medium text-stone-700">{engine.type}</p>
+                    </div>
+                  </div>
+                  {engine.stats?.byContentType && Object.keys(engine.stats.byContentType).length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-stone-100">
+                      <span className="text-[10px] text-stone-400 uppercase">Per innholdstype</span>
+                      <div className="mt-1 space-y-1">
+                        {Object.entries(engine.stats.byContentType).map(([type, data]) => (
+                          <div key={type} className="flex items-center justify-between text-xs">
+                            <span className="text-stone-600">{type}</span>
+                            <span className={`font-medium ${data.passRate >= 70 ? "text-emerald-600" : "text-amber-600"}`}>
+                              {data.passRate}% ({data.passed}/{data.generations})
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {engines.every(e => !e.stats || e.stats.totalGenerations === 0) && (
+                <div className="col-span-full bg-white border border-stone-200 p-8 text-center">
+                  <BarChart3 size={32} className="mx-auto text-stone-300 mb-3" />
+                  <p className="text-sm text-stone-500">Ingen generering utfort enna. Statistikk samles nar motorer brukes.</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EngineCard({ engine, onUpdate }: { engine: EngineItem; onUpdate: (data: Record<string, unknown>) => void }) {
+  return (
+    <div className={`bg-white border p-4 ${
+      engine.available === "active" ? "border-stone-200" : "border-stone-300 opacity-60"
+    }`} data-testid={`engine-card-${engine.slug}`}>
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          {engine.type === "image" ? <Camera size={14} className="text-[#D4AF37]" /> : <Film size={14} className="text-[#D4AF37]" />}
+          <span className="text-sm font-medium text-stone-800">{engine.name}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className={`text-[10px] px-1.5 py-0.5 ${
+            engine.available === "active" ? "bg-emerald-100 text-emerald-700" :
+            engine.available === "maintenance" ? "bg-amber-100 text-amber-700" :
+            "bg-stone-200 text-stone-600"
+          }`}>{engine.available}</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs mb-3">
+        <div>
+          <span className="text-stone-400">Provider</span>
+          <p className="text-stone-700">{engine.provider}</p>
+        </div>
+        <div>
+          <span className="text-stone-400">Modell</span>
+          <p className="text-stone-700">{engine.modelId}</p>
+        </div>
+        <div>
+          <span className="text-stone-400">Prioritet</span>
+          <p className="text-stone-700">{engine.priority}</p>
+        </div>
+        <div>
+          <span className="text-stone-400">Kostnad/gen</span>
+          <p className="text-stone-700">${engine.costPerGeneration?.toFixed(2) || "0.00"}</p>
+        </div>
+      </div>
+      {engine.capabilities?.modes && (
+        <div className="flex flex-wrap gap-1 mb-3">
+          {engine.capabilities.modes.map(mode => (
+            <span key={mode} className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600">{mode}</span>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => onUpdate({ available: engine.available === "active" ? "inactive" : "active" })}
+          className="text-[10px] px-2 py-1 border border-stone-200 text-stone-600 hover:border-stone-300"
+          data-testid={`toggle-engine-${engine.slug}`}
+        >
+          {engine.available === "active" ? "Deaktiver" : "Aktiver"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QualityGateCard({ evaluation }: { evaluation: QualityGateEval }) {
+  const [expanded, setExpanded] = useState(false);
+  const passed = evaluation.passed === "true";
+
+  return (
+    <div className={`bg-white border p-3 ${passed ? "border-stone-200" : "border-amber-200"}`} data-testid={`qg-eval-${evaluation.id}`}>
+      <button onClick={() => setExpanded(!expanded)} className="w-full text-left" data-testid={`qg-toggle-${evaluation.id}`}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {passed ? <CheckCircle size={14} className="text-emerald-500" /> : <AlertTriangle size={14} className="text-amber-500" />}
+            <span className="text-sm font-medium text-stone-800">
+              Score: {evaluation.overallScore}/100
+            </span>
+            <span className={`text-[10px] px-1.5 py-0.5 ${passed ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+              {passed ? "Godkjent" : "Underkjent"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[10px] text-stone-400">
+            <span>{evaluation.engineSlug}</span>
+            <span>Forsok {evaluation.attemptNumber}</span>
+            <span>{new Date(evaluation.createdAt).toLocaleString("nb-NO")}</span>
+            {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </div>
+        </div>
+      </button>
+      {expanded && (
+        <div className="mt-3 pt-3 border-t border-stone-100 space-y-3">
+          {evaluation.scores && (
+            <div>
+              <span className="text-[10px] text-stone-500 uppercase tracking-wide">Score-breakdown</span>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-1">
+                {[
+                  { label: "Komposisjon", value: evaluation.scores.composition },
+                  { label: "Merkevaresamsvar", value: evaluation.scores.brandMatch },
+                  { label: "Produktnoeyaktighet", value: evaluation.scores.productAccuracy },
+                  { label: "Teknisk kvalitet", value: evaluation.scores.technicalQuality },
+                  { label: "Malgrupperelevans", value: evaluation.scores.audienceRelevance },
+                  { label: "Budskapsamsvar", value: evaluation.scores.messageMatch },
+                ].map(s => (
+                  <div key={s.label} className="flex items-center justify-between text-xs px-2 py-1 bg-stone-50">
+                    <span className="text-stone-600">{s.label}</span>
+                    <span className={`font-medium ${s.value >= 70 ? "text-emerald-600" : s.value >= 50 ? "text-amber-600" : "text-red-600"}`}>
+                      {s.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {evaluation.feedback && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {evaluation.feedback.strengths.length > 0 && (
+                <div>
+                  <span className="text-[10px] text-stone-500 uppercase">Styrker</span>
+                  <div className="mt-1 space-y-0.5">
+                    {evaluation.feedback.strengths.map((s, i) => (
+                      <div key={i} className="text-xs text-emerald-700 px-2 py-0.5 bg-emerald-50">{s}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {evaluation.feedback.weaknesses.length > 0 && (
+                <div>
+                  <span className="text-[10px] text-stone-500 uppercase">Svakheter</span>
+                  <div className="mt-1 space-y-0.5">
+                    {evaluation.feedback.weaknesses.map((w, i) => (
+                      <div key={i} className="text-xs text-amber-700 px-2 py-0.5 bg-amber-50">{w}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {evaluation.perspectiveMatch && (
+            <div className="text-xs text-stone-500">
+              Perspektiv-match: <span className="font-medium text-stone-700">{evaluation.perspectiveMatch}</span>
+            </div>
+          )}
+          {evaluation.prompt && (
+            <div>
+              <span className="text-[10px] text-stone-500 uppercase">Prompt</span>
+              <p className="text-xs text-stone-600 mt-0.5 line-clamp-2">{evaluation.prompt}</p>
+            </div>
+          )}
         </div>
       )}
     </div>

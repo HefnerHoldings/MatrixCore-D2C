@@ -352,3 +352,116 @@ export const insertBrandResearchScanSchema = createInsertSchema(brandResearchSca
 });
 export type InsertBrandResearchScan = z.infer<typeof insertBrandResearchScanSchema>;
 export type BrandResearchScan = typeof brandResearchScans.$inferSelect;
+
+export const generationEngines = pgTable("generation_engines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  type: text("type").notNull().default("image"),
+  provider: text("provider").notNull(),
+  modelId: text("model_id").notNull(),
+  priority: integer("priority").default(0),
+  costPerGeneration: real("cost_per_generation").default(0),
+  available: text("available").notNull().default("active"),
+  capabilities: jsonb("capabilities").$type<{
+    modes: string[];
+    maxResolution?: string;
+    supportsEditing?: boolean;
+    supportsVideo?: boolean;
+  }>(),
+  config: jsonb("config").$type<Record<string, unknown>>(),
+  stats: jsonb("stats").$type<{
+    totalGenerations: number;
+    totalPassed: number;
+    passRate: number;
+    avgScore: number;
+    byContentType: Record<string, { generations: number; passed: number; passRate: number }>;
+  }>(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("gen_engines_slug_idx").on(table.slug),
+  index("gen_engines_type_idx").on(table.type),
+  index("gen_engines_priority_idx").on(table.priority),
+]);
+
+export const insertGenerationEngineSchema = createInsertSchema(generationEngines).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertGenerationEngine = z.infer<typeof insertGenerationEngineSchema>;
+export type GenerationEngine = typeof generationEngines.$inferSelect;
+
+export const qualityGateEvaluations = pgTable("quality_gate_evaluations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  generationId: text("generation_id"),
+  engineSlug: text("engine_slug"),
+  contentType: text("content_type").notNull().default("image"),
+  prompt: text("prompt"),
+  imageUrl: text("image_url"),
+  overallScore: integer("overall_score").default(0),
+  passed: text("passed").notNull().default("false"),
+  scores: jsonb("scores").$type<{
+    composition: number;
+    brandMatch: number;
+    productAccuracy: number;
+    technicalQuality: number;
+    audienceRelevance: number;
+    messageMatch: number;
+  }>(),
+  feedback: jsonb("feedback").$type<{
+    strengths: string[];
+    weaknesses: string[];
+    suggestions: string[];
+    improvedPrompt?: string;
+  }>(),
+  productReferenceUsed: text("product_reference_used"),
+  perspectiveMatch: text("perspective_match"),
+  attemptNumber: integer("attempt_number").default(1),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("qg_eval_generation_idx").on(table.generationId),
+  index("qg_eval_engine_idx").on(table.engineSlug),
+  index("qg_eval_passed_idx").on(table.passed),
+]);
+
+export const insertQualityGateEvaluationSchema = createInsertSchema(qualityGateEvaluations).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertQualityGateEvaluation = z.infer<typeof insertQualityGateEvaluationSchema>;
+export type QualityGateEvaluation = typeof qualityGateEvaluations.$inferSelect;
+
+export const generationAttempts = pgTable("generation_attempts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  groupId: text("group_id").notNull(),
+  attemptNumber: integer("attempt_number").notNull().default(1),
+  engineSlug: text("engine_slug").notNull(),
+  prompt: text("prompt").notNull(),
+  contentType: text("content_type").notNull().default("image"),
+  resultUrl: text("result_url"),
+  qualityScore: integer("quality_score"),
+  passed: text("passed").notNull().default("false"),
+  feedback: jsonb("feedback").$type<{
+    strengths: string[];
+    weaknesses: string[];
+    suggestions: string[];
+    improvedPrompt?: string;
+  }>(),
+  durationMs: integer("duration_ms"),
+  status: text("status").notNull().default("pending"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("gen_attempts_group_idx").on(table.groupId),
+  index("gen_attempts_engine_idx").on(table.engineSlug),
+  index("gen_attempts_status_idx").on(table.status),
+]);
+
+export const insertGenerationAttemptSchema = createInsertSchema(generationAttempts).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertGenerationAttempt = z.infer<typeof insertGenerationAttemptSchema>;
+export type GenerationAttempt = typeof generationAttempts.$inferSelect;

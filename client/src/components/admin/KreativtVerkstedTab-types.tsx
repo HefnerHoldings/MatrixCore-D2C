@@ -11,6 +11,8 @@ export interface BriefData {
   mediaType: "images" | "video" | "both";
   variantCount: number;
   tone: string;
+  preferredEngine: string;
+  qualityGateEnabled: boolean;
 }
 
 export interface AngleData {
