@@ -1,15 +1,7 @@
-# Betakaroten.plus — Royal Tan Command Center
+# Royal Tan Command Center
 
 ## Overview
-
-Royal Tan (betakaroten.plus) is a Norwegian luxury e-commerce platform selling the "Royal Tan" beta-carotene supplement via subscription. It consists of four surfaces:
-
-1. **Public Website** (`/`) — Conversion-focused product pages with dark/gold luxury aesthetic
-2. **MatrixCORE Admin** (`/admin`) — Full business operations dashboard
-3. **Vita Pura Ads Portal** (`/partner`) — External ad partner portal with Vita Pura branding
-4. **Mobile Portal** (`/app/`) — Simplified admin interface
-
-The platform integrates AI-driven content production, multi-platform ad tracking, customer intelligence, fraud detection, and a voice-enabled AI assistant (Orb).
+Royal Tan (betakaroten.plus) is a luxury e-commerce platform based in Norway, specializing in subscription-based sales of the "Royal Tan" beta-carotene supplement. The platform is designed to maximize conversion and streamline business operations across four key interfaces: a public-facing website, an administrative dashboard (MatrixCORE Admin), an external ad partner portal (Vita Pura Ads Portal), and a simplified mobile admin interface. The project's vision is to leverage advanced AI for content generation, multi-platform ad tracking, customer intelligence, fraud detection, and an interactive voice-enabled AI assistant to drive sales and market dominance in the luxury supplement sector.
 
 ## User Preferences
 - Preferred communication style: Simple, everyday language (Norwegian)
@@ -17,225 +9,70 @@ The platform integrates AI-driven content production, multi-platform ad tracking
 ## System Architecture
 
 ### Frontend
-- **Framework**: React 19 with TypeScript, Vite 7
-- **Styling**: Tailwind CSS v4 with shadcn/ui (Radix-based). Public pages use dark/gold luxury theme. Admin uses white/stone palette with strict design rules (no rounded-xl/lg/2xl/full, no shadows, stone palette only, no blue accents).
-- **State Management**: TanStack React Query
-- **Routing**: wouter
-- **Rich Text**: Tiptap with 15+ extensions
-- **Charts**: Recharts
-- **Animations**: Framer Motion
-- **Drag & Drop**: @dnd-kit
-- **Video**: Remotion
+- **Framework**: React 19 with TypeScript and Vite 7.
+- **Styling**: Tailwind CSS v4, integrated with shadcn/ui (Radix-based). Public-facing pages feature a dark/gold luxury aesthetic, while the admin interface uses a white/stone palette with strict design guidelines (no rounded corners, no shadows, stone colors only, no blue accents).
+- **State Management**: TanStack React Query.
+- **Routing**: wouter.
+- **Rich Text Editor**: Tiptap with over 15 extensions.
+- **Data Visualization**: Recharts for charting.
+- **Animations**: Framer Motion.
+- **Drag & Drop**: @dnd-kit.
+- **Video Processing**: Remotion.
 
 ### Backend
-- **Runtime**: Node.js with Express, TypeScript (tsx runner)
-- **AI**: Anthropic Claude (content/ads), OpenAI GPT-4o (Orb assistant, analysis)
-- **ML**: TensorFlow.js (conversion prediction), ml-kmeans (visitor clustering)
-- **Routes**: 46 modular route files in `server/routes/`
-- **Services**: 9 business logic services in `server/services/`
-- **Engines**: 4 engine files in `server/engines/` (analysis, playbook, strategy, orchestrator)
-- **Scheduler**: 5 job modules in `server/scheduler/` (content, analytics, ecommerce, marketing)
+- **Runtime**: Node.js with Express and TypeScript (using tsx runner).
+- **AI Integration**: Utilizes Anthropic Claude for content and ad generation, and OpenAI GPT-4o for the Orb AI assistant and advanced analytics.
+- **Machine Learning**: TensorFlow.js for conversion prediction and ml-kmeans for visitor clustering.
+- **Modular Structure**: Features 46 modular route files, 9 business logic services, 4 specialized engine files (analysis, playbook, strategy, orchestrator), and 5 job modules for scheduling.
 
 ### Data Storage
-- **ORM**: Drizzle ORM with PostgreSQL
-- **Schema**: 6 domain files in `shared/schema/` — core, orders, content, marketing, system, intelligence
-- **TypeScript aliases**: `@/` → `client/src/`, `@shared/` → `shared/`
+- **ORM**: Drizzle ORM integrated with PostgreSQL.
+- **Schema**: Organized into 6 domain-specific files (`core`, `orders`, `content`, `marketing`, `system`, `intelligence`).
+- **TypeScript Aliases**: `@/` maps to `client/src/` and `@shared/` maps to `shared/`.
 
-### Scripts
-```bash
-npm run dev          # Development server (tsx server/index.ts)
-npm run build        # Production build
-npm run start        # Production (node dist/index.cjs)
-npm run db:push      # Sync Drizzle schema to PostgreSQL
-npm run check        # TypeScript typecheck
-```
-
-## Core Features
-
-### E-Commerce
-- Single-product subscription model (Royal Tan supplement)
-- Order creation → fraud engine scoring → WooCommerce sync → conversion signals
-- Customer Lifetime Value (CLV) and RFM analysis (Recency, Frequency, Monetary)
-- Fraud detection engine with automatic conversion signal blocking
-- WooCommerce REST API integration for fulfillment
-- Abandoned cart recovery via SMS (Twilio)
-- Norwegian phone/address lookup (InTouch, NROP)
-
-### Tracking & Attribution (Dual-Layer)
-- **Visitor ID**: Fingerprint-based `rt_visitor_id` (localStorage) + session-based `rt_session_id`
-- **Facebook**: Meta Pixel (`1455176852611917`) + Conversions API v22.0 with event deduplication
-  - Events: PageView, ViewContent, InitiateCheckout, AddPaymentInfo, Purchase, Subscribe, Lead
-  - SHA-256 hashed PII for Event Match Quality
-  - Ad-blocker detection → server-side only fallback
-- **Google Ads**: gtag (`AW-798362272`) + GA4 (`G-D0N8CSE2CC`) + Enhanced Conversions API v23
-  - Events: view_item, begin_checkout, add_payment_info, conversion, generate_lead
-  - Dynamic conversion label from `/api/config/tracking`
-- **Internal**: GeoIP enrichment, device detection, VPN detection, traffic classification (paid/organic/social/direct/ai_search/referral), first-touch + last-touch attribution
-- **Partner tracking**: Impression pixel (`/api/t/px/:variantId`) + click redirect (`/api/t/c/:clickId`) with UTM hydration
-- **Fraud protection**: Conversion events auto-blocked for `fraud_held` orders
-
-### AI Systems
-- **Orb AI Assistant** (GPT-4o): Admin copilot with 18+ tools, voice support (WebSocket/WebRTC), memory system, proactive notifications, UI highlighting
-- **Content Production** (Claude): Norwegian SEO articles, GEO-optimized (Answer-First), auto-widgets, strategic CTAs, SEO+LLM dual scoring
-- **Kreativt Verksted** (Claude): 5-step ad production wizard — Brief → Vinkler → Innhold → Produksjon → Review. AI never generates the product; real photos composited on AI scenes. Now uses Creative Intelligence engine pipeline.
-- **Creative Intelligence Engines** (`server/engines/`): Structured AI pipeline with 5 engines + orchestrator:
-  - **Model Router** (`model-router.ts`): Routes AI calls to reasoning (large) or fast (cheap) models
-  - **Angle Engine** (`angle-engine.ts`): Generates strategic angles with hook classification, trigger mapping, scoring
-  - **Copy Engine** (`copy-engine.ts`): Platform-specific text with character limits (Meta, VG, Google, TikTok, Snapchat)
-  - **Visual Engine** (`visual-engine.ts`): Hero asset selection, scene plans, layout plans, enforces `product_top` rule
-  - **Compliance Engine** (`compliance-engine.ts`): EFSA claims check, platform policy check, safe rewrites
-  - **Critic Engine** (`critic-engine.ts`): Hook strength, genericity, clarity, funnel fit scoring
-  - **Orchestrator** (`orchestrator.ts`): Runs full pipeline and builds Creative DNA tags per variant
-  - **Routes**: `/api/admin/creative-intelligence/*` (angles, copy, visual, compliance, critic, rewrite, compress, pipeline)
-- **Ads Analysis** (GPT-4o-mini): Campaign/variant scoring 0-100, Norwegian recommendations, 15-min cache
-- **Rapportverkstedet** (Claude): Natural language → visual reports via 10 specialized tools, SSE streaming
-- **Prediction Engine** (TensorFlow.js + K-Means): Real-time conversion probability, visitor clustering (14 features), optimal treatment selection
-
-### Admin Panel (MatrixCORE)
-- **Dashboard**: Customizable drag-and-drop widget grid with persistence
-- **Salg**: Orders, customers, UTM attribution, fraud review
-- **Artikler**: Article library, content calendar, SEO tools, page management
-- **Autopilot**: Content pipeline, queue management, keyword research, settings
-- **Markedsføring**: Campaign manager, Creative Studio, A/B testing, audiences, newsletter, Creative Intelligence (analysis/playbook learning loop)
-- **Kreativ Intelligens**: Product Profiles, Brandbook, Creative DNA, Playbook, Strategy Briefs — AI brain layer with model router and orchestrator (`server/engines/`)
-- **Ads Partners**: Partner dashboard, campaign management, URL builder, tracking reports, AI analysis
-- **Analyse**: Traffic analytics, content performance, visitor profiles, tracking health, reviews, AI report builder
-- **System**: Operations, settings, portal user management
-
-### Ads Partners System
-- Admin side: Partner management, campaign hierarchy (Campaign → AdSet → Variant), URL builder, reports + AI analysis
-- Partner portal (`/partner`): Vita Pura branding, dark `#0C0C0C` bg, gold accents, sidebar nav, 6 sections
-- Access control: read vs write per campaign via `campaignAccess` JSONB field
-- Tracking: 1x1 pixel (impressions), 302 redirect (clicks), UTM attribution back to variant
-
-### Content Pipeline (Autopilot)
-- Automated: Settings → Keyword Research (DataForSEO) → Monthly Plan → Article Generation (Claude) → Review Email (Resend) → Review Page → Publication → SEO Scoring → Internal Linking → Sitemap → IndexNow
-- AI Memory System for continuous learning from feedback
-
-### Real-Time
-- WebSocket server broadcasting: `order:new`, `visitor:new`, `content:published`, `fraud:alert`, `orb:notification`
-- Orb voice: OpenAI Realtime API via WebSocket/WebRTC with VAD
-
-## Database Schema
-
-### Key Tables
-| Schema File | Tables |
-|---|---|
-| `core.ts` | users, sessions, page_views, conversions, funnel_events, keyword_suggestions, ga4_daily_cache |
-| `orders.ts` | orders, customers, visitor_profiles, abandoned_carts |
-| `content.ts` | articles, categories, content_plans, content_plan_items |
-| `marketing.ts` | ad_campaigns, ad_sets, ad_creatives, ad_creative_variants, creative_projects, creative_assets |
-| `system.ts` | partners, product_reviews, video_reviews, fb_event_logs, audit_logs |
-
-### Schema Conventions
-- All monetary values: integers in NOK (whole kroner). `formatCurrency` does NOT divide by 100. DB column is `orderValue`.
-- Insert schemas: `createInsertSchema` from `drizzle-zod` with `.omit` for auto-generated fields
-- Array columns: `text().array()` method syntax (not `array(text())`)
+### Core Features
+- **E-commerce**: Single-product subscription model, automated order processing with fraud detection, WooCommerce integration for fulfillment, CLV and RFM analysis, abandoned cart recovery via SMS, and Norwegian phone/address lookup.
+- **Tracking & Attribution**: Dual-layer system with visitor ID (fingerprint-based) and session ID. Integrates Meta Pixel and Conversions API (server-side fallback for ad-blockers), Google Ads and GA4 with Enhanced Conversions, and internal tracking for GeoIP, device, VPN detection, and multi-touch attribution. Includes partner tracking with impression pixels and click redirects.
+- **AI Systems**:
+    - **Orb AI Assistant**: GPT-4o powered admin copilot with 18+ tools, voice support, memory, and proactive notifications.
+    - **Content Production**: Claude-based generation of Norwegian SEO articles, GEO-optimized with strategic CTAs and dual SEO+LLM scoring.
+    - **Kreativt Verksted (Creative Studio)**: A 5-step AI-driven ad production wizard (Brief → Angles → Content → Production → Review) that composites real product photos onto AI-generated scenes.
+    - **Creative Intelligence Engines**: A structured AI pipeline (`model-router`, `angle-engine`, `copy-engine`, `visual-engine`, `compliance-engine`, `critic-engine`, `orchestrator`) for sophisticated ad creative generation and optimization, ensuring EFSA compliance and brand consistency.
+    - **Ads Analysis**: GPT-4o-mini for campaign scoring and recommendations.
+    - **Rapportverkstedet**: Natural language to visual report generation via specialized tools.
+    - **Prediction Engine**: Real-time conversion probability and visitor clustering using TensorFlow.js and K-Means.
+- **Admin Panel (MatrixCORE)**: Customizable dashboard, comprehensive modules for sales, articles, content automation (Autopilot), marketing (campaigns, A/B testing, Creative Studio), Creative Intelligence, ads partner management, and analytics.
+- **Ads Partners System**: Admin-side partner and campaign management, with a dedicated external partner portal (`/partner`) branded for Vita Pura, offering campaign tracking and reports.
+- **Content Pipeline (Autopilot)**: Automated content generation workflow from keyword research to publication, SEO scoring, and internal linking, with an AI memory system for continuous learning.
+- **Real-Time Capabilities**: WebSocket server for broadcasting real-time events (new orders, visitors, content, fraud alerts, Orb notifications) and OpenAI Realtime API for Orb's voice capabilities.
 
 ## External Dependencies
 
 ### Third-Party Services
-| Service | Env Variables | Purpose |
-|---|---|---|
-| PostgreSQL | `DATABASE_URL` | Primary database |
-| Anthropic Claude | `ANTHROPIC_API_KEY` | Content generation, ad copy |
-| OpenAI GPT-4o | `OPENAI_API_KEY` | Orb AI, ads analysis, prediction |
-| WooCommerce | `WOOCOMMERCE_URL`, `WOOCOMMERCE_CONSUMER_KEY`, `WOOCOMMERCE_CONSUMER_SECRET`, `WOOCOMMERCE_PRODUCT_ID` | Order fulfillment |
-| Facebook CAPI | `FB_PIXEL_ID`, `FB_CONVERSIONS_API_TOKEN` | Conversion tracking |
-| Google Ads API | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_DEVELOPER_TOKEN`, `GOOGLE_ADS_REFRESH_TOKEN`, `GOOGLE_ADS_CUSTOMER_ID` | Enhanced Conversions, performance data |
-| Google Analytics 4 | `GA4_PROPERTY_ID` | Traffic analytics |
-| Google Search Console | `GOOGLE_CREDENTIALS`, `GSC_PROPERTY_URL` | SEO ranking |
-| DataForSEO | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | Keyword research |
-| Resend | Replit Connector | Transactional email |
-| Twilio | Replit Connector | SMS (abandoned cart) |
-| Brave Search | `BRAVE_SEARCH_API_KEY` | Web search for Orb |
-| Pexels | `PEXELS_API_KEY` | Stock images (fallback) |
-| Object Storage | `PUBLIC_OBJECT_SEARCH_PATHS`, `PRIVATE_OBJECT_DIR` | Media assets |
+- **PostgreSQL**: Primary database.
+- **Anthropic Claude**: AI for content and ad generation.
+- **OpenAI GPT-4o**: AI for Orb assistant and advanced analytics.
+- **WooCommerce**: E-commerce fulfillment and order synchronization.
+- **Facebook CAPI**: Conversion tracking and ad performance.
+- **Google Ads API**: Enhanced conversions and performance data.
+- **Google Analytics 4**: Web traffic analytics.
+- **Google Search Console**: SEO ranking and performance.
+- **DataForSEO**: Keyword research.
+- **Resend**: Transactional email services.
+- **Twilio**: SMS for abandoned cart recovery.
+- **Brave Search**: Web search functionality for Orb AI.
+- **Pexels**: Stock images for content generation.
+- **Object Storage**: Media asset management.
 
 ### Key NPM Packages
-- **UI**: `@radix-ui/*`, `lucide-react`, `recharts`, `react-filerobot-image-editor`, `framer-motion`, `@dnd-kit/*`, `cmdk`
-- **Editor**: `@tiptap/*` (15+ extensions)
-- **Database**: `drizzle-orm`, `drizzle-zod`, `pg`, `connect-pg-simple`
-- **Image/Video**: `sharp`, `remotion`, `@remotion/renderer`, `fluent-ffmpeg`
-- **AI/ML**: `@anthropic-ai/sdk`, `openai`, `@tensorflow/tfjs`, `ml-kmeans`
-- **Security**: `bcryptjs`, `express-rate-limit`, `dompurify`
-- **PDF**: `pdfkit`
-- **Scraping**: `puppeteer`
-- **Geo/Device**: `geoip-lite`, `ua-parser-js`
-- **Upload**: `@uppy/core`, `@uppy/aws-s3`, `multer`
-- **Export**: `archiver`, `xlsx`
-
-## Important Conventions
-
-1. **Revenue rule**: Count ALL orders except `cancelled`, `refunded`, `fraud_held`, `failed`, `woo_failed`, `woo_failed_permanent`. CLV = totalRevenue.
-2. **Currency**: Always NOK, whole kroner. `formatCurrency` must NOT divide by 100.
-3. **Logger signature**: `logger.warn/info/error(tag, message, context?)` — THREE separate arguments.
-4. **Product images**: AI NEVER generates the product. Real product photos overlaid on AI-generated scenes.
-5. **Admin design**: No `rounded-xl/lg/2xl/full`, no shadows, stone palette only, no blue accents, flat KPI cards, light bg (stone-100). Dark `#1C1C1C` only for Orb and notifications.
-6. **Partner portal**: Vita Pura branding (NOT Royal Tan). Dark `#0C0C0C` bg with gold accents.
-7. **Royal Tan brand**: `#1C1C1C`/`#0C0C0C` bg, gold `#D4AF37`/`#E5C76B`/`#C9A432`, Playfair Display serif.
-8. **EFSA compliance**: Ad generation follows European Food Safety Authority rules (no illegal health claims).
-9. **Language**: All user-facing content in Norwegian (Bokmål).
-10. **TypeScript aliases**: `@/` = `client/src/`, `@shared/` = `shared/`.
-
-## Documentation
-
-| File | Content |
-|---|---|
-| `SYSTEM_ARCHITECTURE.md` | Complete system architecture: project structure, all DB tables with columns, full API endpoint reference, tracking data flows, AI systems, scheduler, integrations, security |
-| `CONTENT_SYSTEM.md` | AI content production pipeline, review workflow, memory system |
-| `ECOMMERCE_SPEC.md` | E-commerce analytics, fraud detection, WooCommerce integration, tracking specification |
-| `README.md` | Project overview, quick start, tech stack, conventions |
-
-## Background Jobs (Scheduler)
-
-| Frequency | Jobs |
-|---|---|
-| Every 5 min | Article publishing, abandoned cart, ad sync, fraud analysis |
-| Every 3 hours | AI content generation, SEO rank tracking, GA4/GSC sync, model retraining |
-| 3x daily (07/12/19) | Google Ads performance sync |
-| Daily | WooCommerce order sync, RFM update, AI citation monitoring |
-
-Managed by `server/scheduler/index.ts` with 5 sub-modules: `analytics-jobs.ts`, `content-generation.ts`, `content-pipeline.ts`, `ecommerce-jobs.ts`, `marketing-jobs.ts`.
-
-## Key File Reference
-
-### Tracking & Analytics
-- `client/src/lib/visitor.ts` — Visitor ID, fingerprinting, UTM capture
-- `client/src/lib/fbTracking.ts` — Facebook Pixel + CAPI client
-- `client/src/lib/gadsTracking.ts` — Google Ads + GA4 + Enhanced Conversions
-- `client/src/hooks/useAnalytics.ts` — Page view, conversion, funnel hooks
-- `server/routes/tracking.ts` — All tracking endpoints
-- `server/routes/ad-tracking.ts` — Partner pixel + click redirect
-- `server/facebook.ts` — Meta CAPI integration
-- `server/google-ads.ts` — Google Ads API
-- `server/traffic-classifier.ts` — Traffic classification
-
-### Admin Panel
-- `client/src/pages/admin/index.tsx` — Admin frame, navigation, SECTION_SUB_ITEMS
-- `client/src/components/admin/DashboardTab.tsx` — Main dashboard
-- `client/src/components/admin/MarkedsforingSeksjon.tsx` — Marketing section
-- `client/src/components/admin/AdsPartnersSeksjon.tsx` — Ads Partners
-- `client/src/components/admin/KreativtVerkstedTab.tsx` — Creative Studio
-
-### AI
-- `server/routes/orb.ts` — Orb AI chat endpoint
-- `server/orb-tools.ts` — Orb tools (18+)
-- `server/orb-memory.ts` — AI memory
-- `server/anthropic/article-generation.ts` — Article generation
-- `server/anthropic/ad-generation.ts` — Ad generation
-- `server/prediction-engine.ts` — ML prediction engine
-- `server/routes/reports.ts` — Report builder (Rapportverkstedet)
-
-### E-Commerce
-- `server/routes/orders.ts` — Order processing
-- `server/woocommerce.ts` — WooCommerce API
-- `server/fraud-engine.ts` — Fraud detection
-- `server/rfm-engine.ts` — RFM analysis
-- `server/customer-intelligence.ts` — Customer intelligence
-
-### Content
-- `server/routes/content-articles.ts` — Article CRUD
-- `server/anthropic/article-generation.ts` — AI article generation
-- `server/scheduler/content-pipeline.ts` — Autopilot pipeline
-- `server/seo-audit.ts` — SEO audit engine
+- **UI Components**: `@radix-ui/*`, `lucide-react`, `recharts`, `react-filerobot-image-editor`, `framer-motion`, `@dnd-kit/*`, `cmdk`.
+- **Editor**: `@tiptap/*`.
+- **Database**: `drizzle-orm`, `drizzle-zod`, `pg`, `connect-pg-simple`.
+- **Image/Video Processing**: `sharp`, `remotion`, `@remotion/renderer`, `fluent-ffmpeg`.
+- **AI/ML**: `@anthropic-ai/sdk`, `openai`, `@tensorflow/tfjs`, `ml-kmeans`.
+- **Security**: `bcryptjs`, `express-rate-limit`, `dompurify`.
+- **PDF Generation**: `pdfkit`.
+- **Web Scraping**: `puppeteer`.
+- **Geo/Device Detection**: `geoip-lite`, `ua-parser-js`.
+- **File Uploads**: `@uppy/core`, `@uppy/aws-s3`, `multer`.
+- **Data Export**: `archiver`, `xlsx`.

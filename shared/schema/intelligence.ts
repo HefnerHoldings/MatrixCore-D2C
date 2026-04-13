@@ -249,3 +249,66 @@ export const insertOrchestrationRunSchema = createInsertSchema(orchestrationRuns
 });
 export type InsertOrchestrationRun = z.infer<typeof insertOrchestrationRunSchema>;
 export type OrchestrationRun = typeof orchestrationRuns.$inferSelect;
+
+export const brandGalleryAssets = pgTable("brand_gallery_assets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  category: text("category").notNull().default("other"),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  objectPath: text("object_path"),
+  mimeType: text("mime_type"),
+  fileSize: integer("file_size"),
+  width: integer("width"),
+  height: integer("height"),
+  tags: jsonb("tags").$type<string[]>().default(sql`'[]'::jsonb`),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  sortOrder: integer("sort_order").default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("brand_gallery_product_idx").on(table.productId),
+  index("brand_gallery_category_idx").on(table.category),
+]);
+
+export const insertBrandGalleryAssetSchema = createInsertSchema(brandGalleryAssets).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertBrandGalleryAsset = z.infer<typeof insertBrandGalleryAssetSchema>;
+export type BrandGalleryAsset = typeof brandGalleryAssets.$inferSelect;
+
+export const brandResearchScans = pgTable("brand_research_scans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  productId: varchar("product_id").references(() => products.id),
+  domain: text("domain").notNull(),
+  pages: jsonb("pages").$type<Array<{ url: string; title: string; description: string; screenshot?: string }>>().default(sql`'[]'::jsonb`),
+  extractedTexts: jsonb("extracted_texts").$type<Array<{ page: string; headings: string[]; paragraphs: string[]; ctas: string[] }>>().default(sql`'[]'::jsonb`),
+  extractedImages: jsonb("extracted_images").$type<Array<{ url: string; alt: string; page: string; type: string }>>().default(sql`'[]'::jsonb`),
+  brandVoiceAnalysis: jsonb("brand_voice_analysis").$type<{
+    toneWords: string[];
+    avoidWords: string[];
+    voiceStyle: string;
+    colorPalette: string[];
+    typography: string[];
+    keyMessages: string[];
+    emotionalTone: string;
+    targetAudienceInferred: string;
+    brandPersonality: string;
+    visualStyle: string;
+  }>(),
+  status: text("status").notNull().default("pending"),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("brand_research_product_idx").on(table.productId),
+  index("brand_research_status_idx").on(table.status),
+]);
+
+export const insertBrandResearchScanSchema = createInsertSchema(brandResearchScans).omit({
+  id: true,
+  createdAt: true,
+  completedAt: true,
+});
+export type InsertBrandResearchScan = z.infer<typeof insertBrandResearchScanSchema>;
+export type BrandResearchScan = typeof brandResearchScans.$inferSelect;

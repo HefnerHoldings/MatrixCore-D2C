@@ -29,6 +29,8 @@ import { runCampaignAnalysisFlow, runProductAnalysisFlow, getAnalysisHistory } f
 import { buildProductLearningSummary, getAllPlaybooks, getPlaybook } from "../engines/playbook-engine";
 import { generateStrategyBrief, buildStrategyContext } from "../engines/strategy-engine";
 import { runReadOnlyAnalysis } from "../engines/analysis-engine";
+import * as brandResearch from "../engines/brand-research-engine";
+import { brandGalleryAssets, brandResearchScans } from "@shared/schema";
 
 const generateBriefSchema = z.object({
   productId: z.string().min(1),
@@ -938,6 +940,131 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to get intelligence overview:", error);
       res.status(500).json({ error: "Kunne ikke hente oversikt" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/research/scans", requireAdmin, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const scans = productId
+        ? await brandResearch.getScansByProductId(productId)
+        : await brandResearch.getAllScans();
+      res.json(scans);
+    } catch (error) {
+      console.error("Failed to get scans:", error);
+      res.status(500).json({ error: "Kunne ikke hente skanninger" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/research/scans/:id", requireAdmin, async (req, res) => {
+    try {
+      const scan = await brandResearch.getScanById(req.params.id);
+      if (!scan) return res.status(404).json({ error: "Skanning ikke funnet" });
+      res.json(scan);
+    } catch (error) {
+      console.error("Failed to get scan:", error);
+      res.status(500).json({ error: "Kunne ikke hente skanning" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/research/scan", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        domain: z.string().min(3),
+        productId: z.string().optional(),
+      });
+      const { domain, productId } = schema.parse(req.body);
+      const scan = await brandResearch.crawlDomain(domain, productId);
+      res.json(scan);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Research scan failed:", error);
+      res.status(500).json({ error: "Skanning feilet: " + error.message });
+    }
+  });
+
+  app.post("/api/creative-intelligence/research/apply-to-brandbook", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        scanId: z.string().min(1),
+        brandbookId: z.string().min(1),
+      });
+      const { scanId, brandbookId } = schema.parse(req.body);
+      await brandResearch.applyResearchToBrandbook(scanId, brandbookId);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Apply research failed:", error);
+      res.status(500).json({ error: "Kunne ikke overføre til brandbook: " + error.message });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/research/scans/:id", requireAdmin, async (req, res) => {
+    try {
+      await brandResearch.deleteScan(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete scan:", error);
+      res.status(500).json({ error: "Kunne ikke slette skanning" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/gallery", requireAdmin, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const assets = await brandResearch.getAllGalleryAssets(productId);
+      res.json(assets);
+    } catch (error) {
+      console.error("Failed to get gallery:", error);
+      res.status(500).json({ error: "Kunne ikke hente galleri" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productId: z.string().optional(),
+        category: z.string().min(1),
+        name: z.string().min(1),
+        url: z.string().min(1),
+        objectPath: z.string().optional(),
+        mimeType: z.string().optional(),
+        fileSize: z.number().optional(),
+        width: z.number().optional(),
+        height: z.number().optional(),
+        tags: z.array(z.string()).optional(),
+        metadata: z.record(z.unknown()).optional(),
+      });
+      const data = schema.parse(req.body);
+      const asset = await brandResearch.createGalleryAsset(data);
+      res.json(asset);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to create gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke lagre asset" });
+    }
+  });
+
+  app.put("/api/creative-intelligence/gallery/:id", requireAdmin, async (req, res) => {
+    try {
+      const asset = await brandResearch.updateGalleryAsset(req.params.id, req.body);
+      res.json(asset);
+    } catch (error) {
+      console.error("Failed to update gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere asset" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/gallery/:id", requireAdmin, async (req, res) => {
+    try {
+      await brandResearch.deleteGalleryAsset(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to delete gallery asset:", error);
+      res.status(500).json({ error: "Kunne ikke slette asset" });
     }
   });
 }
