@@ -1,8 +1,9 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
-import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages } from "@shared/schema";
+import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages, brandGalleryAssets } from "@shared/schema";
 import { eq, and, desc, gte, sql, count, inArray } from "drizzle-orm";
+import * as brandResearch from "../engines/brand-research-engine";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { loginLimiter } from "./shared";
@@ -898,6 +899,17 @@ export function registerPartnerRoutes(app: Express) {
     } catch (error) {
       console.error("[Partner] Delete error:", error);
       res.status(500).json({ error: "Kunne ikke slette partner" });
+    }
+  });
+
+  app.get("/api/partner/gallery", requirePartnerAuth, async (req, res) => {
+    try {
+      const productId = req.query.productId as string | undefined;
+      const assets = await brandResearch.getApprovedGalleryAssets(productId);
+      res.json(assets);
+    } catch (error) {
+      console.error("[Partner] Gallery error:", error);
+      res.status(500).json({ error: "Kunne ikke hente galleri" });
     }
   });
 }

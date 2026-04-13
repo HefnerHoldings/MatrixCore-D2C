@@ -7,7 +7,9 @@ import {
   Target, Sparkles, AlertTriangle, CheckCircle, Loader2,
   Edit2, Trash2, Eye, X, Search, Globe, Image, Upload,
   FileText, Palette, MessageSquare, ExternalLink, ArrowRight,
-  Camera, Tag, Grid, List, Filter,
+  Camera, Tag, Grid, List, Filter, Star, Video, Download,
+  Check, Square, CheckSquare, Zap, SlidersHorizontal,
+  FolderTree, Award,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 
@@ -137,6 +139,7 @@ interface GalleryAsset {
   id: string;
   productId: string | null;
   category: string;
+  subCategory: string | null;
   name: string;
   url: string;
   objectPath: string | null;
@@ -147,8 +150,39 @@ interface GalleryAsset {
   tags: string[];
   metadata: Record<string, unknown> | null;
   sortOrder: number | null;
+  canonicalReference: boolean | null;
+  canonicalAngle: string | null;
+  duration: number | null;
+  thumbnailUrl: string | null;
+  format: string | null;
+  qualityScore: number | null;
+  dominantColors: string[] | null;
+  aiAnalysis: {
+    suggestedCategory?: string;
+    suggestedSubCategory?: string;
+    suggestedTags?: string[];
+    objectsDetected?: string[];
+    dominantColors?: string[];
+    qualityScore?: number;
+    qualityDetails?: { resolution: string; sharpness: string; composition: string };
+    description?: string;
+  } | null;
+  approved: boolean | null;
   createdAt: string;
 }
+
+const GALLERY_CATEGORIES: Record<string, { label: string; subCategories: string[] }> = {
+  product: { label: "Produkt", subCategories: ["flaske-front", "lokk", "tablett", "etikett", "innpakning", "annet"] },
+  studio: { label: "Studio", subCategories: ["pack-shot", "flatlay", "beauty", "annet"] },
+  lifestyle: { label: "Lifestyle", subCategories: ["in-use", "morgen", "sol", "strand", "trening", "annet"] },
+  rendered: { label: "Rendered", subCategories: ["ai-generert", "mockup", "annet"] },
+  logo: { label: "Logo", subCategories: ["primær", "sekundær", "ikon", "annet"] },
+  graphic: { label: "Grafikk", subCategories: ["social", "banner", "print", "annet"] },
+  video: { label: "Video", subCategories: ["produkt", "testimonial", "how-to", "stories", "annet"] },
+  other: { label: "Annet", subCategories: [] },
+};
+
+const CANONICAL_ANGLES = ["front", "side", "45deg", "detalj", "tablett", "top", "back"];
 
 const sectionConfig: Array<{ id: IntelligenceSection; label: string; icon: typeof Brain }> = [
   { id: "research", label: "Research", icon: Search },
@@ -699,9 +733,18 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
 function GallerySection() {
   const queryClient = useQueryClient();
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [subCategoryFilter, setSubCategoryFilter] = useState<string>("all");
   const [showUploadForm, setShowUploadForm] = useState(false);
-  const [uploadData, setUploadData] = useState({ name: "", url: "", category: "product", tags: "" });
+  const [uploadData, setUploadData] = useState({ name: "", url: "", category: "product", subCategory: "", tags: "" });
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [selectedAssets, setSelectedAssets] = useState<Set<string>>(new Set());
+  const [previewAsset, setPreviewAsset] = useState<GalleryAsset | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [scoreFilter, setScoreFilter] = useState<number>(0);
+  const [approvedFilter, setApprovedFilter] = useState<string>("all");
+  const [showCategoryTree, setShowCategoryTree] = useState(true);
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set(["product", "studio", "lifestyle"]));
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: assets = [], isLoading } = useQuery<GalleryAsset[]>({
@@ -715,12 +758,12 @@ function GallerySection() {
   });
 
   const addMutation = useMutation({
-    mutationFn: (data: { name: string; url: string; category: string; tags?: string[]; productId?: string }) =>
+    mutationFn: (data: Record<string, unknown>) =>
       apiRequest("/api/creative-intelligence/gallery", { method: "POST", body: JSON.stringify(data), headers: { "Content-Type": "application/json" } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
       setShowUploadForm(false);
-      setUploadData({ name: "", url: "", category: "product", tags: "" });
+      setUploadData({ name: "", url: "", category: "product", subCategory: "", tags: "" });
       toast({ title: "Asset lagt til" });
     },
     onError: () => toast({ title: "Feil", description: "Kunne ikke legge til asset", variant: "destructive" }),
@@ -743,155 +786,192 @@ function GallerySection() {
     },
   });
 
-  const categories = [
-    { id: "all", label: "Alle" },
-    { id: "product", label: "Produkt" },
-    { id: "lifestyle", label: "Lifestyle" },
-    { id: "native", label: "Native" },
-    { id: "studio", label: "Studio" },
-    { id: "logo", label: "Logo" },
-    { id: "graphic", label: "Grafikk" },
-    { id: "ugc", label: "UGC" },
-    { id: "other", label: "Annet" },
-  ];
+  const analyzeMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/creative-intelligence/gallery/${id}/analyze`, { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      toast({ title: "AI-analyse fullført" });
+    },
+    onError: () => toast({ title: "Feil", description: "AI-analyse feilet", variant: "destructive" }),
+  });
 
-  const filteredAssets = categoryFilter === "all" ? assets : assets.filter(a => a.category === categoryFilter);
+  const applySuggestionsMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/creative-intelligence/gallery/${id}/apply-suggestions`, { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      toast({ title: "AI-forslag brukt" });
+    },
+  });
+
+  const canonicalMutation = useMutation({
+    mutationFn: ({ id, productId, angle }: { id: string; productId: string; angle: string }) =>
+      apiRequest(`/api/creative-intelligence/gallery/${id}/canonical`, { method: "POST", body: JSON.stringify({ productId, angle }), headers: { "Content-Type": "application/json" } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      toast({ title: "Kanonisk referanse satt" });
+    },
+  });
+
+  const removeCanonicalMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/creative-intelligence/gallery/${id}/canonical`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      toast({ title: "Kanonisk referanse fjernet" });
+    },
+  });
+
+  const bulkUpdateMutation = useMutation({
+    mutationFn: (data: { ids: string[]; data: Record<string, unknown> }) =>
+      apiRequest("/api/creative-intelligence/gallery/bulk-update", { method: "POST", body: JSON.stringify(data), headers: { "Content-Type": "application/json" } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      setSelectedAssets(new Set());
+      toast({ title: "Bulk-oppdatering fullført" });
+    },
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      apiRequest("/api/creative-intelligence/gallery/bulk-delete", { method: "POST", body: JSON.stringify({ ids }), headers: { "Content-Type": "application/json" } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["ci-gallery"] });
+      setSelectedAssets(new Set());
+      toast({ title: "Assets slettet" });
+    },
+  });
+
+  const filteredAssets = assets.filter(a => {
+    if (categoryFilter !== "all" && a.category !== categoryFilter) return false;
+    if (subCategoryFilter !== "all" && a.subCategory !== subCategoryFilter) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (!a.name.toLowerCase().includes(q) && !(a.tags || []).some(t => t.toLowerCase().includes(q))) return false;
+    }
+    if (scoreFilter > 0 && (a.qualityScore || 0) < scoreFilter) return false;
+    if (approvedFilter === "approved" && !a.approved) return false;
+    if (approvedFilter === "pending" && a.approved) return false;
+    return true;
+  });
+
+  const toggleSelect = (id: string) => {
+    const next = new Set(selectedAssets);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelectedAssets(next);
+  };
+
+  const selectAll = () => {
+    if (selectedAssets.size === filteredAssets.length) setSelectedAssets(new Set());
+    else setSelectedAssets(new Set(filteredAssets.map(a => a.id)));
+  };
+
+  const toggleCategory = (cat: string) => {
+    const next = new Set(expandedCategories);
+    if (next.has(cat)) next.delete(cat); else next.add(cat);
+    setExpandedCategories(next);
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-
     for (const file of Array.from(files)) {
       try {
         const requestUrlRes = await apiRequest<{ uploadUrl: string; objectPath: string }>("/api/uploads/request-url", {
           method: "POST",
-          body: JSON.stringify({
-            filename: file.name,
-            contentType: file.type,
-          }),
+          body: JSON.stringify({ filename: file.name, contentType: file.type }),
           headers: { "Content-Type": "application/json" },
         });
-
-        await fetch(requestUrlRes.uploadUrl, {
-          method: "PUT",
-          body: file,
-          headers: { "Content-Type": file.type },
-        });
-
+        await fetch(requestUrlRes.uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
         const completeRes = await apiRequest<{ url: string }>("/api/uploads/complete", {
           method: "POST",
-          body: JSON.stringify({
-            objectPath: requestUrlRes.objectPath,
-            filename: file.name,
-            contentType: file.type,
-            size: file.size,
-          }),
+          body: JSON.stringify({ objectPath: requestUrlRes.objectPath, filename: file.name, contentType: file.type, size: file.size }),
           headers: { "Content-Type": "application/json" },
         });
-
         await addMutation.mutateAsync({
           name: file.name.replace(/\.[^.]+$/, ""),
           url: completeRes.url || `/objects/${requestUrlRes.objectPath}`,
-          category: "product",
+          category: file.type.startsWith("video/") ? "video" : "product",
+          mimeType: file.type,
+          fileSize: file.size,
           productId: products[0]?.id,
         });
       } catch {
         toast({ title: "Feil", description: `Kunne ikke laste opp ${file.name}`, variant: "destructive" });
       }
     }
-
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const getCategoryBadgeClass = (cat: string) => {
+    switch (cat) {
+      case "product": return "bg-emerald-100 text-emerald-700";
+      case "studio": return "bg-blue-100 text-blue-700";
+      case "lifestyle": return "bg-violet-100 text-violet-700";
+      case "rendered": return "bg-cyan-100 text-cyan-700";
+      case "logo": return "bg-[#D4AF37]/15 text-[#1C1C1C]";
+      case "graphic": return "bg-pink-100 text-pink-700";
+      case "video": return "bg-amber-100 text-amber-700";
+      default: return "bg-stone-100 text-stone-600";
+    }
   };
 
   return (
     <div data-testid="section-gallery">
       <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-stone-700 uppercase tracking-wide">Brand Galleri</h2>
+        <h2 className="text-sm font-semibold text-stone-700 uppercase tracking-wide">Avansert Galleri v2</h2>
         <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            onChange={handleFileUpload}
-            className="hidden"
-            data-testid="file-input"
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-stone-200 bg-white text-stone-600 hover:border-[#D4AF37] transition-colors"
-            data-testid="button-upload-files"
-          >
-            <Upload size={12} />
-            Last opp filer
+          <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple onChange={handleFileUpload} className="hidden" data-testid="file-input" />
+          <button onClick={() => fileInputRef.current?.click()} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border border-stone-200 bg-white text-stone-600 hover:border-[#D4AF37] transition-colors" data-testid="button-upload-files">
+            <Upload size={12} /> Last opp filer
           </button>
-          <button
-            onClick={() => setShowUploadForm(!showUploadForm)}
-            className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors"
-            data-testid="button-add-url"
-          >
-            <Plus size={12} />
-            Legg til via URL
+          <button onClick={() => setShowUploadForm(!showUploadForm)} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors" data-testid="button-add-url">
+            <Plus size={12} /> Legg til via URL
           </button>
         </div>
       </div>
 
       {showUploadForm && (
         <div className="bg-white border border-[#D4AF37] p-4 mb-4 space-y-3" data-testid="add-asset-form">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <span className="text-[10px] text-stone-500 uppercase">Navn</span>
-              <input
-                type="text"
-                value={uploadData.name}
-                onChange={(e) => setUploadData({ ...uploadData, name: e.target.value })}
-                placeholder="Produktbilde front"
-                className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none"
-                data-testid="input-asset-name"
-              />
+              <input type="text" value={uploadData.name} onChange={(e) => setUploadData({ ...uploadData, name: e.target.value })} placeholder="Produktbilde front" className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-asset-name" />
             </div>
             <div>
               <span className="text-[10px] text-stone-500 uppercase">Kategori</span>
-              <select
-                value={uploadData.category}
-                onChange={(e) => setUploadData({ ...uploadData, category: e.target.value })}
-                className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none"
-                data-testid="select-asset-category"
-              >
-                {categories.filter(c => c.id !== "all").map(c => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
+              <select value={uploadData.category} onChange={(e) => setUploadData({ ...uploadData, category: e.target.value, subCategory: "" })} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="select-asset-category">
+                {Object.entries(GALLERY_CATEGORIES).map(([id, cat]) => (
+                  <option key={id} value={id}>{cat.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <span className="text-[10px] text-stone-500 uppercase">Underkategori</span>
+              <select value={uploadData.subCategory} onChange={(e) => setUploadData({ ...uploadData, subCategory: e.target.value })} className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="select-asset-subcategory">
+                <option value="">Velg...</option>
+                {(GALLERY_CATEGORIES[uploadData.category]?.subCategories || []).map(sub => (
+                  <option key={sub} value={sub}>{sub}</option>
                 ))}
               </select>
             </div>
           </div>
-          <div>
-            <span className="text-[10px] text-stone-500 uppercase">Bilde-URL</span>
-            <input
-              type="text"
-              value={uploadData.url}
-              onChange={(e) => setUploadData({ ...uploadData, url: e.target.value })}
-              placeholder="https://..."
-              className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none"
-              data-testid="input-asset-url"
-            />
-          </div>
-          <div>
-            <span className="text-[10px] text-stone-500 uppercase">Tagger (kommaseparert)</span>
-            <input
-              type="text"
-              value={uploadData.tags}
-              onChange={(e) => setUploadData({ ...uploadData, tags: e.target.value })}
-              placeholder="hero, front, packshot"
-              className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none"
-              data-testid="input-asset-tags"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <span className="text-[10px] text-stone-500 uppercase">Bilde/Video-URL</span>
+              <input type="text" value={uploadData.url} onChange={(e) => setUploadData({ ...uploadData, url: e.target.value })} placeholder="https://..." className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-asset-url" />
+            </div>
+            <div>
+              <span className="text-[10px] text-stone-500 uppercase">Tagger (kommaseparert)</span>
+              <input type="text" value={uploadData.tags} onChange={(e) => setUploadData({ ...uploadData, tags: e.target.value })} placeholder="hero, front, packshot" className="w-full mt-0.5 text-xs px-2 py-1.5 border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-asset-tags" />
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => addMutation.mutate({
-                name: uploadData.name,
-                url: uploadData.url,
-                category: uploadData.category,
+                name: uploadData.name, url: uploadData.url, category: uploadData.category,
+                subCategory: uploadData.subCategory || undefined,
                 tags: uploadData.tags ? uploadData.tags.split(",").map(t => t.trim()).filter(Boolean) : undefined,
                 productId: products[0]?.id,
               })}
@@ -899,125 +979,334 @@ function GallerySection() {
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] disabled:opacity-50"
               data-testid="button-save-asset"
             >
-              {addMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
-              Lagre
+              {addMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />} Lagre
             </button>
             <button onClick={() => setShowUploadForm(false)} className="text-xs text-stone-500 hover:text-stone-700" data-testid="button-cancel-asset">Avbryt</button>
           </div>
         </div>
       )}
 
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex gap-1 overflow-x-auto">
-          {categories.map(cat => (
-            <button
-              key={cat.id}
-              onClick={() => setCategoryFilter(cat.id)}
-              className={`px-3 py-1 text-xs font-medium border transition-colors whitespace-nowrap ${
-                categoryFilter === cat.id
-                  ? "border-[#D4AF37] bg-[#D4AF37]/10 text-stone-800"
-                  : "border-stone-200 bg-white text-stone-500 hover:border-stone-300"
-              }`}
-              data-testid={`filter-${cat.id}`}
-            >
-              {cat.label}
-              {cat.id !== "all" && (
-                <span className="ml-1 text-[10px] text-stone-400">
-                  ({assets.filter(a => a.category === cat.id).length})
-                </span>
-              )}
-            </button>
-          ))}
+      <div className="flex items-center gap-3 mb-4">
+        <div className="flex-1 relative">
+          <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-stone-400" />
+          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Søk i assets (navn, tagger)..." className="w-full pl-7 pr-3 py-1.5 text-xs border border-stone-200 focus:border-[#D4AF37] focus:outline-none" data-testid="input-gallery-search" />
         </div>
+        <button onClick={() => setShowFilters(!showFilters)} className={`flex items-center gap-1 px-3 py-1.5 text-xs border transition-colors ${showFilters ? "border-[#D4AF37] bg-[#D4AF37]/10" : "border-stone-200 bg-white"}`} data-testid="button-toggle-filters">
+          <SlidersHorizontal size={12} /> Filter
+        </button>
+        <button onClick={() => setShowCategoryTree(!showCategoryTree)} className={`flex items-center gap-1 px-3 py-1.5 text-xs border transition-colors ${showCategoryTree ? "border-[#D4AF37] bg-[#D4AF37]/10" : "border-stone-200 bg-white"}`} data-testid="button-toggle-tree">
+          <FolderTree size={12} /> Kategorier
+        </button>
         <div className="flex gap-1">
-          <button onClick={() => setViewMode("grid")} className={`p-1.5 ${viewMode === "grid" ? "text-[#D4AF37]" : "text-stone-400"}`} data-testid="view-grid">
-            <Grid size={14} />
-          </button>
-          <button onClick={() => setViewMode("list")} className={`p-1.5 ${viewMode === "list" ? "text-[#D4AF37]" : "text-stone-400"}`} data-testid="view-list">
-            <List size={14} />
-          </button>
+          <button onClick={() => setViewMode("grid")} className={`p-1.5 ${viewMode === "grid" ? "text-[#D4AF37]" : "text-stone-400"}`} data-testid="view-grid"><Grid size={14} /></button>
+          <button onClick={() => setViewMode("list")} className={`p-1.5 ${viewMode === "list" ? "text-[#D4AF37]" : "text-stone-400"}`} data-testid="view-list"><List size={14} /></button>
         </div>
       </div>
 
-      {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 size={20} className="animate-spin text-stone-400" />
+      {showFilters && (
+        <div className="bg-white border border-stone-200 p-3 mb-4 flex flex-wrap gap-4" data-testid="gallery-filters">
+          <div>
+            <span className="text-[10px] text-stone-500 uppercase">Min. kvalitetsscore</span>
+            <input type="range" min="0" max="100" value={scoreFilter} onChange={(e) => setScoreFilter(Number(e.target.value))} className="w-32 mt-1 block" data-testid="filter-score" />
+            <span className="text-[10px] text-stone-500">{scoreFilter > 0 ? `≥ ${scoreFilter}` : "Alle"}</span>
+          </div>
+          <div>
+            <span className="text-[10px] text-stone-500 uppercase">Godkjenning</span>
+            <select value={approvedFilter} onChange={(e) => setApprovedFilter(e.target.value)} className="mt-1 block text-xs px-2 py-1 border border-stone-200" data-testid="filter-approved">
+              <option value="all">Alle</option>
+              <option value="approved">Godkjent</option>
+              <option value="pending">Venter</option>
+            </select>
+          </div>
         </div>
-      ) : filteredAssets.length === 0 ? (
-        <div className="bg-white border border-stone-200 p-8 text-center">
-          <Image size={32} className="mx-auto text-stone-300 mb-3" />
-          <p className="text-sm text-stone-500">Ingen assets i denne kategorien.</p>
-          <p className="text-xs text-stone-400 mt-1">Last opp produktbilder, lifestyle-bilder, logoer og annet visuelt innhold.</p>
+      )}
+
+      {selectedAssets.size > 0 && (
+        <div className="bg-[#D4AF37]/10 border border-[#D4AF37] p-2 mb-4 flex items-center gap-3" data-testid="bulk-actions">
+          <span className="text-xs font-medium text-stone-700">{selectedAssets.size} valgt</span>
+          <button onClick={() => bulkUpdateMutation.mutate({ ids: Array.from(selectedAssets), data: { approved: true } })} className="text-xs px-2 py-1 bg-emerald-500 text-white hover:bg-emerald-600" data-testid="bulk-approve"><CheckCircle size={10} className="inline mr-1" />Godkjenn</button>
+          <button onClick={() => bulkDeleteMutation.mutate(Array.from(selectedAssets))} className="text-xs px-2 py-1 bg-red-500 text-white hover:bg-red-600" data-testid="bulk-delete"><Trash2 size={10} className="inline mr-1" />Slett</button>
+          <button onClick={() => setSelectedAssets(new Set())} className="text-xs text-stone-500 hover:text-stone-700">Avbryt</button>
         </div>
-      ) : viewMode === "grid" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filteredAssets.map((asset) => (
-            <div key={asset.id} className="bg-white border border-stone-200 overflow-hidden group" data-testid={`gallery-asset-${asset.id}`}>
-              <div className="aspect-square bg-stone-100 flex items-center justify-center overflow-hidden relative">
-                <img
-                  src={asset.url}
-                  alt={asset.name}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    const el = e.target as HTMLImageElement;
-                    el.style.display = "none";
-                    el.parentElement!.innerHTML = `<div class="flex flex-col items-center justify-center h-full text-stone-400"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></div>`;
-                  }}
-                />
-                <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                  <button
-                    onClick={() => deleteMutation.mutate(asset.id)}
-                    className="p-1 bg-white/90 text-red-500 hover:bg-red-50 border border-stone-200"
-                    data-testid={`delete-asset-${asset.id}`}
-                  >
-                    <Trash2 size={10} />
+      )}
+
+      <div className="flex gap-4">
+        {showCategoryTree && (
+          <div className="w-48 flex-shrink-0 space-y-0.5" data-testid="category-tree">
+            <button onClick={() => { setCategoryFilter("all"); setSubCategoryFilter("all"); }} className={`w-full text-left px-2 py-1.5 text-xs font-medium transition-colors ${categoryFilter === "all" ? "bg-[#D4AF37]/10 text-stone-800" : "text-stone-500 hover:bg-stone-50"}`} data-testid="tree-all">
+              Alle ({assets.length})
+            </button>
+            {Object.entries(GALLERY_CATEGORIES).map(([catId, cat]) => {
+              const count = assets.filter(a => a.category === catId).length;
+              const expanded = expandedCategories.has(catId);
+              return (
+                <div key={catId}>
+                  <button onClick={() => { setCategoryFilter(catId); setSubCategoryFilter("all"); toggleCategory(catId); }} className={`w-full text-left px-2 py-1.5 text-xs flex items-center gap-1 transition-colors ${categoryFilter === catId ? "bg-[#D4AF37]/10 text-stone-800 font-medium" : "text-stone-500 hover:bg-stone-50"}`} data-testid={`tree-${catId}`}>
+                    {cat.subCategories.length > 0 && (expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />)}
+                    {cat.subCategories.length === 0 && <span className="w-[10px]" />}
+                    {cat.label} <span className="text-stone-400 ml-auto">({count})</span>
+                  </button>
+                  {expanded && cat.subCategories.length > 0 && (
+                    <div className="ml-4 space-y-0.5">
+                      {cat.subCategories.map(sub => {
+                        const subCount = assets.filter(a => a.category === catId && a.subCategory === sub).length;
+                        return (
+                          <button key={sub} onClick={() => { setCategoryFilter(catId); setSubCategoryFilter(sub); }} className={`w-full text-left px-2 py-1 text-[11px] transition-colors ${subCategoryFilter === sub && categoryFilter === catId ? "text-[#D4AF37] font-medium" : "text-stone-400 hover:text-stone-600"}`} data-testid={`tree-${catId}-${sub}`}>
+                            {sub} ({subCount})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <button onClick={selectAll} className="text-xs text-stone-400 hover:text-stone-600 flex items-center gap-1" data-testid="select-all">
+                {selectedAssets.size === filteredAssets.length && filteredAssets.length > 0 ? <CheckSquare size={12} /> : <Square size={12} />}
+                {selectedAssets.size === filteredAssets.length && filteredAssets.length > 0 ? "Fjern alle" : "Velg alle"}
+              </button>
+              <span className="text-[10px] text-stone-400">{filteredAssets.length} assets</span>
+            </div>
+          </div>
+
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12"><Loader2 size={20} className="animate-spin text-stone-400" /></div>
+          ) : filteredAssets.length === 0 ? (
+            <div className="bg-white border border-stone-200 p-8 text-center">
+              <Image size={32} className="mx-auto text-stone-300 mb-3" />
+              <p className="text-sm text-stone-500">Ingen assets funnet.</p>
+              <p className="text-xs text-stone-400 mt-1">Last opp produktbilder, lifestyle-bilder, logoer og annet visuelt innhold.</p>
+            </div>
+          ) : viewMode === "grid" ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {filteredAssets.map((asset) => (
+                <div key={asset.id} className={`bg-white border overflow-hidden group cursor-pointer ${selectedAssets.has(asset.id) ? "border-[#D4AF37] ring-1 ring-[#D4AF37]" : "border-stone-200"}`} data-testid={`gallery-asset-${asset.id}`}>
+                  <div className="aspect-square bg-stone-100 flex items-center justify-center overflow-hidden relative" onClick={() => setPreviewAsset(asset)}>
+                    {asset.mimeType?.startsWith("video/") ? (
+                      <div className="flex flex-col items-center justify-center h-full text-stone-400">
+                        <Video size={32} />
+                        {asset.duration && <span className="text-[10px] mt-1">{Math.floor(asset.duration / 60)}:{(asset.duration % 60).toString().padStart(2, "0")}</span>}
+                      </div>
+                    ) : (
+                      <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                    )}
+                    <div className="absolute top-1 left-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={(e) => { e.stopPropagation(); toggleSelect(asset.id); }} className="p-1 bg-white/90 border border-stone-200" data-testid={`select-asset-${asset.id}`}>
+                        {selectedAssets.has(asset.id) ? <CheckSquare size={10} className="text-[#D4AF37]" /> : <Square size={10} className="text-stone-400" />}
+                      </button>
+                    </div>
+                    <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
+                      <button onClick={(e) => { e.stopPropagation(); analyzeMutation.mutate(asset.id); }} className="p-1 bg-white/90 text-[#D4AF37] hover:bg-[#D4AF37]/10 border border-stone-200" title="AI-analyse" data-testid={`analyze-asset-${asset.id}`}>
+                        {analyzeMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
+                      </button>
+                      <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 bg-white/90 text-red-500 hover:bg-red-50 border border-stone-200" data-testid={`delete-asset-${asset.id}`}>
+                        <Trash2 size={10} />
+                      </button>
+                    </div>
+                    {asset.canonicalReference && (
+                      <div className="absolute bottom-1 left-1 px-1.5 py-0.5 bg-[#D4AF37] text-[10px] text-white font-medium flex items-center gap-0.5">
+                        <Award size={8} /> {asset.canonicalAngle}
+                      </div>
+                    )}
+                    {asset.qualityScore !== null && asset.qualityScore !== undefined && (
+                      <div className={`absolute bottom-1 right-1 px-1.5 py-0.5 text-[10px] font-medium ${asset.qualityScore >= 70 ? "bg-emerald-500 text-white" : asset.qualityScore >= 40 ? "bg-amber-500 text-white" : "bg-red-500 text-white"}`}>
+                        {Math.round(asset.qualityScore)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-medium text-stone-700 truncate flex-1">{asset.name}</p>
+                      {asset.approved && <CheckCircle size={10} className="text-emerald-500 flex-shrink-0 ml-1" />}
+                    </div>
+                    <div className="flex items-center gap-1 mt-1 flex-wrap">
+                      <span className={`text-[10px] px-1.5 py-0.5 ${getCategoryBadgeClass(asset.category)}`}>
+                        {GALLERY_CATEGORIES[asset.category]?.label || asset.category}
+                      </span>
+                      {asset.subCategory && <span className="text-[10px] px-1 py-0.5 bg-stone-50 text-stone-500">{asset.subCategory}</span>}
+                    </div>
+                    {asset.dominantColors && asset.dominantColors.length > 0 && (
+                      <div className="flex gap-0.5 mt-1">
+                        {asset.dominantColors.slice(0, 5).map((c, i) => (
+                          <div key={i} className="w-3 h-3 border border-stone-200" style={{ backgroundColor: c }} title={c} />
+                        ))}
+                      </div>
+                    )}
+                    {asset.tags && asset.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-0.5 mt-1">
+                        {asset.tags.slice(0, 3).map((tag, i) => (
+                          <span key={i} className="text-[9px] px-1 py-0.5 bg-stone-50 text-stone-500 border border-stone-100">{tag}</span>
+                        ))}
+                        {asset.tags.length > 3 && <span className="text-[9px] text-stone-400">+{asset.tags.length - 3}</span>}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {filteredAssets.map((asset) => (
+                <div key={asset.id} className={`bg-white border p-2 flex items-center gap-3 cursor-pointer ${selectedAssets.has(asset.id) ? "border-[#D4AF37]" : "border-stone-200"}`} onClick={() => setPreviewAsset(asset)} data-testid={`gallery-list-${asset.id}`}>
+                  <button onClick={(e) => { e.stopPropagation(); toggleSelect(asset.id); }} className="flex-shrink-0" data-testid={`select-list-${asset.id}`}>
+                    {selectedAssets.has(asset.id) ? <CheckSquare size={14} className="text-[#D4AF37]" /> : <Square size={14} className="text-stone-300" />}
+                  </button>
+                  <div className="w-12 h-12 bg-stone-100 flex-shrink-0 overflow-hidden">
+                    {asset.mimeType?.startsWith("video/") ? <div className="flex items-center justify-center h-full text-stone-400"><Video size={16} /></div> :
+                    <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium text-stone-700 truncate">{asset.name}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className={`text-[10px] px-1.5 py-0.5 ${getCategoryBadgeClass(asset.category)}`}>{GALLERY_CATEGORIES[asset.category]?.label || asset.category}</span>
+                      {asset.subCategory && <span className="text-[10px] text-stone-400">{asset.subCategory}</span>}
+                      {asset.canonicalReference && <Award size={10} className="text-[#D4AF37]" />}
+                      {asset.approved && <CheckCircle size={10} className="text-emerald-500" />}
+                      {asset.qualityScore !== null && asset.qualityScore !== undefined && <span className="text-[10px] text-stone-400">Q:{Math.round(asset.qualityScore)}</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button onClick={(e) => { e.stopPropagation(); analyzeMutation.mutate(asset.id); }} className="p-1 text-stone-400 hover:text-[#D4AF37]" data-testid={`analyze-list-${asset.id}`}><Sparkles size={12} /></button>
+                    <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 text-stone-400 hover:text-red-500" data-testid={`delete-list-${asset.id}`}><Trash2 size={12} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {previewAsset && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center" onClick={() => setPreviewAsset(null)} data-testid="asset-preview-overlay">
+          <div className="bg-white w-full max-w-4xl max-h-[90vh] overflow-y-auto m-4" onClick={(e) => e.stopPropagation()} data-testid="asset-preview-panel">
+            <div className="flex items-center justify-between p-4 border-b border-stone-200">
+              <h3 className="text-sm font-semibold text-stone-800">{previewAsset.name}</h3>
+              <button onClick={() => setPreviewAsset(null)} className="p-1 text-stone-400 hover:text-stone-600" data-testid="close-preview"><X size={16} /></button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-0">
+              <div className="bg-stone-100 flex items-center justify-center min-h-[300px] p-4">
+                {previewAsset.mimeType?.startsWith("video/") ? (
+                  <video src={previewAsset.url} controls className="max-w-full max-h-[400px]" />
+                ) : (
+                  <img src={previewAsset.url} alt={previewAsset.name} className="max-w-full max-h-[400px] object-contain" />
+                )}
+              </div>
+              <div className="p-4 space-y-4">
+                <div>
+                  <span className="text-[10px] text-stone-500 uppercase">Kategori</span>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className={`text-xs px-2 py-0.5 ${getCategoryBadgeClass(previewAsset.category)}`}>
+                      {GALLERY_CATEGORIES[previewAsset.category]?.label || previewAsset.category}
+                    </span>
+                    {previewAsset.subCategory && <span className="text-xs text-stone-500">/ {previewAsset.subCategory}</span>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  {previewAsset.width && previewAsset.height && (
+                    <div><span className="text-stone-400">Dimensjoner:</span> {previewAsset.width}×{previewAsset.height}</div>
+                  )}
+                  {previewAsset.fileSize && (
+                    <div><span className="text-stone-400">Størrelse:</span> {(previewAsset.fileSize / 1024).toFixed(0)} KB</div>
+                  )}
+                  {previewAsset.mimeType && (
+                    <div><span className="text-stone-400">Format:</span> {previewAsset.mimeType}</div>
+                  )}
+                  {previewAsset.qualityScore !== null && previewAsset.qualityScore !== undefined && (
+                    <div><span className="text-stone-400">Kvalitet:</span> <span className={`font-medium ${previewAsset.qualityScore >= 70 ? "text-emerald-600" : previewAsset.qualityScore >= 40 ? "text-amber-600" : "text-red-600"}`}>{Math.round(previewAsset.qualityScore)}/100</span></div>
+                  )}
+                </div>
+
+                {previewAsset.tags && previewAsset.tags.length > 0 && (
+                  <div>
+                    <span className="text-[10px] text-stone-500 uppercase">Tagger</span>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {previewAsset.tags.map((tag, i) => <span key={i} className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600 border border-stone-200">{tag}</span>)}
+                    </div>
+                  </div>
+                )}
+
+                {previewAsset.dominantColors && previewAsset.dominantColors.length > 0 && (
+                  <div>
+                    <span className="text-[10px] text-stone-500 uppercase">Fargepalett</span>
+                    <div className="flex gap-1 mt-1">
+                      {previewAsset.dominantColors.map((c, i) => (
+                        <div key={i} className="flex items-center gap-1">
+                          <div className="w-5 h-5 border border-stone-200" style={{ backgroundColor: c }} />
+                          <span className="text-[10px] text-stone-400">{c}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="border-t border-stone-200 pt-3">
+                  <span className="text-[10px] text-stone-500 uppercase">Kanonisk referanse</span>
+                  {previewAsset.canonicalReference ? (
+                    <div className="flex items-center gap-2 mt-1">
+                      <Award size={12} className="text-[#D4AF37]" />
+                      <span className="text-xs font-medium text-[#D4AF37]">{previewAsset.canonicalAngle}</span>
+                      <button onClick={() => { removeCanonicalMutation.mutate(previewAsset.id); setPreviewAsset({ ...previewAsset, canonicalReference: false, canonicalAngle: null }); }} className="text-[10px] text-red-500 hover:underline" data-testid="remove-canonical">Fjern</button>
+                    </div>
+                  ) : previewAsset.productId ? (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {CANONICAL_ANGLES.map(angle => (
+                        <button key={angle} onClick={() => { canonicalMutation.mutate({ id: previewAsset.id, productId: previewAsset.productId!, angle }); setPreviewAsset({ ...previewAsset, canonicalReference: true, canonicalAngle: angle }); }} className="text-[10px] px-2 py-1 border border-stone-200 hover:border-[#D4AF37] hover:bg-[#D4AF37]/5 transition-colors" data-testid={`set-canonical-${angle}`}>
+                          {angle}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-stone-400 mt-1">Tilordne et produkt for å sette kanonisk referanse</p>
+                  )}
+                </div>
+
+                {previewAsset.aiAnalysis && (
+                  <div className="border-t border-stone-200 pt-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[10px] text-stone-500 uppercase flex items-center gap-1"><Sparkles size={10} /> AI-analyse</span>
+                      <button onClick={() => { applySuggestionsMutation.mutate(previewAsset.id); }} className="text-[10px] px-2 py-0.5 bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030]" data-testid="apply-suggestions">Bruk forslag</button>
+                    </div>
+                    {previewAsset.aiAnalysis.description && <p className="text-xs text-stone-600 mb-2">{previewAsset.aiAnalysis.description}</p>}
+                    {previewAsset.aiAnalysis.suggestedCategory && <div className="text-[10px] text-stone-500">Foreslått kategori: <span className="font-medium text-stone-700">{previewAsset.aiAnalysis.suggestedCategory} / {previewAsset.aiAnalysis.suggestedSubCategory}</span></div>}
+                    {previewAsset.aiAnalysis.objectsDetected && previewAsset.aiAnalysis.objectsDetected.length > 0 && (
+                      <div className="mt-1"><span className="text-[10px] text-stone-500">Objekter: </span><span className="text-[10px] text-stone-600">{previewAsset.aiAnalysis.objectsDetected.join(", ")}</span></div>
+                    )}
+                    {previewAsset.aiAnalysis.suggestedTags && previewAsset.aiAnalysis.suggestedTags.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-0.5">
+                        {previewAsset.aiAnalysis.suggestedTags.map((t, i) => <span key={i} className="text-[9px] px-1 py-0.5 bg-[#D4AF37]/10 text-[#1C1C1C] border border-[#D4AF37]/20">{t}</span>)}
+                      </div>
+                    )}
+                    {previewAsset.aiAnalysis.qualityDetails && (
+                      <div className="mt-2 text-[10px] text-stone-500 space-y-0.5">
+                        <div>Oppløsning: {previewAsset.aiAnalysis.qualityDetails.resolution}</div>
+                        <div>Skarphet: {previewAsset.aiAnalysis.qualityDetails.sharpness}</div>
+                        <div>Komposisjon: {previewAsset.aiAnalysis.qualityDetails.composition}</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <button onClick={() => { updateMutation.mutate({ id: previewAsset.id, data: { approved: !previewAsset.approved } as any }); setPreviewAsset({ ...previewAsset, approved: !previewAsset.approved }); }} className={`flex items-center gap-1 text-xs px-3 py-1.5 border transition-colors ${previewAsset.approved ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-stone-200 text-stone-500 hover:border-emerald-300"}`} data-testid="toggle-approved">
+                    <CheckCircle size={10} /> {previewAsset.approved ? "Godkjent" : "Godkjenn"}
+                  </button>
+                  <button onClick={() => { if (!previewAsset.aiAnalysis) analyzeMutation.mutate(previewAsset.id); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-stone-200 text-stone-500 hover:border-[#D4AF37]" data-testid="run-ai-analysis">
+                    <Sparkles size={10} /> {previewAsset.aiAnalysis ? "Analysert" : "Kjør AI-analyse"}
+                  </button>
+                  <button onClick={() => { deleteMutation.mutate(previewAsset.id); setPreviewAsset(null); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-red-200 text-red-500 hover:bg-red-50" data-testid="delete-from-preview">
+                    <Trash2 size={10} /> Slett
                   </button>
                 </div>
               </div>
-              <div className="p-2">
-                <p className="text-xs font-medium text-stone-700 truncate">{asset.name}</p>
-                <div className="flex items-center gap-1 mt-1">
-                  <span className={`text-[10px] px-1.5 py-0.5 ${
-                    asset.category === "product" ? "bg-emerald-100 text-emerald-700" :
-                    asset.category === "lifestyle" ? "bg-stone-200 text-stone-700" :
-                    asset.category === "logo" ? "bg-[#D4AF37]/15 text-[#1C1C1C]" :
-                    asset.category === "native" ? "bg-amber-100 text-amber-700" :
-                    asset.category === "studio" ? "bg-stone-300 text-stone-800" :
-                    "bg-stone-100 text-stone-600"
-                  }`}>{categories.find(c => c.id === asset.category)?.label || asset.category}</span>
-                </div>
-                {asset.tags && asset.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-0.5 mt-1">
-                    {asset.tags.slice(0, 3).map((tag, i) => (
-                      <span key={i} className="text-[9px] px-1 py-0.5 bg-stone-50 text-stone-500 border border-stone-100">{tag}</span>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-1">
-          {filteredAssets.map((asset) => (
-            <div key={asset.id} className="bg-white border border-stone-200 p-2 flex items-center gap-3" data-testid={`gallery-list-${asset.id}`}>
-              <div className="w-12 h-12 bg-stone-100 flex-shrink-0 overflow-hidden">
-                <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-stone-700 truncate">{asset.name}</p>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600">{asset.category}</span>
-                  {asset.tags?.slice(0, 3).map((tag, i) => (
-                    <span key={i} className="text-[10px] text-stone-400">{tag}</span>
-                  ))}
-                </div>
-              </div>
-              <button onClick={() => deleteMutation.mutate(asset.id)} className="p-1 text-stone-400 hover:text-red-500" data-testid={`delete-list-${asset.id}`}>
-                <Trash2 size={12} />
-              </button>
-            </div>
-          ))}
+          </div>
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 import { db } from "../db";
 import { brandResearchScans, brandGalleryAssets, brandbooks, brandRules, products } from "@shared/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { routeModelCall, parseJsonObject } from "./model-router";
 import type { BrandResearchScan, InsertBrandResearchScan } from "@shared/schema";
 
@@ -321,9 +321,18 @@ export async function getAllGalleryAssets(productId?: string) {
   return db.select().from(brandGalleryAssets);
 }
 
+export async function getApprovedGalleryAssets(productId?: string) {
+  if (productId) {
+    return db.select().from(brandGalleryAssets)
+      .where(and(eq(brandGalleryAssets.productId, productId), eq(brandGalleryAssets.approved, true)));
+  }
+  return db.select().from(brandGalleryAssets).where(eq(brandGalleryAssets.approved, true));
+}
+
 export async function createGalleryAsset(data: {
   productId?: string;
   category: string;
+  subCategory?: string;
   name: string;
   url: string;
   objectPath?: string;
@@ -333,6 +342,15 @@ export async function createGalleryAsset(data: {
   height?: number;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  canonicalReference?: boolean;
+  canonicalAngle?: string;
+  duration?: number;
+  thumbnailUrl?: string;
+  format?: string;
+  qualityScore?: number;
+  dominantColors?: string[];
+  aiAnalysis?: Record<string, unknown>;
+  approved?: boolean;
 }) {
   const [asset] = await db.insert(brandGalleryAssets).values(data as any).returning();
   return asset;
@@ -340,10 +358,20 @@ export async function createGalleryAsset(data: {
 
 export async function updateGalleryAsset(id: string, data: Partial<{
   category: string;
+  subCategory: string;
   name: string;
   tags: string[];
   metadata: Record<string, unknown>;
   sortOrder: number;
+  canonicalReference: boolean;
+  canonicalAngle: string | null;
+  qualityScore: number;
+  dominantColors: string[];
+  aiAnalysis: Record<string, unknown>;
+  approved: boolean;
+  duration: number;
+  thumbnailUrl: string;
+  format: string;
 }>) {
   const [asset] = await db.update(brandGalleryAssets)
     .set(data as any)
@@ -354,4 +382,27 @@ export async function updateGalleryAsset(id: string, data: Partial<{
 
 export async function deleteGalleryAsset(id: string) {
   await db.delete(brandGalleryAssets).where(eq(brandGalleryAssets.id, id));
+}
+
+export async function bulkUpdateGalleryAssets(ids: string[], data: Partial<{
+  category: string;
+  subCategory: string;
+  tags: string[];
+  approved: boolean;
+}>) {
+  const results = [];
+  for (const id of ids) {
+    const [asset] = await db.update(brandGalleryAssets)
+      .set(data as any)
+      .where(eq(brandGalleryAssets.id, id))
+      .returning();
+    if (asset) results.push(asset);
+  }
+  return results;
+}
+
+export async function bulkDeleteGalleryAssets(ids: string[]) {
+  for (const id of ids) {
+    await db.delete(brandGalleryAssets).where(eq(brandGalleryAssets.id, id));
+  }
 }

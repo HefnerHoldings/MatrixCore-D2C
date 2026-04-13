@@ -464,6 +464,47 @@ export async function ensureIntelligenceTables(): Promise<void> {
         "completed_at" timestamp
       );
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "brand_gallery_assets" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "product_id" varchar REFERENCES "products"("id"),
+        "category" text NOT NULL DEFAULT 'other',
+        "sub_category" text,
+        "name" text NOT NULL,
+        "url" text NOT NULL,
+        "object_path" text,
+        "mime_type" text,
+        "file_size" integer,
+        "width" integer,
+        "height" integer,
+        "tags" jsonb DEFAULT '[]'::jsonb,
+        "metadata" jsonb,
+        "sort_order" integer DEFAULT 0,
+        "canonical_reference" boolean DEFAULT false,
+        "canonical_angle" text,
+        "duration" integer,
+        "thumbnail_url" text,
+        "format" text,
+        "quality_score" real,
+        "dominant_colors" jsonb DEFAULT '[]'::jsonb,
+        "ai_analysis" jsonb,
+        "approved" boolean DEFAULT false,
+        "created_at" timestamp DEFAULT NOW() NOT NULL
+      );
+    `);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "sub_category" text`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "canonical_reference" boolean DEFAULT false`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "canonical_angle" text`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "duration" integer`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "thumbnail_url" text`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "format" text`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "quality_score" real`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "dominant_colors" jsonb DEFAULT '[]'::jsonb`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "ai_analysis" jsonb`);
+    await pool.query(`ALTER TABLE "brand_gallery_assets" ADD COLUMN IF NOT EXISTS "approved" boolean DEFAULT false`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_gallery_subcategory_idx" ON "brand_gallery_assets" ("sub_category")`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_gallery_canonical_idx" ON "brand_gallery_assets" ("canonical_reference")`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_gallery_approved_idx" ON "brand_gallery_assets" ("approved")`);
     console.log('[Database] Intelligence tables ready');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

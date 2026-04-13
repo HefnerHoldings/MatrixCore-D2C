@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, index, jsonb, real } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, index, jsonb, real, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { productEconomics } from "./marketing";
@@ -250,10 +250,38 @@ export const insertOrchestrationRunSchema = createInsertSchema(orchestrationRuns
 export type InsertOrchestrationRun = z.infer<typeof insertOrchestrationRunSchema>;
 export type OrchestrationRun = typeof orchestrationRuns.$inferSelect;
 
+export const GALLERY_CATEGORIES = {
+  product: { label: "Produkt", subCategories: ["flaske-front", "lokk", "tablett", "etikett", "innpakning", "annet"] },
+  studio: { label: "Studio", subCategories: ["pack-shot", "flatlay", "beauty", "annet"] },
+  lifestyle: { label: "Lifestyle", subCategories: ["in-use", "morgen", "sol", "strand", "trening", "annet"] },
+  rendered: { label: "Rendered", subCategories: ["ai-generert", "mockup", "annet"] },
+  logo: { label: "Logo", subCategories: ["primær", "sekundær", "ikon", "annet"] },
+  graphic: { label: "Grafikk", subCategories: ["social", "banner", "print", "annet"] },
+  video: { label: "Video", subCategories: ["produkt", "testimonial", "how-to", "stories", "annet"] },
+  other: { label: "Annet", subCategories: [] },
+} as const;
+
+export type GalleryCategory = keyof typeof GALLERY_CATEGORIES;
+
+export const CANONICAL_ANGLES = ["front", "side", "45deg", "detalj", "tablett", "top", "back"] as const;
+export type CanonicalAngle = typeof CANONICAL_ANGLES[number];
+
+export interface AiAnalysisResult {
+  suggestedCategory?: string;
+  suggestedSubCategory?: string;
+  suggestedTags?: string[];
+  objectsDetected?: string[];
+  dominantColors?: string[];
+  qualityScore?: number;
+  qualityDetails?: { resolution: string; sharpness: string; composition: string };
+  description?: string;
+}
+
 export const brandGalleryAssets = pgTable("brand_gallery_assets", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   productId: varchar("product_id").references(() => products.id),
   category: text("category").notNull().default("other"),
+  subCategory: text("sub_category"),
   name: text("name").notNull(),
   url: text("url").notNull(),
   objectPath: text("object_path"),
@@ -264,10 +292,22 @@ export const brandGalleryAssets = pgTable("brand_gallery_assets", {
   tags: jsonb("tags").$type<string[]>().default(sql`'[]'::jsonb`),
   metadata: jsonb("metadata").$type<Record<string, unknown>>(),
   sortOrder: integer("sort_order").default(0),
+  canonicalReference: boolean("canonical_reference").default(false),
+  canonicalAngle: text("canonical_angle"),
+  duration: integer("duration"),
+  thumbnailUrl: text("thumbnail_url"),
+  format: text("format"),
+  qualityScore: real("quality_score"),
+  dominantColors: jsonb("dominant_colors").$type<string[]>().default(sql`'[]'::jsonb`),
+  aiAnalysis: jsonb("ai_analysis").$type<AiAnalysisResult>(),
+  approved: boolean("approved").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   index("brand_gallery_product_idx").on(table.productId),
   index("brand_gallery_category_idx").on(table.category),
+  index("brand_gallery_subcategory_idx").on(table.subCategory),
+  index("brand_gallery_canonical_idx").on(table.canonicalReference),
+  index("brand_gallery_approved_idx").on(table.approved),
 ]);
 
 export const insertBrandGalleryAssetSchema = createInsertSchema(brandGalleryAssets).omit({

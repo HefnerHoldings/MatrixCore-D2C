@@ -38,11 +38,12 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform based in Norway, sp
     - **Content Production**: Claude-based generation of Norwegian SEO articles, GEO-optimized with strategic CTAs and dual SEO+LLM scoring.
     - **Kreativt Verksted (Creative Studio)**: A 5-step AI-driven ad production wizard (Brief → Angles → Content → Production → Review) that composites real product photos onto AI-generated scenes.
     - **Creative Intelligence Engines**: A structured AI pipeline (`model-router`, `angle-engine`, `copy-engine`, `visual-engine`, `compliance-engine`, `critic-engine`, `orchestrator`) for sophisticated ad creative generation and optimization, ensuring EFSA compliance and brand consistency. Full system documentation at `docs/CREATIVE-INTELLIGENCE-SYSTEM.md`.
+    - **Brand Gallery v2**: Intelligent media library with hierarchical categorization (8 categories with sub-categories), AI auto-analysis via `gallery-ai-engine.ts` (color extraction, quality scoring, object detection, tag suggestions), canonical reference system per angle, advanced gallery UI with grid/list views and bulk operations, and partner portal asset access.
     - **Ads Analysis**: GPT-4o-mini for campaign scoring and recommendations.
     - **Rapportverkstedet**: Natural language to visual report generation via specialized tools.
     - **Prediction Engine**: Real-time conversion probability and visitor clustering using TensorFlow.js and K-Means.
 - **Admin Panel (MatrixCORE)**: Customizable dashboard, comprehensive modules for sales, articles, content automation (Autopilot), marketing (campaigns, A/B testing, Creative Studio), Creative Intelligence, ads partner management, and analytics.
-- **Ads Partners System**: Admin-side partner and campaign management, with a dedicated external partner portal (`/partner`) branded for Vita Pura, offering campaign tracking and reports.
+- **Ads Partners System**: Admin-side partner and campaign management, with a dedicated external partner portal (`/partner`) branded for Vita Pura, offering campaign tracking, reports, and read-only access to approved brand gallery assets.
 - **Content Pipeline (Autopilot)**: Automated content generation workflow from keyword research to publication, SEO scoring, and internal linking, with an AI memory system for continuous learning.
 - **Real-Time Capabilities**: WebSocket server for broadcasting real-time events (new orders, visitors, content, fraud alerts, Orb notifications) and OpenAI Realtime API for Orb's voice capabilities.
 
