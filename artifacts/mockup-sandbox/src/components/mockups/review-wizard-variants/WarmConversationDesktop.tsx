@@ -49,11 +49,11 @@ export function WarmConversationDesktop() {
   };
 
   const images = [
-    "/__mockup/images/summer-poolside-luxury.png", // Step 1
-    "/__mockup/images/review-hero-sunbathing.png", // Step 2
-    "/__mockup/images/golden-skin-closeup.png",    // Step 3
-    "/__mockup/images/summer-poolside-luxury.png", // Step 4
-    "/__mockup/images/rt-bottle-box.png"           // Step 5
+    "/__mockup/images/summer-poolside-luxury.png", // Step 1 - Opplevelse
+    "/__mockup/images/golden-skin-closeup.png",    // Step 2 - Tjeneste
+    "/__mockup/images/review-hero-sunbathing.png", // Step 3 - Vurdering
+    "/__mockup/images/summer-poolside-luxury.png", // Step 4 - Bonus
+    "/__mockup/images/rt-bottle-box.png"           // Step 5 - Oppsummering
   ];
 
   const StarRating = ({ value, onChange, size = 28 }: { value: number, onChange?: (v: number) => void, size?: number }) => {
@@ -84,7 +84,7 @@ export function WarmConversationDesktop() {
     );
   };
 
-  const stepLabels = ["Opplevelse", "Vurdering", "Tjeneste", "Bonus", "Oppsummering"];
+  const stepLabels = ["Opplevelse", "Tjeneste", "Vurdering", "Bonus", "Oppsummering"];
 
   const ProgressHeader = () => (
     <div className="w-full flex items-center justify-between mb-12">
@@ -236,9 +236,9 @@ export function WarmConversationDesktop() {
   const renderStep2 = () => (
     <div className={`space-y-10 transition-all duration-500 ${isAnimating ? "opacity-0 translate-y-4" : "opacity-100 translate-y-0"}`}>
       <div className="space-y-4">
-        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Tusen takk for at du deler.</h2>
+        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Nå til selve produktet.</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Hvordan vil du oppsummere din helhetlige opplevelse? Dette hjelper andre med å ta et godt valg.
+          Takk for tilbakemeldingen om tjenesten! Nå handler det kun om Royal Tan — hvordan liker du produktet? Denne anmeldelsen kan bli delt med andre.
         </p>
       </div>
 
@@ -323,9 +323,9 @@ export function WarmConversationDesktop() {
   const renderStep3 = () => (
     <div className={`space-y-10 transition-all duration-500 ${isAnimating ? "opacity-0 translate-y-4" : "opacity-100 translate-y-0"}`}>
       <div className="space-y-4">
-        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Bak kulissene.</h2>
+        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Hvordan opplever du tjenesten?</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Vi streber etter å gi deg den beste servicen. Hvordan opplever du det praktiske?
+          Vi vet at abonnement krever tillit. Vær helt ærlig — din tilbakemelding om det praktiske hjelper oss å bli bedre.
         </p>
       </div>
 
@@ -544,28 +544,22 @@ export function WarmConversationDesktop() {
             <p className="text-stone-600 text-xl font-light leading-relaxed italic">"{reviewContent}"</p>
           </div>
           
-          <div className="grid grid-cols-2 gap-6 bg-stone-50 p-6 rounded-2xl">
+          <div className="bg-stone-50 p-6 rounded-2xl">
             <div className="space-y-2">
-              <p className="text-stone-400 text-xs uppercase tracking-wider">Opplevelse</p>
-              <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                <span className="text-sm">Solbrun farge:</span>
-                <span className="font-medium">{solbrunFarge}/5</span>
-              </div>
-              <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                <span className="text-sm">Hudkvalitet:</span>
-                <span className="font-medium">{hudkvalitet}/5</span>
-              </div>
-            </div>
-            
-            <div className="space-y-2">
-              <p className="text-stone-400 text-xs uppercase tracking-wider">Tjeneste</p>
-              <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                <span className="text-sm">Bestilling:</span>
-                <span className="font-medium">{bestillingsprosess}/5</span>
-              </div>
-              <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
-                <span className="text-sm">Verdi for pengene:</span>
-                <span className="font-medium">{verdiForPengene}/5</span>
+              <p className="text-stone-400 text-xs uppercase tracking-wider">Din produktopplevelse</p>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
+                  <span className="text-sm">Solbrun farge:</span>
+                  <span className="font-medium">{solbrunFarge}/5</span>
+                </div>
+                <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
+                  <span className="text-sm">Hudkvalitet:</span>
+                  <span className="font-medium">{hudkvalitet}/5</span>
+                </div>
+                <div className="flex justify-between items-center bg-white px-4 py-2 rounded-lg border border-stone-100">
+                  <span className="text-sm">Resultater:</span>
+                  <span className="font-medium text-xs">{resultathastighet}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -633,8 +627,8 @@ export function WarmConversationDesktop() {
           
           <div className="flex-1">
             {step === 1 && renderStep1()}
-            {step === 2 && renderStep2()}
-            {step === 3 && renderStep3()}
+            {step === 2 && renderStep3()}
+            {step === 3 && renderStep2()}
             {step === 4 && renderStep4()}
             {step === 5 && renderStep5()}
           </div>
