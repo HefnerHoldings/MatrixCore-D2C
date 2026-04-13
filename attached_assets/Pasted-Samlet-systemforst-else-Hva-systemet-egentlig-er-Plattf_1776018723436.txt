@@ -1,0 +1,1394 @@
+Samlet systemforståelse
+Hva systemet egentlig er
+
+Plattformen består av tre tett koblede lag:
+
+Kreativt Verksted
+AI-drevet produksjonsstudio for å gå fra brief til ferdige annonsevarianter, inkludert vinkler, copy, visuell retning, sceneoppsett og render-klare assets.
+
+Kampanjesystemet
+Administrativ kampanjemotor for mål, budsjett, målgrupper, A/B-testing, annonsering og segmentstyring på tvers av egne kanaler og annonseplattformer.
+
+Ads Partners
+Distribusjons-, sporings- og analysemotor for partnernettverk, hvor annonsevarianter kan publiseres, spores, attribueres og evalueres per partner, kampanje, variant og landingsside.
+
+Til sammen utgjør disse et helhetlig annonseøkosystem der AI brukes til å:
+
+utvikle kreative konsepter
+produsere annonseinnhold
+distribuere varianter
+spore resultat gjennom hele trakten
+analysere ytelse
+lære hvilke mønstre som gir best effekt over tid
+Hvordan det burde beskrives internt
+Kreativt Verksted
+
+Kreativt Verksted er den kreative motoren i systemet. Det brukes til å utvikle og produsere annonser fra idé til ferdig variant i en sammenhengende femstegsprosess:
+
+1. Brief
+Brukeren definerer kampanjens rammer: navn, målgruppe, budskap, plattformer, medietype og tone.
+
+2. Vinkler
+AI analyserer brief, produktkontekst, historisk ytelse og brandregler for å foreslå flere strategiske vinkler eller hooks.
+
+3. Innhold
+AI genererer plattformspesifikk annonsetekst for hver valgt vinkel, tilpasset kanal, format og tegnbegrensninger.
+
+4. Produksjon
+Systemet bygger visuelle annonser ved å kombinere ekte produktbilder med AI-genererte bakgrunner, miljøer og komposisjoner. Produktet genereres ikke kunstig, men plasseres inn i kontrollerte scener.
+
+5. Review & Lagring
+Brukeren gjennomgår ferdige annonsevarianter i plattformtilpassede forhåndsvisninger og kan lagre, eksportere eller sende dem videre til kampanjeoppsett og publisering.
+
+Kreativt Verksted skal ikke bare være et genereringsverktøy, men et system som forbedrer kreative valg over tid basert på faktisk ytelse.
+
+Kampanjesystemet
+
+Kampanjesystemet er styringslaget for annonsering. Det håndterer:
+
+kampanjemål
+budsjett og tidsplan
+målgruppelogikk og segmentering
+teststruktur
+synk mot plattformer
+AI-assistert optimalisering
+
+Systemet kobler sammen annonseproduksjon, segmentbruk, attribusjon og prediktiv brukerforståelse.
+
+Dette laget er ansvarlig for å sørge for at kreativt materiale brukes i riktig kontekst:
+
+riktig målgruppe
+riktig kanal
+riktig fase i trakten
+riktig testoppsett
+Ads Partners
+
+Ads Partners er publiserings-, partner- og analysemotoren. Det håndterer:
+
+partnerstyring
+kampanjehierarki
+variantsporing
+klikksystem
+piksel- og redirect-infrastruktur
+rapportering og AI-analyse
+
+Det gjør det mulig å distribuere samme kreative motor ut i et partnernettverk, samtidig som ytelse spores med høy detaljgrad tilbake til annonsevariant og landingsside.
+
+Dette systemet er ikke bare en partnerportal, men et eksternt distribusjonslag for læring og skalering.
+
+Det viktigste dere mangler
+
+Her er den ærlige vurderingen:
+
+Systemet deres har mye funksjonalitet, men det mangler fortsatt en tydelig læringskjerne.
+
+Det må inn et eksplisitt lag mellom produksjon og analyse:
+
+Creative Intelligence Layer
+
+Dette bør bli den nye kjernen mellom Kreativt Verksted, Kampanjesystemet og Ads Partners.
+
+Det laget må gjøre fem ting:
+
+1. Gi hver variant en strukturert identitet
+
+Hver annonsevariant må tagges med:
+
+hook
+trigger
+tone
+format
+CTA-type
+funnel-stage
+visual pattern
+produktfokusgrad
+om produktbildet ligger øverst/først
+
+Ikke bare tekst og bilde.
+Dette er variantens Creative DNA.
+
+2. Koble resultat mot Creative DNA
+
+Når data kommer inn fra partnerportal, kampanjesystem, Meta eller Google, må systemet ikke bare vite at “variant B vant”.
+
+Det må vite:
+
+hvilken hook vant
+hvilken trigger underpresterte
+om product-top layout slo lifestyle-first
+om education slo direct sell
+om soft CTA ga bedre CVR enn hard CTA
+3. Oppdatere produktets playbook
+
+For hvert produkt må systemet bygge en levende kunnskapsbase:
+
+hvilke vinkler fungerer
+hvilke claims fungerer
+hvilke visual styles fungerer
+hvilke CTA-er fungerer
+hvilke funnel-scenarier fungerer
+
+Denne playbooken må brukes aktivt i neste runde.
+
+4. Styre neste test automatisk
+
+Systemet må kunne si:
+
+dette vant
+dette tapte
+dette bør testes videre
+dette bør skaleres
+dette bør stoppes
+
+Ikke bare rapportere.
+Det må anbefale neste trekk.
+
+5. Beskytte brand og claims
+
+Brandbook og claims-regler må ikke bare være referansemateriale. De må være styrende regler i motoren.
+
+Det dere bør legge til i spesifikasjonen
+
+Jeg ville utvidet beskrivelsen med et nytt avsnitt:
+
+Creative Intelligence Engine
+
+Creative Intelligence Engine er det lærende laget i annonseplattformen. Den analyserer alle genererte og publiserte annonsevarianter på tvers av Kreativt Verksted, Kampanjesystemet og Ads Partners, og kobler kreativ struktur til ytelse.
+
+Motoren:
+
+klassifiserer hver annonsevariant med Creative DNA
+kobler ytelsesdata til budskapsstruktur, visuell komposisjon og funnel-kontekst
+bygger produktspesifikke playbooks
+foreslår nye tester og kreative iterasjoner
+prioriterer mønstre som faktisk driver CTR, CVR, CPA og ROAS
+
+Dette gjør at systemet over tid går fra å generere annonser til å lære hvordan hvert produkt selges best.
+
+Det dere bør endre i Kreativt Verksted
+
+Kreativt Verksted bør ikke bare være:
+
+Brief
+Vinkler
+Innhold
+Produksjon
+Review
+
+Det bør i realiteten være:
+
+Brief
+Strategi
+Vinkler
+Innhold
+Produksjon
+Review
+Læring
+
+Altså: dere mangler et eksplisitt strategi- og læringslag i måten dere beskriver og bygger det på.
+
+Strategi bør inn før Vinkler
+
+For eksempel:
+
+mål: CTR / CVR / CPA / ROAS
+funnel stage: cold / warm / hot
+hva testes: hook / CTA / format / visual
+hva holdes konstant
+Læring bør inn etter Review
+
+For eksempel:
+
+hvilke mønstre vant
+hva som bør testes videre
+hva som skal inn i playbook
+Det dere bør endre i produksjonsreglene
+
+Denne regelen er sterk og riktig:
+
+AI genererer aldri selve produktet — ekte produktbilder legges over AI-genererte scener.
+
+Men den bør utvides til en faktisk designregel:
+
+Produktintegritet
+ekte produktbilder skal alltid brukes som kilde for packshot og produktsynlighet
+AI kan generere bakgrunn, miljø, komposisjon og sceneelementer
+produktet skal aldri syntetiseres fritt dersom nøyaktig visuell representasjon er viktig
+for produkter med høy visuell identitetsverdi skal produktbildet prioriteres som hero-element
+systemet skal kunne håndheve layoutregler som product_top, product_first_frame og high_product_visibility
+
+Det siste punktet er viktig. Det er dette du sa tidligere, men nå som regel.
+
+Hva som mangler i Ads Partners
+
+Ads Partners er bra beskrevet, men mangler én ting:
+
+Det står mye om rapportering, men for lite om at resultatene skal mate tilbake inn i produksjonsmotoren.
+
+Legg inn dette:
+
+Tilbakemating til kreativ motor
+
+Ytelsesdata fra Ads Partners brukes ikke bare til rapportering, men som læringsgrunnlag for Kreativt Verksted og Kampanjesystemet. Variantnivå-data kobles til kreative mønstre, slik at AI kan foreslå bedre hooks, CTA-er, visuelle retninger og testoppsett i senere kampanjer.
+
+Dette er helt sentralt.
+Ellers er Ads Partners bare et rapportverktøy.
+
+Hva som mangler i kampanjesystemet
+
+Kampanjesystemet trenger ett nytt begrep:
+
+Testhypotese
+
+A/B-testing må ikke bare være varianter A/B/C.
+
+Hver test bør ha:
+
+hypotese
+variabel som testes
+suksessmåling
+sekundærmåling
+segment/funnel-kontekst
+
+Eksempel:
+
+hypotese: education-hook vil slå direct-sell på cold traffic
+variabel: hook
+primær KPI: CTR
+sekundær KPI: CVR
+
+Hvis dere gjør dette, blir testing faktisk intelligent.
+
+Min anbefalte nye toppbeskrivelse
+
+Hvis dette skulle stå øverst i intern dokumentasjon eller README, ville jeg skrevet det sånn:
+
+Annonsesystemet
+
+Plattformen er et helhetlig AI-drevet annonseoperativsystem som dekker hele livssyklusen fra idé og produksjon til distribusjon, sporing, analyse og læring.
+
+Systemet består av tre hovedlag:
+
+Kreativt Verksted for utvikling og produksjon av annonsevarianter
+Kampanjesystemet for styring av mål, segmenter, budsjett og testlogikk
+Ads Partners for distribusjon, partnerstyring, sporing og ytelsesanalyse
+
+På tvers av disse ligger en Creative Intelligence Engine som analyserer variantenes struktur og kobler den til faktisk ytelse. Dette gjør at systemet over tid ikke bare lager annonser, men lærer hvilke budskap, visuelle mønstre og teststrategier som gir best resultat for hvert produkt, marked og funnel-steg.
+
+Min brutale vurdering
+
+Det dere har nå:
+
+er allerede bedre enn mye annet folk bygger
+men beskrivelsen er fortsatt for “feature-listete”
+og for svak på læringsmotor, feedback loops og beslutningslogikk
+
+Det må strammes fra:
+“her er alt systemet kan gjøre”
+
+til:
+“slik lærer systemet å lage og distribuere bedre annonser over tid”
+
+Det er der verdien ligger.
+
+Jeg kan ta dette neste steg og skrive det om til en ren teknisk systemspec for utvikler, med:
+
+moduler
+ansvar
+dataflyt
+tabeller
+API-endepunkter
+orkestrator-kontrakter.
+Ja fortell meg hvordan alt burde henge sammen, lag arkitektur datafktt, agenter osv . Jeg kan ta dette neste steg og skrive det om til en ren teknisk systemspec for utvikler, med:
+
+moduler
+ansvar
+dataflyt
+tabeller
+API-endepunkter
+orkestrator-kontrakter.
+
+Bra. Da gjør vi det ordentlig.
+
+Du trenger ikke flere løse AI-funksjoner. Du trenger et sammenhengende annonseoperativsystem med klare lag, faste kontrakter og en læringssløyfe som går hele veien fra produksjon til performance og tilbake igjen.
+
+Det jeg beskriver under er arkitekturen slik den bør henge sammen.
+
+1. Overordnet systemarkitektur
+
+Systemet bør bestå av 5 hovedlag:
+
+A. Experience Layer
+
+Alt brukeren faktisk ser og jobber i.
+
+Består av:
+
+Admin-panel
+Kreativt Verksted
+Kampanjesystemet
+Ads Partners admin
+Partnerportal
+Tracking Health
+Orb AI entrypoints / deep links
+B. Application Layer
+
+Vanlig backend-logikk og produktflyt.
+
+Består av:
+
+kampanjehåndtering
+bruker- og rettighetsstyring
+brief-lagring
+annonsevarianter
+målgrupper
+eksport/publisering
+partnerstyring
+rapportering
+C. Intelligence Layer
+
+Den AI-drevne kjernen.
+
+Består av:
+
+Product Engine
+Brandbook Engine
+Strategy Engine
+Angle Engine
+Copy Engine
+Visual Engine
+Production Engine
+Compliance Engine
+Critic Engine
+Analysis Engine
+Playbook Engine
+Orchestrator
+D. Data + Tracking Layer
+
+Alt som måles, spores, attribueres og brukes til analyse.
+
+Består av:
+
+sessions
+pageviews
+funnel events
+touchpoints
+visitor scoring
+ad impressions
+ad clicks
+conversion events
+orders
+attribution tables
+partner tracking
+health monitoring
+Meta/Google event logs
+E. Integration Layer
+
+Alle eksterne kall.
+
+Består av:
+
+Meta Ads
+Google Ads
+Google Analytics / GA4
+Meta CAPI
+Google Enhanced Conversions
+bilde- og videogenerering
+evt. CMS / storage / CDN
+evt. interne produkt- og ordresystemer
+2. Hovedidéen: ett samlet feedback-loop
+
+Arkitekturen må bygge på denne kjeden:
+
+Produktkontekst + brandbook + historisk læring
+→ strategi
+→ vinkler
+→ copy
+→ visuell plan
+→ produksjon
+→ publisering
+→ tracking
+→ attribusjon
+→ analyse
+→ oppdatert playbook
+→ neste generasjon
+
+Hvis ett ledd ikke skriver tilbake til systemet, dør læringen.
+
+3. Domener og ansvar
+
+Del systemet i tydelige domener. Ikke bygg alt som én stor suppe.
+
+Domain 1: Creative Studio
+
+Ansvar:
+
+brief
+strategi
+vinkelgenerering
+copy
+visuell retning
+produksjon
+review
+lagring av varianter
+Domain 2: Campaign Management
+
+Ansvar:
+
+kampanjestruktur
+mål
+budsjett
+tidsplan
+målgrupper
+testhypoteser
+publiseringsstatus
+kobling mellom varianter og kampanjer
+Domain 3: Ads Partners
+
+Ansvar:
+
+partnere
+kampanjehierarki per partner
+ekstern portal
+rights/access
+URL builder
+partner tracking
+partner rapportering
+partner AI analysis
+Domain 4: Tracking & Attribution
+
+Ansvar:
+
+visitor identity
+sessions
+pageviews
+funnel steps
+touchpoints
+click/impression tracking
+attribution
+fraud filtering
+server/client pingback
+tracking health
+Domain 5: Creative Intelligence
+
+Ansvar:
+
+produktforståelse
+brandbook-regler
+creative DNA
+læring per produkt
+mønstergjenkjenning
+scoring
+neste testforslag
+oppdatering av playbook
+4. Agent-/motorarkitektur
+
+Ikke bygg “én stor agent”. Bygg spesialiserte motorer med faste input/output-kontrakter.
+
+4.1 Product Engine
+
+Formål:
+bygge strukturert produktforståelse.
+
+Input:
+
+produktdata
+produkttekster
+landingssider
+ingrediensdata
+historiske kampanjer
+performancehistorikk
+
+Output:
+
+product_profile
+usp_list
+audience_hypotheses
+objections
+allowed_claims
+forbidden_claims
+purchase_drivers
+visual_priority_rules
+4.2 Brandbook Engine
+
+Formål:
+gjøre brandbook fra PDF/dokument til maskinlesbare regler.
+
+Input:
+
+brandbook-filer
+designregler
+tone-of-voice
+visuelle maler
+do/don’t-lister
+
+Output:
+
+brand_rules
+tone_rules
+visual_rules
+layout_rules
+forbidden_patterns
+4.3 Strategy Engine
+
+Formål:
+lage testbar kampanjestrategi.
+
+Input:
+
+brief
+product_profile
+brand_rules
+playbook
+mål/KPI
+funnel stage
+
+Output:
+
+strategy_brief
+test_hypotheses
+primary_hook
+secondary_hooks
+fixed_variables
+test_variables
+recommended_formats
+4.4 Angle Engine
+
+Formål:
+generere strategiske vinkler/hooks.
+
+Input:
+
+strategy_brief
+product_profile
+brand_rules
+performance patterns
+
+Output:
+
+angle_candidates[]
+hook_categories
+trigger_mapping
+4.5 Copy Engine
+
+Formål:
+generere plattformspesifikk tekst.
+
+Input:
+
+selected_angles
+platform constraints
+product_profile
+tone_rules
+funnel stage
+
+Output:
+
+headlines
+primary text
+CTA suggestions
+short/long variants
+platform-ready copy blocks
+4.6 Visual Engine
+
+Formål:
+bestemme visuell retning.
+
+Input:
+
+selected angle
+product_profile
+media library
+brand_rules
+prior winning patterns
+
+Output:
+
+visual_direction
+media_plan
+hero_asset_selection
+scene_prompts
+layout_constraints
+4.7 Production Engine
+
+Formål:
+generere konkrete annonseressurser.
+
+Input:
+
+media_plan
+approved product images
+scene prompts
+copy blocks
+layout rules
+
+Output:
+
+rendered image ads
+rendered video ads
+preview files
+export assets
+
+Regel:
+denne motoren skal aldri generere selve produktet fritt hvis produktintegritet er viktig.
+
+4.8 Compliance Engine
+
+Formål:
+beskytte claims, lovlighet og brand.
+
+Input:
+
+copy
+visuals
+product rules
+forbidden_claims
+platform policies
+
+Output:
+
+compliance_score
+warnings
+blocked_claims
+safe_rewrites
+manual_review_required
+4.9 Critic Engine
+
+Formål:
+angripe output før publisering.
+
+Input:
+
+creative variant
+strategy_brief
+brand rules
+compliance result
+
+Output:
+
+weakness_report
+genericity_score
+clarity_score
+funnel_fit_score
+improvement_suggestions
+4.10 Analysis Engine
+
+Formål:
+koble performance til kreativ struktur.
+
+Input:
+
+campaign performance
+platform metrics
+creative DNA
+attribution data
+partner data
+
+Output:
+
+winning_patterns
+losing_patterns
+hook_performance
+cta_performance
+visual_pattern_performance
+next_test_recommendations
+4.11 Playbook Engine
+
+Formål:
+skrive læring tilbake per produkt og kanal.
+
+Input:
+
+analysis results
+historical test outcomes
+
+Output:
+
+updated product playbook
+preferred hooks
+preferred CTA
+preferred visual structure
+do_not_repeat patterns
+4.12 Orchestrator
+
+Formål:
+styre hele flyten.
+
+Ansvar:
+
+velge hvilke motorer som kjøres
+sørge for riktig rekkefølge
+validere input/output
+velge modeller
+logge kjøringer
+håndtere fallback
+skrive til rett tabell
+5. Core objects: data som alt bør bygges rundt
+
+Dette er de sentrale objektene dere må standardisere.
+
+product_profile
+{
+  "product_id": "royal_tan",
+  "category": "supplement",
+  "summary": "Betakarotenprodukt for naturlig glød",
+  "usps": [],
+  "allowed_claims": [],
+  "forbidden_claims": [],
+  "audiences": [],
+  "objections": [],
+  "purchase_drivers": [],
+  "visual_priority_rule": "product_top"
+}
+brand_rules
+{
+  "brand_id": "royal_tan",
+  "tone_words": [],
+  "avoid_words": [],
+  "visual_rules": [],
+  "layout_rules": [],
+  "logo_rules": [],
+  "platform_exceptions": []
+}
+strategy_brief
+{
+  "campaign_id": "camp_001",
+  "goal": "cvr",
+  "funnel_stage": "cold",
+  "primary_hook": "education",
+  "secondary_hooks": ["glow"],
+  "test_variables": ["hook"],
+  "fixed_variables": ["product_top", "soft_cta"],
+  "primary_metric": "ctr",
+  "secondary_metric": "cvr"
+}
+creative_dna
+{
+  "variant_id": "var_001",
+  "hook": "education",
+  "trigger": "curiosity",
+  "tone": "scientific",
+  "format_pattern": "product-first-static",
+  "visual_priority": "product_top",
+  "cta_type": "soft",
+  "funnel_stage": "cold",
+  "product_prominence_score": 0.91
+}
+performance_result
+{
+  "variant_id": "var_001",
+  "platform": "meta",
+  "impressions": 0,
+  "clicks": 0,
+  "ctr": 0,
+  "cpc": 0,
+  "conversions": 0,
+  "cvr": 0,
+  "cpa": 0,
+  "roas": 0
+}
+product_playbook
+{
+  "product_id": "royal_tan",
+  "winning_hooks": [],
+  "winning_triggers": [],
+  "winning_ctas": [],
+  "winning_visual_patterns": [],
+  "losing_patterns": [],
+  "notes": [],
+  "updated_at": "2026-04-12T12:00:00Z"
+}
+6. Datamodell og tabeller
+
+Her er tabellene dere faktisk trenger.
+
+6.1 Identity / access
+users
+roles
+permissions
+partner_accounts
+partner_user_access
+6.2 Product / brand knowledge
+products
+product_profiles
+product_claim_rules
+brandbooks
+brand_rules
+product_playbooks
+6.3 Media / assets
+media_assets
+media_asset_tags
+media_asset_versions
+generated_assets
+asset_usage_history
+asset_performance_scores
+6.4 Creative studio
+briefs
+strategy_briefs
+angle_sets
+angle_variants
+copy_blocks
+visual_directions
+creative_variants
+creative_dna
+compliance_reviews
+critic_reviews
+creative_exports
+6.5 Campaign system
+campaigns
+campaign_objectives
+campaign_budgets
+campaign_schedules
+ad_sets
+ad_variants
+test_hypotheses
+audience_segments
+segment_rules
+segment_sync_jobs
+6.6 Ads partners
+partners
+partner_campaigns
+partner_ad_sets
+partner_variants
+partner_tracking_links
+partner_permissions
+partner_reports_cache
+6.7 Tracking
+visitors
+sessions
+pageviews
+touchpoints
+funnel_events
+ad_impressions
+ad_clicks
+redirect_logs
+attribution_events
+attribution_paths
+conversion_events
+orders
+fraud_flags
+6.8 Platform event logs
+meta_client_events
+meta_server_events
+google_client_events
+google_server_events
+tracking_health_snapshots
+conversion_integrity_logs
+6.9 AI / orchestration
+llm_runs
+orchestration_runs
+agent_outputs
+model_routes
+prompt_versions
+schema_validation_errors
+feedback_updates
+7. Hvordan data flyter gjennom systemet
+7.1 Creative flow
+Bruker oppretter brief
+Product Engine henter produktprofil
+Brandbook Engine henter brand rules
+Strategy Engine lager strategy_brief
+Angle Engine genererer hooks
+Bruker velger vinkler
+Copy Engine lager copy
+Visual Engine lager visual plan
+Production Engine lager varianter
+Compliance + Critic sjekker
+Variant lagres med creative_dna
+Variant sendes til kampanje eller eksport
+7.2 Campaign flow
+Kampanje opprettes
+Variant knyttes til kampanje/ad set
+Målgruppe/segment kobles
+Tracking URL genereres
+Variant publiseres internt/eksternt
+Metadata om variant, hypotese og DNA lagres
+7.3 Tracking flow
+Impression logges
+Click redirect logges
+Visitor/session identifiseres
+UTM/fbclid/gclid fanges
+Funnel events logges
+Conversion logges
+Attribution event bygges
+Meta/Google pingback sendes
+Fraud filter kan blokkere conversion push
+7.4 Learning flow
+Performance hentes per variant
+Analysis Engine kobler data til creative_dna
+Vinnende og tapende mønstre identifiseres
+Product_playbook oppdateres
+Strategy Engine bruker dette i neste kampanje
+
+Det siste leddet er det folk flest ikke bygger.
+
+8. API-struktur
+
+Hold API-et domenebasert.
+
+8.1 Product / brand
+GET /api/products
+GET /api/products/:id
+GET /api/products/:id/profile
+POST /api/products/:id/profile/rebuild
+GET /api/products/:id/playbook
+POST /api/products/:id/playbook/update
+POST /api/brandbooks
+POST /api/brandbooks/:id/parse
+GET /api/brandbooks/:id/rules
+8.2 Media library
+GET /api/media
+POST /api/media/upload
+GET /api/media/:id
+PATCH /api/media/:id/metadata
+POST /api/media/:id/score
+POST /api/media/select-hero
+POST /api/media/generate-image
+POST /api/media/generate-video
+8.3 Creative studio
+POST /api/creative/briefs
+GET /api/creative/briefs/:id
+POST /api/creative/briefs/:id/strategy
+POST /api/creative/briefs/:id/angles
+POST /api/creative/angles/:id/select
+POST /api/creative/briefs/:id/copy
+POST /api/creative/briefs/:id/visual-plan
+POST /api/creative/briefs/:id/produce
+POST /api/creative/variants/:id/compliance-check
+POST /api/creative/variants/:id/critic-check
+GET /api/creative/variants/:id/preview
+POST /api/creative/variants/:id/export
+POST /api/creative/variants/:id/save-to-campaign
+8.4 Campaigns
+GET /api/admin/campaigns
+POST /api/admin/campaigns
+GET /api/admin/campaigns/:id
+PATCH /api/admin/campaigns/:id
+POST /api/admin/campaigns/:id/adsets
+POST /api/admin/campaigns/:id/variants/attach
+POST /api/admin/campaigns/:id/hypotheses
+GET /api/admin/campaigns/:id/performance
+8.5 Audience / segments
+GET /api/admin/segments
+POST /api/admin/segments
+PATCH /api/admin/segments/:id
+POST /api/admin/segments/:id/sync
+GET /api/admin/segments/:id/members-preview
+8.6 Ads partners
+GET /api/admin/partners
+POST /api/admin/partners
+GET /api/admin/partners/:id
+POST /api/admin/partners/:id/campaigns
+GET /api/partner/campaigns
+GET /api/partner/campaigns/:id
+POST /api/partner/variants
+GET /api/partner/reports
+POST /api/partner/url-builder
+8.7 Tracking
+GET /api/t/px/:variantId
+GET /api/t/c/:clickId
+POST /api/analytics/pageview
+POST /api/analytics/funnel
+POST /api/touchpoint
+POST /api/visitor/score
+GET /api/admin/tracking/health
+8.8 Analysis / intelligence
+POST /api/analysis/campaign/:id/run
+POST /api/analysis/variant/:id/run
+GET /api/analysis/campaign/:id/insights
+GET /api/analysis/product/:id/playbook
+POST /api/analysis/product/:id/recommend-next-tests
+8.9 Orchestration
+POST /api/orchestrator/run
+GET /api/orchestrator/runs/:id
+POST /api/orchestrator/runs/:id/retry
+GET /api/orchestrator/runs/:id/logs
+9. Orchestrator-kontrakter
+
+Dette er viktig. Motorene må ikke sende tilfeldig tekst til hverandre. De må sende skjemaer.
+
+9.1 Contract: BuildProductProfile
+
+Input:
+
+{
+  "product_id": "royal_tan",
+  "source_urls": [],
+  "brandbook_id": "bb_01",
+  "historical_campaign_ids": []
+}
+
+Output:
+
+{
+  "product_profile": {
+    "summary": "",
+    "usps": [],
+    "allowed_claims": [],
+    "forbidden_claims": [],
+    "audiences": [],
+    "objections": [],
+    "purchase_drivers": [],
+    "visual_priority_rule": "product_top"
+  }
+}
+9.2 Contract: GenerateStrategyBrief
+
+Input:
+
+{
+  "brief_id": "brief_001",
+  "product_profile": {},
+  "brand_rules": {},
+  "playbook": {},
+  "goal": "cvr",
+  "funnel_stage": "cold"
+}
+
+Output:
+
+{
+  "strategy_brief": {
+    "primary_hook": "education",
+    "secondary_hooks": ["glow"],
+    "test_variables": ["hook"],
+    "fixed_variables": ["product_top"],
+    "primary_metric": "ctr",
+    "secondary_metric": "cvr",
+    "recommended_formats": ["meta_static", "google_sitelink"]
+  }
+}
+9.3 Contract: GenerateAngles
+
+Input:
+
+{
+  "strategy_brief": {},
+  "product_profile": {},
+  "brand_rules": {}
+}
+
+Output:
+
+{
+  "angles": [
+    {
+      "id": "ang_1",
+      "title": "Læringsvinkel",
+      "hook": "education",
+      "trigger": "curiosity",
+      "summary": "..."
+    }
+  ]
+}
+9.4 Contract: GenerateCopy
+
+Input:
+
+{
+  "selected_angles": [],
+  "platforms": ["meta", "google"],
+  "constraints": {
+    "meta_primary_text_max": 125
+  },
+  "product_profile": {},
+  "brand_rules": {}
+}
+
+Output:
+
+{
+  "copy_blocks": [
+    {
+      "angle_id": "ang_1",
+      "platform": "meta",
+      "headline": "...",
+      "primary_text": "...",
+      "cta": "Les mer"
+    }
+  ]
+}
+9.5 Contract: BuildVisualPlan
+
+Input:
+
+{
+  "selected_angles": [],
+  "media_assets": [],
+  "brand_rules": {},
+  "product_profile": {}
+}
+
+Output:
+
+{
+  "visual_plan": {
+    "hero_asset_id": "asset_hero_1",
+    "support_asset_ids": [],
+    "layout_rule": "product_top",
+    "generation_required": true,
+    "generation_type": "background_scene",
+    "scene_prompts": []
+  }
+}
+9.6 Contract: ProduceVariant
+
+Input:
+
+{
+  "copy_block": {},
+  "visual_plan": {},
+  "approved_product_assets": [],
+  "layout_constraints": {}
+}
+
+Output:
+
+{
+  "creative_variant": {
+    "variant_id": "var_001",
+    "render_urls": [],
+    "preview_urls": [],
+    "creative_dna": {
+      "hook": "education",
+      "trigger": "curiosity",
+      "visual_priority": "product_top"
+    }
+  }
+}
+9.7 Contract: AnalyzePerformance
+
+Input:
+
+{
+  "campaign_id": "camp_001",
+  "variants": [],
+  "performance_results": [],
+  "attribution_results": []
+}
+
+Output:
+
+{
+  "insights": {
+    "winning_patterns": [],
+    "losing_patterns": [],
+    "next_tests": [],
+    "playbook_updates": []
+  }
+}
+10. Creative DNA: obligatorisk struktur
+
+Alle varianter må klassifiseres. Dette må ikke være frivillig.
+
+Felter:
+
+hook
+trigger
+tone
+format_pattern
+cta_type
+funnel_stage
+platform
+product_prominence_score
+visual_priority
+education_vs_direct_score
+trust_vs_aspiration_score
+
+Da kan Analysis Engine faktisk lære.
+
+11. Slik bør moduler og ansvar deles i kode
+/engines/product-engine
+parseProductContext
+inferUSP
+inferClaims
+inferObjections
+buildProductProfile
+/engines/brandbook-engine
+parseBrandbook
+extractToneRules
+extractLayoutRules
+extractVisualRules
+/engines/strategy-engine
+buildStrategyBrief
+generateHypotheses
+selectTestVariables
+/engines/angle-engine
+generateAngles
+scoreAngles
+classifyAngles
+/engines/copy-engine
+generatePlatformCopy
+rewriteCopy
+compressCopy
+classifyCopy
+/engines/visual-engine
+selectHeroAsset
+buildScenePlan
+buildLayoutPlan
+enforceProductTop
+/engines/production-engine
+generateImageCreative
+generateVideoCreative
+compositeProductAsset
+buildPreviewAssets
+/engines/compliance-engine
+runClaimsCheck
+runPolicyCheck
+generateSafeRewrite
+/engines/critic-engine
+detectGenericOutput
+scoreHookStrength
+scoreFunnelFit
+suggestImprovements
+/engines/analysis-engine
+mapPerformanceToDNA
+detectWinningPatterns
+detectFailurePatterns
+recommendNextTests
+/engines/playbook-engine
+applyPlaybookUpdate
+buildProductLearningSummary
+/orchestrator
+runCreativeFlow
+runCampaignAnalysisFlow
+routeModel
+validateContract
+persistOutputs
+12. Modellrouting
+
+Du sa dere har tilgang til alle modeller. Bra. Da bruker dere dem etter jobb, ikke smak.
+
+Stor resonnerende modell
+
+Bruk til:
+
+product engine
+strategy engine
+analysis engine
+critic engine
+Rask og billig modell
+
+Bruk til:
+
+copy-variasjoner
+tagging
+omformuleringer
+klassifisering
+skjema-normalisering
+Multimodal modell
+
+Bruk til:
+
+bildeanalyse
+videoanalyse
+brandbook parsing hvis den er visuell
+scoring av hvor tydelig produktet faktisk er i ad creative
+Generativ bildevideo-modell
+
+Bruk til:
+
+scene generation
+background generation
+motion concepts
+video sequence drafts
+
+Ikke la én modell gjøre alt. Det blir både dyrere og dårligere.
+
+13. Viktige regler som må hardkodes
+
+Dette er ikke “nice to have”.
+
+Produktintegritet
+produktet genereres ikke fritt ved packshot-kritiske annonser
+approved product assets brukes som kilde
+AI får generere scene, miljø, bakgrunn og komposisjon
+Produktprioritet
+hvis produktet er kjøpsnært og visuelt viktig: product_top eller product_first_frame
+brudd må logges som eksplisitt unntak
+Testintegritet
+hver test må ha hypotese
+hver test må vite primær variabel
+minst mulig skal endres samtidig
+Læringsintegritet
+performance uten creative_dna er ugyldig for læring
+playbook oppdateres kun fra faktisk resultatanalyse, ikke modellgjetting
+Compliance-integritet
+claims review før publisering
+høy risiko krever manuell godkjenning
+14. Prioritert byggerekkefølge
+Fase 1
+products
+product_profiles
+brandbooks / brand_rules
+briefs
+strategy_briefs
+angles
+copy_blocks
+creative_variants
+creative_dna
+Fase 2
+media library
+visual engine
+production engine
+compliance engine
+critic engine
+Fase 3
+campaigns
+hypotheses
+segments
+partner flow
+tracking urls
+publish/export pipeline
+Fase 4
+attribution tables
+performance ingestion
+analysis engine
+playbook engine
+next-test recommendation
+Fase 5
+auto loops
+smarter asset scoring
+multimodal quality scoring
+semi-autonomous optimization
+15. Kort, brutalt oppsummert
+
+Slik alt bør henge sammen:
+
+Kreativt Verksted
+lager strukturerte kreative varianter
+
+Kampanjesystemet
+setter dem inn i riktig test-, segment- og publiseringskontekst
+
+Ads Partners
+distribuerer, sporer og rapporterer ytelsen
+
+Trackinglaget
+måler hva som faktisk skjer
+
+Creative Intelligence Layer
+oversetter ytelsen tilbake til læring
+
+Orchestrator
+binder alt sammen med faste kontrakter
+
+Det er hele systemet.
+
+16. Hva jeg ville kalt kjernen
+
+Hvis dere skal tenke riktig om dette internt, så er kjernen ikke “AI ads builder”.
+
+Kjernen er:
+
+Creative Intelligence Orchestrator
+
+Det er den som gjør at hele systemet går fra:
+
+å produsere annonser
+
+til:
+
+å lære hvordan hvert produkt skal selges bedre over tid
+
+Det er der verdien ligger.
