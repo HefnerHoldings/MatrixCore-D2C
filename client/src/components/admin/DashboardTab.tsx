@@ -60,6 +60,7 @@ import { arrayMove, useDashboardLayout, DraggableWidget, LiveIndicator } from ".
 import { ActionItemsPanel } from "./DashboardTab-actions";
 import { ConvSettingsDialog, GoalDialog, StrategyDialog } from "./DashboardTab-dialogs";
 import { GoalsSection, AiRecommendationsSection } from "./DashboardTab-sections";
+import { AutopilotDashboardWidget } from "./AutopilotDashboardWidget";
 
 export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps) {
   const [days, setDays] = useState(7);
@@ -831,6 +832,11 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                       onDismissRec={(id) => dismissRecMutation.mutate(id)}
                       isHighlighted={isHighlighted}
                     />
+                  );
+
+                case "autopilot":
+                  return (
+                    <AutopilotDashboardWidget onNavigate={(tab, sub) => nav(tab, sub ? { sub } : undefined)} />
                   );
 
                 default:

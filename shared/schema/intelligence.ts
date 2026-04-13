@@ -465,3 +465,110 @@ export const insertGenerationAttemptSchema = createInsertSchema(generationAttemp
 });
 export type InsertGenerationAttempt = z.infer<typeof insertGenerationAttemptSchema>;
 export type GenerationAttempt = typeof generationAttempts.$inferSelect;
+
+export const autopilotConfig = pgTable("autopilot_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  enabled: boolean("enabled").default(false).notNull(),
+  scheduleDayOfWeek: integer("schedule_day_of_week").default(1).notNull(),
+  scheduleHour: integer("schedule_hour").default(8).notNull(),
+  textsPerRun: integer("texts_per_run").default(5).notNull(),
+  imagesPerRun: integer("images_per_run").default(3).notNull(),
+  videosPerRun: integer("videos_per_run").default(1).notNull(),
+  landingPagesPerRun: integer("landing_pages_per_run").default(1).notNull(),
+  qualityGateThreshold: integer("quality_gate_threshold").default(60).notNull(),
+  targetProductSlugs: jsonb("target_product_slugs").$type<string[]>().default(sql`'[]'::jsonb`),
+  notifyOnComplete: boolean("notify_on_complete").default(true).notNull(),
+  lastRunAt: timestamp("last_run_at"),
+  nextRunAt: timestamp("next_run_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAutopilotConfigSchema = createInsertSchema(autopilotConfig).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertAutopilotConfig = z.infer<typeof insertAutopilotConfigSchema>;
+export type AutopilotConfig = typeof autopilotConfig.$inferSelect;
+
+export const autopilotRuns = pgTable("autopilot_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  status: text("status").notNull().default("running"),
+  triggeredBy: text("triggered_by").notNull().default("scheduler"),
+  textsGenerated: integer("texts_generated").default(0),
+  imagesGenerated: integer("images_generated").default(0),
+  videosGenerated: integer("videos_generated").default(0),
+  landingPagesGenerated: integer("landing_pages_generated").default(0),
+  qualityGatePassRate: real("quality_gate_pass_rate"),
+  qualityGateAvgScore: real("quality_gate_avg_score"),
+  approvedCount: integer("approved_count").default(0),
+  rejectedCount: integer("rejected_count").default(0),
+  pendingCount: integer("pending_count").default(0),
+  playbookUpdated: boolean("playbook_updated").default(false),
+  analysisRunId: varchar("analysis_run_id"),
+  strategyBriefSummary: text("strategy_brief_summary"),
+  segmentInsights: jsonb("segment_insights").$type<Array<{ segment: string; count: number; recommendation: string }>>().default(sql`'[]'::jsonb`),
+  targetingSuggestions: jsonb("targeting_suggestions").$type<Array<{ creative: string; targetSegment: string; rationale: string; expectedRoas: number }>>().default(sql`'[]'::jsonb`),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("autopilot_runs_status_idx").on(table.status),
+  index("autopilot_runs_started_idx").on(table.startedAt),
+]);
+
+export const insertAutopilotRunSchema = createInsertSchema(autopilotRuns).omit({
+  id: true,
+  startedAt: true,
+  completedAt: true,
+});
+export type InsertAutopilotRun = z.infer<typeof insertAutopilotRunSchema>;
+export type AutopilotRun = typeof autopilotRuns.$inferSelect;
+
+export const autopilotReviewItems = pgTable("autopilot_review_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  runId: varchar("run_id").notNull(),
+  assetType: text("asset_type").notNull().default("text"),
+  title: text("title").notNull(),
+  previewContent: text("preview_content"),
+  imageUrl: text("image_url"),
+  videoUrl: text("video_url"),
+  landingPageHtml: text("landing_page_html"),
+  qualityGateScore: integer("quality_gate_score").default(0),
+  qualityGatePassed: boolean("quality_gate_passed").default(false),
+  qualityGateFeedback: jsonb("quality_gate_feedback").$type<{ strengths: string[]; weaknesses: string[]; suggestions: string[] }>(),
+  targetingRecommendation: jsonb("targeting_recommendation").$type<{
+    targetSegment: string;
+    demographicProfile: string;
+    bestPlacement: string;
+    expectedRoas: number;
+    rationale: string;
+  }>(),
+  creativeDnaSnapshot: jsonb("creative_dna_snapshot").$type<{
+    hookCategory: string;
+    tone: string;
+    ctaType: string;
+    funnelStage: string;
+    platform: string;
+  }>(),
+  reviewStatus: text("review_status").notNull().default("pending"),
+  reviewedBy: varchar("reviewed_by"),
+  reviewFeedback: text("review_feedback"),
+  reviewedAt: timestamp("reviewed_at"),
+  productSlug: text("product_slug"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("autopilot_review_run_idx").on(table.runId),
+  index("autopilot_review_status_idx").on(table.reviewStatus),
+  index("autopilot_review_type_idx").on(table.assetType),
+  index("autopilot_review_product_idx").on(table.productSlug),
+]);
+
+export const insertAutopilotReviewItemSchema = createInsertSchema(autopilotReviewItems).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAutopilotReviewItem = z.infer<typeof insertAutopilotReviewItemSchema>;
+export type AutopilotReviewItem = typeof autopilotReviewItems.$inferSelect;

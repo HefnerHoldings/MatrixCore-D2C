@@ -180,7 +180,7 @@ export interface ActionItemsData {
 
 export const MONTH_NAMES = ["", "Januar", "Februar", "Mars", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Desember"];
 
-export type WidgetId = "kpi" | "system-health" | "action-items" | "order-status" | "goals" | "traffic-sources" | "trends-funnel" | "journeys" | "quick-actions" | "ai-recommendations";
+export type WidgetId = "kpi" | "system-health" | "action-items" | "order-status" | "goals" | "traffic-sources" | "trends-funnel" | "journeys" | "quick-actions" | "ai-recommendations" | "autopilot";
 
 export const WIDGET_LABELS: Record<WidgetId, string> = {
   "kpi": "KPI-stripe",
@@ -193,11 +193,12 @@ export const WIDGET_LABELS: Record<WidgetId, string> = {
   "journeys": "Kjøpsbaner",
   "quick-actions": "Hurtighandlinger",
   "ai-recommendations": "AI-anbefalinger",
+  "autopilot": "Ukentlig Autopilot",
 };
 
 export const DEFAULT_WIDGET_ORDER: WidgetId[] = [
   "kpi", "system-health", "action-items", "order-status", "goals",
-  "traffic-sources", "trends-funnel", "journeys", "quick-actions", "ai-recommendations",
+  "traffic-sources", "trends-funnel", "journeys", "quick-actions", "ai-recommendations", "autopilot",
 ];
 
 export interface DashboardLayout {
