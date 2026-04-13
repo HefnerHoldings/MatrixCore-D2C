@@ -1432,3 +1432,170 @@ export async function syncGoogleAdsData(startDate: Date, endDate: Date): Promise
   console.log(`[GoogleAds] Synced ${campaigns.length} campaigns, ${ads.length} ads, ${terms.length} search terms`);
   return { campaigns: campaigns.length, ads: ads.length, searchTerms: terms.length };
 }
+
+export interface GoogleDemographicRow {
+  campaignId: string;
+  campaignName: string;
+  adId: string;
+  adName: string;
+  date: string;
+  ageRange: string | null;
+  gender: string | null;
+  region: string | null;
+  device: string | null;
+  impressions: number;
+  clicks: number;
+  conversions: number;
+  spend: number;
+  revenue: number;
+  ctr: string;
+}
+
+export async function fetchGoogleDemographicBreakdown(
+  customerId?: string,
+  dateRange?: DateRange
+): Promise<GoogleDemographicRow[]> {
+  const credentials = getCredentials();
+  if (customerId) {
+    credentials.customerId = customerId.replace(/-/g, "");
+  }
+
+  const { startDate, endDate } = dateRange || getDefaultDateRange();
+  const results: GoogleDemographicRow[] = [];
+
+  const ageGenderQuery = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      ad_group_ad.ad.id,
+      ad_group_ad.ad.name,
+      ad_group_criterion.age_range_type,
+      ad_group_criterion.gender_type,
+      metrics.impressions,
+      metrics.clicks,
+      metrics.cost_micros,
+      metrics.conversions,
+      metrics.conversions_value,
+      metrics.ctr,
+      segments.date,
+      segments.device
+    FROM age_range_view
+    WHERE segments.date BETWEEN '${startDate}' AND '${endDate}'
+    ORDER BY metrics.cost_micros DESC
+    LIMIT 500
+  `;
+
+  try {
+    const ageRows = await executeGaqlQuery(credentials, ageGenderQuery);
+    for (const row of ageRows) {
+      results.push({
+        campaignId: row.campaign?.id || "",
+        campaignName: row.campaign?.name || "",
+        adId: row.adGroupAd?.ad?.id || row.campaign?.id || "",
+        adName: row.adGroupAd?.ad?.name || "",
+        date: row.segments?.date || startDate,
+        ageRange: row.adGroupCriterion?.ageRangeType || null,
+        gender: null,
+        region: null,
+        device: row.segments?.device || null,
+        impressions: safeNumber(row.metrics?.impressions),
+        clicks: safeNumber(row.metrics?.clicks),
+        conversions: Math.round(safeNumber(row.metrics?.conversions)),
+        spend: microsToKroner(row.metrics?.costMicros || "0"),
+        revenue: Math.round(safeNumber(row.metrics?.conversionsValue)),
+        ctr: String(safePercent(row.metrics?.ctr)),
+      });
+    }
+  } catch (err) {
+    console.warn("[GoogleAds] Age range query failed:", err);
+  }
+
+  const genderQuery = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      ad_group_criterion.gender_type,
+      metrics.impressions,
+      metrics.clicks,
+      metrics.cost_micros,
+      metrics.conversions,
+      metrics.conversions_value,
+      metrics.ctr,
+      segments.date,
+      segments.device
+    FROM gender_view
+    WHERE segments.date BETWEEN '${startDate}' AND '${endDate}'
+    ORDER BY metrics.cost_micros DESC
+    LIMIT 500
+  `;
+
+  try {
+    const genderRows = await executeGaqlQuery(credentials, genderQuery);
+    for (const row of genderRows) {
+      results.push({
+        campaignId: row.campaign?.id || "",
+        campaignName: row.campaign?.name || "",
+        adId: row.campaign?.id || "",
+        adName: "",
+        date: row.segments?.date || startDate,
+        ageRange: null,
+        gender: row.adGroupCriterion?.genderType || null,
+        region: null,
+        device: row.segments?.device || null,
+        impressions: safeNumber(row.metrics?.impressions),
+        clicks: safeNumber(row.metrics?.clicks),
+        conversions: Math.round(safeNumber(row.metrics?.conversions)),
+        spend: microsToKroner(row.metrics?.costMicros || "0"),
+        revenue: Math.round(safeNumber(row.metrics?.conversionsValue)),
+        ctr: String(safePercent(row.metrics?.ctr)),
+      });
+    }
+  } catch (err) {
+    console.warn("[GoogleAds] Gender query failed:", err);
+  }
+
+  const locationQuery = `
+    SELECT
+      campaign.id,
+      campaign.name,
+      campaign_criterion.location.geo_target_constant,
+      metrics.impressions,
+      metrics.clicks,
+      metrics.cost_micros,
+      metrics.conversions,
+      metrics.conversions_value,
+      metrics.ctr,
+      segments.date
+    FROM location_view
+    WHERE segments.date BETWEEN '${startDate}' AND '${endDate}'
+    ORDER BY metrics.cost_micros DESC
+    LIMIT 200
+  `;
+
+  try {
+    const locationRows = await executeGaqlQuery(credentials, locationQuery);
+    for (const row of locationRows) {
+      results.push({
+        campaignId: row.campaign?.id || "",
+        campaignName: row.campaign?.name || "",
+        adId: row.campaign?.id || "",
+        adName: "",
+        date: row.segments?.date || startDate,
+        ageRange: null,
+        gender: null,
+        region: row.campaignCriterion?.location?.geoTargetConstant || "Ukjent",
+        device: null,
+        impressions: safeNumber(row.metrics?.impressions),
+        clicks: safeNumber(row.metrics?.clicks),
+        conversions: Math.round(safeNumber(row.metrics?.conversions)),
+        spend: microsToKroner(row.metrics?.costMicros || "0"),
+        revenue: Math.round(safeNumber(row.metrics?.conversionsValue)),
+        ctr: String(safePercent(row.metrics?.ctr)),
+      });
+    }
+  } catch (err) {
+    console.warn("[GoogleAds] Location query failed:", err);
+  }
+
+  return results;
+}

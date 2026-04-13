@@ -841,4 +841,128 @@ export function registerAdsRoutes(app: Express) {
       res.status(500).json({ error: "Eksport feilet" });
     }
   });
+
+  app.get("/api/admin/performance-analytics/demographics", requireAdmin, async (req, res) => {
+    try {
+      const { fetchDemographicBreakdown } = await import("../services/performance-analytics-service");
+      const data = await fetchDemographicBreakdown({
+        campaignId: req.query.campaignId as string | undefined,
+        platform: req.query.platform as string | undefined,
+        startDate: req.query.startDate ? new Date(req.query.startDate as string) : undefined,
+        endDate: req.query.endDate ? new Date(req.query.endDate as string) : undefined,
+        dimension: req.query.dimension as string | undefined,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Demographics error:", error);
+      res.status(500).json({ error: "Kunne ikke hente demografiske data" });
+    }
+  });
+
+  app.get("/api/admin/performance-analytics/matrix", requireAdmin, async (req, res) => {
+    try {
+      const { buildPerformanceMatrix } = await import("../services/performance-analytics-service");
+      const data = await buildPerformanceMatrix({
+        campaignId: req.query.campaignId as string | undefined,
+        startDate: req.query.startDate ? new Date(req.query.startDate as string) : undefined,
+        endDate: req.query.endDate ? new Date(req.query.endDate as string) : undefined,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Matrix error:", error);
+      res.status(500).json({ error: "Kunne ikke bygge ytelsesmatrise" });
+    }
+  });
+
+  app.get("/api/admin/performance-analytics/fatigue", requireAdmin, async (req, res) => {
+    try {
+      const { detectCreativeFatigue } = await import("../services/performance-analytics-service");
+      const days = parseInt(req.query.days as string) || 14;
+      const data = await detectCreativeFatigue(days);
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Fatigue error:", error);
+      res.status(500).json({ error: "Kunne ikke analysere creative fatigue" });
+    }
+  });
+
+  app.get("/api/admin/performance-analytics/landing-pages", requireAdmin, async (req, res) => {
+    try {
+      const { getLandingPageAttribution } = await import("../services/performance-analytics-service");
+      const data = await getLandingPageAttribution({
+        campaignId: req.query.campaignId as string | undefined,
+        startDate: req.query.startDate ? new Date(req.query.startDate as string) : undefined,
+        endDate: req.query.endDate ? new Date(req.query.endDate as string) : undefined,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Landing pages error:", error);
+      res.status(500).json({ error: "Kunne ikke hente landingssidedata" });
+    }
+  });
+
+  app.get("/api/admin/performance-analytics/suggestions", requireAdmin, async (req, res) => {
+    try {
+      const { generateTargetingSuggestions } = await import("../services/performance-analytics-service");
+      const data = await generateTargetingSuggestions(req.query.campaignId as string | undefined);
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Suggestions error:", error);
+      res.status(500).json({ error: "Kunne ikke generere targeting-forslag" });
+    }
+  });
+
+  app.get("/api/admin/performance-analytics/reports", requireAdmin, async (req, res) => {
+    try {
+      const { getCampaignReports } = await import("../services/performance-analytics-service");
+      const data = await getCampaignReports({
+        reportType: req.query.reportType as string | undefined,
+        campaignId: req.query.campaignId as string | undefined,
+        limit: parseInt(req.query.limit as string) || 10,
+      });
+      res.json(data);
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Reports error:", error);
+      res.status(500).json({ error: "Kunne ikke hente rapporter" });
+    }
+  });
+
+  app.post("/api/admin/performance-analytics/reports/generate", requireAdmin, async (req, res) => {
+    try {
+      const { generateWeeklyCampaignReport } = await import("../services/performance-analytics-service");
+      const report = await generateWeeklyCampaignReport();
+      res.json(report || { message: "Ingen aktive varianter funnet" });
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Report generation error:", error);
+      res.status(500).json({ error: "Kunne ikke generere rapport" });
+    }
+  });
+
+  app.post("/api/admin/performance-analytics/sync-demographics", requireAdmin, async (req, res) => {
+    try {
+      const { syncGoogleDemographicData, syncMetaDemographicData } = await import("../services/performance-analytics-service");
+      const now = new Date();
+      const startDate = new Date(now);
+      startDate.setDate(startDate.getDate() - 7);
+      let googleSynced = 0;
+      let metaSynced = 0;
+      try { googleSynced = await syncGoogleDemographicData(startDate, now); } catch {}
+      const { db: dbInstance } = await import("../db");
+      const { adPlatformConnections } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const metaConn = await dbInstance.select().from(adPlatformConnections)
+        .where(eq(adPlatformConnections.platform, "meta")).limit(1);
+      if (metaConn.length > 0 && metaConn[0].accessToken) {
+        try {
+          metaSynced = await syncMetaDemographicData(
+            metaConn[0].accountId || "", metaConn[0].accessToken, startDate, now
+          );
+        } catch {}
+      }
+      res.json({ googleSynced, metaSynced, total: googleSynced + metaSynced });
+    } catch (error) {
+      console.error("[PerformanceAnalytics] Sync error:", error);
+      res.status(500).json({ error: "Synkronisering feilet" });
+    }
+  });
 }

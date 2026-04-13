@@ -4,6 +4,8 @@ import { adPlatformConnections, adLevelPerformance, adOptimizationReports, porta
 
 let lastAdSyncHour: number | null = null;
 const AD_SYNC_HOURS = [7, 12, 19];
+let lastDemographicSyncDate: string | null = null;
+let lastWeeklyReportKey: string | null = null;
 
 export async function processAdSync(force: boolean = false): Promise<{ synced: string[]; errors: string[] }> {
   const synced: string[] = [];
@@ -393,6 +395,11 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
     const now = new Date();
     const dayOfWeek = now.getDay();
     const hour = now.getHours();
+    const todayStr = now.toISOString().split("T")[0];
+
+    if (lastDemographicSyncDate && lastDemographicSyncDate !== todayStr) {
+      lastDemographicSyncDate = null;
+    }
 
     if (dayOfWeek === 0 && hour >= 5 && hour <= 7) {
       console.log("[Scheduler] Running weekly AI strategy review (Sunday)");
@@ -413,6 +420,47 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
         console.log(`[Scheduler] Market research: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
       } catch (err) {
         console.error("[Scheduler] Market research failed:", err);
+      }
+    }
+
+    if (hour >= 3 && hour <= 5 && !lastDemographicSyncDate) {
+      lastDemographicSyncDate = todayStr;
+      console.log("[Scheduler] Running daily demographic data sync");
+      try {
+        const { syncGoogleDemographicData, syncMetaDemographicData } = await import("../services/performance-analytics-service");
+        const endDate = new Date();
+        const startDate = new Date();
+        startDate.setDate(startDate.getDate() - 2);
+
+        let googleSynced = 0;
+        try { googleSynced = await syncGoogleDemographicData(startDate, endDate); } catch {}
+
+        const { db: dbInstance } = await import("../db");
+        const { adPlatformConnections: apc } = await import("@shared/schema");
+        const { eq: eqOp } = await import("drizzle-orm");
+        const metaConn = await dbInstance.select().from(apc).where(eqOp(apc.platform, "meta")).limit(1);
+        let metaSynced = 0;
+        if (metaConn.length > 0 && metaConn[0].accessToken) {
+          try {
+            metaSynced = await syncMetaDemographicData(metaConn[0].accountId || "", metaConn[0].accessToken, startDate, endDate);
+          } catch {}
+        }
+        console.log(`[Scheduler] Demographic sync: Google=${googleSynced}, Meta=${metaSynced}`);
+      } catch (err) {
+        console.error("[Scheduler] Demographic sync failed:", err);
+      }
+    }
+
+    const weekKey = `${now.getFullYear()}-W${Math.ceil(((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000 + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)}`;
+    if (dayOfWeek === 1 && hour >= 6 && hour <= 8 && lastWeeklyReportKey !== weekKey) {
+      lastWeeklyReportKey = weekKey;
+      console.log("[Scheduler] Generating weekly campaign report");
+      try {
+        const { generateWeeklyCampaignReport } = await import("../services/performance-analytics-service");
+        const report = await generateWeeklyCampaignReport();
+        console.log(`[Scheduler] Weekly report generated: ${report?.id || "no data"}`);
+      } catch (err) {
+        console.error("[Scheduler] Weekly report generation failed:", err);
       }
     }
   } catch (error) {
