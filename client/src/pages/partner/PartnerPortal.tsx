@@ -4,7 +4,7 @@ import { useLocation } from "wouter";
 import { queryClient } from "@/lib/queryClient";
 import {
   LogIn, LogOut, LayoutDashboard, Megaphone, PlusCircle,
-  Link2, FileBarChart, Brain, Menu, X, ChevronRight
+  Link2, FileBarChart, Brain, Menu, X, ChevronRight, Image
 } from "lucide-react";
 import { Oversikt } from "./sections/Oversikt";
 import { Kampanjer } from "./sections/Kampanjer";
@@ -12,6 +12,7 @@ import { AdsBuilder } from "./sections/AdsBuilder";
 import { UrlBuilder } from "./sections/UrlBuilder";
 import { Rapporter } from "./sections/Rapporter";
 import { AiAnalyse } from "./sections/AiAnalyse";
+import { Assets } from "./sections/Assets";
 
 export interface PartnerInfo {
   id: string;
@@ -27,7 +28,7 @@ interface PartnerSession {
   partner?: PartnerInfo;
 }
 
-type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse";
+type Section = "oversikt" | "kampanjer" | "ads-builder" | "url-builder" | "rapporter" | "ai-analyse" | "assets";
 
 const SECTION_PATHS: Record<Section, string> = {
   "oversikt": "/partner",
@@ -36,12 +37,14 @@ const SECTION_PATHS: Record<Section, string> = {
   "url-builder": "/partner/url-builder",
   "rapporter": "/partner/rapporter",
   "ai-analyse": "/partner/ai-analyse",
+  "assets": "/partner/assets",
 };
 
 const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; writeOnly?: boolean }[] = [
   { id: "oversikt", label: "Oversikt", icon: LayoutDashboard },
   { id: "kampanjer", label: "Kampanjer", icon: Megaphone },
   { id: "ads-builder", label: "Ads Builder", icon: PlusCircle, writeOnly: true },
+  { id: "assets", label: "Assets", icon: Image },
   { id: "url-builder", label: "URL Builder", icon: Link2 },
   { id: "rapporter", label: "Rapporter", icon: FileBarChart },
   { id: "ai-analyse", label: "AI Analyse", icon: Brain },
@@ -50,6 +53,7 @@ const NAV_ITEMS: { id: Section; label: string; icon: typeof LayoutDashboard; wri
 function resolveSection(pathname: string): Section {
   if (pathname.startsWith("/partner/kampanjer")) return "kampanjer";
   if (pathname.startsWith("/partner/ads-builder")) return "ads-builder";
+  if (pathname.startsWith("/partner/assets")) return "assets";
   if (pathname.startsWith("/partner/url-builder")) return "url-builder";
   if (pathname.startsWith("/partner/rapporter")) return "rapporter";
   if (pathname.startsWith("/partner/ai-analyse")) return "ai-analyse";
@@ -249,6 +253,7 @@ function PortalLayout({
       case "oversikt": return <Oversikt partner={partner} />;
       case "kampanjer": return <Kampanjer partner={partner} />;
       case "ads-builder": return hasWriteAccess ? <AdsBuilder partner={partner} /> : null;
+      case "assets": return <Assets partner={partner} />;
       case "url-builder": return <UrlBuilder partner={partner} />;
       case "rapporter": return <Rapporter partner={partner} />;
       case "ai-analyse": return <AiAnalyse partner={partner} />;

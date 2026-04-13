@@ -30,6 +30,7 @@ import { buildProductLearningSummary, getAllPlaybooks, getPlaybook } from "../en
 import { generateStrategyBrief, buildStrategyContext } from "../engines/strategy-engine";
 import { runReadOnlyAnalysis } from "../engines/analysis-engine";
 import * as brandResearch from "../engines/brand-research-engine";
+import * as galleryAi from "../engines/gallery-ai-engine";
 import { brandGalleryAssets, brandResearchScans } from "@shared/schema";
 
 const generateBriefSchema = z.object({
@@ -1026,6 +1027,7 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
       const schema = z.object({
         productId: z.string().optional(),
         category: z.string().min(1),
+        subCategory: z.string().optional(),
         name: z.string().min(1),
         url: z.string().min(1),
         objectPath: z.string().optional(),
@@ -1035,6 +1037,10 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
         height: z.number().optional(),
         tags: z.array(z.string()).optional(),
         metadata: z.record(z.unknown()).optional(),
+        approved: z.boolean().optional(),
+        duration: z.number().optional(),
+        thumbnailUrl: z.string().optional(),
+        format: z.string().optional(),
       });
       const data = schema.parse(req.body);
       const asset = await brandResearch.createGalleryAsset(data);
@@ -1065,6 +1071,104 @@ export function registerCreativeIntelligenceRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to delete gallery asset:", error);
       res.status(500).json({ error: "Kunne ikke slette asset" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery/:id/analyze", requireAdmin, async (req, res) => {
+    try {
+      const result = await galleryAi.analyzeAsset(req.params.id);
+      res.json(result);
+    } catch (error: any) {
+      console.error("Failed to analyze asset:", error);
+      res.status(500).json({ error: "AI-analyse feilet: " + error.message });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery/:id/apply-suggestions", requireAdmin, async (req, res) => {
+    try {
+      await galleryAi.applyAiSuggestions(req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Failed to apply suggestions:", error);
+      res.status(500).json({ error: "Kunne ikke anvende forslag: " + error.message });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery/:id/canonical", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productId: z.string().min(1),
+        angle: z.string().min(1),
+      });
+      const { productId, angle } = schema.parse(req.body);
+      await galleryAi.setCanonicalReference(req.params.id, productId, angle);
+      res.json({ success: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to set canonical:", error);
+      res.status(500).json({ error: "Kunne ikke sette kanonisk referanse" });
+    }
+  });
+
+  app.delete("/api/creative-intelligence/gallery/:id/canonical", requireAdmin, async (req, res) => {
+    try {
+      await galleryAi.removeCanonicalReference(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to remove canonical:", error);
+      res.status(500).json({ error: "Kunne ikke fjerne kanonisk referanse" });
+    }
+  });
+
+  app.get("/api/creative-intelligence/gallery/canonical/:productId", requireAdmin, async (req, res) => {
+    try {
+      const assets = await galleryAi.getCanonicalAssets(req.params.productId);
+      res.json(assets);
+    } catch (error) {
+      console.error("Failed to get canonical assets:", error);
+      res.status(500).json({ error: "Kunne ikke hente kanoniske referanser" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery/bulk-update", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        ids: z.array(z.string()).min(1),
+        data: z.object({
+          category: z.string().optional(),
+          subCategory: z.string().optional(),
+          tags: z.array(z.string()).optional(),
+          approved: z.boolean().optional(),
+        }),
+      });
+      const { ids, data } = schema.parse(req.body);
+      const results = await brandResearch.bulkUpdateGalleryAssets(ids, data);
+      res.json(results);
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to bulk update:", error);
+      res.status(500).json({ error: "Bulk-oppdatering feilet" });
+    }
+  });
+
+  app.post("/api/creative-intelligence/gallery/bulk-delete", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        ids: z.array(z.string()).min(1),
+      });
+      const { ids } = schema.parse(req.body);
+      await brandResearch.bulkDeleteGalleryAssets(ids);
+      res.json({ success: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to bulk delete:", error);
+      res.status(500).json({ error: "Bulk-sletting feilet" });
     }
   });
 }
