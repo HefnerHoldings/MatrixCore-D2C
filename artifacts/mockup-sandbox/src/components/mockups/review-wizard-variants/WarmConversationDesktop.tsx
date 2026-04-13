@@ -84,7 +84,8 @@ export function WarmConversationDesktop() {
     );
   };
 
-  const stepLabels = ["Opplevelse", "Tjeneste", "Vurdering", "Bonus", "Oppsummering"];
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const stepLabels = ["Opplevelse", "Tjeneste", "Vurdering", "Bonus", "Takk"];
 
   const ProgressHeader = () => (
     <div className="w-full flex items-center justify-between mb-12">
@@ -387,9 +388,14 @@ export function WarmConversationDesktop() {
   const renderStep4 = () => (
     <div className={`space-y-10 transition-all duration-500 ${isAnimating ? "opacity-0 translate-y-4" : "opacity-100 translate-y-0"}`}>
       <div className="space-y-4">
-        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Vil du fortelle mer?</h2>
+        <div className="flex items-center gap-3 mb-2">
+          <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2">
+            <CheckCircle size={16} /> Anmeldelsen din er registrert — tusen takk!
+          </div>
+        </div>
+        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Vil du tjene enda mer?</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Autentiske erfaringer er det kjæreste vi har. Del din historie og la oss gi noe tilbake. Som takk for din tekstanmeldelse får du uansett 100 kr i gavekort.
+          Du har allerede sikret deg 100 kr i gavekort. Her kan du legge til video eller melde interesse for intervju — du kan når som helst komme tilbake til denne siden via lenken i e-posten din.
         </p>
       </div>
 
@@ -522,9 +528,9 @@ export function WarmConversationDesktop() {
   const renderStep5 = () => (
     <div className={`space-y-10 transition-all duration-500 ${isAnimating ? "opacity-0 translate-y-4" : "opacity-100 translate-y-0"}`}>
       <div className="space-y-4">
-        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Klar for å dele?</h2>
+        <h2 className="text-4xl font-['Playfair_Display'] text-[#1C1C1C]">Tusen takk, du er fantastisk!</h2>
         <p className="text-stone-500 font-light text-lg leading-relaxed max-w-xl">
-          Se over din anmeldelse før du sender den inn. Takk for at du tar deg tid.
+          Anmeldelsen din er lagret og gavekortet ditt er på vei til e-posten din. Her er en oppsummering av det du delte.
         </p>
       </div>
 
@@ -638,25 +644,49 @@ export function WarmConversationDesktop() {
         <div className="sticky bottom-0 bg-white/80 backdrop-blur-xl border-t border-stone-200 px-12 xl:px-20 py-6 flex items-center justify-between z-30">
           <button 
             onClick={prevStep}
-            className={`flex items-center gap-2 text-stone-500 hover:text-[#1C1C1C] transition-colors text-lg font-medium px-4 py-2 ${step === 1 ? 'invisible' : ''}`}
+            className={`flex items-center gap-2 text-stone-500 hover:text-[#1C1C1C] transition-colors text-lg font-medium px-4 py-2 ${step === 1 || step === 4 && reviewSubmitted ? 'invisible' : ''}`}
           >
             <ChevronLeft size={24} />
             Tilbake
           </button>
           
-          {step < 5 ? (
+          {step === 3 ? (
+            <button 
+              onClick={() => { setReviewSubmitted(true); nextStep(); }}
+              className="flex items-center gap-2 bg-[#D4AF37] text-[#1C1C1C] px-10 py-4 rounded-full text-lg font-medium hover:bg-[#E5C76B] transition-all duration-300 shadow-[0_0_20px_rgba(212,175,55,0.4)]"
+            >
+              <CheckCircle size={20} />
+              Send inn anmeldelse
+            </button>
+          ) : step === 4 ? (
+            <div className="flex items-center gap-4">
+              <button 
+                onClick={nextStep}
+                className="flex items-center gap-2 text-stone-500 hover:text-[#1C1C1C] transition-colors text-lg font-medium px-4 py-2"
+              >
+                Hopp over for nå
+              </button>
+              <button 
+                onClick={nextStep}
+                className="flex items-center gap-2 bg-[#1C1C1C] text-white px-10 py-4 rounded-full text-lg font-medium hover:bg-[#D4AF37] hover:text-[#1C1C1C] transition-all duration-300 shadow-lg group"
+              >
+                Lagre og fullfør
+                <ChevronRight size={24} className="group-hover:translate-x-1 transition-transform" />
+              </button>
+            </div>
+          ) : step === 5 ? (
+            <button 
+              className="flex items-center gap-2 bg-[#1C1C1C] text-white px-10 py-4 rounded-full text-lg font-medium hover:bg-[#D4AF37] hover:text-[#1C1C1C] transition-all duration-300 shadow-lg"
+            >
+              Tilbake til Royal Tan
+            </button>
+          ) : (
             <button 
               onClick={nextStep}
               className="flex items-center gap-2 bg-[#1C1C1C] text-white px-10 py-4 rounded-full text-lg font-medium hover:bg-[#D4AF37] hover:text-[#1C1C1C] transition-all duration-300 shadow-lg group"
             >
               Neste steg
               <ChevronRight size={24} className="group-hover:translate-x-1 transition-transform" />
-            </button>
-          ) : (
-            <button 
-              className="flex items-center gap-2 bg-[#D4AF37] text-[#1C1C1C] px-10 py-4 rounded-full text-lg font-medium hover:bg-[#E5C76B] transition-all duration-300 shadow-[0_0_20px_rgba(212,175,55,0.4)]"
-            >
-              Send inn anmeldelse
             </button>
           )}
         </div>
