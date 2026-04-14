@@ -5,8 +5,9 @@ import { NewsletterTab } from "@/components/NewsletterTab";
 import { IntelligenceDashboard } from "@/components/admin/IntelligenceDashboard";
 import { CampaignPageWizard } from "@/components/admin/CampaignPageWizard";
 import { AutopilotReviewQueue } from "@/components/admin/AutopilotReviewQueue";
+import { AdminUrlBuilder } from "@/components/admin/AdminUrlBuilder";
 
-type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev" | "intelligence" | "kampanjesider" | "autopilot-review";
+type MarkedsforingSection = "oversikt" | "kampanjer" | "kreativt-verksted" | "ab-testing" | "malgrupper" | "nyhetsbrev" | "intelligence" | "kampanjesider" | "autopilot-review" | "url-builder";
 
 const sectionMap: Record<string, MarkedsforingSection> = {
   oversikt: "oversikt",
@@ -29,6 +30,7 @@ const sectionMap: Record<string, MarkedsforingSection> = {
   kampanjesider: "kampanjesider",
   "campaign-pages": "kampanjesider",
   "autopilot-review": "autopilot-review",
+  "url-builder": "url-builder",
 };
 
 interface MarkedsforingSeksjonProps {
@@ -81,6 +83,8 @@ export function MarkedsforingSeksjon({ initialSection, prefillSegment, studioBri
       {activeSection === "kampanjesider" && <CampaignPageWizard />}
 
       {activeSection === "autopilot-review" && <AutopilotReviewQueue />}
+
+      {activeSection === "url-builder" && <AdminUrlBuilder />}
     </div>
   );
 }

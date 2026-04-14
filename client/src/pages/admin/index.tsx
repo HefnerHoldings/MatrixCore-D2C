@@ -134,6 +134,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "nyhetsbrev", label: "Nyhetsbrev", icon: Mail },
     { key: "intelligence", label: "Intelligence", icon: Sparkles },
     { key: "kampanjesider", label: "Kampanjesider", icon: FileText },
+    { key: "url-builder", label: "URL Builder", icon: Link2 },
   ],
   "kreativ-intelligens": [
     { key: "research", label: "Research", icon: Search },
@@ -143,6 +144,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "creative-dna", label: "Kreativ DNA", icon: Sparkles },
     { key: "playbook", label: "Playbook", icon: Star },
     { key: "strategy-briefs", label: "Strategibriefs", icon: Wand2 },
+    { key: "url-builder", label: "URL Builder", icon: Link2 },
   ],
   "ytelsesanalyse": [
     { key: "demographics", label: "Demografi", icon: Users },
