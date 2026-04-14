@@ -117,7 +117,9 @@ export function AutopilotReviewQueue() {
     queryKey: ["/api/autopilot/review", statusFilter],
     queryFn: async () => {
       const res = await fetch(`/api/autopilot/review?status=${statusFilter}`);
-      return res.json();
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
     },
   });
 
