@@ -3,7 +3,7 @@ import { db } from "../db";
 import { requireAdmin } from "../auth";
 import {
   portalUsers, portalUserModules, portalAlerts, alertEvents,
-  adCampaigns, adCreativeVariants, articles, orders,
+  adCampaigns, adCreativeVariants, adSets, articles, orders,
   PORTAL_MODULES,
 } from "@shared/schema";
 import { eq, and, desc, inArray, gte, sql, count } from "drizzle-orm";
@@ -730,6 +730,20 @@ export function registerPortalRoutes(app: Express) {
     } catch (error) {
       console.error("[Portal] Campaigns list error:", error);
       res.status(500).json({ error: "Kunne ikke hente kampanjer" });
+    }
+  });
+
+  app.get("/api/admin/url-builder/variants", requireAdmin, async (_req, res) => {
+    try {
+      const [variants, campaigns, sets] = await Promise.all([
+        db.select().from(adCreativeVariants).orderBy(desc(adCreativeVariants.createdAt)),
+        db.select({ id: adCampaigns.id, name: adCampaigns.name }).from(adCampaigns).orderBy(desc(adCampaigns.createdAt)),
+        db.select({ id: adSets.id, name: adSets.name, campaignId: adSets.campaignId }).from(adSets),
+      ]);
+      res.json({ variants, campaigns, adSets: sets });
+    } catch (error) {
+      console.error("[Portal] Admin URL builder error:", error);
+      res.status(500).json({ error: "Kunne ikke hente URL-builder data" });
     }
   });
 }
