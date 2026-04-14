@@ -229,17 +229,27 @@ export const reviewSchema = z.object({
   villeAnbefalt: z.number().min(1).max(5).optional(),
   orderId: z.string().max(200).optional(),
   reviewToken: z.string().max(200).optional(),
+  interviewInterest: z.boolean().optional(),
+  interviewPhone: z.string().max(50).optional(),
+  interviewPreferredTime: z.string().max(200).optional(),
 });
 
 export const videoReviewSchema = z.object({
-  name: z.string().max(200),
-  email: z.string().email().max(200).optional(),
+  firstName: z.string().max(100),
+  lastName: z.string().max(100),
+  email: z.string().email().max(200),
+  phone: z.string().max(50),
+  birthdate: z.string().max(20).optional(),
+  socialMediaLink: z.string().max(500).optional(),
   videoUrl: z.string().url().max(2000),
+  videoPath: z.string().max(2000).optional(),
   thumbnailUrl: z.string().url().max(2000).optional(),
-  title: z.string().max(500).optional(),
-  description: z.string().max(5000).optional(),
-  rating: z.number().min(1).max(5).optional(),
   duration: z.number().optional(),
+  termsAccepted: z.boolean(),
+  ageConfirmed: z.boolean(),
+  interviewInterest: z.boolean().optional(),
+  interviewPhone: z.string().max(50).optional(),
+  interviewPreferredTime: z.string().max(200).optional(),
 });
 
 export const unsubscribeSchema = z.object({

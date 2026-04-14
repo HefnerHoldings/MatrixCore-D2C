@@ -101,6 +101,8 @@ export async function generatePagesSitemap(baseUrl: string): Promise<string> {
     { loc: `${baseUrl}/historier/marianne` },
     { loc: `${baseUrl}/historier/lene` },
     { loc: `${baseUrl}/erfaringer` },
+    { loc: `${baseUrl}/videoomtale` },
+    { loc: `${baseUrl}/vilkar-produktomtaler` },
     { loc: `${baseUrl}/support` },
     { loc: `${baseUrl}/vilkar` },
     { loc: `${baseUrl}/integritetspolicy` },

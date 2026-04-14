@@ -116,7 +116,7 @@ function StarInput({ value, onChange, label }: { value: number; onChange: (v: nu
   );
 }
 
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4"];
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"];
 const MAX_FILES = 5;
 
 interface UploadFile {
@@ -150,7 +150,7 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   const [hudkvalitet, setHudkvalitet] = useState(0);
   const [opplevdVerdi, setOpplevdVerdi] = useState(0);
   const [brukervennlighet, setBrukervennlighet] = useState(0);
-  const [villeAnbefalt, setVilleAnbefalt] = useState<boolean>(true);
+  const [villeAnbefalt, setVilleAnbefalt] = useState<"positive" | "neutral" | "negative">("positive");
 
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
@@ -161,6 +161,9 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [interviewInterest, setInterviewInterest] = useState(false);
+  const [interviewPhone, setInterviewPhone] = useState("");
+  const [interviewPreferredTime, setInterviewPreferredTime] = useState("");
 
   const addFiles = useCallback((newFiles: FileList | File[]) => {
     const arr = Array.from(newFiles).filter(f => ACCEPTED_TYPES.includes(f.type));
@@ -271,9 +274,12 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
           hudkvalitet: hudkvalitet || undefined,
           opplevdVerdi: opplevdVerdi || undefined,
           brukervennlighet: brukervennlighet || undefined,
-          villeAnbefalt: villeAnbefalt ? 5 : 1,
+          villeAnbefalt: villeAnbefalt === "positive" ? 5 : villeAnbefalt === "neutral" ? 3 : 1,
           orderId: orderId || undefined,
           reviewToken: tokenData?.token || undefined,
+          interviewInterest,
+          interviewPhone: interviewPhone.trim() || undefined,
+          interviewPreferredTime: interviewPreferredTime.trim() || undefined,
         }),
       });
       if (!res.ok) throw new Error("Kunne ikke sende anmeldelse");
@@ -340,23 +346,42 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   }
 
   if (step === 2) {
-    const allScored = gyllenGlod > 0 && hudkvalitet > 0 && opplevdVerdi > 0 && brukervennlighet > 0;
+    const allScored = rating > 0 && gyllenGlod > 0 && hudkvalitet > 0 && opplevdVerdi > 0 && brukervennlighet > 0;
     return (
       <div className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800 max-w-lg mx-auto" data-testid="step-2-scoring">
         {stepIndicator}
-        <h3 className="text-xl font-serif text-white mb-2 text-center">Vurder din opplevelse</h3>
-        <p className="text-stone-400 text-center mb-6 text-sm">Gi poeng fra 1-5 stjerner for hvert område</p>
-        <div className="space-y-5">
-          <StarInput label="Solbrun farge" value={gyllenGlod} onChange={setGyllenGlod} />
-          <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
-          <StarInput label="Verdi for pengene" value={opplevdVerdi} onChange={setOpplevdVerdi} />
-          <StarInput label="Enkel å bruke" value={brukervennlighet} onChange={setBrukervennlighet} />
+        <div className="flex items-center gap-4 mb-6 bg-stone-800/50 rounded-xl p-4 border border-stone-700">
+          <img src="/images/royal-tan-product.webp" alt="Royal Tan" className="w-16 h-16 object-contain rounded-lg" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+          <div>
+            <h3 className="text-white font-medium">Royal Tan Betakaroten+</h3>
+            <p className="text-stone-400 text-sm">La oss vite hva du syns om produktet</p>
+          </div>
         </div>
-        <div className="flex items-center justify-between mt-6 py-3 px-1">
-          <span className="text-stone-400 text-sm" data-testid="label-ville-anbefalt">Ville du anbefalt Royal Tan til en venn?</span>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setVilleAnbefalt(true)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${villeAnbefalt ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-stone-800 text-stone-400 hover:bg-stone-700"}`} data-testid="button-anbefalt-ja">Ja</button>
-            <button type="button" onClick={() => setVilleAnbefalt(false)} className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${!villeAnbefalt ? "bg-stone-600 text-white" : "bg-stone-800 text-stone-400 hover:bg-stone-700"}`} data-testid="button-anbefalt-nei">Nei</button>
+        <p className="text-stone-500 text-xs mb-6 text-center">
+          Denne anmeldelsen gjelder produktopplevelsen. Tilbakemeldinger om levering, kundeservice eller andre forhold vil bli fjernet.
+        </p>
+        <div className="space-y-5">
+          <StarInput label="Generell opplevelse" value={rating} onChange={setRating} />
+          <StarInput label="Gyllen glød" value={gyllenGlod} onChange={setGyllenGlod} />
+          <StarInput label="Hudkvalitet" value={hudkvalitet} onChange={setHudkvalitet} />
+          <StarInput label="Enkel å bruke" value={brukervennlighet} onChange={setBrukervennlighet} />
+          <StarInput label="Verdi for pengene" value={opplevdVerdi} onChange={setOpplevdVerdi} />
+        </div>
+        <div className="mt-6 py-3 px-1">
+          <span className="text-stone-400 text-sm block mb-3" data-testid="label-ville-anbefalt">Ville du anbefalt Royal Tan til en venn?</span>
+          <div className="flex items-center justify-center gap-4">
+            <button type="button" onClick={() => setVilleAnbefalt("positive")} className={`flex flex-col items-center gap-1 p-3 rounded-xl transition-all ${villeAnbefalt === "positive" ? "bg-[#D4AF37]/20 ring-2 ring-[#D4AF37]" : "bg-stone-800 hover:bg-stone-700"}`} data-testid="button-anbefalt-ja">
+              <span className="text-2xl">😊</span>
+              <span className="text-xs text-stone-300">Ja</span>
+            </button>
+            <button type="button" onClick={() => setVilleAnbefalt("neutral")} className={`flex flex-col items-center gap-1 p-3 rounded-xl transition-all ${villeAnbefalt === "neutral" ? "bg-yellow-500/20 ring-2 ring-yellow-500" : "bg-stone-800 hover:bg-stone-700"}`} data-testid="button-anbefalt-kanskje">
+              <span className="text-2xl">😐</span>
+              <span className="text-xs text-stone-300">Kanskje</span>
+            </button>
+            <button type="button" onClick={() => setVilleAnbefalt("negative")} className={`flex flex-col items-center gap-1 p-3 rounded-xl transition-all ${villeAnbefalt === "negative" ? "bg-red-500/20 ring-2 ring-red-500" : "bg-stone-800 hover:bg-stone-700"}`} data-testid="button-anbefalt-nei">
+              <span className="text-2xl">😞</span>
+              <span className="text-xs text-stone-300">Nei</span>
+            </button>
           </div>
         </div>
         <div className="flex gap-3 mt-6">
@@ -372,21 +397,11 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
       <div className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800 max-w-lg mx-auto" data-testid="step-3-details">
         {stepIndicator}
         <h3 className="text-xl font-serif text-white mb-2 text-center">Skriv din anmeldelse</h3>
-        <p className="text-stone-400 text-center mb-6 text-sm">Totalvurdering, tittel og din erfaring</p>
+        <p className="text-stone-400 text-center mb-6 text-sm">Tittel, din erfaring og bilder/video</p>
         <div className="space-y-4">
           <div>
-            <label className="block text-sm text-stone-400 mb-1">Totalvurdering *</label>
-            <div className="flex items-center gap-1" data-testid="total-rating-selector">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button key={star} type="button" onClick={() => setRating(star)} onMouseEnter={() => setHoverRating(star)} onMouseLeave={() => setHoverRating(0)} className="p-0.5 transition-transform hover:scale-110" data-testid={`total-star-${star}`}>
-                  <Star size={32} className={star <= (hoverRating || rating) ? "text-[#D4AF37] fill-[#D4AF37]" : "text-stone-600"} />
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm text-stone-400 mb-1">Tittel (valgfritt)</label>
-            <input type="text" value={title} onChange={(e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)} className="w-full bg-stone-800 border border-stone-700 rounded-lg px-4 py-2.5 text-white placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors" placeholder="Kort oppsummering" data-testid="input-review-title" />
+            <label className="block text-sm text-stone-400 mb-1">Anmeldelsestittel (valgfritt)</label>
+            <input type="text" value={title} onChange={(e: ChangeEvent<HTMLInputElement>) => setTitle(e.target.value)} className="w-full bg-stone-800 border border-stone-700 rounded-lg px-4 py-2.5 text-white placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors" placeholder="Kort oppsummering av din opplevelse" data-testid="input-review-title" />
           </div>
           <div>
             <label className="block text-sm text-stone-400 mb-1">Din erfaring *</label>
@@ -422,9 +437,23 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
           <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700 flex items-start gap-3">
             <span className="text-[#D4AF37] text-lg flex-shrink-0 mt-0.5">🎁</span>
             <div>
-              <p className="text-stone-300 text-sm"><strong className="text-white">Tekstanmeldelse:</strong> Rabattkode på <strong className="text-[#D4AF37]">100 kr</strong> — uansett positiv eller negativ.</p>
-              <p className="text-stone-300 text-sm mt-1"><strong className="text-white">Videoanmeldelse:</strong> Gavekort på <strong className="text-[#D4AF37]">500 kr</strong> hos Vita Pura & Virena.</p>
+              <p className="text-stone-300 text-sm">Vi gir deg en rabattkode på <strong className="text-[#D4AF37]">kr 100,-</strong> som du kan benytte ved neste bestilling, uavhengig av innholdet i din produktanmeldelse.</p>
             </div>
+          </div>
+          <div className="text-center">
+            <a href="/vilkar-produktomtaler" target="_blank" className="text-[#D4AF37] text-xs hover:underline" data-testid="link-vilkar-produktomtaler">Se vilkår for produktanmeldelser</a>
+          </div>
+          <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={interviewInterest} onChange={(e) => setInterviewInterest(e.target.checked)} className="mt-1 w-4 h-4 rounded border-stone-600 bg-stone-800 text-[#D4AF37] focus:ring-[#D4AF37]" data-testid="checkbox-interview" />
+              <span className="text-stone-300 text-sm">Jeg er interessert i å bli intervjuet om min erfaring med Royal Tan</span>
+            </label>
+            {interviewInterest && (
+              <div className="mt-3 space-y-3 pl-7">
+                <input type="tel" value={interviewPhone} onChange={(e: ChangeEvent<HTMLInputElement>) => setInterviewPhone(e.target.value)} className="w-full bg-stone-800 border border-stone-700 rounded-lg px-3 py-2 text-white text-sm placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors" placeholder="Telefonnummer" data-testid="input-interview-phone" />
+                <input type="text" value={interviewPreferredTime} onChange={(e: ChangeEvent<HTMLInputElement>) => setInterviewPreferredTime(e.target.value)} className="w-full bg-stone-800 border border-stone-700 rounded-lg px-3 py-2 text-white text-sm placeholder-stone-500 focus:outline-none focus:border-[#D4AF37] transition-colors" placeholder="Foretrukket tidspunkt for kontakt" data-testid="input-interview-time" />
+              </div>
+            )}
           </div>
           {error && <p className="text-red-400 text-sm" data-testid="review-error">{error}</p>}
           <div className="flex gap-3 mt-4">
@@ -439,14 +468,24 @@ function MultiStepForm({ tokenData, onSuccess }: { tokenData: TokenData | null; 
   }
 
   return (
-    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800 text-center max-w-lg mx-auto" data-testid="step-4-thanks">
+    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-stone-900/50 rounded-2xl p-8 border border-stone-800 max-w-lg mx-auto" data-testid="step-4-thanks">
       {stepIndicator}
-      <CheckCircle size={48} className="text-[#D4AF37] mx-auto mb-4" />
-      <h3 className="text-xl font-serif text-white mb-2">Takk for din anmeldelse!</h3>
-      <p className="text-stone-400 mb-4">Din anmeldelse blir gjennomgått av vår upartiske AI-moderator og publisert snart.</p>
-      <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700">
-        <p className="text-[#D4AF37] font-medium mb-1">🎁 Belønning</p>
-        <p className="text-stone-400 text-sm">Vi sender deg en rabattkode på <strong className="text-white">100 kr</strong> på e-post — uansett om anmeldelsen er positiv eller negativ.</p>
+      <div className="text-center mb-6">
+        <CheckCircle size={48} className="text-[#D4AF37] mx-auto mb-4" />
+        <h3 className="text-xl font-serif text-white mb-2">Takk for din anmeldelse!</h3>
+        <p className="text-stone-400 mb-4">Din anmeldelse blir gjennomgått og publisert snart.</p>
+        <div className="bg-stone-800/50 rounded-xl p-4 border border-stone-700 mb-4">
+          <p className="text-[#D4AF37] font-medium mb-1">🎁 Belønning</p>
+          <p className="text-stone-400 text-sm">Vi sender deg en rabattkode på <strong className="text-white">100 kr</strong> på e-post — uansett om anmeldelsen er positiv eller negativ.</p>
+        </div>
+      </div>
+
+      <div className="bg-gradient-to-br from-[#D4AF37]/10 to-transparent rounded-xl p-5 border border-[#D4AF37]/30">
+        <p className="text-white font-medium mb-2">🎬 Vil du også lage en videoanmeldelse?</p>
+        <p className="text-stone-400 text-sm mb-3">Motta gavekort på <strong className="text-[#D4AF37]">kr 500,-</strong> som du kan bruke hos Vita Pura og Virena!</p>
+        <a href="/videoomtale" className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#D4AF37] to-[#C9A432] text-black font-semibold rounded-lg text-sm transition-all hover:from-[#C9A432] hover:to-[#B89D2B]" data-testid="link-videoomtale">
+          Les mer og last opp video
+        </a>
       </div>
     </motion.div>
   );

@@ -6,6 +6,7 @@ import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
+import { sendVideoApprovedEmail } from "../email";
 
 export function registerReviewRoutes(app: Express) {
 
@@ -13,8 +14,8 @@ export function registerReviewRoutes(app: Express) {
 
   // ============ PRODUCT REVIEWS ============
 
-  const ALLOWED_REVIEW_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4"];
-  const MAX_REVIEW_FILE_SIZE = 10 * 1024 * 1024;
+  const ALLOWED_REVIEW_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"];
+  const MAX_REVIEW_FILE_SIZE = 100 * 1024 * 1024;
 
   app.post("/api/reviews/upload", publicLimiter, async (req, res) => {
     try {
@@ -23,10 +24,10 @@ export function registerReviewRoutes(app: Express) {
         return res.status(400).json({ error: "Filnavn og type er påkrevd" });
       }
       if (!ALLOWED_REVIEW_MEDIA_TYPES.includes(contentType)) {
-        return res.status(400).json({ error: "Kun JPG, PNG, WebP og MP4 er tillatt" });
+        return res.status(400).json({ error: "Kun JPG, PNG, WebP, MP4 og MOV er tillatt" });
       }
       if (size && size > MAX_REVIEW_FILE_SIZE) {
-        return res.status(400).json({ error: "Filen er for stor (maks 10MB)" });
+        return res.status(400).json({ error: "Filen er for stor (maks 100MB)" });
       }
 
       const uploadURL = await objectStorageService.getObjectEntityUploadURL();
@@ -210,7 +211,7 @@ export function registerReviewRoutes(app: Express) {
     try {
       const parsed = reviewSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: "Ugyldig anmeldelsedata" });
-      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, ...rest } = parsed.data;
+      const { name, email, images, gyllenGlod, hudkvalitet, opplevdVerdi, brukervennlighet, villeAnbefalt, orderId, reviewToken, interviewInterest, interviewPhone, interviewPreferredTime, ...rest } = parsed.data;
 
       const imageStr = images && images.length > 0 ? JSON.stringify(images) : null;
 
@@ -234,6 +235,9 @@ export function registerReviewRoutes(app: Express) {
           opplevdVerdi: opplevdVerdi ?? null,
           brukervennlighet: brukervennlighet ?? null,
           villeAnbefalt: villeAnbefalt ?? null,
+          interviewInterest: interviewInterest ?? false,
+          interviewPhone: interviewPhone ?? null,
+          interviewPreferredTime: interviewPreferredTime ?? null,
           status: "pending",
           verifiedPurchase: true,
         });
@@ -273,6 +277,9 @@ export function registerReviewRoutes(app: Express) {
               opplevdVerdi: opplevdVerdi ?? null,
               brukervennlighet: brukervennlighet ?? null,
               villeAnbefalt: villeAnbefalt ?? null,
+              interviewInterest: interviewInterest ?? false,
+              interviewPhone: interviewPhone ?? null,
+              interviewPreferredTime: interviewPreferredTime ?? null,
               status: "pending",
               verifiedPurchase: true,
             });
@@ -292,6 +299,9 @@ export function registerReviewRoutes(app: Express) {
         opplevdVerdi: opplevdVerdi ?? null,
         brukervennlighet: brukervennlighet ?? null,
         villeAnbefalt: villeAnbefalt ?? null,
+        interviewInterest: interviewInterest ?? false,
+        interviewPhone: interviewPhone ?? null,
+        interviewPreferredTime: interviewPreferredTime ?? null,
         orderId: validatedOrderId,
         verifiedPurchase: isVerifiedPurchase,
       });
@@ -398,16 +408,11 @@ export function registerReviewRoutes(app: Express) {
   app.post("/api/video-reviews", publicLimiter, async (req, res) => {
     try {
       const parsed = videoReviewSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata" });
-      const { name, email, ...rest } = parsed.data;
-      const nameParts = name.trim().split(/\s+/);
-      const review = await storage.createVideoReview({
-        ...rest,
-        firstName: nameParts[0] || name,
-        lastName: nameParts.slice(1).join(" ") || "",
-        email: email || "",
-        phone: "",
-      });
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig videoanmeldelsedata", details: parsed.error.flatten() });
+      if (!parsed.data.termsAccepted || !parsed.data.ageConfirmed) {
+        return res.status(400).json({ error: "Du må godta vilkårene og bekrefte at du er over 18 år" });
+      }
+      const review = await storage.createVideoReview(parsed.data);
       res.status(201).json(review);
     } catch (error: unknown) {
       logger.error("Reviews", "Kunne ikke opprette videoanmeldelse", { error: String(error) });
@@ -434,6 +439,13 @@ export function registerReviewRoutes(app: Express) {
       const review = await storage.approveVideoReview(req.params.id, giftCardCode);
       if (!review) {
         return res.status(404).json({ error: "Videoanmeldelse ikke funnet" });
+      }
+      if (review.email) {
+        sendVideoApprovedEmail({
+          customerEmail: review.email,
+          firstName: review.firstName || "Kunde",
+          giftCardCode,
+        }).catch(err => logger.error("Reviews", "Kunne ikke sende video-godkjennings-e-post", { error: String(err) }));
       }
       res.json(review);
     } catch (error: unknown) {
