@@ -167,7 +167,7 @@ function VideoStoryModal({
               className="flex items-center justify-center gap-2 w-full py-3 bg-gradient-to-r from-[#D4AF37] to-[#C9A432] hover:from-[#C9A432] hover:to-[#B89D2B] text-black font-semibold rounded-lg transition-all"
             >
               <ShoppingCart size={18} />
-              Prøv Royal Tan selv
+              Bestill Royal Tan
             </a>
           </div>
         </div>
