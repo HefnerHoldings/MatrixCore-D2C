@@ -686,7 +686,7 @@ export default function ErfaringerPage() {
         <motion.div initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} className="text-center mt-12">
           <a href="/bestill" className="inline-flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-[#D4AF37] to-[#C9A432] hover:from-[#C9A432] hover:to-[#B89D2B] text-black font-semibold rounded-lg transition-all" data-testid="link-bestill">
             <ShoppingCart size={18} />
-            Prøv Royal Tan selv
+            Bestill Royal Tan
           </a>
         </motion.div>
       </div>

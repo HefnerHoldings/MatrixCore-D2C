@@ -208,7 +208,7 @@ export default function Artikkel() {
               {article.ctaHeadline || "Klar for naturlig glød?"}
             </h2>
             <p className="text-stone-600 mb-4 max-w-xl mx-auto">
-              {article.ctaSubheadline || "Prøv Royal Tan og få 40% velkomstrabatt på din første bestilling."}
+              {article.ctaSubheadline || "Bestill Royal Tan og få 40% velkomstrabatt på din første bestilling."}
             </p>
             <p className="text-stone-500 max-w-xl mx-auto mb-6">
               {article.ctaCallToAction || "Fyll inn mobilnummeret ditt under for å bestille"}
