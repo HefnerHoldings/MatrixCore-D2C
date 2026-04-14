@@ -80,7 +80,11 @@ function csrfProtection(req: Request, res: Response, next: NextFunction) {
     try {
       const originHost = new URL(origin).host;
       if (originHost !== host) {
-        return res.status(403).json({ error: "Forbidden: Cross-origin request" });
+        const replitDomains = process.env.REPLIT_DOMAINS || process.env.REPLIT_DEV_DOMAIN || "";
+        const isReplitOrigin = replitDomains.split(",").some(d => d.trim() && originHost.endsWith(d.trim()));
+        if (!isReplitOrigin) {
+          return res.status(403).json({ error: "Forbidden: Cross-origin request" });
+        }
       }
     } catch {
       return res.status(403).json({ error: "Forbidden: Invalid origin" });
