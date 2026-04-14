@@ -42,6 +42,8 @@ const VGVideoPage = lazy(() => import("@/pages/landing/VGVideoPage"));
 const DynamicCampaignPage = lazy(() => import("@/pages/landing/DynamicCampaignPage"));
 const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
+const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
+const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
 const AdminDashboard = lazy(() => import("@/pages/admin/index"));
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const PortalApp = lazy(() => import("@/pages/portal/PortalApp"));
@@ -181,6 +183,8 @@ const STATIC_ROUTES = [
   "/admin/review",
   "/erfaringer",
   "/anmeldelse",
+  "/videoomtale",
+  "/vilkar-produktomtaler",
   "/maksimal-opptak",
   "/bestill",
   "/takk",
@@ -189,6 +193,9 @@ const STATIC_ROUTES = [
   "/angrerett-retur",
   "/blogg",
   "/retarget",
+  "/anmeldelse",
+  "/videoomtale",
+  "/vilkar-produktomtaler",
   "/lp/solklar",
   "/lp/naturlig-glod",
   "/lp/tilbud",
@@ -215,6 +222,8 @@ function Router() {
         <Route path="/historier/lene" component={StoryLenePage} />
         <Route path="/anmeldelse/:token" component={AnmeldelsePage} />
         <Route path="/erfaringer" component={ErfaringerPage} />
+        <Route path="/videoomtale" component={VideoomtalePage} />
+        <Route path="/vilkar-produktomtaler" component={VilkarProduktomtalerPage} />
         <Route path="/artikkel/:slug" component={ArtikkelPage} />
         <Route path="/kategori/:slug" component={KategoriPage} />
         <Route path="/logos" component={Logos} />
