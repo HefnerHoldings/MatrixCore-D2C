@@ -76,10 +76,11 @@ export async function seedSuperAdmin() {
       });
       console.log(`[Auth] Superadmin created: ${adminEmail}`);
     } else {
-      if (existing[0].role !== "superadmin") {
-        await db.update(users).set({ role: "superadmin" }).where(eq(users.id, existing[0].id));
-        console.log(`[Auth] Updated existing user to superadmin: ${adminEmail}`);
-      }
+      const hashedPassword = await bcrypt.hash(adminPassword, 12);
+      const updates: Record<string, any> = { password: hashedPassword };
+      if (existing[0].role !== "superadmin") updates.role = "superadmin";
+      await db.update(users).set(updates).where(eq(users.id, existing[0].id));
+      console.log(`[Auth] Superadmin synced: ${adminEmail}`);
     }
   } catch (error) {
     console.error("[Auth] Error seeding superadmin:", error);
@@ -110,10 +111,11 @@ export async function seedAdminKaisa() {
       });
       console.log(`[Auth] Admin created: ${kaisaEmail}`);
     } else {
-      if (existing[0].role !== "admin" && existing[0].role !== "superadmin") {
-        await db.update(users).set({ role: "admin" }).where(eq(users.id, existing[0].id));
-        console.log(`[Auth] Updated existing user to admin: ${kaisaEmail}`);
-      }
+      const hashedPassword = await bcrypt.hash(kaisaPassword, 12);
+      const updates: Record<string, any> = { password: hashedPassword };
+      if (existing[0].role !== "admin" && existing[0].role !== "superadmin") updates.role = "admin";
+      await db.update(users).set(updates).where(eq(users.id, existing[0].id));
+      console.log(`[Auth] Admin Kaisa synced: ${kaisaEmail}`);
     }
   } catch (error) {
     console.error("[Auth] Error seeding admin Kaisa:", error);
