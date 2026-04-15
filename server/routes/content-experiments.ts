@@ -1,8 +1,9 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { contentExperiments, insertContentExperimentSchema, articles, contentProposals, contentPlanItems, pageViews, pipelineSettings } from "@shared/schema";
-import { eq, desc, and, gte, lte, sql, count, isNotNull, inArray } from "drizzle-orm";
+import { contentExperiments, insertContentExperimentSchema, articles, contentProposals, contentPlanItems, pageViews, pipelineSettings, EXPERIMENT_TYPES, EXPERIMENT_STATUSES } from "@shared/schema";
+import { eq, desc, and, lt, lte, gte, sql, count, isNotNull, inArray } from "drizzle-orm";
+import { z } from "zod";
 
 interface UnifiedItem {
   id: string;
@@ -30,6 +31,188 @@ interface AiSuggestion {
   message: string;
   severity: "warning" | "opportunity" | "suggestion";
   action: string;
+}
+
+const createExperimentSchema = z.object({
+  name: z.string().min(1).max(200),
+  type: z.enum(EXPERIMENT_TYPES),
+  experimentSettings: z.record(z.any()),
+  durationDays: z.number().int().min(1).max(90),
+});
+
+const decisionSchema = z.object({
+  decision: z.enum(["keep", "revert", "adjust"]),
+});
+
+const SETTING_FIELD_MAP: Record<string, string> = {
+  defaultTone: "defaultTone",
+  defaultLength: "defaultLength",
+  defaultAudience: "defaultAudience",
+  articlesPerWeek: "articlesPerWeek",
+  imageStyleDirective: "imageStyleDirective",
+  imagePreference: "imagePreference",
+  brandMentionLevel: "brandMentionLevel",
+};
+
+async function captureBaselineSettings(): Promise<Record<string, any>> {
+  try {
+    const rows = await db.select().from(pipelineSettings).limit(1);
+    if (rows.length > 0) {
+      const s = rows[0];
+      return {
+        settingsId: s.id,
+        articlesPerWeek: s.articlesPerWeek,
+        defaultTone: s.defaultTone,
+        defaultLength: s.defaultLength,
+        defaultAudience: s.defaultAudience,
+        imageStyleDirective: s.imageStyleDirective,
+      };
+    }
+  } catch {}
+  return {};
+}
+
+async function captureMetricsForWindow(from: Date, to: Date, exclusiveEnd = false): Promise<Record<string, any>> {
+  try {
+    const result = await db
+      .select({
+        count: sql<number>`count(*)`,
+        avgSeoScore: sql<number>`avg(${articles.seoScore})`,
+        avgQualityScore: sql<number>`avg(${articles.aiQualityScore})`,
+        avgViews: sql<number>`COALESCE(AVG(${articles.views}), 0)`,
+      })
+      .from(articles)
+      .where(
+        and(
+          eq(articles.status, "published"),
+          gte(articles.publishedAt, from),
+          exclusiveEnd ? lt(articles.publishedAt, to) : lte(articles.publishedAt, to)
+        )
+      );
+
+    return {
+      articleCount: Number(result[0]?.count || 0),
+      avgSeoScore: Number(result[0]?.avgSeoScore || 0),
+      avgQualityScore: Number(result[0]?.avgQualityScore || 0),
+      avgViews: Math.round(Number(result[0]?.avgViews || 0)),
+      windowStart: from.toISOString(),
+      windowEnd: to.toISOString(),
+    };
+  } catch {
+    return { windowStart: from.toISOString(), windowEnd: to.toISOString() };
+  }
+}
+
+async function applyExperimentSettings(experimentSettings: Record<string, any>, settingsId?: string): Promise<void> {
+  const targetId = settingsId || (await db.select({ id: pipelineSettings.id }).from(pipelineSettings).limit(1))[0]?.id;
+  if (!targetId) return;
+
+  const updateFields: Record<string, any> = {};
+  for (const [key, value] of Object.entries(experimentSettings)) {
+    if (key in SETTING_FIELD_MAP && value !== undefined && value !== null) {
+      updateFields[SETTING_FIELD_MAP[key]] = value;
+    }
+  }
+
+  if (Object.keys(updateFields).length > 0) {
+    await db
+      .update(pipelineSettings)
+      .set(updateFields)
+      .where(eq(pipelineSettings.id, targetId));
+    console.log(`[Experiments] Applied experiment settings:`, Object.keys(updateFields));
+  }
+}
+
+async function revertToBaselineSettings(baseline: Record<string, any>): Promise<void> {
+  try {
+    const targetId = baseline.settingsId || (await db.select({ id: pipelineSettings.id }).from(pipelineSettings).limit(1))[0]?.id;
+    if (!targetId) return;
+
+    const updateFields: Record<string, any> = {};
+    for (const [key, value] of Object.entries(baseline)) {
+      if (key in SETTING_FIELD_MAP && value !== undefined && value !== null) {
+        updateFields[SETTING_FIELD_MAP[key]] = value;
+      }
+    }
+
+    if (Object.keys(updateFields).length > 0) {
+      await db
+        .update(pipelineSettings)
+        .set(updateFields)
+        .where(eq(pipelineSettings.id, targetId));
+      console.log(`[Experiments] Reverted to baseline settings:`, Object.keys(updateFields));
+    }
+  } catch (err) {
+    console.error("[Experiments] Failed to revert settings:", err);
+  }
+}
+
+export async function checkExpiredExperiments(): Promise<void> {
+  try {
+    const now = new Date();
+    const expired = await db
+      .select()
+      .from(contentExperiments)
+      .where(
+        and(
+          eq(contentExperiments.status, "active"),
+          lte(contentExperiments.endDate, now)
+        )
+      );
+
+    for (const experiment of expired) {
+      const startDate = new Date(experiment.startDate);
+      const endDate = new Date(experiment.endDate);
+      const durationMs = endDate.getTime() - startDate.getTime();
+
+      const baselineWindowStart = new Date(startDate.getTime() - durationMs);
+      const baselineWindowEnd = startDate;
+      const baselineMetricsRecalc = await captureMetricsForWindow(baselineWindowStart, baselineWindowEnd, true);
+      const experimentMetrics = await captureMetricsForWindow(startDate, endDate);
+
+      const baselineSeo = baselineMetricsRecalc.avgSeoScore || 0;
+      const experimentSeo = experimentMetrics.avgSeoScore || 0;
+      const baselineQuality = baselineMetricsRecalc.avgQualityScore || 0;
+      const experimentQuality = experimentMetrics.avgQualityScore || 0;
+
+      const seoDiff = baselineSeo > 0 ? ((experimentSeo - baselineSeo) / baselineSeo * 100) : 0;
+      const qualityDiff = baselineQuality > 0 ? ((experimentQuality - baselineQuality) / baselineQuality * 100) : 0;
+
+      let recommendation = "keep";
+      let aiText = `Eksperimentet "${experiment.name}" er fullført. `;
+      aiText += `Baseline-periode: ${baselineMetricsRecalc.articleCount} artikler, snitt SEO ${baselineSeo.toFixed(1)}. `;
+      aiText += `Eksperiment-periode: ${experimentMetrics.articleCount} artikler, snitt SEO ${experimentSeo.toFixed(1)}. `;
+
+      if (experimentMetrics.articleCount < 2 || baselineMetricsRecalc.articleCount < 2) {
+        aiText += `For få artikler til å trekke sikre konklusjoner. Vurder å kjøre et lengre eksperiment.`;
+        recommendation = "adjust";
+      } else if (seoDiff > 5) {
+        aiText += `SEO-score økte med ${seoDiff.toFixed(1)}%. Anbefaler å beholde de nye innstillingene.`;
+        recommendation = "keep";
+      } else if (seoDiff < -5) {
+        aiText += `SEO-score falt med ${Math.abs(seoDiff).toFixed(1)}%. Anbefaler å rulle tilbake.`;
+        recommendation = "revert";
+      } else {
+        aiText += `Ingen signifikant endring i SEO-score (${seoDiff.toFixed(1)}%). Vurder å justere videre.`;
+        recommendation = "adjust";
+      }
+
+      await db
+        .update(contentExperiments)
+        .set({
+          status: "completed",
+          baselineMetrics: baselineMetricsRecalc,
+          experimentMetrics,
+          aiRecommendation: JSON.stringify({ recommendation, text: aiText }),
+          updatedAt: new Date(),
+        })
+        .where(eq(contentExperiments.id, experiment.id));
+
+      console.log(`[Experiments] Completed experiment "${experiment.name}" — recommendation: ${recommendation}`);
+    }
+  } catch (err) {
+    console.error("[Experiments] Error checking expired experiments:", err);
+  }
 }
 
 export function registerContentExperimentRoutes(app: Express) {
@@ -338,27 +521,15 @@ export function registerContentExperimentRoutes(app: Express) {
 
         const expEnd = new Date(activeExp.endDate);
         if (now >= expEnd) {
-          const publishedAfterStart = await db.select({
-            avgViews: sql<number>`COALESCE(AVG(${articles.views}), 0)`,
-            avgSeo: sql<number>`COALESCE(AVG(${articles.seoScore}), 0)`,
-            count: sql<number>`COUNT(*)`,
-          }).from(articles)
-            .where(and(
-              eq(articles.status, "published"),
-              gte(articles.publishedAt, activeExp.startDate),
-            ));
-
-          const expMetrics = {
-            avgViews: Math.round(Number(publishedAfterStart[0]?.avgViews) || 0),
-            avgSeoScore: Math.round(Number(publishedAfterStart[0]?.avgSeo) || 0),
-            articleCount: Number(publishedAfterStart[0]?.count) || 0,
-          };
+          const startDate = new Date(activeExp.startDate);
+          const endDate = new Date(activeExp.endDate);
+          const experimentMetrics = await captureMetricsForWindow(startDate, endDate);
 
           let recommendation = "Utilstrekkelig data for anbefaling";
-          if (expMetrics.articleCount >= 3) {
+          if (experimentMetrics.articleCount >= 3) {
             const baselineMetrics = activeExp.baselineMetrics as Record<string, number> | null;
             if (baselineMetrics?.avgViews) {
-              const viewDiff = ((expMetrics.avgViews - baselineMetrics.avgViews) / baselineMetrics.avgViews) * 100;
+              const viewDiff = ((experimentMetrics.avgViews - baselineMetrics.avgViews) / baselineMetrics.avgViews) * 100;
               if (viewDiff > 10) recommendation = `Behold — ${Math.round(viewDiff)}% økning i trafikk`;
               else if (viewDiff < -10) recommendation = `Rull tilbake — ${Math.round(Math.abs(viewDiff))}% nedgang i trafikk`;
               else recommendation = "Juster videre — ingen signifikant endring observert";
@@ -367,7 +538,7 @@ export function registerContentExperimentRoutes(app: Express) {
 
           await db.update(contentExperiments).set({
             status: "completed",
-            experimentMetrics: expMetrics,
+            experimentMetrics,
             aiRecommendation: recommendation,
             updatedAt: new Date(),
           }).where(eq(contentExperiments.id, activeExp.id));
@@ -413,86 +584,174 @@ export function registerContentExperimentRoutes(app: Express) {
 
   app.get("/api/admin/content-experiments", requireAdmin, async (_req, res) => {
     try {
-      const experiments = await db.select().from(contentExperiments).orderBy(desc(contentExperiments.createdAt));
+      const experiments = await db
+        .select()
+        .from(contentExperiments)
+        .orderBy(desc(contentExperiments.createdAt));
       res.json(experiments);
-    } catch (error) {
-      console.error("Get content experiments error:", error);
-      res.status(500).json({ error: "Could not fetch experiments" });
+    } catch (err) {
+      console.error("Error fetching experiments:", err);
+      res.status(500).json({ error: "Kunne ikke hente eksperimenter" });
+    }
+  });
+
+  app.get("/api/admin/content-experiments/active", requireAdmin, async (_req, res) => {
+    try {
+      const active = await db
+        .select()
+        .from(contentExperiments)
+        .where(eq(contentExperiments.status, "active"))
+        .orderBy(desc(contentExperiments.createdAt))
+        .limit(1);
+      res.json(active[0] || null);
+    } catch (err) {
+      console.error("Error fetching active experiment:", err);
+      res.status(500).json({ error: "Kunne ikke hente aktivt eksperiment" });
+    }
+  });
+
+  app.get("/api/admin/content-experiments/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const rows = await db
+        .select()
+        .from(contentExperiments)
+        .where(eq(contentExperiments.id, id));
+      if (rows.length === 0) {
+        return res.status(404).json({ error: "Eksperiment ikke funnet" });
+      }
+      res.json(rows[0]);
+    } catch (err) {
+      console.error("Error fetching experiment:", err);
+      res.status(500).json({ error: "Kunne ikke hente eksperiment" });
     }
   });
 
   app.post("/api/admin/content-experiments", requireAdmin, async (req, res) => {
     try {
-      const body = { ...req.body };
-      if (typeof body.startDate === "string") body.startDate = new Date(body.startDate);
-      if (typeof body.endDate === "string") body.endDate = new Date(body.endDate);
-
-      const [currentSettings] = await db.select().from(pipelineSettings).limit(1);
-      if (currentSettings) {
-        body.baselineSettings = {
-          defaultTone: currentSettings.defaultTone,
-          defaultLength: currentSettings.defaultLength,
-          articlesPerWeek: currentSettings.articlesPerWeek,
-          imagePreference: currentSettings.imagePreference,
-          brandMentionLevel: currentSettings.brandMentionLevel,
-        };
+      const parsed = createExperimentSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig data", details: parsed.error.flatten() });
       }
 
-      const recentMetrics = await db.select({
-        avgViews: sql<number>`COALESCE(AVG(${articles.views}), 0)`,
-        avgSeo: sql<number>`COALESCE(AVG(${articles.seoScore}), 0)`,
-        articleCount: sql<number>`COUNT(*)`,
-      }).from(articles)
-        .where(and(
-          eq(articles.status, "published"),
-          gte(articles.publishedAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
-        ));
+      const { name, type, experimentSettings, durationDays } = parsed.data;
 
-      body.baselineMetrics = {
-        avgViews: Math.round(Number(recentMetrics[0]?.avgViews) || 0),
-        avgSeoScore: Math.round(Number(recentMetrics[0]?.avgSeo) || 0),
-        articleCount: Number(recentMetrics[0]?.articleCount) || 0,
-      };
-
-      const parsed = insertContentExperimentSchema.parse(body);
-      const [experiment] = await db.insert(contentExperiments).values(parsed).returning();
-      res.json(experiment);
-    } catch (error: unknown) {
-      console.error("Create content experiment error:", error);
-      const zodError = error as { issues?: unknown[] };
-      if (zodError?.issues) {
-        return res.status(400).json({ error: "Ugyldig data", details: zodError.issues });
+      if (durationDays <= 0) {
+        return res.status(400).json({ error: "Varighet må være minst 1 dag" });
       }
-      res.status(500).json({ error: "Could not create experiment" });
+
+      const existingActive = await db
+        .select()
+        .from(contentExperiments)
+        .where(eq(contentExperiments.status, "active"))
+        .limit(1);
+
+      if (existingActive.length > 0) {
+        return res.status(409).json({
+          error: "Det kjører allerede et aktivt eksperiment. Fullfør eller avbryt det først.",
+        });
+      }
+
+      const baselineSettings = await captureBaselineSettings();
+      const startDate = new Date();
+      const endDate = new Date();
+      endDate.setDate(endDate.getDate() + durationDays);
+
+      const baselineWindowStart = new Date(startDate.getTime() - (durationDays * 24 * 60 * 60 * 1000));
+      const baselineMetrics = await captureMetricsForWindow(baselineWindowStart, startDate, true);
+
+      const [experiment] = await db
+        .insert(contentExperiments)
+        .values({
+          name,
+          type,
+          baselineSettings,
+          experimentSettings,
+          startDate,
+          endDate,
+          status: "active",
+          baselineMetrics,
+        })
+        .returning();
+
+      await applyExperimentSettings(experimentSettings, baselineSettings.settingsId);
+
+      res.status(201).json(experiment);
+    } catch (err) {
+      console.error("Error creating experiment:", err);
+      res.status(500).json({ error: "Kunne ikke opprette eksperiment" });
     }
   });
 
-  app.patch("/api/admin/content-experiments/:id", requireAdmin, async (req, res) => {
+  app.post("/api/admin/content-experiments/:id/decision", requireAdmin, async (req, res) => {
     try {
       const { id } = req.params;
-      const { userDecision, status } = req.body;
-      const updates: Record<string, unknown> = { updatedAt: new Date() };
-      if (userDecision) updates.userDecision = userDecision;
-      if (status) updates.status = status;
+      const parsed = decisionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig beslutning" });
+      }
 
-      const [updated] = await db.update(contentExperiments)
-        .set(updates)
+      const rows = await db
+        .select()
+        .from(contentExperiments)
+        .where(eq(contentExperiments.id, id));
+
+      if (rows.length === 0) {
+        return res.status(404).json({ error: "Eksperiment ikke funnet" });
+      }
+
+      const experiment = rows[0];
+      const { decision } = parsed.data;
+
+      if (experiment.status === "active") {
+        return res.status(400).json({ error: "Eksperimentet er fortsatt aktivt. Vent til det er fullført." });
+      }
+
+      if (experiment.userDecision) {
+        return res.status(400).json({ error: "En beslutning er allerede tatt for dette eksperimentet." });
+      }
+
+      if (decision === "revert" && experiment.baselineSettings) {
+        await revertToBaselineSettings(experiment.baselineSettings as Record<string, any>);
+      }
+
+      const newStatus = decision === "revert" ? "reverted" : "completed";
+
+      const [updated] = await db
+        .update(contentExperiments)
+        .set({
+          userDecision: decision,
+          status: newStatus,
+          updatedAt: new Date(),
+        })
         .where(eq(contentExperiments.id, id))
         .returning();
+
       res.json(updated);
-    } catch (error) {
-      console.error("Update content experiment error:", error);
-      res.status(500).json({ error: "Could not update experiment" });
+    } catch (err) {
+      console.error("Error updating experiment decision:", err);
+      res.status(500).json({ error: "Kunne ikke oppdatere eksperiment" });
     }
   });
 
   app.delete("/api/admin/content-experiments/:id", requireAdmin, async (req, res) => {
     try {
-      await db.delete(contentExperiments).where(eq(contentExperiments.id, req.params.id));
+      const { id } = req.params;
+
+      const rows = await db
+        .select()
+        .from(contentExperiments)
+        .where(eq(contentExperiments.id, id));
+
+      if (rows.length > 0 && rows[0].status === "active") {
+        await revertToBaselineSettings((rows[0].baselineSettings as Record<string, any>) || {});
+      }
+
+      await db.delete(contentExperiments).where(eq(contentExperiments.id, id));
       res.json({ success: true });
-    } catch (error) {
-      console.error("Delete content experiment error:", error);
-      res.status(500).json({ error: "Could not delete experiment" });
+    } catch (err) {
+      console.error("Error deleting experiment:", err);
+      res.status(500).json({ error: "Kunne ikke slette eksperiment" });
     }
   });
 
@@ -503,22 +762,9 @@ export function registerContentExperimentRoutes(app: Express) {
         .where(eq(contentExperiments.id, id));
       if (!experiment) return res.status(404).json({ error: "Eksperiment ikke funnet" });
 
-      const publishedAfterStart = await db.select({
-        avgViews: sql<number>`COALESCE(AVG(${articles.views}), 0)`,
-        avgSeo: sql<number>`COALESCE(AVG(${articles.seoScore}), 0)`,
-        count: sql<number>`COUNT(*)`,
-      }).from(articles)
-        .where(and(
-          eq(articles.status, "published"),
-          gte(articles.publishedAt, experiment.startDate),
-          lte(articles.publishedAt, experiment.endDate),
-        ));
-
-      const experimentMetrics = {
-        avgViews: Math.round(Number(publishedAfterStart[0]?.avgViews) || 0),
-        avgSeoScore: Math.round(Number(publishedAfterStart[0]?.avgSeo) || 0),
-        articleCount: Number(publishedAfterStart[0]?.count) || 0,
-      };
+      const startDate = new Date(experiment.startDate);
+      const endDate = new Date(experiment.endDate);
+      const experimentMetrics = await captureMetricsForWindow(startDate, endDate);
 
       let recommendation = "Utilstrekkelig data for anbefaling";
       if (experimentMetrics.articleCount >= 3) {
@@ -553,17 +799,7 @@ export function registerContentExperimentRoutes(app: Express) {
       if (!experiment) return res.status(404).json({ error: "Eksperiment ikke funnet" });
 
       if (experiment.baselineSettings) {
-        const baseline = experiment.baselineSettings as Record<string, unknown>;
-        const settingsUpdate: Record<string, unknown> = { updatedAt: new Date() };
-        if (baseline.defaultTone) settingsUpdate.defaultTone = baseline.defaultTone;
-        if (baseline.defaultLength) settingsUpdate.defaultLength = baseline.defaultLength;
-        if (baseline.articlesPerWeek) settingsUpdate.articlesPerWeek = baseline.articlesPerWeek;
-        if (baseline.imagePreference) settingsUpdate.imagePreference = baseline.imagePreference;
-
-        const [current] = await db.select().from(pipelineSettings).limit(1);
-        if (current) {
-          await db.update(pipelineSettings).set(settingsUpdate).where(eq(pipelineSettings.id, current.id));
-        }
+        await revertToBaselineSettings(experiment.baselineSettings as Record<string, any>);
       }
 
       const [updated] = await db.update(contentExperiments).set({

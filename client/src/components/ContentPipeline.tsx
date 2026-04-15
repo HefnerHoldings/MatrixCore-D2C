@@ -48,6 +48,10 @@ import {
   ToggleLeft,
   ToggleRight,
   Rocket,
+  ImageIcon,
+  Camera,
+  Sun,
+  Palette,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -143,6 +147,137 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 const PIPELINE_STEPS = ["suggested", "approved", "structured", "written", "published"];
 
 type PipelineView = "inbox" | "keywords" | "calendar";
+
+interface ImagePlanPreview {
+  motifCategory: string;
+  motifLabel: string;
+  composition: string;
+  compositionLabel: string;
+  lighting: string;
+  lightingLabel: string;
+  colorTone: string;
+  colorToneLabel: string;
+  sourcePreference: "ai" | "pexels";
+  sceneInstruction: string;
+}
+
+function ImagePreviewPanel({ proposalId }: { proposalId: string }) {
+  const { data: imagePlan, isLoading } = useQuery<ImagePlanPreview>({
+    queryKey: ["image-plan", proposalId],
+    queryFn: () => apiRequest<ImagePlanPreview>(`/api/admin/pipeline/proposals/${proposalId}/image-plan`, { method: "POST" }),
+    staleTime: 5 * 60 * 1000,
+    enabled: !!proposalId,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="bg-stone-50 border border-stone-200 p-3 flex items-center gap-2 text-xs text-stone-500" data-testid={`image-plan-loading-${proposalId}`}>
+        <RefreshCw size={12} className="animate-spin" />
+        Laster bildeplan...
+      </div>
+    );
+  }
+
+  if (!imagePlan) return null;
+
+  return (
+    <div className="bg-gradient-to-r from-stone-50 to-amber-50/30 border border-stone-200 p-3 space-y-2" data-testid={`image-plan-${proposalId}`}>
+      <div className="flex items-center gap-2 mb-1">
+        <ImageIcon size={13} className="text-stone-600" />
+        <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide">Planlagt bildestil</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        <div className="flex items-center gap-1.5">
+          <Camera size={11} className="text-stone-400" />
+          <span className="text-stone-500">Motiv:</span>
+          <span className="text-stone-700 font-medium truncate">{imagePlan.motifLabel.split("—")[0].trim()}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Eye size={11} className="text-stone-400" />
+          <span className="text-stone-500">Komposisjon:</span>
+          <span className="text-stone-700 font-medium truncate">{imagePlan.compositionLabel.split(",")[0]}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Sun size={11} className="text-stone-400" />
+          <span className="text-stone-500">Lys:</span>
+          <span className="text-stone-700 font-medium truncate">{imagePlan.lightingLabel.split(",")[0]}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Palette size={11} className="text-stone-400" />
+          <span className="text-stone-500">Kilde:</span>
+          <span className={`font-medium ${imagePlan.sourcePreference === "ai" ? "text-purple-600" : "text-blue-600"}`}>
+            {imagePlan.sourcePreference === "ai" ? "AI-generert" : "Pexels stock"}
+          </span>
+        </div>
+      </div>
+      {imagePlan.sceneInstruction && (
+        <p className="text-[11px] text-stone-500 italic border-t border-stone-100 pt-1.5 mt-1">
+          {imagePlan.sceneInstruction.length > 120
+            ? imagePlan.sceneInstruction.substring(0, 120) + "..."
+            : imagePlan.sceneInstruction}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ArticleImageActions({ articleId, featuredImageUrl }: { articleId: string; featuredImageUrl?: string | null }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const regenerateMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/api/admin/content-review/${articleId}/regenerate-image`, { method: "POST" }),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["pipeline-proposals"] });
+      toast({ title: "Bilde regenerert", description: "Nytt bilde har blitt generert." });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Feil", description: err.message, variant: "destructive" });
+    },
+  });
+
+  if (!articleId) return null;
+
+  return (
+    <div className="bg-stone-50 border border-stone-200 p-3 space-y-2" data-testid={`image-actions-${articleId}`}>
+      <div className="flex items-center gap-2">
+        <ImageIcon size={13} className="text-stone-600" />
+        <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide">Bilder</span>
+      </div>
+      {featuredImageUrl && (
+        <div className="flex items-center gap-3">
+          <img
+            src={featuredImageUrl}
+            alt="Utvalgt bilde"
+            className="w-16 h-10 object-cover border border-stone-200"
+            data-testid={`img-featured-${articleId}`}
+          />
+          <div className="flex-1">
+            <p className="text-xs text-stone-600">Utvalgt bilde</p>
+          </div>
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="text-xs h-7 rounded-none"
+          onClick={() => regenerateMutation.mutate()}
+          disabled={regenerateMutation.isPending}
+          data-testid={`button-regenerate-image-${articleId}`}
+        >
+          {regenerateMutation.isPending ? (
+            <RefreshCw size={11} className="animate-spin mr-1" />
+          ) : (
+            <RefreshCw size={11} className="mr-1" />
+          )}
+          Regenerer
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function ContentPipeline({ onOpenWizard, queueMode }: { onOpenWizard?: () => void; queueMode?: boolean } = {}) {
   const queryClient = useQueryClient();
@@ -739,8 +874,16 @@ function InboxView({
                       <OutlinePreview outline={proposal.outline} />
                     )}
 
+                    {(proposal.status === "approved" || proposal.status === "structured") && (
+                      <ImagePreviewPanel proposalId={proposal.id} />
+                    )}
+
                     {proposal.generatedContent && (
                       <ArticlePreview content={proposal.generatedContent} status={proposal.status} slug={proposal.articleId ? articleSlugMap.get(proposal.articleId) : null} />
+                    )}
+
+                    {(proposal.status === "written" || proposal.status === "published") && proposal.articleId && (
+                      <ArticleImageActions articleId={proposal.articleId} featuredImageUrl={proposal.featuredImageUrl} />
                     )}
 
                     <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
