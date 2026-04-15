@@ -4,6 +4,7 @@ import { requireAdmin } from "../auth";
 import {
   portalUsers, portalUserModules, portalAlerts, alertEvents,
   adCampaigns, adCreativeVariants, adSets, articles, orders,
+  partners,
   PORTAL_MODULES,
 } from "@shared/schema";
 import { eq, and, desc, inArray, gte, sql, count } from "drizzle-orm";
@@ -730,6 +731,99 @@ export function registerPortalRoutes(app: Express) {
     } catch (error) {
       console.error("[Portal] Campaigns list error:", error);
       res.status(500).json({ error: "Kunne ikke hente kampanjer" });
+    }
+  });
+
+  app.get("/api/admin/ads-partners/overview", requireAdmin, async (_req, res) => {
+    try {
+      const [partnerList, campaignList, variantList, setList] = await Promise.all([
+        db.select({
+          id: partners.id,
+          name: partners.name,
+          email: partners.email,
+          isActive: partners.isActive,
+          campaignIds: partners.campaignIds,
+        }).from(partners).orderBy(desc(partners.createdAt)),
+        db.select().from(adCampaigns).orderBy(desc(adCampaigns.createdAt)),
+        db.select({
+          id: adCreativeVariants.id,
+          campaignId: adCreativeVariants.campaignId,
+          impressions: adCreativeVariants.impressions,
+          clicks: adCreativeVariants.clicks,
+          conversions: adCreativeVariants.conversions,
+          revenue: adCreativeVariants.revenue,
+          spend: adCreativeVariants.spend,
+          status: adCreativeVariants.status,
+        }).from(adCreativeVariants),
+        db.select({
+          id: adSets.id,
+          name: adSets.name,
+          campaignId: adSets.campaignId,
+          format: adSets.format,
+        }).from(adSets),
+      ]);
+
+      const partnerRevenue = new Map<string, { revenue: number; conversions: number; visitors: number }>();
+      for (const p of partnerList) {
+        const cids = (p.campaignIds as string[]) || [];
+        const stats = { revenue: 0, conversions: 0, visitors: 0 };
+        for (const v of variantList) {
+          if (cids.includes(v.campaignId)) {
+            stats.revenue += (v.revenue || 0);
+            stats.conversions += (v.conversions || 0);
+            stats.visitors += (v.impressions || 0);
+          }
+        }
+        partnerRevenue.set(p.id, stats);
+      }
+
+      const enrichedPartners = partnerList.map(p => {
+        const stats = partnerRevenue.get(p.id) || { revenue: 0, conversions: 0, visitors: 0 };
+        return {
+          id: p.id,
+          name: p.name,
+          email: p.email,
+          isActive: p.isActive,
+          campaigns: (p.campaignIds as string[]) || [],
+          revenue: stats.revenue,
+          conversions: stats.conversions,
+          visitors: stats.visitors,
+        };
+      });
+
+      const enrichedCampaigns = campaignList.map(c => {
+        const campaignVariants = variantList.filter(v => v.campaignId === c.id);
+        const campaignSets = setList.filter(s => s.campaignId === c.id);
+        const totalImpressions = campaignVariants.reduce((s, v) => s + (v.impressions || 0), 0);
+        const totalClicks = campaignVariants.reduce((s, v) => s + (v.clicks || 0), 0);
+        const totalConversions = campaignVariants.reduce((s, v) => s + (v.conversions || 0), 0);
+        const totalRevenue = campaignVariants.reduce((s, v) => s + (v.revenue || 0), 0);
+        const totalSpend = campaignVariants.reduce((s, v) => s + (v.spend || 0), 0);
+        const partnerId = enrichedPartners.find(p => p.campaigns.includes(c.id))?.id || null;
+
+        return {
+          id: c.id,
+          name: c.name,
+          status: c.status,
+          platform: c.platform,
+          pricingModel: c.pricingModel,
+          budget: c.budget || 0,
+          spent: totalSpend,
+          impressions: totalImpressions,
+          clicks: totalClicks,
+          conversions: totalConversions,
+          revenue: totalRevenue,
+          partnerId,
+          adSets: campaignSets,
+          variantCount: campaignVariants.length,
+          activeVariants: campaignVariants.filter(v => v.status === "active").length,
+        };
+      });
+
+      res.json({ partners: enrichedPartners, campaigns: enrichedCampaigns });
+    } catch (error) {
+      console.error("[Portal] Admin ads-partners overview error:", error);
+      res.status(500).json({ error: "Kunne ikke hente oversiktsdata" });
     }
   });
 
