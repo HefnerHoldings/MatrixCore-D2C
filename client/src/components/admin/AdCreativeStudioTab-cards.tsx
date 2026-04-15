@@ -69,7 +69,7 @@ export function CampaignExpandedContent({
                       <td className="text-right py-2 pr-3 text-stone-600">{v.conversions || "–"}</td>
                       <td className="text-right py-2 pr-3 text-stone-600">{v.revenue > 0 ? `${v.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
                       <td className="text-right py-2 pr-3">
-                        <span className={`text-[9px] px-1.5 py-0.5 ${v.status === "active" ? "bg-green-50 text-green-700" : v.status === "paused" ? "bg-stone-100 text-stone-500" : v.status === "scaling" ? "bg-[#D4AF37]/10 text-[#C4A030]" : "bg-stone-50 text-stone-400"}`}>
+                        <span className={`text-[9px] px-1.5 py-0.5 ${v.status === "active" ? "bg-stone-50 text-stone-700" : v.status === "paused" ? "bg-stone-100 text-stone-500" : v.status === "scaling" ? "bg-[#D4AF37]/10 text-[#C4A030]" : "bg-stone-50 text-stone-400"}`}>
                           {v.status === "active" ? "Aktiv" : v.status === "paused" ? "Pauset" : v.status === "scaling" ? "↑ Eskaler" : v.status}
                         </span>
                       </td>
@@ -88,7 +88,7 @@ export function CampaignExpandedContent({
                               {isLoading ? "…" : <Play size={8} className="inline" />}
                             </button>
                           ) : (
-                            <button onClick={() => updateVariantStatus(v.id, "paused")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 border border-stone-200 text-stone-500 hover:border-red-200 hover:text-red-500 disabled:opacity-40">
+                            <button onClick={() => updateVariantStatus(v.id, "paused")} disabled={isLoading} className="text-[9px] px-1.5 py-0.5 border border-stone-200 text-stone-500 hover:border-stone-200 hover:text-stone-500 disabled:opacity-40">
                               {isLoading ? "…" : <PauseCircle size={8} className="inline" />}
                             </button>
                           )}
@@ -106,7 +106,7 @@ export function CampaignExpandedContent({
                               <p className="text-[10px] font-semibold text-stone-600 uppercase tracking-wide mb-2">VG Native — Forhåndsvisning</p>
                               <p className="text-[10px] text-stone-400 mb-3">Slik vil annonsen se ut i Schibsted sitt native-nettverk.</p>
                               {!v.imageUrl && (
-                                <p className="text-[10px] text-amber-600 bg-amber-50 px-2 py-1.5 border border-amber-200">
+                                <p className="text-[10px] text-stone-500 bg-stone-50 px-2 py-1.5 border border-stone-200">
                                   Ingen bilde tilknyttet — legg til bilde via «Legg til variant»-skjemaet.
                                 </p>
                               )}

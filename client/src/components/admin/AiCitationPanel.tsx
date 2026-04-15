@@ -94,7 +94,7 @@ export function AiCitationPanel() {
                 <p className="text-xs font-medium text-stone-600 mb-1.5">Sitert for:</p>
                 <div className="flex flex-wrap gap-1">
                   {data.topCitedKeywords.map((kw) => (
-                    <span key={kw} className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 border border-emerald-200">
+                    <span key={kw} className="bg-stone-50 text-stone-700 text-[10px] px-2 py-0.5 border border-stone-200">
                       {kw}
                     </span>
                   ))}
@@ -123,7 +123,7 @@ export function AiCitationPanel() {
                   {data.recentChecks.slice(0, 10).map((check, i) => (
                     <div key={i} className="flex items-center justify-between text-xs">
                       <span className="text-stone-600 truncate mr-2">{check.keyword}</span>
-                      <span className={check.cited ? "text-emerald-600" : "text-stone-400"}>
+                      <span className={check.cited ? "text-[#D4AF37]" : "text-stone-400"}>
                         {check.cited ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
                       </span>
                     </div>

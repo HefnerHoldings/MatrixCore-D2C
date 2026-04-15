@@ -60,9 +60,9 @@ function getScoreColor(score: number): string {
 }
 
 function getStatusDotColor(status: "good" | "warning" | "bad"): string {
-  if (status === "good") return "bg-green-500";
-  if (status === "warning") return "bg-yellow-500";
-  return "bg-red-500";
+  if (status === "good") return "bg-[#D4AF37]";
+  if (status === "warning") return "bg-stone-500";
+  return "bg-stone-500";
 }
 
 function ScoreCircle({ score, label, size = 72 }: { score: number; label: string; size?: number }) {
@@ -212,7 +212,7 @@ export function SEOScorePanel({
       {result && (
         <>
           {/* Score Circles */}
-          <div className="flex justify-around mb-4 py-2 bg-stone-50 rounded-lg" data-testid="score-circles">
+          <div className="flex justify-around mb-4 py-2 bg-stone-50 rounded-none" data-testid="score-circles">
             <ScoreCircle score={result.seoScore} label="SEO" />
             <ScoreCircle score={result.readabilityScore} label="LIX" />
             <ScoreCircle score={result.llmScore} label="LLM" />
@@ -257,7 +257,7 @@ export function SEOScorePanel({
               <div className="flex-1">
                 <p className="text-xs text-stone-600">{result.readabilityGrade}</p>
                 {lixInTarget && (
-                  <Badge className="mt-0.5 text-[9px] h-4 bg-green-100 text-green-700 border-green-200">
+                  <Badge className="mt-0.5 text-[9px] h-4 bg-stone-100 text-stone-700 border-stone-200">
                     Ideell for blogg
                   </Badge>
                 )}
@@ -267,7 +267,7 @@ export function SEOScorePanel({
               <div className="flex items-center gap-1 text-[10px] text-stone-500 mb-0.5">
                 <span>20</span>
                 <div className="flex-1 h-2 bg-stone-100 rounded-full relative overflow-hidden">
-                  <div className="absolute h-full bg-green-200 rounded-full" style={{ left: "16.7%", width: "16.7%" }} />
+                  <div className="absolute h-full bg-stone-200 rounded-full" style={{ left: "16.7%", width: "16.7%" }} />
                   <div
                     className="absolute h-2 w-1.5 rounded-full bg-stone-700 top-0"
                     style={{ left: `${Math.min(Math.max((result.readabilityScore - 20) / 60, 0), 1) * 100}%` }}
@@ -335,11 +335,11 @@ export function SEOScorePanel({
               <Eye className="w-3.5 h-3.5 text-stone-500" />
               <span className="text-xs font-semibold text-stone-700">SERP-forhåndsvisning</span>
             </div>
-            <div className="bg-white border border-stone-200 rounded-lg p-3" data-testid="serp-preview">
+            <div className="bg-white border border-stone-200 rounded-none p-3" data-testid="serp-preview">
               <p className="text-sm text-stone-700 font-medium leading-tight truncate" data-testid="serp-title">
                 {serpTitle || "Artikkeltittel..."}
               </p>
-              <p className="text-xs text-green-700 mt-0.5 truncate" data-testid="serp-url">
+              <p className="text-xs text-stone-700 mt-0.5 truncate" data-testid="serp-url">
                 {serpUrl}
               </p>
               <p className="text-xs text-stone-500 mt-1 line-clamp-2 leading-relaxed" data-testid="serp-description">
@@ -377,7 +377,7 @@ export function SEOScorePanel({
             {linkSuggestions.map((s) => (
               <div
                 key={s.slug}
-                className="flex items-start gap-2 p-2 bg-stone-50 rounded-md hover:bg-stone-100 transition-colors cursor-pointer group"
+                className="flex items-start gap-2 p-2 bg-stone-50 rounded-sm hover:bg-stone-100 transition-colors cursor-pointer group"
                 onClick={() => copyLink(s)}
                 data-testid={`link-suggestion-${s.slug}`}
               >
@@ -390,7 +390,7 @@ export function SEOScorePanel({
                 </div>
                 <div className="shrink-0 mt-0.5">
                   {copiedLink === s.slug ? (
-                    <Check className="w-3.5 h-3.5 text-green-500" />
+                    <Check className="w-3.5 h-3.5 text-[#D4AF37]" />
                   ) : (
                     <Copy className="w-3.5 h-3.5 text-stone-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                   )}

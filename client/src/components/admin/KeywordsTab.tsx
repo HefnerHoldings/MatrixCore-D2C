@@ -33,9 +33,9 @@ interface RankingEntry {
 
 function getPositionColor(position: number | null): string {
   if (position === null) return "bg-stone-100 text-stone-500";
-  if (position <= 10) return "bg-green-100 text-green-700";
-  if (position <= 30) return "bg-yellow-100 text-yellow-700";
-  return "bg-red-100 text-red-700";
+  if (position <= 10) return "bg-stone-100 text-stone-700";
+  if (position <= 30) return "bg-stone-100 text-stone-600";
+  return "bg-stone-100 text-stone-600";
 }
 
 function getPositionChange(current: number | null, previous: number | null): { icon: React.ReactNode; text: string; color: string } {
@@ -44,10 +44,10 @@ function getPositionChange(current: number | null, previous: number | null): { i
   }
   const diff = previous - current;
   if (diff > 0) {
-    return { icon: <TrendingUp size={14} />, text: `+${diff}`, color: "text-green-600" };
+    return { icon: <TrendingUp size={14} />, text: `+${diff}`, color: "text-[#D4AF37]" };
   }
   if (diff < 0) {
-    return { icon: <TrendingDown size={14} />, text: `${diff}`, color: "text-red-600" };
+    return { icon: <TrendingDown size={14} />, text: `${diff}`, color: "text-stone-500" };
   }
   return { icon: <Minus size={14} />, text: "0", color: "text-stone-400" };
 }
@@ -246,19 +246,19 @@ export function KeywordsTab() {
 
           <div className="grid grid-cols-4 gap-px bg-stone-200 border border-stone-200">
             <div className="bg-white p-4 text-center">
-              <div className="text-2xl font-bold text-green-600" data-testid="text-top10-count">
+              <div className="text-2xl font-bold text-[#D4AF37]" data-testid="text-top10-count">
                 {sortedRankings.filter(r => r.position !== null && r.position <= 10).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">Topp 10</div>
             </div>
             <div className="bg-white p-4 text-center">
-              <div className="text-2xl font-bold text-yellow-600" data-testid="text-top30-count">
+              <div className="text-2xl font-bold text-stone-500" data-testid="text-top30-count">
                 {sortedRankings.filter(r => r.position !== null && r.position > 10 && r.position <= 30).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">11–30</div>
             </div>
             <div className="bg-white p-4 text-center">
-              <div className="text-2xl font-bold text-red-600" data-testid="text-below30-count">
+              <div className="text-2xl font-bold text-stone-500" data-testid="text-below30-count">
                 {sortedRankings.filter(r => r.position !== null && r.position > 30).length}
               </div>
               <div className="text-xs text-stone-500 mt-1">30+</div>
@@ -398,7 +398,7 @@ export function KeywordsTab() {
                     <Button
                       onClick={handleSaveAllKeywords}
                       size="sm"
-                      className="bg-green-600 hover:bg-green-700 text-white"
+                      className="bg-[#C4A030] hover:bg-stone-700 text-white"
                       data-testid="button-save-all-keywords"
                     >
                       Lagre alle
@@ -414,7 +414,7 @@ export function KeywordsTab() {
                         <span className="text-[#1C1C1C]">{kw}</span>
                         <button
                           onClick={() => handleSaveKeyword(kw)}
-                          className="p-0.5 text-[#D4AF37] hover:text-green-600 transition-colors"
+                          className="p-0.5 text-[#D4AF37] hover:text-[#D4AF37] transition-colors"
                           title="Lagre søkeord"
                           data-testid={`button-save-keyword-${index}`}
                         >
@@ -459,10 +459,10 @@ export function KeywordsTab() {
           </div>
 
           {pendingKeywords.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 p-6 mb-8">
+            <div className="bg-stone-50 border border-stone-200 p-6 mb-8">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="font-medium text-[#1C1C1C] flex items-center gap-2">
-                  <ShieldCheck size={18} className="text-amber-600" />
+                  <ShieldCheck size={18} className="text-stone-500" />
                   Venter på godkjenning ({pendingKeywords.length})
                 </h3>
                 <Button
@@ -470,21 +470,21 @@ export function KeywordsTab() {
                   variant="outline"
                   onClick={() => bulkApproveMutation.mutate(pendingKeywords.map(k => k.id))}
                   disabled={bulkApproveMutation.isPending}
-                  className="border-amber-400 text-amber-700 hover:bg-amber-100"
+                  className="border-stone-300 text-stone-600 hover:bg-stone-100"
                   data-testid="button-bulk-approve-keywords"
                 >
                   <ThumbsUp size={14} className="mr-1" />
                   Godkjenn alle
                 </Button>
               </div>
-              <p className="text-xs text-amber-700 mb-3">
+              <p className="text-xs text-stone-600 mb-3">
                 Research-søkeord oppdaget av AI. Godkjenn for bruk i innholdsplan, eller avvis.
               </p>
               <div className="space-y-2 max-h-[300px] overflow-y-auto">
                 {pendingKeywords.map(kw => (
                   <div
                     key={kw.id}
-                    className="flex items-center justify-between p-3 bg-white border border-amber-100 group"
+                    className="flex items-center justify-between p-3 bg-white border border-stone-100 group"
                     data-testid={`row-pending-keyword-${kw.id}`}
                   >
                     <div className="flex items-center gap-3">
@@ -494,9 +494,9 @@ export function KeywordsTab() {
                       )}
                       {kw.difficulty !== null && (
                         <span className={`text-xs px-2 py-0.5 ${
-                          kw.difficulty <= 30 ? "bg-green-100 text-green-700" :
-                          kw.difficulty <= 60 ? "bg-yellow-100 text-yellow-700" :
-                          "bg-red-100 text-red-700"
+                          kw.difficulty <= 30 ? "bg-stone-100 text-stone-700" :
+                          kw.difficulty <= 60 ? "bg-stone-100 text-stone-600" :
+                          "bg-stone-100 text-stone-600"
                         }`}>
                           KD {kw.difficulty}
                         </span>
@@ -505,7 +505,7 @@ export function KeywordsTab() {
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => approveKeywordMutation.mutate(kw.id)}
-                        className="p-1.5 text-green-600 hover:bg-green-50 transition-colors"
+                        className="p-1.5 text-[#D4AF37] hover:bg-stone-50 transition-colors"
                         title="Godkjenn"
                         data-testid={`button-approve-keyword-${kw.id}`}
                       >
@@ -513,7 +513,7 @@ export function KeywordsTab() {
                       </button>
                       <button
                         onClick={() => rejectKeywordMutation.mutate(kw.id)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 transition-colors"
+                        className="p-1.5 text-stone-500 hover:bg-stone-50 transition-colors"
                         title="Avvis"
                         data-testid={`button-reject-keyword-${kw.id}`}
                       >
@@ -521,7 +521,7 @@ export function KeywordsTab() {
                       </button>
                       <button
                         onClick={() => deleteKeywordMutation.mutate(kw.id)}
-                        className="p-1.5 text-stone-400 hover:text-red-600 transition-colors"
+                        className="p-1.5 text-stone-400 hover:text-stone-500 transition-colors"
                         title="Slett"
                         data-testid={`button-delete-pending-${kw.id}`}
                       >
@@ -550,11 +550,11 @@ export function KeywordsTab() {
                   {approvedKeywords.map(kw => (
                     <div 
                       key={kw.id}
-                      className="flex items-center justify-between p-3 bg-green-50 group"
+                      className="flex items-center justify-between p-3 bg-stone-50 group"
                       data-testid={`row-approved-keyword-${kw.id}`}
                     >
                       <div className="flex items-center gap-3">
-                        <ThumbsUp size={14} className="text-green-600" />
+                        <ThumbsUp size={14} className="text-[#D4AF37]" />
                         <span className="text-[#1C1C1C]">{kw.keyword}</span>
                         {kw.searchVolume && (
                           <span className="text-xs text-stone-500">{kw.searchVolume.toLocaleString("nb-NO")} søk/mnd</span>
@@ -563,7 +563,7 @@ export function KeywordsTab() {
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
                           onClick={() => markAsUsedMutation.mutate(kw.id)}
-                          className="p-1.5 text-stone-500 hover:text-green-600 transition-colors"
+                          className="p-1.5 text-stone-500 hover:text-[#D4AF37] transition-colors"
                           title="Marker som brukt"
                           data-testid={`button-use-keyword-${kw.id}`}
                         >
@@ -571,7 +571,7 @@ export function KeywordsTab() {
                         </button>
                         <button
                           onClick={() => deleteKeywordMutation.mutate(kw.id)}
-                          className="p-1.5 text-stone-500 hover:text-red-600 transition-colors"
+                          className="p-1.5 text-stone-500 hover:text-stone-500 transition-colors"
                           title="Slett"
                           data-testid={`button-delete-keyword-${kw.id}`}
                         >
@@ -598,15 +598,15 @@ export function KeywordsTab() {
                   {usedKeywords.map(kw => (
                     <div 
                       key={kw.id}
-                      className="flex items-center justify-between p-3 bg-green-50"
+                      className="flex items-center justify-between p-3 bg-stone-50"
                     >
                       <div className="flex items-center gap-2">
-                        <CheckCircle size={14} className="text-green-600" />
+                        <CheckCircle size={14} className="text-[#D4AF37]" />
                         <span className="text-stone-600">{kw.keyword}</span>
                         {kw.trend && (
                           <span className={`flex items-center gap-1 text-xs px-2 py-0.5 ${
-                            kw.trend === "up" ? "bg-green-200 text-green-800" :
-                            kw.trend === "down" ? "bg-red-100 text-red-700" :
+                            kw.trend === "up" ? "bg-stone-200 text-stone-800" :
+                            kw.trend === "down" ? "bg-stone-100 text-stone-600" :
                             "bg-stone-100 text-stone-600"
                           }`}>
                             {kw.trend === "up" ? "↑" : kw.trend === "down" ? "↓" : "→"}

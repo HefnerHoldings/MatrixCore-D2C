@@ -32,30 +32,30 @@ const DIMENSIONS = [
 ];
 
 function roasColor(roas: number): string {
-  if (roas >= 3) return "text-emerald-400";
+  if (roas >= 3) return "text-stone-500";
   if (roas >= 2) return "text-lime-400";
-  if (roas >= 1) return "text-amber-400";
-  return "text-red-400";
+  if (roas >= 1) return "text-stone-400";
+  return "text-stone-400";
 }
 
 function roasBg(roas: number): string {
-  if (roas >= 3) return "bg-emerald-500/15";
+  if (roas >= 3) return "bg-[#D4AF37]/15";
   if (roas >= 2) return "bg-lime-500/15";
-  if (roas >= 1) return "bg-amber-500/15";
-  return "bg-red-500/15";
+  if (roas >= 1) return "bg-stone-400/15";
+  return "bg-stone-500/15";
 }
 
 function ctrColor(ctr: number): string {
-  if (ctr >= 3) return "text-emerald-400";
+  if (ctr >= 3) return "text-stone-500";
   if (ctr >= 1.5) return "text-lime-400";
-  if (ctr >= 0.5) return "text-amber-400";
-  return "text-red-400";
+  if (ctr >= 0.5) return "text-stone-400";
+  return "text-stone-400";
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="text-center py-12" data-testid="error-state">
-      <AlertTriangle size={32} className="mx-auto text-red-400 mb-3" />
+      <AlertTriangle size={32} className="mx-auto text-stone-400 mb-3" />
       <p className="text-stone-400 text-sm mb-4">{message}</p>
       {onRetry && (
         <button onClick={onRetry} className="px-4 py-2 bg-stone-800 text-stone-300 rounded text-xs hover:bg-stone-700 transition-colors">
@@ -68,7 +68,7 @@ function ErrorState({ message, onRetry }: { message: string; onRetry?: () => voi
 
 function MetricCard({ label, value, sub, icon: Icon }: { label: string; value: string; sub?: string; icon: typeof TrendingUp }) {
   return (
-    <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-4" data-testid={`metric-${label.toLowerCase().replace(/\s/g, "-")}`}>
+    <div className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`metric-${label.toLowerCase().replace(/\s/g, "-")}`}>
       <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
         <Icon size={14} />
         <span>{label}</span>
@@ -134,7 +134,7 @@ function DemographicsView() {
           <p className="text-xs mt-1">Synkroniser data fra Google/Meta for å se breakdowns</p>
         </div>
       ) : (
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden">
+        <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-stone-800">
@@ -206,7 +206,7 @@ function MatrixView() {
   return (
     <div className="space-y-4" data-testid="matrix-view">
       <p className="text-xs text-stone-500">Kreativ × Målgruppe ytelsesmatrise. Fargekoding basert på ROAS.</p>
-      <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-x-auto">
+      <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-stone-800">
@@ -272,16 +272,16 @@ function FatigueView() {
       <p className="text-xs text-stone-500">Varianter med ROAS-fall over 20% fra peak de siste 14 dagene.</p>
       <div className="space-y-3">
         {data.map((alert: any) => (
-          <div key={alert.variantId} className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-4" data-testid={`fatigue-alert-${alert.variantId}`}>
+          <div key={alert.variantId} className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`fatigue-alert-${alert.variantId}`}>
             <div className="flex items-start justify-between mb-3">
               <div>
                 <h4 className="text-white font-medium text-sm">{alert.variantLabel}</h4>
                 <p className="text-stone-500 text-xs">{alert.headline}</p>
               </div>
               <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                alert.roasDecline >= 50 ? "bg-red-500/15 text-red-400" :
-                alert.roasDecline >= 30 ? "bg-amber-500/15 text-amber-400" :
-                "bg-yellow-500/15 text-yellow-400"
+                alert.roasDecline >= 50 ? "bg-stone-500/15 text-stone-400" :
+                alert.roasDecline >= 30 ? "bg-stone-400/15 text-stone-400" :
+                "bg-stone-500/15 text-stone-400"
               }`}>
                 -{alert.roasDecline}%
               </span>
@@ -289,11 +289,11 @@ function FatigueView() {
             <div className="grid grid-cols-4 gap-4 mb-3 text-xs">
               <div>
                 <span className="text-stone-500">Peak ROAS</span>
-                <div className="text-emerald-400 font-bold">{alert.peakRoas}x</div>
+                <div className="text-stone-500 font-bold">{alert.peakRoas}x</div>
               </div>
               <div>
                 <span className="text-stone-500">Nåværende</span>
-                <div className="text-red-400 font-bold">{alert.currentRoas}x</div>
+                <div className="text-stone-400 font-bold">{alert.currentRoas}x</div>
               </div>
               <div>
                 <span className="text-stone-500">Peak dato</span>
@@ -343,7 +343,7 @@ function LandingPagesView() {
 
   return (
     <div data-testid="landing-pages-view">
-      <div className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden">
+      <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-stone-800">
@@ -364,7 +364,7 @@ function LandingPagesView() {
                 <td className="px-4 py-3 text-stone-400 text-xs">{lp.trafficSource}</td>
                 <td className="px-4 py-3 text-right text-stone-300">{lp.clicks}</td>
                 <td className="px-4 py-3 text-right text-stone-300">{lp.conversions}</td>
-                <td className={`px-4 py-3 text-right ${lp.conversionRate > 3 ? "text-emerald-400" : lp.conversionRate > 1 ? "text-lime-400" : "text-stone-400"}`}>
+                <td className={`px-4 py-3 text-right ${lp.conversionRate > 3 ? "text-stone-500" : lp.conversionRate > 1 ? "text-lime-400" : "text-stone-400"}`}>
                   {lp.conversionRate}%
                 </td>
                 <td className="px-4 py-3 text-right text-stone-300">{lp.revenue > 0 ? `${lp.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
@@ -406,7 +406,7 @@ function SuggestionsView() {
   return (
     <div className="space-y-3" data-testid="suggestions-view">
       {data.map((s: any, i: number) => (
-        <div key={i} className="bg-[#1a1a1a] border border-stone-800 rounded-lg p-4" data-testid={`suggestion-${i}`}>
+        <div key={i} className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`suggestion-${i}`}>
           <div className="flex items-start justify-between mb-2">
             <div>
               <h4 className="text-white text-sm font-medium">{s.creative}</h4>
@@ -461,7 +461,7 @@ function ReportsView() {
         <button
           onClick={() => generateMutation.mutate()}
           disabled={generateMutation.isPending}
-          className="flex items-center gap-2 px-4 py-2 bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/30 rounded-lg text-sm hover:bg-[#D4AF37]/20 transition-colors disabled:opacity-50"
+          className="flex items-center gap-2 px-4 py-2 bg-[#D4AF37]/10 text-[#D4AF37] border border-[#D4AF37]/30 rounded-none text-sm hover:bg-[#D4AF37]/20 transition-colors disabled:opacity-50"
           data-testid="button-generate-report"
         >
           {generateMutation.isPending ? <Loader2 className="animate-spin" size={14} /> : <Sparkles size={14} />}
@@ -482,7 +482,7 @@ function ReportsView() {
       ) : (
         <div className="space-y-3">
           {data.map((report: any) => (
-            <div key={report.id} className="bg-[#1a1a1a] border border-stone-800 rounded-lg overflow-hidden" data-testid={`report-${report.id}`}>
+            <div key={report.id} className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden" data-testid={`report-${report.id}`}>
               <button
                 onClick={() => setExpandedId(expandedId === report.id ? null : report.id)}
                 className="w-full flex items-center justify-between p-4 text-left hover:bg-stone-800/20 transition-colors"
@@ -502,7 +502,7 @@ function ReportsView() {
                   <p className="text-stone-300 text-sm">{report.summary}</p>
 
                   {report.aiGeneratedContent && (
-                    <div className="bg-stone-900/50 rounded-lg p-4">
+                    <div className="bg-stone-900/50 rounded-none p-4">
                       <div className="flex items-center gap-2 text-[#D4AF37] text-xs font-medium mb-2">
                         <Sparkles size={12} />
                         AI-generert analyse
@@ -532,7 +532,7 @@ function ReportsView() {
                         {report.topVariants.map((v: any) => (
                           <div key={v.id} className="bg-stone-800/50 rounded p-2 text-xs">
                             <div className="text-white font-medium truncate">{v.label}</div>
-                            <div className="text-emerald-400">{v.roas}x ROAS · CPA {v.cpa} kr</div>
+                            <div className="text-stone-500">{v.roas}x ROAS · CPA {v.cpa} kr</div>
                           </div>
                         ))}
                       </div>

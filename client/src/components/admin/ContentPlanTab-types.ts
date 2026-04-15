@@ -118,14 +118,14 @@ export const intentLabels: Record<string, string> = {
 
 export function getDifficultyColor(d: number | null) {
   if (d == null) return "bg-stone-200";
-  if (d < 30) return "bg-green-500";
-  if (d <= 60) return "bg-yellow-500";
-  return "bg-red-500";
+  if (d < 30) return "bg-[#D4AF37]";
+  if (d <= 60) return "bg-stone-500";
+  return "bg-stone-500";
 }
 
 export function getRelevanceBg(r: number | null) {
   if (r == null) return "bg-stone-100 text-stone-600";
-  if (r >= 8) return "bg-amber-100 text-amber-800";
+  if (r >= 8) return "bg-stone-100 text-stone-700";
   if (r >= 5) return "bg-stone-100 text-stone-700";
   return "bg-stone-50 text-stone-500";
 }
@@ -133,15 +133,15 @@ export function getRelevanceBg(r: number | null) {
 export function getPlanItemStatusBadge(status: string) {
   switch (status) {
     case "approved":
-      return "bg-green-100 text-green-700";
+      return "bg-stone-100 text-stone-700";
     case "generating":
-      return "bg-amber-100 text-amber-700 animate-pulse";
+      return "bg-stone-100 text-stone-600 animate-pulse";
     case "generated":
-      return "bg-blue-100 text-blue-700";
+      return "bg-stone-100 text-stone-700";
     case "published":
-      return "bg-green-100 text-green-700";
+      return "bg-stone-100 text-stone-700";
     case "failed":
-      return "bg-red-100 text-red-700";
+      return "bg-stone-100 text-stone-600";
     case "planned":
     default:
       return "bg-stone-100 text-stone-600";
@@ -163,11 +163,11 @@ export function getPlanItemStatusLabel(status: string) {
 export function getPlanStatusBadge(status: string) {
   switch (status) {
     case "approved":
-      return "bg-green-100 text-green-700";
+      return "bg-stone-100 text-stone-700";
     case "active":
       return "bg-stone-100 text-stone-700";
     case "completed":
-      return "bg-green-100 text-green-700";
+      return "bg-stone-100 text-stone-700";
     default:
       return "bg-stone-100 text-stone-600";
   }

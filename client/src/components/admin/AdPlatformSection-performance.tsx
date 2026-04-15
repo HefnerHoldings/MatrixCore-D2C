@@ -55,13 +55,13 @@ export function SearchTermsSection() {
       </div>
 
       {wastedCount > 0 && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-100 flex items-start gap-2" data-testid="alert-wasted-keywords">
-          <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
+        <div className="p-3 rounded-none bg-stone-50 border border-stone-100 flex items-start gap-2" data-testid="alert-wasted-keywords">
+          <AlertTriangle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
           <div>
-            <p className="text-sm font-medium text-red-700">
+            <p className="text-sm font-medium text-stone-600">
               {wastedCount} bortkastede søkeord ({wastedSpend.toLocaleString("nb-NO")} kr)
             </p>
-            <p className="text-xs text-red-500 mt-0.5">
+            <p className="text-xs text-stone-500 mt-0.5">
               Søkeord med &gt;500 kr spend og 0 konverteringer. Vurder å legge dem til som negative søkeord.
             </p>
           </div>
@@ -78,14 +78,14 @@ export function SearchTermsSection() {
         </button>
         <button
           onClick={() => setFilter("wasted")}
-          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "wasted" ? "bg-red-600 text-white border-red-600" : "bg-white text-red-600 border-red-200 hover:border-red-300"}`}
+          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "wasted" ? "bg-stone-600 text-white border-stone-500" : "bg-white text-stone-500 border-stone-200 hover:border-stone-300"}`}
           data-testid="filter-wasted-terms"
         >
           Bortkastede ({wastedCount})
         </button>
         <button
           onClick={() => setFilter("opportunity")}
-          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "opportunity" ? "bg-green-600 text-white border-green-600" : "bg-white text-green-600 border-green-200 hover:border-green-300"}`}
+          className={`px-3 py-1 text-xs rounded-full border transition-colors ${filter === "opportunity" ? "bg-[#C4A030] text-white border-stone-500" : "bg-white text-[#D4AF37] border-stone-200 hover:border-stone-300"}`}
           data-testid="filter-opportunity-terms"
         >
           Muligheter ({terms.filter(t => t.isOpportunity).length})
@@ -118,7 +118,7 @@ export function SearchTermsSection() {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-stone-200">
+        <div className="overflow-x-auto rounded-none border border-stone-200">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200">
@@ -136,19 +136,19 @@ export function SearchTermsSection() {
                 <tr
                   key={t.id || i}
                   className={`border-b border-stone-100 hover:bg-stone-50 transition-colors ${
-                    t.isWasted ? "bg-red-50/50" : t.isOpportunity ? "bg-green-50/50" : ""
+                    t.isWasted ? "bg-stone-50/50" : t.isOpportunity ? "bg-stone-50/50" : ""
                   }`}
                   data-testid={`row-search-term-${i}`}
                 >
                   <td className="px-3 py-2 font-medium text-stone-900 max-w-[200px] truncate">
                     {t.searchTerm}
-                    {t.isWasted && <span className="ml-1 text-red-500 text-[10px]">BORTKASTET</span>}
-                    {t.isOpportunity && <span className="ml-1 text-green-500 text-[10px]">MULIGHET</span>}
+                    {t.isWasted && <span className="ml-1 text-stone-500 text-[10px]">BORTKASTET</span>}
+                    {t.isOpportunity && <span className="ml-1 text-[#D4AF37] text-[10px]">MULIGHET</span>}
                   </td>
                   <td className="px-3 py-2 text-right text-stone-600">{(t.impressions || 0).toLocaleString("nb-NO")}</td>
                   <td className="px-3 py-2 text-right text-stone-600">{(t.clicks || 0).toLocaleString("nb-NO")}</td>
                   <td className="px-3 py-2 text-right text-stone-600">{(parseFloat(t.ctr) * 100).toFixed(1)}%</td>
-                  <td className={`px-3 py-2 text-right font-medium ${t.conversions > 0 ? "text-green-600" : "text-stone-400"}`}>
+                  <td className={`px-3 py-2 text-right font-medium ${t.conversions > 0 ? "text-[#D4AF37]" : "text-stone-400"}`}>
                     {t.conversions}
                   </td>
                   <td className="px-3 py-2 text-right text-stone-600">{(t.spend || 0).toLocaleString("nb-NO")} kr</td>
@@ -230,36 +230,36 @@ export function AdPerformanceSection() {
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-lg border border-green-200 p-3 bg-green-50/50">
-              <h4 className="text-xs font-semibold text-green-700 mb-2 flex items-center gap-1">
+            <div className="rounded-none border border-stone-200 p-3 bg-stone-50/50">
+              <h4 className="text-xs font-semibold text-stone-700 mb-2 flex items-center gap-1">
                 <TrendingUp className="w-3 h-3" /> Topp 3 (beste ROAS)
               </h4>
               {top3.map((a, i) => (
-                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-green-100 last:border-0" data-testid={`top-ad-${i}`}>
+                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-stone-100 last:border-0" data-testid={`top-ad-${i}`}>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-stone-900 truncate">{a.headline || a.adName || "—"}</p>
                     <p className="text-[10px] text-stone-500">{a.platform} · {a.campaignName}</p>
                   </div>
                   <div className="text-right ml-2 flex-shrink-0">
-                    <p className="text-xs font-bold text-green-600">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
+                    <p className="text-xs font-bold text-[#D4AF37]">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
                     <p className="text-[10px] text-stone-500">{a.spend?.toLocaleString("nb-NO")} kr</p>
                   </div>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-lg border border-red-200 p-3 bg-red-50/50">
-              <h4 className="text-xs font-semibold text-red-700 mb-2 flex items-center gap-1">
+            <div className="rounded-none border border-stone-200 p-3 bg-stone-50/50">
+              <h4 className="text-xs font-semibold text-stone-600 mb-2 flex items-center gap-1">
                 <TrendingDown className="w-3 h-3" /> Bunn 3 (laveste ROAS)
               </h4>
               {bottom3.map((a, i) => (
-                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-red-100 last:border-0" data-testid={`bottom-ad-${i}`}>
+                <div key={a.id || i} className="flex items-center justify-between py-1.5 border-b border-stone-100 last:border-0" data-testid={`bottom-ad-${i}`}>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-medium text-stone-900 truncate">{a.headline || a.adName || "—"}</p>
                     <p className="text-[10px] text-stone-500">{a.platform} · {a.campaignName}</p>
                   </div>
                   <div className="text-right ml-2 flex-shrink-0">
-                    <p className="text-xs font-bold text-red-600">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
+                    <p className="text-xs font-bold text-stone-500">{parseFloat(a.roas || "0").toFixed(1)}x ROAS</p>
                     <p className="text-[10px] text-stone-500">{a.spend?.toLocaleString("nb-NO")} kr</p>
                   </div>
                 </div>
@@ -267,7 +267,7 @@ export function AdPerformanceSection() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-stone-200">
+          <div className="overflow-x-auto rounded-none border border-stone-200">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200">
@@ -300,7 +300,7 @@ export function AdPerformanceSection() {
                       </td>
                       <td className="px-2 py-2 text-center">
                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                          a.platform === "google" ? "bg-blue-50 text-blue-600" : "bg-indigo-50 text-indigo-600"
+                          a.platform === "google" ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-600"
                         }`}>
                           {a.platform === "google" ? "G" : "M"}
                         </span>
@@ -308,13 +308,13 @@ export function AdPerformanceSection() {
                       <td className="px-2 py-2 text-right text-stone-600">{(a.impressions || 0).toLocaleString("nb-NO")}</td>
                       <td className="px-2 py-2 text-right text-stone-600">{(a.clicks || 0).toLocaleString("nb-NO")}</td>
                       <td className="px-2 py-2 text-right text-stone-600">{(parseFloat(a.ctr || "0") * 100).toFixed(1)}%</td>
-                      <td className={`px-2 py-2 text-right font-medium ${a.conversions > 0 ? "text-green-600" : "text-stone-400"}`}>
+                      <td className={`px-2 py-2 text-right font-medium ${a.conversions > 0 ? "text-[#D4AF37]" : "text-stone-400"}`}>
                         {a.conversions}
                       </td>
                       <td className="px-2 py-2 text-right text-stone-600">
                         {a.cpa ? `${a.cpa.toLocaleString("nb-NO")} kr` : "—"}
                       </td>
-                      <td className={`px-2 py-2 text-right font-bold ${roas >= 3 ? "text-green-600" : roas >= 1 ? "text-amber-600" : "text-red-500"}`}>
+                      <td className={`px-2 py-2 text-right font-bold ${roas >= 3 ? "text-[#D4AF37]" : roas >= 1 ? "text-stone-500" : "text-stone-500"}`}>
                         {roas.toFixed(1)}x
                       </td>
                       <td className="px-2 py-2 text-right text-stone-600">{(a.spend || 0).toLocaleString("nb-NO")} kr</td>
@@ -333,10 +333,10 @@ export function AdPerformanceSection() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="rounded-lg border border-amber-200 bg-amber-50/50 p-4 space-y-3"
+            className="rounded-none border border-stone-200 bg-stone-50/50 p-4 space-y-3"
             data-testid="ai-optimization-report"
           >
-            <h4 className="text-sm font-semibold text-amber-800 flex items-center gap-1">
+            <h4 className="text-sm font-semibold text-stone-700 flex items-center gap-1">
               <Sparkles className="w-4 h-4" /> AI-optimeringsrapport
             </h4>
             {(() => {
@@ -349,21 +349,21 @@ export function AdPerformanceSection() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-green-700 mb-1">Vinnermønstre:</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-1">Vinnermønstre:</p>
                       <ul className="space-y-1">
                         {report.winnerPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
-                            <ArrowUpRight className="w-3 h-3 text-green-500 mt-0.5 flex-shrink-0" /> {p}
+                            <ArrowUpRight className="w-3 h-3 text-[#D4AF37] mt-0.5 flex-shrink-0" /> {p}
                           </li>
                         ))}
                       </ul>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-red-700 mb-1">Tapermønstre:</p>
+                      <p className="text-xs font-semibold text-stone-600 mb-1">Tapermønstre:</p>
                       <ul className="space-y-1">
                         {report.loserPatterns?.map((p, i) => (
                           <li key={i} className="text-xs text-stone-600 flex items-start gap-1">
-                            <ArrowDownRight className="w-3 h-3 text-red-500 mt-0.5 flex-shrink-0" /> {p}
+                            <ArrowDownRight className="w-3 h-3 text-stone-500 mt-0.5 flex-shrink-0" /> {p}
                           </li>
                         ))}
                       </ul>
@@ -372,13 +372,13 @@ export function AdPerformanceSection() {
 
                   {report.suggestions?.length > 0 && (
                     <div>
-                      <p className="text-xs font-semibold text-amber-800 mb-2">Foreslåtte nye annonser:</p>
+                      <p className="text-xs font-semibold text-stone-700 mb-2">Foreslåtte nye annonser:</p>
                       <div className="space-y-2">
                         {report.suggestions.map((s, i) => (
-                          <div key={i} className="p-3 rounded-lg bg-white border border-amber-100">
+                          <div key={i} className="p-3 rounded-none bg-white border border-stone-100">
                             <p className="text-sm font-medium text-stone-900">{s.headline}</p>
                             <p className="text-xs text-stone-600 mt-1">{s.primaryText}</p>
-                            <p className="text-[10px] text-amber-600 mt-1 italic">{s.reasoning}</p>
+                            <p className="text-[10px] text-stone-500 mt-1 italic">{s.reasoning}</p>
                           </div>
                         ))}
                       </div>

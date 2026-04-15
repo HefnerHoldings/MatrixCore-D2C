@@ -49,11 +49,11 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
       className="pt-5 pb-5 border-b border-stone-200" data-testid="panel-action-items">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-2">
-          <span className="w-5 h-5 bg-amber-100 flex items-center justify-center flex-shrink-0">
-            <AlertTriangle size={12} className="text-amber-600" />
+          <span className="w-5 h-5 bg-stone-100 flex items-center justify-center flex-shrink-0">
+            <AlertTriangle size={12} className="text-stone-500" />
           </span>
           Krever handling
-          <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5">{totalItems}</span>
+          <span className="text-[10px] font-bold bg-stone-100 text-stone-600 px-1.5 py-0.5">{totalItems}</span>
         </h3>
       </div>
 
@@ -61,7 +61,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
         {fraudCount > 0 && (
           <div data-testid="action-group-fraud">
             <div className="flex items-center gap-2 mb-1.5 px-1">
-              <AlertTriangle size={11} className="text-red-500" />
+              <AlertTriangle size={11} className="text-stone-500" />
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Svindelsaker ({fraudCount})</span>
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
@@ -72,11 +72,11 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   <button
                     key={`fraud-${order.id}`}
                     onClick={() => onNavigate("fraud", { search: order.id })}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-red-50/40 text-left transition-colors group bg-white"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50/40 text-left transition-colors group bg-white"
                     data-testid={`action-fraud-${order.id}`}
                   >
-                    <div className="w-8 h-8 bg-red-50 flex items-center justify-center flex-shrink-0">
-                      <AlertTriangle size={14} className="text-red-500" />
+                    <div className="w-8 h-8 bg-stone-50 flex items-center justify-center flex-shrink-0">
+                      <AlertTriangle size={14} className="text-stone-500" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-medium text-stone-800 truncate">
@@ -86,8 +86,8 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                         {flagText || `Svindelvurdering`} · {formatKr(order.orderValue || 0)}
                       </p>
                     </div>
-                    <span className="text-[11px] font-bold text-red-600 tabular-nums flex-shrink-0">{order.fraudScore}p</span>
-                    <ArrowUpRight size={12} className="text-stone-300 group-hover:text-red-500 flex-shrink-0" />
+                    <span className="text-[11px] font-bold text-stone-500 tabular-nums flex-shrink-0">{order.fraudScore}p</span>
+                    <ArrowUpRight size={12} className="text-stone-300 group-hover:text-stone-500 flex-shrink-0" />
                   </button>
                 );
               })}
@@ -98,22 +98,22 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
         {articleCount > 0 && (
           <div data-testid="action-group-articles">
             <div className="flex items-center gap-2 mb-1.5 px-1">
-              <Eye size={11} className="text-amber-600" />
+              <Eye size={11} className="text-stone-500" />
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Artikler til gjennomgang ({articleCount})</span>
             </div>
             <div className="border border-stone-200 divide-y divide-stone-100">
               {(data?.pendingReviewArticles || []).map((article) => (
                 <div
                   key={`review-${article.id}`}
-                  className="flex items-center gap-3 px-3 py-2.5 hover:bg-amber-50/40 transition-colors group bg-white"
+                  className="flex items-center gap-3 px-3 py-2.5 hover:bg-stone-50/40 transition-colors group bg-white"
                   data-testid={`action-review-${article.id}`}
                 >
                   <button
                     onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
                     className="flex items-center gap-3 flex-1 min-w-0 text-left"
                   >
-                    <div className="w-8 h-8 bg-amber-50 flex items-center justify-center flex-shrink-0">
-                      <FileText size={14} className="text-amber-600" />
+                    <div className="w-8 h-8 bg-stone-50 flex items-center justify-center flex-shrink-0">
+                      <FileText size={14} className="text-stone-500" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
@@ -123,7 +123,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   <button
                     onClick={(e) => { e.stopPropagation(); approveArticleMutation.mutate(article.id); }}
                     disabled={approveArticleMutation.isPending}
-                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors flex-shrink-0"
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#C4A030] text-white hover:bg-stone-700 transition-colors flex-shrink-0"
                     data-testid={`button-approve-article-${article.id}`}
                   >
                     <Check size={12} />
@@ -131,7 +131,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   </button>
                   <button
                     onClick={() => onReviewArticle ? onReviewArticle(article.id) : onNavigate("articles")}
-                    className="p-1.5 text-stone-400 hover:text-amber-600 flex-shrink-0"
+                    className="p-1.5 text-stone-400 hover:text-stone-500 flex-shrink-0"
                     title="Åpne artikkel"
                     data-testid={`button-open-article-${article.id}`}
                   >
@@ -173,7 +173,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                   <button
                     onClick={(e) => { e.stopPropagation(); approvePlanMutation.mutate(plan.id); }}
                     disabled={approvePlanMutation.isPending}
-                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors flex-shrink-0"
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#C4A030] text-white hover:bg-stone-700 transition-colors flex-shrink-0"
                     data-testid={`button-approve-plan-${plan.id}`}
                   >
                     <Check size={12} />

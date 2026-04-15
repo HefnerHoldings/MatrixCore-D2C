@@ -61,7 +61,7 @@ const PLATFORM_CONFIGS: Record<Platform, { label: string; fields: Omit<PlatformC
 
 function CharCounter({ current, max }: { current: number; max: number }) {
   const pct = current / max;
-  const color = pct > 1 ? "text-red-600" : pct > 0.85 ? "text-amber-600" : "text-stone-400";
+  const color = pct > 1 ? "text-stone-500" : pct > 0.85 ? "text-stone-500" : "text-stone-400";
   return (
     <span className={`text-[10px] tabular-nums ${color}`}>
       {current}/{max}
@@ -78,7 +78,7 @@ function CopyBtn({ text }: { text: string }) {
   }, [text]);
   return (
     <button onClick={handle} className="text-stone-400 hover:text-stone-700 transition-colors" data-testid="button-copy-field">
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Copy size={12} />}
     </button>
   );
 }
@@ -120,7 +120,7 @@ export function PlatformCopyEditor({ platform, data, onChange }: PlatformCopyEdi
                 rows={3}
                 className={`w-full text-sm border px-3 py-2 resize-none focus:outline-none focus:ring-1 ${
                   overLimit
-                    ? "border-red-300 focus:ring-red-300 bg-red-50"
+                    ? "border-stone-300 focus:ring-stone-300 bg-stone-50"
                     : "border-stone-200 focus:ring-stone-300 bg-white"
                 }`}
                 data-testid={`textarea-${field.key}-${platform}`}
@@ -132,14 +132,14 @@ export function PlatformCopyEditor({ platform, data, onChange }: PlatformCopyEdi
                 onChange={(e) => update(field.key as keyof PlatformCopyData, e.target.value)}
                 className={`w-full text-sm border px-3 py-2 focus:outline-none focus:ring-1 ${
                   overLimit
-                    ? "border-red-300 focus:ring-red-300 bg-red-50"
+                    ? "border-stone-300 focus:ring-stone-300 bg-stone-50"
                     : "border-stone-200 focus:ring-stone-300 bg-white"
                 }`}
                 data-testid={`input-${field.key}-${platform}`}
               />
             )}
             {overLimit && (
-              <p className="text-[10px] text-red-500 mt-0.5">
+              <p className="text-[10px] text-stone-500 mt-0.5">
                 {val.length - field.maxLength} tegn for mye
               </p>
             )}

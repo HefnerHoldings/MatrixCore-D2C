@@ -176,17 +176,17 @@ export function IntelligenceDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <PatternCard
           title="Vinnende mønstre"
-          icon={<TrendingUp className="w-4 h-4 text-emerald-600" />}
+          icon={<TrendingUp className="w-4 h-4 text-[#D4AF37]" />}
           patterns={analysis?.winningPatterns || []}
           emptyText="Ingen vinnende mønstre funnet ennå"
-          colorClass="text-emerald-700 bg-emerald-50"
+          colorClass="text-stone-700 bg-stone-50"
         />
         <PatternCard
           title="Tapende mønstre"
-          icon={<TrendingDown className="w-4 h-4 text-red-600" />}
+          icon={<TrendingDown className="w-4 h-4 text-stone-500" />}
           patterns={analysis?.losingPatterns || []}
           emptyText="Ingen tapende mønstre oppdaget"
-          colorClass="text-red-700 bg-red-50"
+          colorClass="text-stone-600 bg-stone-50"
         />
       </div>
 
@@ -210,7 +210,7 @@ export function IntelligenceDashboard() {
       {analysis && analysis.nextTestRecommendations.length > 0 && (
         <div className="border border-stone-200 p-4" data-testid="next-test-recommendations">
           <h3 className="text-sm font-semibold text-stone-800 flex items-center gap-2 mb-3">
-            <Lightbulb className="w-4 h-4 text-amber-500" />
+            <Lightbulb className="w-4 h-4 text-stone-400" />
             Neste tester å kjøre
           </h3>
           <div className="space-y-2">
@@ -234,7 +234,7 @@ export function IntelligenceDashboard() {
       {playbooks.length > 0 && (
         <div className="border border-stone-200 p-4" data-testid="playbooks-section">
           <h3 className="text-sm font-semibold text-stone-800 flex items-center gap-2 mb-3">
-            <BookOpen className="w-4 h-4 text-blue-600" />
+            <BookOpen className="w-4 h-4 text-stone-600" />
             Produktplaybooks ({playbooks.length})
           </h3>
           <div className="space-y-2">
@@ -280,7 +280,7 @@ export function IntelligenceDashboard() {
                     <td className="py-2 pr-4 text-stone-600">{run.variantsAnalyzed}</td>
                     <td className="py-2 pr-4">
                       {run.playbookUpdated ? (
-                        <span className="text-emerald-600 text-xs">Oppdatert</span>
+                        <span className="text-[#D4AF37] text-xs">Oppdatert</span>
                       ) : (
                         <span className="text-stone-400 text-xs">—</span>
                       )}
@@ -385,13 +385,13 @@ function PlaybookCard({
         data-testid={`button-toggle-playbook-${playbook.productSlug}`}
       >
         <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-blue-600" />
+          <BookOpen className="w-4 h-4 text-stone-600" />
           <span className="text-sm font-medium text-stone-800">{playbook.productName}</span>
           <span className="text-xs text-stone-400">({playbook.totalAnalysisRuns} analyser)</span>
         </div>
         <div className="flex items-center gap-3">
           {playbook.avgWinningRoas && (
-            <span className="text-xs text-emerald-600">ROAS {playbook.avgWinningRoas.toFixed(1)}x</span>
+            <span className="text-xs text-[#D4AF37]">ROAS {playbook.avgWinningRoas.toFixed(1)}x</span>
           )}
           {expanded ? <ChevronUp className="w-4 h-4 text-stone-400" /> : <ChevronDown className="w-4 h-4 text-stone-400" />}
         </div>
@@ -403,7 +403,7 @@ function PlaybookCard({
               <span className="text-stone-500 font-medium">Vinnende hooks:</span>
               <div className="flex flex-wrap gap-1 mt-1">
                 {playbook.winningHooks.map((h, i) => (
-                  <span key={i} className="bg-emerald-50 text-emerald-700 px-2 py-0.5">{h}</span>
+                  <span key={i} className="bg-stone-50 text-stone-700 px-2 py-0.5">{h}</span>
                 ))}
               </div>
             </div>
@@ -413,7 +413,7 @@ function PlaybookCard({
               <span className="text-stone-500 font-medium">Vinnende CTAer:</span>
               <div className="flex flex-wrap gap-1 mt-1">
                 {playbook.winningCtas.map((c, i) => (
-                  <span key={i} className="bg-blue-50 text-blue-700 px-2 py-0.5">{c}</span>
+                  <span key={i} className="bg-stone-50 text-stone-700 px-2 py-0.5">{c}</span>
                 ))}
               </div>
             </div>
@@ -423,7 +423,7 @@ function PlaybookCard({
               <span className="text-stone-500 font-medium">Ikke gjenta:</span>
               <div className="flex flex-wrap gap-1 mt-1">
                 {playbook.doNotRepeat.map((d, i) => (
-                  <span key={i} className="bg-red-50 text-red-700 px-2 py-0.5">{d}</span>
+                  <span key={i} className="bg-stone-50 text-stone-600 px-2 py-0.5">{d}</span>
                 ))}
               </div>
             </div>
@@ -441,8 +441,8 @@ function PlaybookCard({
 
 function PriorityBadge({ priority }: { priority: string }) {
   const styles: Record<string, string> = {
-    high: "bg-red-50 text-red-700",
-    medium: "bg-amber-50 text-amber-700",
+    high: "bg-stone-50 text-stone-600",
+    medium: "bg-stone-50 text-stone-600",
     low: "bg-stone-100 text-stone-600",
   };
 
@@ -462,13 +462,13 @@ function PriorityBadge({ priority }: { priority: string }) {
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "completed") {
-    return <span className="text-emerald-600 text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Fullført</span>;
+    return <span className="text-[#D4AF37] text-xs flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Fullført</span>;
   }
   if (status === "running") {
-    return <span className="text-blue-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Kjører</span>;
+    return <span className="text-stone-600 text-xs flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Kjører</span>;
   }
   if (status === "failed") {
-    return <span className="text-red-600 text-xs flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> Feilet</span>;
+    return <span className="text-stone-500 text-xs flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> Feilet</span>;
   }
   return <span className="text-stone-400 text-xs">{status}</span>;
 }

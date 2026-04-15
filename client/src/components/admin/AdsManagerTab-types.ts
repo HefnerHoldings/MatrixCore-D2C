@@ -79,12 +79,12 @@ export const TONE_OPTIONS = [
 
 export const STATUS_COLORS: Record<string, string> = {
   draft: "bg-stone-100 text-stone-600",
-  active: "bg-emerald-50 text-emerald-700",
-  paused: "bg-amber-50 text-amber-700",
+  active: "bg-stone-50 text-stone-700",
+  paused: "bg-stone-50 text-stone-600",
   completed: "bg-stone-100 text-stone-700",
   archived: "bg-stone-100 text-stone-500",
-  winner: "bg-emerald-50 text-emerald-700",
-  loser: "bg-red-50 text-red-600",
+  winner: "bg-stone-50 text-stone-700",
+  loser: "bg-stone-50 text-stone-500",
 };
 
 

@@ -104,20 +104,20 @@ export function KeywordsSubTab() {
         <div className="relative">
           <button
             onClick={() => setShowGenerate(!showGenerate)}
-            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
             data-testid="button-generate-keywords"
           >
             <Sparkles size={16} />
             Generer nye søkeord
           </button>
           {showGenerate && (
-            <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-lg shadow-lg p-4 z-20 w-72">
+            <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-none p-4 z-20 w-72">
               <div className="mb-3">
                 <label className="text-sm font-medium text-stone-700 block mb-1">Kategori</label>
                 <select
                   value={genCategoryId}
                   onChange={(e) => setGenCategoryId(e.target.value)}
-                  className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+                  className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
                   data-testid="select-gen-category"
                 >
                   <option value="">Alle kategorier</option>
@@ -134,7 +134,7 @@ export function KeywordsSubTab() {
                   onChange={(e) => setGenCount(parseInt(e.target.value) || 20)}
                   min={1}
                   max={100}
-                  className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+                  className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
                   data-testid="input-gen-count"
                 />
               </div>
@@ -142,7 +142,7 @@ export function KeywordsSubTab() {
                 <button
                   onClick={() => generateMutation.mutate()}
                   disabled={generateMutation.isPending}
-                  className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
+                  className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
                   data-testid="button-confirm-generate"
                 >
                   {generateMutation.isPending ? (
@@ -154,7 +154,7 @@ export function KeywordsSubTab() {
                 </button>
                 <button
                   onClick={() => setShowGenerate(false)}
-                  className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-lg px-3 py-2 text-sm font-medium"
+                  className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-3 py-2 text-sm font-medium"
                   data-testid="button-cancel-generate"
                 >
                   Avbryt
@@ -173,14 +173,14 @@ export function KeywordsSubTab() {
             placeholder="Søk i søkeord..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full border border-stone-200 rounded-lg pl-9 pr-3 py-2 text-sm"
+            className="w-full border border-stone-200 rounded-none pl-9 pr-3 py-2 text-sm"
             data-testid="input-keyword-search"
           />
         </div>
         <select
           value={filterApproved}
           onChange={(e) => setFilterApproved(e.target.value as "all" | "approved" | "pending")}
-          className="border border-stone-200 rounded-lg px-3 py-2 text-sm"
+          className="border border-stone-200 rounded-none px-3 py-2 text-sm"
           data-testid="select-filter-approved"
         >
           <option value="all">Alle statuser</option>
@@ -190,7 +190,7 @@ export function KeywordsSubTab() {
         <select
           value={filterCategory}
           onChange={(e) => setFilterCategory(e.target.value)}
-          className="border border-stone-200 rounded-lg px-3 py-2 text-sm"
+          className="border border-stone-200 rounded-none px-3 py-2 text-sm"
           data-testid="select-filter-category"
         >
           <option value="">Alle kategorier</option>
@@ -201,7 +201,7 @@ export function KeywordsSubTab() {
         <select
           value={filterIntent}
           onChange={(e) => setFilterIntent(e.target.value)}
-          className="border border-stone-200 rounded-lg px-3 py-2 text-sm"
+          className="border border-stone-200 rounded-none px-3 py-2 text-sm"
           data-testid="select-filter-intent"
         >
           <option value="">Alle intensjoner</option>
@@ -253,7 +253,7 @@ export function KeywordsSubTab() {
                           />
                           <button
                             onClick={() => updateMutation.mutate({ id: kw.id, keyword: editKeyword })}
-                            className="text-green-600 hover:text-green-700"
+                            className="text-[#D4AF37] hover:text-stone-700"
                             data-testid={`button-save-edit-${kw.id}`}
                           >
                             <Check size={16} />
@@ -270,7 +270,7 @@ export function KeywordsSubTab() {
                         <span className="font-medium text-stone-800">{kw.keyword}</span>
                       )}
                       {kw.isLongTail && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-purple-100 text-purple-700">long-tail</span>
+                        <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-stone-100 text-stone-700">long-tail</span>
                       )}
                     </td>
                     <td className="text-right py-3 px-3 tabular-nums text-stone-600">
@@ -288,7 +288,7 @@ export function KeywordsSubTab() {
                       </div>
                     </td>
                     <td className="text-center py-3 px-3">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getRelevanceBg(kw.relevanceScore)}`}>
+                      <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${getRelevanceBg(kw.relevanceScore)}`}>
                         {kw.relevanceScore ?? "–"}
                       </span>
                     </td>
@@ -301,8 +301,8 @@ export function KeywordsSubTab() {
                     <td className="py-3 px-3 text-stone-600">{cat?.name || "–"}</td>
                     <td className="text-center py-3 px-3">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                          kw.approved ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"
+                        className={`px-2 py-0.5 rounded-sm text-xs font-medium ${
+                          kw.approved ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"
                         }`}
                         data-testid={`badge-status-${kw.id}`}
                       >
@@ -314,7 +314,7 @@ export function KeywordsSubTab() {
                         {!kw.approved && (
                           <button
                             onClick={() => approveMutation.mutate(kw.id)}
-                            className="p-1.5 text-green-600 hover:bg-green-50 rounded"
+                            className="p-1.5 text-[#D4AF37] hover:bg-stone-50 rounded"
                             title="Godkjenn"
                             data-testid={`button-approve-${kw.id}`}
                           >
@@ -336,7 +336,7 @@ export function KeywordsSubTab() {
                           onClick={() => {
                             if (confirm("Slette dette søkeordet?")) deleteMutation.mutate(kw.id);
                           }}
-                          className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                          className="p-1.5 text-stone-500 hover:bg-stone-50 rounded"
                           title="Slett"
                           data-testid={`button-delete-${kw.id}`}
                         >

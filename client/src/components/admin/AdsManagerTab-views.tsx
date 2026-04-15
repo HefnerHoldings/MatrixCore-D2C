@@ -131,10 +131,10 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
             {campaign.notes && <p className="text-sm text-stone-500">{campaign.notes}</p>}
           </div>
           <div className="flex gap-2">
-            <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white border border-stone-200 rounded-lg hover:bg-stone-50" data-testid="button-sync-detail">
+            <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white border border-stone-200 rounded-none hover:bg-stone-50" data-testid="button-sync-detail">
               <RefreshCw size={12} className={syncMutation.isPending ? "animate-spin" : ""} /> Synk
             </button>
-            <button onClick={() => onEdit(campaign)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium" data-testid="button-edit-campaign">
+            <button onClick={() => onEdit(campaign)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#D4AF37] text-[#1C1C1C] rounded-none hover:bg-[#C4A030] font-medium" data-testid="button-edit-campaign">
               <Sparkles size={12} /> Rediger i builder
             </button>
           </div>
@@ -185,10 +185,10 @@ export function AdSetDetailView({ campaignId, campaigns, onEdit }: {
             <div key={variant.id} className="bg-white border border-stone-200 p-5" data-testid={`variant-card-${variant.id}`}>
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center text-sm font-bold">{variant.variantLabel}</span>
+                  <span className="w-8 h-8 rounded-none bg-[#D4AF37]/10 text-[#D4AF37] flex items-center justify-center text-sm font-bold">{variant.variantLabel}</span>
                   <StatusBadge status={variant.status} />
                   {studioCreativeIds.has(variant.creativeId) && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-purple-50 text-purple-700 border border-purple-200" data-testid={`badge-studio-${variant.id}`}>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-stone-50 text-stone-700 border border-stone-200" data-testid={`badge-studio-${variant.id}`}>
                       <Wand2 size={10} /> Kreativt Verksted
                     </span>
                   )}
@@ -332,7 +332,7 @@ export function KnowledgeBaseView() {
       <div className="bg-white border border-stone-200 p-5">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-[#1C1C1C]">AI-analyse & Anbefalinger</h3>
-          <button onClick={runAnalysis} disabled={isAnalyzing || topVariants.length === 0} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium disabled:opacity-50" data-testid="button-run-analysis">
+          <button onClick={runAnalysis} disabled={isAnalyzing || topVariants.length === 0} className="flex items-center gap-2 px-3 py-1.5 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-none hover:bg-[#C4A030] font-medium disabled:opacity-50" data-testid="button-run-analysis">
             <Brain size={14} className={isAnalyzing ? "animate-spin" : ""} />
             {isAnalyzing ? "Analyserer..." : "Kjør analyse"}
           </button>

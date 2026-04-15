@@ -49,10 +49,10 @@ interface AiFeedbackRule {
 
 const categoryColors: Record<string, string> = {
   tone: "bg-stone-100 text-stone-700",
-  structure: "bg-purple-100 text-purple-700",
-  content: "bg-green-100 text-green-700",
-  images: "bg-orange-100 text-orange-700",
-  seo: "bg-red-100 text-red-700",
+  structure: "bg-stone-100 text-stone-700",
+  content: "bg-stone-100 text-stone-700",
+  images: "bg-stone-100 text-stone-600",
+  seo: "bg-stone-100 text-stone-600",
 };
 
 const categoryLabels: Record<string, string> = {
@@ -76,11 +76,11 @@ function SourceIcon({ type }: { type: string | null }) {
     case "review_comment":
       return <MessageSquare size={13} className="text-stone-500" />;
     case "rejection":
-      return <XCircle size={13} className="text-red-500" />;
+      return <XCircle size={13} className="text-stone-500" />;
     case "edit":
-      return <FileEdit size={13} className="text-purple-500" />;
+      return <FileEdit size={13} className="text-stone-500" />;
     case "performance":
-      return <TrendingUp size={13} className="text-green-500" />;
+      return <TrendingUp size={13} className="text-[#D4AF37]" />;
     default:
       return <BookOpen size={13} className="text-stone-500" />;
   }
@@ -264,14 +264,14 @@ export function AiMemoryTab() {
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-amber-50 border border-amber-200 p-5"
+          className="bg-stone-50 border border-stone-200 p-5"
           data-testid="help-text"
         >
-          <h3 className="text-sm font-semibold text-amber-900 mb-2 flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-stone-800 mb-2 flex items-center gap-2">
             <Brain size={16} />
             Tre lag med AI-hukommelse
           </h3>
-          <div className="space-y-2 text-sm text-amber-800">
+          <div className="space-y-2 text-sm text-stone-700">
             <p>
               <strong>1. Permanent stilguide</strong> — Grunnleggende regler for tone, merkevarestemme og skrivestil som aldri endres.
             </p>
@@ -433,7 +433,7 @@ export function AiMemoryTab() {
                       <span
                         className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium ${
                           rule.isActive
-                            ? "bg-emerald-50 text-emerald-700"
+                            ? "bg-stone-50 text-stone-700"
                             : "bg-stone-100 text-stone-500"
                         }`}
                         data-testid={`badge-status-${rule.id}`}
@@ -470,14 +470,14 @@ export function AiMemoryTab() {
                           <Power
                             size={13}
                             className={
-                              rule.isActive ? "text-emerald-500" : "text-stone-500"
+                              rule.isActive ? "text-[#D4AF37]" : "text-stone-500"
                             }
                           />
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 w-7 p-0 text-stone-500 hover:text-red-500"
+                          className="h-7 w-7 p-0 text-stone-500 hover:text-stone-500"
                           onClick={() => setDeleteConfirmId(rule.id)}
                           data-testid={`button-delete-${rule.id}`}
                         >

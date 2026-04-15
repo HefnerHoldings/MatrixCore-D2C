@@ -41,8 +41,8 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
 const STATUS_CONFIG: Record<string, { icon: React.ReactNode; color: string; label: string }> = {
   pending: { icon: <Clock size={14} />, color: "text-stone-500", label: "Venter" },
   processing: { icon: <Loader2 size={14} className="animate-spin" />, color: "text-[#D4AF37]", label: "Kjører" },
-  completed: { icon: <CheckCircle2 size={14} />, color: "text-green-600", label: "Fullført" },
-  failed: { icon: <AlertTriangle size={14} />, color: "text-red-500", label: "Feilet" },
+  completed: { icon: <CheckCircle2 size={14} />, color: "text-[#D4AF37]", label: "Fullført" },
+  failed: { icon: <AlertTriangle size={14} />, color: "text-stone-500", label: "Feilet" },
   cancelled: { icon: <Ban size={14} />, color: "text-stone-400", label: "Avbrutt" },
 };
 
@@ -135,7 +135,7 @@ export function JobsPanel() {
                       </span>
                       <button
                         onClick={() => cancelMutation.mutate(job.id)}
-                        className="text-stone-400 hover:text-red-500 transition-colors"
+                        className="text-stone-400 hover:text-stone-500 transition-colors"
                         title="Avbryt"
                         data-testid={`job-cancel-${job.id}`}
                       >

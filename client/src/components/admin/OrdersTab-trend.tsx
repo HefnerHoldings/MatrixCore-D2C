@@ -21,7 +21,7 @@ function SalesTrendTooltip({ active, payload, label }: any) {
   const date = new Date(label + "T00:00:00");
   const formatted = date.toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
   return (
-    <div className="bg-white border border-stone-200 shadow-lg p-3 text-xs" data-testid="tooltip-sales-trend">
+    <div className="bg-white border border-stone-200 p-3 text-xs" data-testid="tooltip-sales-trend">
       <p className="font-medium text-stone-800 mb-2">{formatted}</p>
       {payload.map((entry: any) => (
         <div key={entry.dataKey} className="flex items-center gap-2 mb-1">

@@ -31,9 +31,9 @@ interface ProjectDetails {
 
 const PROJECT_STATUS_COLORS: Record<string, string> = {
   draft: "bg-stone-100 text-stone-600",
-  in_progress: "bg-amber-50 text-amber-700",
-  review: "bg-blue-50 text-blue-700",
-  approved: "bg-emerald-50 text-emerald-700",
+  in_progress: "bg-stone-50 text-stone-600",
+  review: "bg-stone-50 text-stone-700",
+  approved: "bg-stone-50 text-stone-700",
   archived: "bg-stone-100 text-stone-500",
 };
 
@@ -216,7 +216,7 @@ export function ProjectOverview() {
             </button>
           </div>
           {saveResult && saveResult.projectId === pd.project.id && (
-            <p className={`text-xs mt-2 ${saveResult.type === "success" ? "text-emerald-600" : "text-red-500"}`}>
+            <p className={`text-xs mt-2 ${saveResult.type === "success" ? "text-[#D4AF37]" : "text-stone-500"}`}>
               {saveResult.message}
             </p>
           )}

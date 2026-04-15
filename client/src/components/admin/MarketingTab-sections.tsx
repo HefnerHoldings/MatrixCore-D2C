@@ -155,18 +155,18 @@ export function WebhookIntegrationPanel() {
                 className="h-7 text-xs"
                 data-testid="button-copy-webhook-url"
               >
-                {copied === "url" ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
+                {copied === "url" ? <Check className="w-3 h-3 text-[#D4AF37]" /> : <Copy className="w-3 h-3" />}
               </Button>
             </div>
 
             {generatedKey && (
-              <div className="p-3 bg-amber-50 border border-amber-200">
+              <div className="p-3 bg-stone-50 border border-stone-200">
                 <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-stone-500 mt-0.5 flex-shrink-0" />
                   <div className="flex-1">
-                    <p className="text-xs font-medium text-amber-800 mb-1">Ny API-nøkkel opprettet</p>
-                    <p className="text-[11px] text-amber-700 mb-2">Denne nøkkelen vises kun én gang. Kopier den nå og lagre den trygt.</p>
-                    <div className="flex items-center gap-2 bg-white p-2 border border-amber-300">
+                    <p className="text-xs font-medium text-stone-700 mb-1">Ny API-nøkkel opprettet</p>
+                    <p className="text-[11px] text-stone-600 mb-2">Denne nøkkelen vises kun én gang. Kopier den nå og lagre den trygt.</p>
+                    <div className="flex items-center gap-2 bg-white p-2 border border-stone-300">
                       <code className="text-xs font-mono text-stone-800 flex-1 break-all">{generatedKey}</code>
                       <Button
                         variant="ghost"
@@ -175,7 +175,7 @@ export function WebhookIntegrationPanel() {
                         className="h-6 text-xs"
                         data-testid="button-copy-new-key"
                       >
-                        {copied === "key" ? <Check className="w-3 h-3 text-green-600" /> : <Copy className="w-3 h-3" />}
+                        {copied === "key" ? <Check className="w-3 h-3 text-[#D4AF37]" /> : <Copy className="w-3 h-3" />}
                       </Button>
                     </div>
                   </div>
@@ -184,7 +184,7 @@ export function WebhookIntegrationPanel() {
                   variant="ghost"
                   size="sm"
                   onClick={() => setGeneratedKey(null)}
-                  className="mt-2 text-xs text-amber-700"
+                  className="mt-2 text-xs text-stone-600"
                 >
                   Lukk
                 </Button>
@@ -282,7 +282,7 @@ export function WebhookIntegrationPanel() {
                       deleteKeyMutation.mutate(k.id);
                     }
                   }}
-                  className="h-7 text-xs text-red-500 hover:text-red-700 hover:bg-red-50"
+                  className="h-7 text-xs text-stone-500 hover:text-stone-600 hover:bg-stone-50"
                   data-testid={`button-delete-key-${k.id}`}
                 >
                   <Trash2 className="w-3 h-3" />

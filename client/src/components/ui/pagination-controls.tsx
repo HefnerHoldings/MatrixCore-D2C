@@ -45,7 +45,7 @@ export function PaginationControls({
         <button
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage <= 1}
-          className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="p-1.5 rounded-sm text-stone-500 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           data-testid="pagination-prev"
         >
           <ChevronLeft size={16} />
@@ -59,7 +59,7 @@ export function PaginationControls({
             <button
               key={page}
               onClick={() => onPageChange(page)}
-              className={`min-w-[32px] h-8 rounded-lg text-sm font-medium transition-colors ${
+              className={`min-w-[32px] h-8 rounded-sm text-sm font-medium transition-colors ${
                 page === currentPage
                   ? "bg-stone-800 text-white"
                   : "text-stone-600 hover:bg-stone-100"
@@ -73,7 +73,7 @@ export function PaginationControls({
         <button
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage >= totalPages}
-          className="p-1.5 rounded-lg text-stone-500 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="p-1.5 rounded-sm text-stone-500 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           data-testid="pagination-next"
         >
           <ChevronRight size={16} />

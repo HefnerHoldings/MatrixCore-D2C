@@ -41,7 +41,7 @@ export function ContentSection({
             value={defaultTone}
             onChange={(e) => setDefaultTone(e.target.value)}
             placeholder="informativ"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-default-tone"
           />
         </div>
@@ -53,7 +53,7 @@ export function ContentSection({
             value={defaultAudience}
             onChange={(e) => setDefaultAudience(e.target.value)}
             placeholder="Norske kvinner 25-55 år"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-default-audience"
           />
         </div>
@@ -63,7 +63,7 @@ export function ContentSection({
           <select
             value={defaultLength}
             onChange={(e) => setDefaultLength(e.target.value)}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="select-default-length"
           >
             <option value="short">Kort</option>
@@ -77,7 +77,7 @@ export function ContentSection({
           <select
             value={brandMentionLevel}
             onChange={(e) => setBrandMentionLevel(e.target.value)}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="select-brand-mention-level"
           >
             <option value="ingen">Ingen</option>
@@ -92,7 +92,7 @@ export function ContentSection({
           <select
             value={imagePreference}
             onChange={(e) => setImagePreference(e.target.value)}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="select-image-preference"
           >
             <option value="stock">Stockbilder</option>
@@ -110,7 +110,7 @@ export function ContentSection({
           onChange={(e) => setImageStyleDirective(e.target.value)}
           rows={4}
           placeholder="F.eks: Nordisk utseende med lyst hår, lys hud. Skandinavisk estetikk."
-          className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full resize-y"
+          className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full resize-y"
           data-testid="textarea-image-style-directive"
         />
       </div>
@@ -153,7 +153,7 @@ export function CategoriesSection({ categories, categoryDistribution, updateCate
                 max={100}
                 value={categoryDistribution[cat.slug] || 0}
                 onChange={(e) => updateCategoryPct(cat.slug, parseInt(e.target.value) || 0)}
-                className="border border-stone-200 rounded-lg px-2 py-1 text-sm w-16 text-center"
+                className="border border-stone-200 rounded-none px-2 py-1 text-sm w-16 text-center"
                 data-testid={`input-category-${cat.slug}`}
               />
               <span className="text-sm text-stone-500">%</span>
@@ -163,14 +163,14 @@ export function CategoriesSection({ categories, categoryDistribution, updateCate
           <div className="border-t border-stone-100 pt-4 mt-4 flex items-center justify-between">
             <span className="text-sm font-medium text-stone-700">Totalt</span>
             <span
-              className={`text-sm font-bold ${categoryTotal === 100 ? "text-green-600" : "text-red-500"}`}
+              className={`text-sm font-bold ${categoryTotal === 100 ? "text-[#D4AF37]" : "text-stone-500"}`}
               data-testid="text-category-total"
             >
               {categoryTotal}%
             </span>
           </div>
           {categoryTotal !== 100 && categoryTotal > 0 && (
-            <p className="text-xs text-red-500" data-testid="text-category-warning">
+            <p className="text-xs text-stone-500" data-testid="text-category-warning">
               Summen bør være 100%. Nåværende sum er {categoryTotal}%.
             </p>
           )}
@@ -202,7 +202,7 @@ export function ReviewSection({ reviewerEmail, setReviewerEmail, reviewerName, s
             value={reviewerEmail}
             onChange={(e) => setReviewerEmail(e.target.value)}
             placeholder="redaktor@eksempel.no"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-reviewer-email"
           />
         </div>
@@ -214,7 +214,7 @@ export function ReviewSection({ reviewerEmail, setReviewerEmail, reviewerName, s
             value={reviewerName}
             onChange={(e) => setReviewerName(e.target.value)}
             placeholder="Navn Navnesen"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-reviewer-name"
           />
         </div>
@@ -227,7 +227,7 @@ export function ReviewSection({ reviewerEmail, setReviewerEmail, reviewerName, s
             max={10}
             value={maxRevisionRounds}
             onChange={(e) => setMaxRevisionRounds(Math.max(1, Math.min(10, parseInt(e.target.value) || 3)))}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-max-revision-rounds"
           />
         </div>
@@ -251,7 +251,7 @@ export function StyleguideSection({ styleGuide, setStyleGuide }: StyleguideSecti
         onChange={(e) => setStyleGuide(e.target.value)}
         rows={10}
         placeholder="Skriv din redaksjonelle stilguide her. Inkluder: Tone of voice, ordvalg, merkevareregler, EFSA-kompatible helsepåstander, strukturkrav..."
-        className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full resize-y"
+        className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full resize-y"
         data-testid="textarea-style-guide"
       />
       <p className="text-xs text-stone-500 mt-2">
@@ -293,7 +293,7 @@ export function FocusSection({ focusKeywords, setFocusKeywords, focusTopics, set
             value={focusKeywords}
             onChange={(e) => setFocusKeywords(e.target.value)}
             placeholder="betakaroten, hudpleie, solbeskyttelse, kosttilskudd"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-focus-keywords"
           />
         </div>
@@ -305,7 +305,7 @@ export function FocusSection({ focusKeywords, setFocusKeywords, focusTopics, set
             value={focusTopics}
             onChange={(e) => setFocusTopics(e.target.value)}
             placeholder="naturlig brunfarge, hudpleierutiner, sunn livsstil"
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-focus-topics"
           />
         </div>
@@ -351,7 +351,7 @@ export function ResearchSection({
       </p>
 
       <div className="space-y-6">
-        <div className="flex items-center justify-between p-4 bg-stone-50 rounded-lg border border-stone-200">
+        <div className="flex items-center justify-between p-4 bg-stone-50 rounded-none border border-stone-200">
           <div>
             <label className="text-sm font-medium text-stone-700 block">Aktiver automatisk nøkkelord-research</label>
             <p className="text-xs text-stone-500 mt-0.5">Systemet vil automatisk oppdage nye søkeord-muligheter og lage artikler basert på dem</p>
@@ -359,7 +359,7 @@ export function ResearchSection({
           <button
             onClick={() => setResearchEnabled(!researchEnabled)}
             className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-              researchEnabled ? "bg-emerald-500" : "bg-stone-300"
+              researchEnabled ? "bg-[#D4AF37]" : "bg-stone-300"
             }`}
             data-testid="toggle-research-enabled"
           >
@@ -381,7 +381,7 @@ export function ResearchSection({
               max={10}
               value={pillarFrequency}
               onChange={(e) => setPillarFrequency(Math.max(0, Math.min(10, parseInt(e.target.value) || 0)))}
-              className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+              className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
               data-testid="input-pillar-frequency"
             />
           </div>
@@ -396,7 +396,7 @@ export function ResearchSection({
               value={researchFrequency}
               onChange={(e) => setResearchFrequency(Math.max(0, Math.min(10, parseInt(e.target.value) || 0)))}
               disabled={!researchEnabled}
-              className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full disabled:opacity-50 disabled:bg-stone-50"
+              className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full disabled:opacity-50 disabled:bg-stone-50"
               data-testid="input-research-frequency"
             />
           </div>
@@ -418,14 +418,14 @@ export function ResearchSection({
             <button
               onClick={() => runResearchMutation.mutate()}
               disabled={runResearchMutation.isPending || !focusKeywords}
-              className="px-4 py-2 text-sm font-medium bg-[#1C1C1C] text-white rounded-lg hover:bg-stone-800 disabled:opacity-50 transition-colors"
+              className="px-4 py-2 text-sm font-medium bg-[#1C1C1C] text-white rounded-none hover:bg-stone-800 disabled:opacity-50 transition-colors"
               data-testid="button-run-research"
             >
               {runResearchMutation.isPending ? "Søker..." : "Kjør research nå"}
             </button>
           </div>
           {!focusKeywords && (
-            <p className="text-xs text-amber-600 mt-2">Legg inn kjerneord under «Fokusområder» for å kunne kjøre research</p>
+            <p className="text-xs text-stone-500 mt-2">Legg inn kjerneord under «Fokusområder» for å kunne kjøre research</p>
           )}
         </div>
       </div>
@@ -462,7 +462,7 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
           </div>
           <div className={`px-3 py-1 text-xs font-medium ${
             currentPhase === "data_driven" || currentPhase === "optimizing"
-              ? "bg-emerald-100 text-emerald-700"
+              ? "bg-stone-100 text-stone-700"
               : "bg-stone-200 text-stone-600"
           }`} data-testid="badge-autotuning-status">
             {currentPhase === "data_driven" || currentPhase === "optimizing" ? "Aktiv" : "Venter"}
@@ -491,7 +491,7 @@ export function AutotuningSection({ currentPhase, tuningLog }: AutotuningSection
                       {entry.confidence != null && (
                         <>
                           <span className="text-xs text-stone-400">·</span>
-                          <span className={`text-xs font-medium ${entry.confidence >= 0.7 ? "text-emerald-600" : entry.confidence >= 0.4 ? "text-amber-600" : "text-stone-500"}`}>
+                          <span className={`text-xs font-medium ${entry.confidence >= 0.7 ? "text-[#D4AF37]" : entry.confidence >= 0.4 ? "text-stone-500" : "text-stone-500"}`}>
                             {Math.round(entry.confidence * 100)}% konfidens
                           </span>
                         </>

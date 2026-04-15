@@ -164,7 +164,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
       >
         <span className="text-lg font-bold">◆</span>
         {pendingReminders.length > 0 && (
-          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold flex items-center justify-center" style={{ borderRadius: "50%" }}>
+          <span className="absolute -top-1 -right-1 w-5 h-5 bg-stone-500 text-white text-[10px] font-bold flex items-center justify-center" style={{ borderRadius: "50%" }}>
             {pendingReminders.length}
           </span>
         )}
@@ -184,7 +184,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
           Kaptein
           {chatMutation.isPending && <Loader2 size={14} className="animate-spin" />}
           {pendingReminders.length > 0 && (
-            <span className="w-4 h-4 bg-red-500 text-white text-[9px] font-bold flex items-center justify-center" style={{ borderRadius: "50%" }}>
+            <span className="w-4 h-4 bg-stone-500 text-white text-[9px] font-bold flex items-center justify-center" style={{ borderRadius: "50%" }}>
               {pendingReminders.length}
             </span>
           )}
@@ -222,7 +222,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
       </div>
 
       {pendingReminders.length > 0 && (
-        <div className="border-b border-stone-200 bg-amber-50/50">
+        <div className="border-b border-stone-200 bg-stone-50/50">
           <div className="px-4 py-2 flex items-center gap-1.5">
             <Bell size={12} className="text-[#D4AF37]" />
             <span className="text-[11px] font-medium text-stone-700">Påminnelser</span>
@@ -238,7 +238,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                 <div className="flex items-center gap-1 flex-shrink-0">
                   <button
                     onClick={() => reminderMutation.mutate({ id: r.id, action: "complete" })}
-                    className="p-0.5 text-emerald-600 hover:text-emerald-700"
+                    className="p-0.5 text-[#D4AF37] hover:text-stone-700"
                     title="Fullfør"
                     data-testid={`btn-reminder-complete-${r.id}`}
                   >
@@ -302,7 +302,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                     <button
                       key={ni}
                       onClick={() => handleNavigateAction(nav)}
-                      className="flex items-center gap-1.5 w-full px-3 py-2 text-[12px] font-medium text-[#D4AF37] bg-amber-50/50 border border-[#D4AF37]/20 hover:border-[#D4AF37]/40 hover:bg-amber-50 transition-colors"
+                      className="flex items-center gap-1.5 w-full px-3 py-2 text-[12px] font-medium text-[#D4AF37] bg-stone-50/50 border border-[#D4AF37]/20 hover:border-[#D4AF37]/40 hover:bg-stone-50 transition-colors"
                       data-testid={`btn-navigate-${nav.tab}`}
                     >
                       <ArrowRight size={12} />
@@ -318,7 +318,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                     <div
                       key={ai}
                       className={`border p-3 ${
-                        action.status === "approved" ? "border-green-300 bg-green-50"
+                        action.status === "approved" ? "border-stone-300 bg-stone-50"
                           : action.status === "rejected" ? "border-stone-200 bg-stone-50 opacity-50"
                           : "border-stone-200 bg-white"
                       }`}
@@ -344,7 +344,7 @@ export function KapteinChat({ activeTab, expandedView, onNavigate }: KapteinChat
                         </div>
                       )}
                       {action.status === "approved" && (
-                        <p className="text-[11px] text-green-600 font-medium flex items-center gap-1"><Check size={12} /> Utført</p>
+                        <p className="text-[11px] text-[#D4AF37] font-medium flex items-center gap-1"><Check size={12} /> Utført</p>
                       )}
                       {action.status === "rejected" && (
                         <p className="text-[11px] text-stone-400">Avbrutt</p>

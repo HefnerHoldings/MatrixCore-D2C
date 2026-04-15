@@ -116,15 +116,15 @@ export interface CustomerJourney {
 }
 
 export const statusConfig: Record<string, { label: string; color: string; bgColor: string }> = {
-  pending: { label: "Venter", color: "text-yellow-700", bgColor: "bg-yellow-100" },
+  pending: { label: "Venter", color: "text-stone-600", bgColor: "bg-stone-100" },
   processing: { label: "Behandles", color: "text-stone-700", bgColor: "bg-stone-100" },
   shipped: { label: "Sendt", color: "text-stone-700", bgColor: "bg-stone-100" },
-  completed: { label: "Fullført", color: "text-green-700", bgColor: "bg-green-100" },
-  failed: { label: "Feilet", color: "text-red-700", bgColor: "bg-red-100" },
-  woo_created: { label: "WooCommerce opprettet", color: "text-green-700", bgColor: "bg-green-100" },
-  woo_failed: { label: "WooCommerce feilet", color: "text-orange-700", bgColor: "bg-orange-100" },
-  woo_failed_permanent: { label: "WooCommerce permanent feil", color: "text-red-700", bgColor: "bg-red-100" },
-  fraud_held: { label: "Svindelsjekk", color: "text-yellow-700", bgColor: "bg-yellow-100" },
+  completed: { label: "Fullført", color: "text-stone-700", bgColor: "bg-stone-100" },
+  failed: { label: "Feilet", color: "text-stone-600", bgColor: "bg-stone-100" },
+  woo_created: { label: "WooCommerce opprettet", color: "text-stone-700", bgColor: "bg-stone-100" },
+  woo_failed: { label: "WooCommerce feilet", color: "text-stone-600", bgColor: "bg-stone-100" },
+  woo_failed_permanent: { label: "WooCommerce permanent feil", color: "text-stone-600", bgColor: "bg-stone-100" },
+  fraud_held: { label: "Svindelsjekk", color: "text-stone-600", bgColor: "bg-stone-100" },
   cancelled: { label: "Kansellert", color: "text-stone-700", bgColor: "bg-stone-100" },
 };
 

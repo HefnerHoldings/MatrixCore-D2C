@@ -13,11 +13,11 @@ import type { AngleFormState, AdAngle, GeneratedVariant, GeneratedImage, Campaig
 const ImageEditorModal = lazy(() => import("./ImageEditorModal"));
 
 export const ANGLE_TYPE_COLORS: Record<string, string> = {
-  "Vitenskaplig": "bg-blue-50 text-blue-700 border-blue-200",
-  "Sosial bevis": "bg-emerald-50 text-emerald-700 border-emerald-200",
-  "Problem-løsning": "bg-amber-50 text-amber-700 border-amber-200",
-  "Tidspress": "bg-red-50 text-red-700 border-red-200",
-  "UGC": "bg-purple-50 text-purple-700 border-purple-200",
+  "Vitenskaplig": "bg-stone-50 text-stone-700 border-stone-200",
+  "Sosial bevis": "bg-stone-50 text-stone-700 border-stone-200",
+  "Problem-løsning": "bg-stone-50 text-stone-600 border-stone-200",
+  "Tidspress": "bg-stone-50 text-stone-600 border-stone-200",
+  "UGC": "bg-stone-50 text-stone-700 border-stone-200",
   "Emosjonell": "bg-rose-50 text-rose-700 border-rose-200",
   "Nyhet": "bg-sky-50 text-sky-700 border-sky-200",
 };
@@ -120,7 +120,7 @@ export function Step1Vinklinger({
         {loading ? "Genererer vinklinger…" : "Generer vinklinger"}
       </button>
 
-      {error && <p className="text-xs text-red-500 mb-4">{error}</p>}
+      {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
 
       {angles.length > 0 && (
         <div>
@@ -135,7 +135,7 @@ export function Step1Vinklinger({
                   onClick={() => onSelectAngle(angle)}
                   className={`text-left p-4 border transition-all ${
                     isSelected
-                      ? "border-[#D4AF37] bg-amber-50 ring-1 ring-[#D4AF37]/30"
+                      ? "border-[#D4AF37] bg-stone-50 ring-1 ring-[#D4AF37]/30"
                       : "border-stone-200 bg-white hover:border-stone-300"
                   }`}
                   data-testid={`angle-card-${idx}`}
@@ -190,11 +190,11 @@ export function Step2Kopi({
   return (
     <div data-testid="step-kopi">
       {selectedAngle && (
-        <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 mb-4">
-          <Sparkles size={14} className="text-amber-600 mt-0.5 shrink-0" />
+        <div className="flex items-start gap-2 p-3 bg-stone-50 border border-stone-200 mb-4">
+          <Sparkles size={14} className="text-stone-500 mt-0.5 shrink-0" />
           <div>
-            <p className="text-xs font-medium text-amber-800">{selectedAngle.type}</p>
-            <p className="text-xs text-amber-700">{selectedAngle.hook}</p>
+            <p className="text-xs font-medium text-stone-700">{selectedAngle.type}</p>
+            <p className="text-xs text-stone-600">{selectedAngle.hook}</p>
           </div>
         </div>
       )}
@@ -241,7 +241,7 @@ export function Step2Kopi({
         {loading ? "Genererer kopi…" : "Generer 3 kopivarianter"}
       </button>
 
-      {error && <p className="text-xs text-red-500 mb-4">{error}</p>}
+      {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
 
       {variants.length > 0 && (
         <div className="space-y-3 mb-4">
@@ -251,7 +251,7 @@ export function Step2Kopi({
               <div
                 key={i}
                 className={`border p-4 cursor-pointer transition-all ${
-                  isSelected ? "border-[#D4AF37] bg-amber-50" : "border-stone-200 bg-white hover:border-stone-300"
+                  isSelected ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
                 }`}
                 onClick={() => onSelectVariant(v)}
                 data-testid={`copy-variant-${i}`}
@@ -333,9 +333,9 @@ export function Step3Grafikk({
   return (
     <div data-testid="step-grafikk">
       {selectedAngle && (
-        <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 mb-4">
-          <Sparkles size={14} className="text-amber-600 mt-0.5 shrink-0" />
-          <p className="text-xs text-amber-700">{selectedAngle.type}: {selectedAngle.hook.substring(0, 100)}…</p>
+        <div className="flex items-start gap-2 p-3 bg-stone-50 border border-stone-200 mb-4">
+          <Sparkles size={14} className="text-stone-500 mt-0.5 shrink-0" />
+          <p className="text-xs text-stone-600">{selectedAngle.type}: {selectedAngle.hook.substring(0, 100)}…</p>
         </div>
       )}
 
@@ -348,7 +348,7 @@ export function Step3Grafikk({
                 key={s.value}
                 onClick={() => onStyleChange(s.value)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
-                  imageStyle === s.value ? "border-[#D4AF37] bg-amber-50" : "border-stone-200 bg-white hover:border-stone-300"
+                  imageStyle === s.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
                 }`}
                 data-testid={`style-btn-${s.value}`}
               >
@@ -370,7 +370,7 @@ export function Step3Grafikk({
                 key={f.value}
                 onClick={() => onFormatChange(f.value)}
                 className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
-                  imageFormat === f.value ? "border-[#D4AF37] bg-amber-50" : "border-stone-200 bg-white hover:border-stone-300"
+                  imageFormat === f.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
                 }`}
                 data-testid={`format-btn-${f.value}`}
               >
@@ -395,7 +395,7 @@ export function Step3Grafikk({
         {loading ? "Genererer 3 bilder…" : "Generer 3 bilder"}
       </button>
 
-      {error && <p className="text-xs text-red-500 mb-4">{error}</p>}
+      {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
 
       {loading && (
         <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">

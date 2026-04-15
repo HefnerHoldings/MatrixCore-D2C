@@ -264,7 +264,7 @@ export function DriftslederChat() {
                       key={ai}
                       className={`border p-3 ${
                         action.status === "approved"
-                          ? "border-green-300 bg-green-50"
+                          ? "border-stone-300 bg-stone-50"
                           : action.status === "rejected"
                           ? "border-stone-200 bg-stone-50 opacity-50"
                           : "border-stone-200 bg-white"
@@ -314,7 +314,7 @@ export function DriftslederChat() {
                         </div>
                       )}
                       {action.status === "approved" && (
-                        <p className="text-[11px] text-green-600 font-medium mt-1 flex items-center gap-1">
+                        <p className="text-[11px] text-[#D4AF37] font-medium mt-1 flex items-center gap-1">
                           <Check size={12} /> Godkjent
                         </p>
                       )}

@@ -25,7 +25,7 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
       className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
       data-testid={`button-copy-${label || "text"}`}
     >
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Copy size={12} />}
       {copied ? "Kopiert!" : (label || "Kopier")}
     </button>
   );
@@ -308,7 +308,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
                   data-testid="textarea-paste-variants"
                 />
                 {pasteError && (
-                  <div className="flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 p-3">
+                  <div className="flex items-start gap-2 text-xs text-stone-500 bg-stone-50 border border-stone-200 p-3">
                     <AlertCircle size={14} className="shrink-0 mt-0.5" />
                     {pasteError}
                   </div>
@@ -330,7 +330,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-bold text-stone-700">Variant {v.label}</span>
                   {form.variants.length > 1 && (
-                    <button onClick={() => removeVariant(i)} className="text-xs text-stone-400 hover:text-red-500 transition-colors" data-testid={`button-remove-variant-${i}`}>Fjern</button>
+                    <button onClick={() => removeVariant(i)} className="text-xs text-stone-400 hover:text-stone-500 transition-colors" data-testid={`button-remove-variant-${i}`}>Fjern</button>
                   )}
                 </div>
                 <div className="space-y-3">
@@ -425,7 +425,7 @@ Tekst: 8 uker til et nytt skinn...`}</pre>
         )}
       </div>
 
-      {error && <p className="text-xs text-red-500 mb-3" data-testid="text-wizard-error">{error}</p>}
+      {error && <p className="text-xs text-stone-500 mb-3" data-testid="text-wizard-error">{error}</p>}
 
       <div className="flex items-center justify-between">
         <button

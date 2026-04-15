@@ -653,7 +653,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       <div className="flex">
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="fixed top-4 left-4 z-50 lg:hidden bg-[#1C1C1C] text-white p-2 rounded-lg shadow-lg"
+          className="fixed top-4 left-4 z-50 lg:hidden bg-[#1C1C1C] text-white p-2 rounded-none"
           data-testid="button-mobile-menu"
         >
           <Menu size={20} />
@@ -704,7 +704,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                       <item.icon size={15} className={isActive ? "text-[#D4AF37]" : "text-stone-500"} />
                       <span className="flex-1">{item.label}</span>
                       {mainBadgeCount !== undefined && mainBadgeCount > 0 && !isActive && (
-                        <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-red-500 text-white px-1">
+                        <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-stone-500 text-white px-1">
                           {mainBadgeCount > 99 ? "99+" : mainBadgeCount}
                         </span>
                       )}
@@ -733,7 +733,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                               <sub.icon size={12} className={isSubActive ? "text-[#D4AF37]" : "text-stone-600"} />
                               <span className="flex-1">{sub.label}</span>
                               {subBadgeCount !== undefined && subBadgeCount > 0 && (
-                                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-red-500 text-white px-1">
+                                <span className="min-w-[18px] h-4 flex items-center justify-center text-[9px] font-bold bg-stone-500 text-white px-1">
                                   {subBadgeCount > 99 ? "99+" : subBadgeCount}
                                 </span>
                               )}
@@ -755,9 +755,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
               )}
               <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-medium rounded ${
                 permissions.isSuperAdmin ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
-                permissions.isAdmin ? "bg-blue-500/20 text-blue-400" :
-                permissions.role === "editor" ? "bg-green-500/20 text-green-400" :
-                permissions.role === "marketer" ? "bg-purple-500/20 text-purple-400" :
+                permissions.isAdmin ? "bg-stone-500/20 text-stone-300" :
+                permissions.role === "editor" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
+                permissions.role === "marketer" ? "bg-stone-500/20 text-stone-300" :
                 "bg-stone-500/20 text-stone-400"
               }`} data-testid="text-user-role-badge">
                 {permissions.roleLabel}
@@ -765,7 +765,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </div>
             <button
               onClick={() => setChangelogOpen(true)}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm text-left text-stone-400 hover:text-[#D4AF37] hover:bg-white/5 transition-all"
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-left text-stone-400 hover:text-[#D4AF37] hover:bg-white/5 transition-all"
               data-testid="button-changelog"
             >
               <Sparkles size={16} />
@@ -778,7 +778,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </button>
             <button
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm text-left text-stone-500 hover:text-red-400 hover:bg-red-500/5 transition-all"
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-sm text-left text-stone-500 hover:text-stone-400 hover:bg-stone-500/5 transition-all"
               data-testid="button-logout"
             >
               <LogOut size={16} />

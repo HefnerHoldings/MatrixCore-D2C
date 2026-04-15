@@ -58,22 +58,22 @@ function getScoreColor(score: number): string {
 }
 
 function getScoreBg(status: "good" | "warning" | "bad"): string {
-  if (status === "good") return "bg-green-50 border-green-200";
-  if (status === "warning") return "bg-yellow-50 border-yellow-200";
-  return "bg-red-50 border-red-200";
+  if (status === "good") return "bg-stone-50 border-stone-200";
+  if (status === "warning") return "bg-stone-50 border-stone-200";
+  return "bg-stone-50 border-stone-200";
 }
 
 function getScoreDot(status: "good" | "warning" | "bad"): string {
-  if (status === "good") return "bg-green-500";
-  if (status === "warning") return "bg-yellow-500";
-  return "bg-red-500";
+  if (status === "good") return "bg-[#D4AF37]";
+  if (status === "warning") return "bg-stone-500";
+  return "bg-stone-500";
 }
 
 function getPriorityBadge(priority: "high" | "medium" | "low") {
   const styles = {
-    high: "bg-red-100 text-red-700 border-red-200",
-    medium: "bg-yellow-100 text-yellow-700 border-yellow-200",
-    low: "bg-blue-100 text-blue-700 border-blue-200",
+    high: "bg-stone-100 text-stone-600 border-stone-200",
+    medium: "bg-stone-100 text-stone-600 border-stone-200",
+    low: "bg-stone-100 text-stone-700 border-stone-200",
   };
   const labels = { high: "Høy", medium: "Middels", low: "Lav" };
   return (
@@ -323,7 +323,7 @@ export function ArticleAIPanel({
 
       {auditResult && (
         <>
-          <div className="flex justify-center mb-4 py-2 bg-stone-50 rounded-lg">
+          <div className="flex justify-center mb-4 py-2 bg-stone-50 rounded-none">
             <OverallScoreCircle score={auditResult.overallScore} />
           </div>
 
@@ -334,7 +334,7 @@ export function ArticleAIPanel({
               const appliedCount = cat.suggestions.filter(s => appliedSuggestions.has(s.id)).length;
 
               return (
-                <div key={cat.id} className={`border rounded-lg overflow-hidden ${getScoreBg(cat.status)}`} data-testid={`ai-category-${cat.id}`}>
+                <div key={cat.id} className={`border rounded-none overflow-hidden ${getScoreBg(cat.status)}`} data-testid={`ai-category-${cat.id}`}>
                   <button
                     onClick={() => toggleCategory(cat.id)}
                     className="flex items-center gap-1.5 w-full px-2.5 py-2 text-xs font-medium text-stone-700 hover:text-stone-900"
@@ -344,7 +344,7 @@ export function ArticleAIPanel({
                     <span className={`w-2 h-2 rounded-full shrink-0 ${getScoreDot(cat.status)}`} />
                     <span className="flex-1 text-left truncate">{cat.label}</span>
                     {appliedCount > 0 && appliedCount === cat.suggestions.length && (
-                      <Check className="w-3 h-3 text-green-500" />
+                      <Check className="w-3 h-3 text-[#D4AF37]" />
                     )}
                     <Badge
                       variant="outline"
@@ -364,7 +364,7 @@ export function ArticleAIPanel({
                         return (
                           <div
                             key={suggestion.id}
-                            className={`p-2 rounded text-xs ${isApplied ? "bg-green-50/50 border border-green-200" : "bg-white/70 border border-stone-200"}`}
+                            className={`p-2 rounded text-xs ${isApplied ? "bg-stone-50/50 border border-stone-200" : "bg-white/70 border border-stone-200"}`}
                             data-testid={`ai-suggestion-${suggestion.id}`}
                           >
                             <div className="flex items-start gap-1.5 mb-1">
@@ -388,7 +388,7 @@ export function ArticleAIPanel({
                               </Button>
                             )}
                             {isApplied && (
-                              <div className="flex items-center gap-1 text-[10px] text-green-600 mt-1">
+                              <div className="flex items-center gap-1 text-[10px] text-[#D4AF37] mt-1">
                                 <Check size={10} />
                                 Utført
                               </div>

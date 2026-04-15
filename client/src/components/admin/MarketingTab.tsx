@@ -167,8 +167,8 @@ export function MarketingTab() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-marketing-kpis">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-roas">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-emerald-50 flex items-center justify-center">
-              <TrendingUp size={15} className="text-emerald-600" />
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
+              <TrendingUp size={15} className="text-[#D4AF37]" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
@@ -180,7 +180,7 @@ export function MarketingTab() {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white p-5" data-testid="card-kpi-cpa">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
               <Target size={15} className="text-[#D4AF37]" />
             </div>
           </div>
@@ -193,8 +193,8 @@ export function MarketingTab() {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="bg-white p-5" data-testid="card-kpi-total-spend">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-red-50 flex items-center justify-center">
-              <DollarSign size={15} className="text-red-500" />
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
+              <DollarSign size={15} className="text-stone-500" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
@@ -218,7 +218,7 @@ export function MarketingTab() {
         </motion.div>
       </div>
 
-      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-20">

@@ -343,7 +343,7 @@ export function CommandChat({
       <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2">
         <button
           onClick={() => setIsMinimized(false)}
-          className="bg-white text-stone-900 px-4 py-2 text-sm font-medium flex items-center gap-2 border border-stone-300 hover:border-[#D4AF37] transition-colors shadow-sm"
+          className="bg-white text-stone-900 px-4 py-2 text-sm font-medium flex items-center gap-2 border border-stone-300 hover:border-[#D4AF37] transition-colors"
           data-testid="button-command-restore"
         >
           <span className="text-[#D4AF37]">◆</span>
@@ -698,7 +698,7 @@ function ChatBody({
                   <div
                     key={ai}
                     className={`border p-3 ${
-                      action.status === "approved" ? "border-emerald-300 bg-emerald-50"
+                      action.status === "approved" ? "border-stone-300 bg-stone-50"
                         : action.status === "rejected" ? "border-stone-200 bg-stone-50 opacity-50"
                         : "border-stone-300 bg-white"
                     }`}
@@ -724,7 +724,7 @@ function ChatBody({
                       </div>
                     )}
                     {action.status === "approved" && (
-                      <p className="text-[11px] text-emerald-400 font-medium flex items-center gap-1"><Check size={12} /> Utført</p>
+                      <p className="text-[11px] text-stone-500 font-medium flex items-center gap-1"><Check size={12} /> Utført</p>
                     )}
                     {action.status === "rejected" && (
                       <p className="text-[11px] text-stone-500">Avbrutt</p>
@@ -755,7 +755,7 @@ function ChatBody({
                       <Check size={10} /> Bruk
                     </button>
                   ) : (
-                    <span className="text-[10px] text-emerald-400 flex items-center gap-1">
+                    <span className="text-[10px] text-stone-500 flex items-center gap-1">
                       <Check size={10} /> Brukt
                     </span>
                   )}

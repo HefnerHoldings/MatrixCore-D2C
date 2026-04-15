@@ -270,9 +270,9 @@ export function StudioOverview() {
             {syncStatus === "syncing" ? (
               <><Loader2 size={12} className="animate-spin" /> Synkroniserer…</>
             ) : syncStatus === "done" ? (
-              <><Check size={12} className="text-emerald-600" /> {syncMessage}</>
+              <><Check size={12} className="text-[#D4AF37]" /> {syncMessage}</>
             ) : syncStatus === "error" ? (
-              <><X size={12} className="text-red-500" /> {syncMessage}</>
+              <><X size={12} className="text-stone-500" /> {syncMessage}</>
             ) : (
               <><TrendingUp size={12} /> Synk salgsdata</>
             )}
@@ -397,7 +397,7 @@ export function StudioOverview() {
             </div>
           )}
 
-          {saveError && <p className="text-xs text-red-500 mb-3">{saveError}</p>}
+          {saveError && <p className="text-xs text-stone-500 mb-3">{saveError}</p>}
 
           <div className="flex items-center gap-3">
             <button
@@ -421,7 +421,7 @@ export function StudioOverview() {
       )}
 
       {saveStatus === "saved" && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs mb-4" data-testid="save-success-banner">
+        <div className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 text-stone-700 text-xs mb-4" data-testid="save-success-banner">
           <Check size={12} /> Kampanje lagret!
         </div>
       )}
@@ -518,7 +518,7 @@ export function StudioOverview() {
                       { label: "Imp.", val: totalImpressions, color: "bg-stone-300" },
                       { label: "Klikk", val: totalClicks, color: "bg-stone-500" },
                       { label: "Kurv", val: checkoutStart, color: "bg-[#D4AF37]" },
-                      { label: "Kjøp", val: purchases, color: "bg-green-500" },
+                      { label: "Kjøp", val: purchases, color: "bg-[#D4AF37]" },
                     ].map((f, fi, arr) => (
                       <div key={f.label} className="flex items-center gap-1">
                         <div className="relative h-2 overflow-hidden" style={{ width: `${Math.max(12, Math.round((f.val / funnelMax) * 80))}px` }}>

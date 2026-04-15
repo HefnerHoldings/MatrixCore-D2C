@@ -449,7 +449,7 @@ export default function KreativtVerkstedTab({ onBack, briefData }: KreativtVerks
               }`}
               data-testid={`step-${stepNum}`}
             >
-              {isDone ? <Check size={12} className="text-emerald-600" /> : s.icon}
+              {isDone ? <Check size={12} className="text-[#D4AF37]" /> : s.icon}
               <span className="hidden sm:inline">{s.label}</span>
               <span className="sm:hidden">{stepNum}</span>
             </button>

@@ -11,7 +11,7 @@ export function HeroSkeleton() {
           <div className="h-6 w-80 bg-stone-700 rounded mx-auto animate-pulse" />
         </div>
         <div className="flex justify-center">
-          <div className="w-64 h-80 bg-stone-700 rounded-lg animate-pulse" />
+          <div className="w-64 h-80 bg-stone-700 rounded-none animate-pulse" />
         </div>
       </div>
     </section>
@@ -20,7 +20,7 @@ export function HeroSkeleton() {
 
 export function ArticleCardSkeleton() {
   return (
-    <div className="bg-white rounded-xl overflow-hidden border border-stone-200 animate-pulse">
+    <div className="bg-white rounded-none overflow-hidden border border-stone-200 animate-pulse">
       <div className="aspect-video bg-stone-200" />
       <div className="p-5 space-y-3">
         <div className="h-4 w-20 bg-stone-200 rounded" />
@@ -47,8 +47,8 @@ export function ArticleListSkeleton({ count = 6 }: { count?: number }) {
 
 export function ProductCardSkeleton() {
   return (
-    <div className="bg-white rounded-2xl p-6 shadow-lg animate-pulse">
-      <div className="aspect-square bg-stone-200 rounded-xl mb-4" />
+    <div className="bg-white rounded-none p-6 animate-pulse">
+      <div className="aspect-square bg-stone-200 rounded-none mb-4" />
       <div className="space-y-2">
         <div className="h-6 w-3/4 bg-stone-200 rounded" />
         <div className="h-4 w-1/2 bg-stone-200 rounded" />
@@ -99,12 +99,12 @@ export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; column
 export function PageSkeleton() {
   return (
     <div className="min-h-screen bg-[#FAF9F6]">
-      <div className="h-20 bg-white shadow-sm animate-pulse" />
+      <div className="h-20 bg-white animate-pulse" />
       <div className="container mx-auto px-4 py-12 max-w-4xl">
         <div className="space-y-6">
           <div className="h-10 w-2/3 bg-stone-200 rounded animate-pulse" />
           <ContentSkeleton lines={8} />
-          <div className="h-64 bg-stone-200 rounded-xl animate-pulse" />
+          <div className="h-64 bg-stone-200 rounded-none animate-pulse" />
           <ContentSkeleton lines={6} />
         </div>
       </div>

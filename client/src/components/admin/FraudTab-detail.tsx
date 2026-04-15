@@ -64,7 +64,7 @@ export function OrderExpandedDetail({
             <>
               <Button
                 size="sm" variant="outline"
-                className="rounded-none h-8 text-xs px-4 bg-green-50 border-green-200 text-green-700 hover:bg-green-100"
+                className="rounded-none h-8 text-xs px-4 bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100"
                 onClick={() => onReview({ orderId: order.id, action: "approve" })}
                 disabled={reviewPending}
                 data-testid={`button-approve-${order.id}`}
@@ -73,7 +73,7 @@ export function OrderExpandedDetail({
               </Button>
               <Button
                 size="sm" variant="outline"
-                className="rounded-none h-8 text-xs px-4 bg-red-50 border-red-200 text-red-700 hover:bg-red-100"
+                className="rounded-none h-8 text-xs px-4 bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100"
                 onClick={() => onReview({ orderId: order.id, action: "reject" })}
                 disabled={reviewPending}
                 data-testid={`button-reject-${order.id}`}
@@ -86,21 +86,21 @@ export function OrderExpandedDetail({
             <>
               <button
                 onClick={() => onNavigate("customers", { search: order.phone })}
-                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                className="text-xs text-stone-600 hover:text-stone-800 flex items-center gap-1 transition-colors"
                 data-testid={`link-customer-${order.id}`}
               >
                 <User size={11} /> Vis kundedetaljer
               </button>
               <button
                 onClick={() => onNavigate("orders", { search: `${order.firstName} ${order.lastName}` })}
-                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                className="text-xs text-stone-600 hover:text-stone-800 flex items-center gap-1 transition-colors"
                 data-testid={`link-orders-${order.id}`}
               >
                 <ShoppingCart size={11} /> Vis alle ordrer
               </button>
               <button
                 onClick={() => onNavigate("visitors", { search: order.ipAddress || order.phone })}
-                className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 transition-colors"
+                className="text-xs text-stone-600 hover:text-stone-800 flex items-center gap-1 transition-colors"
                 data-testid={`link-visitors-${order.id}`}
               >
                 <Globe size={11} /> Vis besøkerprofil
@@ -202,11 +202,11 @@ export function OrderExpandedDetail({
                   const prevOrder = idx > 0 ? customerOrders[idx - 1] : null;
                   const timeDiff = prevOrder ? getTimeBetween(prevOrder.createdAt, co.createdAt) : null;
                   return (
-                    <tr key={co.id} className={isCurrent ? "bg-amber-50/50" : "hover:bg-stone-50"} data-testid={`row-history-${co.id}`}>
+                    <tr key={co.id} className={isCurrent ? "bg-stone-50/50" : "hover:bg-stone-50"} data-testid={`row-history-${co.id}`}>
                       <td className="py-2 px-2 text-stone-600">{formatShortDate(co.createdAt)}</td>
                       <td className="py-2 px-2">
                         {timeDiff ? (
-                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${timeDiff.isShort ? "bg-red-50 text-red-700 border border-red-200" : "text-stone-500"}`} data-testid={`time-diff-${co.id}`}>
+                          <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold ${timeDiff.isShort ? "bg-stone-50 text-stone-600 border border-stone-200" : "text-stone-500"}`} data-testid={`time-diff-${co.id}`}>
                             <Timer size={9} /> {timeDiff.label}
                           </span>
                         ) : (
@@ -256,27 +256,27 @@ export function OrderExpandedDetail({
             return (
               <div className="mt-2 flex flex-wrap gap-2">
                 {nameMismatch && (
-                  <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
+                  <span className="text-[10px] font-semibold px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200 flex items-center gap-1">
                     <AlertTriangle size={10} /> Ulike navn brukt
                   </span>
                 )}
                 {emailMismatch && (
-                  <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1" data-testid="badge-email-mismatch">
+                  <span className="text-[10px] font-semibold px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200 flex items-center gap-1" data-testid="badge-email-mismatch">
                     <Mail size={10} /> Ulike e-poster
                   </span>
                 )}
                 {addrMismatch && (
-                  <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1">
+                  <span className="text-[10px] font-semibold px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200 flex items-center gap-1">
                     <MapPin size={10} /> Ulike adresser
                   </span>
                 )}
                 {ipMismatch && (
-                  <span className="text-[10px] font-semibold px-2 py-1 bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+                  <span className="text-[10px] font-semibold px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200 flex items-center gap-1">
                     <Globe size={10} /> Ulike IP-adresser
                   </span>
                 )}
                 {hasShortInterval && (
-                  <span className="text-[10px] font-semibold px-2 py-1 bg-red-50 text-red-700 border border-red-200 flex items-center gap-1" data-testid="badge-short-interval">
+                  <span className="text-[10px] font-semibold px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200 flex items-center gap-1" data-testid="badge-short-interval">
                     <Timer size={10} /> Kort tid mellom ordrer (&lt;48t)
                   </span>
                 )}
@@ -301,11 +301,11 @@ export function OrderExpandedDetail({
               const isWoo = r.includes('royaltan') || r.includes('kundehistorikk') || r.includes('abonnementssvindel') || r.includes('kanselleringsrate') || r.includes('refund');
               const isIdentity = r.includes('alias') || r.includes('e-post') || r.includes('telefon');
 
-              const cat = isIp ? { icon: <Globe size={10} className="shrink-0" />, bg: "bg-purple-50", text: "text-purple-700", border: "border-purple-100" }
-                : isAddr ? { icon: <MapPin size={10} className="shrink-0" />, bg: "bg-orange-50", text: "text-orange-700", border: "border-orange-100" }
-                : isWoo ? { icon: <Database size={10} className="shrink-0" />, bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-100" }
-                : isIdentity ? { icon: <User size={10} className="shrink-0" />, bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-100" }
-                : { icon: null, bg: "bg-red-50", text: "text-red-700", border: "border-red-100" };
+              const cat = isIp ? { icon: <Globe size={10} className="shrink-0" />, bg: "bg-stone-50", text: "text-stone-700", border: "border-stone-100" }
+                : isAddr ? { icon: <MapPin size={10} className="shrink-0" />, bg: "bg-stone-50", text: "text-stone-600", border: "border-stone-100" }
+                : isWoo ? { icon: <Database size={10} className="shrink-0" />, bg: "bg-stone-50", text: "text-stone-700", border: "border-stone-100" }
+                : isIdentity ? { icon: <User size={10} className="shrink-0" />, bg: "bg-stone-50", text: "text-stone-600", border: "border-stone-100" }
+                : { icon: null, bg: "bg-stone-50", text: "text-stone-600", border: "border-stone-100" };
 
               return (
                 <div key={i} className="flex items-center gap-2" data-testid={`tag-flag-${order.id}-${i}`}>
@@ -362,7 +362,7 @@ export function OrderExpandedDetail({
                 <ul className="space-y-1">
                   {assessment.concerns.map((c, i) => (
                     <li key={i} className="text-xs text-stone-600 flex items-start gap-1.5">
-                      <AlertTriangle size={10} className="text-amber-500 mt-0.5 shrink-0" /> {c}
+                      <AlertTriangle size={10} className="text-stone-400 mt-0.5 shrink-0" /> {c}
                     </li>
                   ))}
                 </ul>
@@ -386,20 +386,20 @@ export function OrderExpandedDetail({
       <div className="py-3 border-t border-stone-100 print:hidden">
         <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2">Hva skjer ved godkjenning/avvisning</p>
         <div className="grid grid-cols-2 gap-4">
-          <div className="border border-green-200 bg-green-50/50 p-3">
-            <p className="text-xs font-semibold text-green-800 flex items-center gap-1 mb-1.5"><CheckCircle size={12} /> Ved godkjenning</p>
+          <div className="border border-stone-200 bg-stone-50/50 p-3">
+            <p className="text-xs font-semibold text-stone-800 flex items-center gap-1 mb-1.5"><CheckCircle size={12} /> Ved godkjenning</p>
             <ul className="space-y-1 text-xs text-stone-600">
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> Ordre sendes til WooCommerce</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> Ventende FB-konvertering opprettes</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-green-500 shrink-0" /> FB Purchase fires når WooCommerce godkjenner</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ordre sendes til WooCommerce</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> Ventende FB-konvertering opprettes</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-[#D4AF37] shrink-0" /> FB Purchase fires når WooCommerce godkjenner</li>
             </ul>
           </div>
-          <div className="border border-red-200 bg-red-50/50 p-3">
-            <p className="text-xs font-semibold text-red-800 flex items-center gap-1 mb-1.5"><XCircle size={12} /> Ved avvisning</p>
+          <div className="border border-stone-200 bg-stone-50/50 p-3">
+            <p className="text-xs font-semibold text-stone-700 flex items-center gap-1 mb-1.5"><XCircle size={12} /> Ved avvisning</p>
             <ul className="space-y-1 text-xs text-stone-600">
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Ordre kanselleres</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Svindelprofil opprettes</li>
-              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-red-500 shrink-0" /> Ingen FB/WooCommerce-aktivitet</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-stone-500 shrink-0" /> Ordre kanselleres</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-stone-500 shrink-0" /> Svindelprofil opprettes</li>
+              <li className="flex items-center gap-1.5"><ArrowRight size={10} className="text-stone-500 shrink-0" /> Ingen FB/WooCommerce-aktivitet</li>
             </ul>
           </div>
         </div>

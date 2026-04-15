@@ -92,15 +92,15 @@ const eventNameOptions = ["PageView", "ViewContent", "InitiateCheckout", "Purcha
 const PAGE_SIZE = 20;
 
 function getEmqColor(score: number) {
-  if (score >= 8) return "text-green-600";
-  if (score >= 5) return "text-yellow-600";
-  return "text-red-600";
+  if (score >= 8) return "text-[#D4AF37]";
+  if (score >= 5) return "text-stone-500";
+  return "text-stone-500";
 }
 
 function getEmqBg(score: number) {
-  if (score >= 8) return "bg-green-500";
-  if (score >= 5) return "bg-yellow-500";
-  return "bg-red-500";
+  if (score >= 8) return "bg-[#D4AF37]";
+  if (score >= 5) return "bg-stone-500";
+  return "bg-stone-500";
 }
 
 function shortenUrl(url: string | null) {
@@ -210,11 +210,11 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
           <div>
             <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Resultat</span>
             {evt.success ? (
-              <span className="text-green-600 font-medium flex items-center gap-1">
+              <span className="text-[#D4AF37] font-medium flex items-center gap-1">
                 <CheckCircle size={14} /> Suksess
               </span>
             ) : (
-              <span className="text-red-600 font-medium flex items-center gap-1">
+              <span className="text-stone-500 font-medium flex items-center gap-1">
                 <XCircle size={14} /> Feilet
               </span>
             )}
@@ -223,7 +223,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
           {evt.errorMessage && (
             <div className="col-span-full">
               <span className="text-stone-500 text-xs uppercase tracking-wider block mb-1">Feilmelding</span>
-              <span className="text-red-700 text-xs bg-red-50 px-2 py-1 rounded break-all">{evt.errorMessage}</span>
+              <span className="text-stone-600 text-xs bg-stone-50 px-2 py-1 rounded break-all">{evt.errorMessage}</span>
             </div>
           )}
 
@@ -253,7 +253,7 @@ function EventDetailPanel({ evt, onClose }: { evt: FbEventLog; onClose: () => vo
                   <div
                     key={p.key}
                     className={`flex items-center gap-2 px-2 py-1.5 rounded text-xs ${
-                      hasParam ? "bg-green-50 text-green-700" : "bg-stone-100 text-stone-500"
+                      hasParam ? "bg-stone-50 text-stone-700" : "bg-stone-100 text-stone-500"
                     }`}
                     data-testid={`detail-param-${p.key}-${evt.id}`}
                   >
@@ -308,7 +308,7 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
   });
 
   if (emqError) {
-    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+    return <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>;
   }
 
   const totalSent = useMemo(() => emqStats.reduce((s, e) => s + e.count, 0), [emqStats]);
@@ -336,9 +336,9 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
 
   const kpis = [
     { label: "Totalt sendt", value: totalSent.toLocaleString("nb-NO"), icon: Send, color: "text-[#D4AF37]" },
-    { label: "Suksessrate", value: `${overallSuccessRate.toFixed(1)}%`, icon: CheckCircle, color: "text-green-500" },
+    { label: "Suksessrate", value: `${overallSuccessRate.toFixed(1)}%`, icon: CheckCircle, color: "text-[#D4AF37]" },
     { label: "Snitt EMQ", value: avgEmq.toFixed(1), icon: BarChart3, color: "text-[#D4AF37]" },
-    { label: "Forsinkede", value: delayedCount.toString(), icon: Clock, color: "text-orange-500" },
+    { label: "Forsinkede", value: delayedCount.toString(), icon: Clock, color: "text-stone-400" },
   ];
 
   return (
@@ -465,7 +465,7 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
                       <td className="py-3 text-right text-stone-700 tabular-nums">{stat.avgParams.toFixed(1)}</td>
                       <td className="py-3 text-right">
                         <span className={`font-semibold tabular-nums ${
-                          stat.successRate >= 95 ? "text-green-600" : stat.successRate >= 80 ? "text-yellow-600" : "text-red-600"
+                          stat.successRate >= 95 ? "text-[#D4AF37]" : stat.successRate >= 80 ? "text-stone-500" : "text-stone-500"
                         }`}>{stat.successRate.toFixed(1)}%</span>
                       </td>
                       <td className="py-3 text-center">
@@ -636,7 +636,7 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
                                 key={p.key}
                                 title={p.fullName}
                                 className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center text-[7px] font-bold ${
-                                  hasParam ? "bg-green-100 text-green-600" : "bg-stone-100 text-stone-500"
+                                  hasParam ? "bg-stone-100 text-[#D4AF37]" : "bg-stone-100 text-stone-500"
                                 }`}
                                 data-testid={`param-${p.key}-${evt.id}`}
                               >
@@ -648,14 +648,14 @@ export function TrackingTab({ onBack }: TrackingTabProps = {}) {
                       </td>
                       <td className="py-3 text-center">
                         {evt.success ? (
-                          <CheckCircle size={15} className="text-green-500 mx-auto" />
+                          <CheckCircle size={15} className="text-[#D4AF37] mx-auto" />
                         ) : (
-                          <XCircle size={15} className="text-red-500 mx-auto" />
+                          <XCircle size={15} className="text-stone-500 mx-auto" />
                         )}
                       </td>
                       <td className="py-3 text-center">
                         {evt.isDelayed ? (
-                          <span className="px-1.5 py-0.5 text-[10px] font-medium bg-orange-100 text-orange-700">Forsinket</span>
+                          <span className="px-1.5 py-0.5 text-[10px] font-medium bg-stone-100 text-stone-600">Forsinket</span>
                         ) : (
                           <span className="text-stone-500 text-[10px]">Sanntid</span>
                         )}

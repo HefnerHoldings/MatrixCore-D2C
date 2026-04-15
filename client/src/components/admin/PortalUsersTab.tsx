@@ -50,8 +50,8 @@ interface AlertInfo {
 const KPI_LABELS: Record<string, string> = { ctr: "CTR (%)", cpa: "CPA (kr)", roas: "ROAS", spend: "Forbruk (kr)", clicks: "Klikk", sales: "Salg" };
 
 const ALERT_LEVEL_STYLES: Record<string, string> = {
-  kritisk: "bg-red-50 text-red-700 border-red-200",
-  advarsel: "bg-amber-50 text-amber-700 border-amber-200",
+  kritisk: "bg-stone-50 text-stone-600 border-stone-200",
+  advarsel: "bg-stone-50 text-stone-600 border-stone-200",
   info: "bg-stone-100 text-stone-600 border-stone-200",
 };
 
@@ -153,10 +153,10 @@ function AlertManagementPanel({ userId, alertInfo, campaigns, onRefresh }: { use
               <span className={`text-stone-800 ${!c.active ? "line-through opacity-50" : ""}`}>{KPI_LABELS[c.kpiType] || c.kpiType} {c.operator === "over" ? ">" : "<"} {c.threshold}</span>
               <div className="flex items-center gap-2">
                 <span className={`text-[10px] px-1.5 py-0.5 border ${ALERT_LEVEL_STYLES[c.alertLevel] || ALERT_LEVEL_STYLES.info}`}>{c.alertLevel}</span>
-                <button onClick={() => toggleActive(c.id, !c.active)} className={`text-[10px] ${c.active ? "text-amber-600" : "text-emerald-600"}`} data-testid={`button-toggle-alert-${c.id}`}>
+                <button onClick={() => toggleActive(c.id, !c.active)} className={`text-[10px] ${c.active ? "text-stone-500" : "text-[#D4AF37]"}`} data-testid={`button-toggle-alert-${c.id}`}>
                   {c.active ? "Pause" : "Aktiver"}
                 </button>
-                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-red-500" data-testid={`button-delete-alert-${c.id}`}>Slett</button>
+                <button onClick={() => deleteAlert(c.id)} className="text-[10px] text-stone-500" data-testid={`button-delete-alert-${c.id}`}>Slett</button>
               </div>
             </div>
           ))}
@@ -496,10 +496,10 @@ export function PortalUsersTab() {
             </button>
           </div>
           {moduleError && (
-            <p className="text-red-500 text-[11px]" data-testid="text-module-error">{moduleError}</p>
+            <p className="text-stone-500 text-[11px]" data-testid="text-module-error">{moduleError}</p>
           )}
           {createMutation.isError && (
-            <p className="text-red-500 text-[11px]" data-testid="text-portal-user-error">{(createMutation.error as Error).message}</p>
+            <p className="text-stone-500 text-[11px]" data-testid="text-portal-user-error">{(createMutation.error as Error).message}</p>
           )}
         </div>
       )}
@@ -511,7 +511,7 @@ export function PortalUsersTab() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-stone-800 text-sm font-medium truncate">{user.name}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 ${user.active ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-400"}`}>
+                  <span className={`text-[10px] px-1.5 py-0.5 ${user.active ? "bg-stone-50 text-stone-700" : "bg-stone-100 text-stone-400"}`}>
                     {user.active ? "Aktiv" : "Inaktiv"}
                   </span>
                 </div>
@@ -548,14 +548,14 @@ export function PortalUsersTab() {
                 )}
                 <button
                   onClick={() => toggleActiveMutation.mutate({ id: user.id, active: !user.active })}
-                  className={`text-[11px] ${user.active ? "text-amber-600" : "text-emerald-600"}`}
+                  className={`text-[11px] ${user.active ? "text-stone-500" : "text-[#D4AF37]"}`}
                   data-testid={`button-toggle-portal-user-${user.id}`}
                 >
                   {user.active ? "Deaktiver" : "Aktiver"}
                 </button>
                 <button
                   onClick={() => { if (confirm(`Slette ${user.name}?`)) deleteMutation.mutate(user.id); }}
-                  className="text-[11px] text-red-500"
+                  className="text-[11px] text-stone-500"
                   data-testid={`button-delete-portal-user-${user.id}`}
                 >
                   Slett

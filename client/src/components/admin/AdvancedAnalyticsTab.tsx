@@ -79,7 +79,7 @@ function EmptySection({ text }: { text: string }) {
 }
 
 function ErrorSection() {
-  return <p className="text-sm text-red-400 text-center py-6">Kunne ikke laste data. Prøv igjen senere.</p>;
+  return <p className="text-sm text-stone-400 text-center py-6">Kunne ikke laste data. Prøv igjen senere.</p>;
 }
 
 function DonutChart({ data, centerLabel }: { data: { name: string; value: number }[]; centerLabel?: string }) {
@@ -164,7 +164,7 @@ function NorwayGeoMap({ points }: { points: { city: string; lat: number; lon: nu
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-stone-200 px-3 py-2 text-xs shadow-sm">
+    <div className="bg-white border border-stone-200 px-3 py-2 text-xs">
       <p className="font-medium text-stone-900 mb-1">{label}</p>
       {payload.map((p: any, i: number) => (
         <p key={i} className="text-stone-600">

@@ -45,9 +45,9 @@ const STATIC_PAGES: StaticPage[] = [
 
 function getScoreColor(score: number | null) {
   if (score === null) return "bg-stone-200 text-stone-600";
-  if (score <= 40) return "bg-red-100 text-red-700";
-  if (score <= 70) return "bg-amber-100 text-amber-700";
-  return "bg-green-100 text-green-700";
+  if (score <= 40) return "bg-stone-100 text-stone-600";
+  if (score <= 70) return "bg-stone-100 text-stone-600";
+  return "bg-stone-100 text-stone-700";
 }
 
 function getIssuesCount(issues: string | null): number {
@@ -168,14 +168,14 @@ export function PagesTab() {
                 <div className="flex justify-center items-center gap-1">
                   {issuesCount > 0 && (
                     <span
-                      className="flex items-center gap-1 text-[10px] text-amber-600"
+                      className="flex items-center gap-1 text-[10px] text-stone-500"
                       data-testid={`badge-issues-${page.path}`}
                     >
                       <AlertTriangle size={12} />
                       {issuesCount}
                     </span>
                   )}
-                  <span className={`text-[10px] ${hasContent ? "text-green-600" : "text-stone-500"}`}>
+                  <span className={`text-[10px] ${hasContent ? "text-[#D4AF37]" : "text-stone-500"}`}>
                     {hasContent ? "Innhold" : "Tom"}
                   </span>
                 </div>

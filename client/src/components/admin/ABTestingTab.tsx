@@ -50,8 +50,8 @@ interface VariantDef {
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
   draft: { label: "Utkast", className: "bg-stone-100 text-stone-700" },
-  running: { label: "Aktiv", className: "bg-green-100 text-green-700" },
-  paused: { label: "Pauset", className: "bg-yellow-100 text-yellow-700" },
+  running: { label: "Aktiv", className: "bg-stone-100 text-stone-700" },
+  paused: { label: "Pauset", className: "bg-stone-100 text-stone-600" },
   completed: { label: "Fullført", className: "bg-stone-200 text-stone-800" },
 };
 
@@ -479,7 +479,7 @@ function TestCard({
         <Button
           size="sm"
           variant="ghost"
-          className="text-red-500 hover:text-red-700"
+          className="text-stone-500 hover:text-stone-600"
           onClick={() => onDelete()}
           data-testid={`button-delete-${test.id}`}
         >
@@ -568,7 +568,7 @@ function TestDetailView({
                     return (
                       <tr
                         key={s.variant}
-                        className={`border-b last:border-0 ${isWinner ? "bg-yellow-50" : ""}`}
+                        className={`border-b last:border-0 ${isWinner ? "bg-stone-50" : ""}`}
                         data-testid={`row-stat-${s.variant}`}
                       >
                         <td className="py-2 flex items-center gap-1">
@@ -702,7 +702,7 @@ function TestDetailView({
           <Button
             size="sm"
             variant="ghost"
-            className="text-red-500 hover:text-red-700"
+            className="text-stone-500 hover:text-stone-600"
             onClick={onDelete}
             data-testid="button-detail-delete"
           >
@@ -717,7 +717,7 @@ function TestDetailView({
             {timeline.map((item, i) => (
               <div key={item.label} className="flex items-center gap-2">
                 <div
-                  className={`w-2 h-2 rounded-full ${item.date ? "bg-green-500" : "bg-stone-300"}`}
+                  className={`w-2 h-2 rounded-full ${item.date ? "bg-[#D4AF37]" : "bg-stone-300"}`}
                 />
                 <div className="text-xs">
                   <p className="font-medium text-stone-700">{item.label}</p>

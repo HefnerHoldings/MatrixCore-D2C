@@ -20,7 +20,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
       className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
       data-testid={`button-copy-${label || 'text'}`}
     >
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Copy size={12} />}
       {copied ? "Kopiert!" : (label || "Kopier")}
     </button>
   );
@@ -93,12 +93,12 @@ export function TagInput({ value, onChange, placeholder, highlight, ...props }: 
   };
   const removeTag = (tag: string) => onChange(value.filter(t => t !== tag));
   return (
-    <div className={`border rounded-lg p-2 ${highlight ? "border-[#D4AF37] ring-1 ring-[#D4AF37]/30" : "border-stone-300"} transition-all`}>
+    <div className={`border rounded-none p-2 ${highlight ? "border-[#D4AF37] ring-1 ring-[#D4AF37]/30" : "border-stone-300"} transition-all`}>
       <div className="flex flex-wrap gap-1.5 mb-1.5">
         {value.map(tag => (
-          <span key={tag} className="inline-flex items-center gap-1 px-2 py-0.5 bg-stone-100 text-stone-700 rounded-md text-xs">
+          <span key={tag} className="inline-flex items-center gap-1 px-2 py-0.5 bg-stone-100 text-stone-700 rounded-sm text-xs">
             {tag}
-            <button onClick={() => removeTag(tag)} className="text-stone-400 hover:text-red-500"><X size={10} /></button>
+            <button onClick={() => removeTag(tag)} className="text-stone-400 hover:text-stone-500"><X size={10} /></button>
           </span>
         ))}
       </div>
@@ -131,7 +131,7 @@ export function CopyAllButton({ onClick }: { onClick: () => void }) {
     setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <button onClick={handleClick} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#D4AF37]/10 text-[#D4AF37] rounded-lg hover:bg-[#D4AF37]/20 font-medium transition-colors" data-testid="button-copy-all">
+    <button onClick={handleClick} className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#D4AF37]/10 text-[#D4AF37] rounded-none hover:bg-[#D4AF37]/20 font-medium transition-colors" data-testid="button-copy-all">
       {copied ? <Check size={12} /> : <Copy size={12} />}
       {copied ? "Kopiert!" : "Kopier for Facebook"}
     </button>

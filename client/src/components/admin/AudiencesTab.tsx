@@ -503,7 +503,7 @@ export function AudiencesTab({ prefillSegment, onBack }: AudiencesTabProps = {})
           {previewLoading ? (
             <div className="h-24 bg-stone-50 animate-pulse rounded" />
           ) : previewError ? (
-            <p className="text-sm text-red-400 text-center py-4">Kunne ikke laste forhåndsvisning.</p>
+            <p className="text-sm text-stone-400 text-center py-4">Kunne ikke laste forhåndsvisning.</p>
           ) : preview ? (
             <div className="space-y-3 py-2">
               <div className="flex items-center justify-between bg-stone-50 border border-stone-200 rounded p-3">

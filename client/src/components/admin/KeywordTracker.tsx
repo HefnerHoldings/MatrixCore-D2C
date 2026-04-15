@@ -46,10 +46,10 @@ const OWN_DOMAIN = "betakaroten.plus";
 
 function getPositionColor(position: number | null): string {
   if (position === null) return "bg-stone-100 text-stone-500";
-  if (position <= 10) return "bg-green-100 text-green-700";
-  if (position <= 20) return "bg-yellow-100 text-yellow-700";
-  if (position <= 50) return "bg-orange-100 text-orange-700";
-  if (position <= 100) return "bg-red-100 text-red-700";
+  if (position <= 10) return "bg-stone-100 text-stone-700";
+  if (position <= 20) return "bg-stone-100 text-stone-600";
+  if (position <= 50) return "bg-stone-100 text-stone-600";
+  if (position <= 100) return "bg-stone-100 text-stone-600";
   return "bg-stone-100 text-stone-500";
 }
 
@@ -58,15 +58,15 @@ function getPositionChange(current: number | null, previous: number | null): { i
     return { icon: <Minus size={14} />, text: "—", color: "text-stone-400" };
   }
   const diff = previous - current;
-  if (diff > 0) return { icon: <TrendingUp size={14} />, text: `+${diff}`, color: "text-green-600" };
-  if (diff < 0) return { icon: <TrendingDown size={14} />, text: `${diff}`, color: "text-red-600" };
+  if (diff > 0) return { icon: <TrendingUp size={14} />, text: `+${diff}`, color: "text-[#D4AF37]" };
+  if (diff < 0) return { icon: <TrendingDown size={14} />, text: `${diff}`, color: "text-stone-500" };
   return { icon: <Minus size={14} />, text: "0", color: "text-stone-400" };
 }
 
 function getSourceLabel(source: string): { label: string; fullLabel: string; className: string } {
-  if (source === "gsc") return { label: "GSC", fullLabel: "Google Search Console", className: "bg-blue-50 text-blue-600" };
-  if (source === "article") return { label: "Art.", fullLabel: "Artikkel", className: "bg-purple-50 text-purple-600" };
-  if (source === "dataforseo") return { label: "DataForSEO", fullLabel: "DataForSEO", className: "bg-green-50 text-green-700" };
+  if (source === "gsc") return { label: "GSC", fullLabel: "Google Search Console", className: "bg-stone-50 text-stone-600" };
+  if (source === "article") return { label: "Art.", fullLabel: "Artikkel", className: "bg-stone-50 text-stone-600" };
+  if (source === "dataforseo") return { label: "DataForSEO", fullLabel: "DataForSEO", className: "bg-stone-50 text-stone-700" };
   return { label: "Manuell", fullLabel: "Manuell", className: "bg-stone-50 text-stone-600" };
 }
 
@@ -150,20 +150,20 @@ function SerpList({ items, keyword }: { items: SerpItem[]; keyword: string }) {
         return (
           <div
             key={item.position}
-            className={`flex items-start gap-2.5 px-3 py-2 border-b border-stone-100 last:border-0 ${isOwn ? "bg-green-50" : "hover:bg-stone-50"}`}
+            className={`flex items-start gap-2.5 px-3 py-2 border-b border-stone-100 last:border-0 ${isOwn ? "bg-stone-50" : "hover:bg-stone-50"}`}
             data-testid={`serp-item-${item.position}`}
           >
-            <span className={`flex-shrink-0 w-7 text-right text-xs font-mono font-medium mt-0.5 ${isOwn ? "text-green-700" : "text-stone-400"}`}>
+            <span className={`flex-shrink-0 w-7 text-right text-xs font-mono font-medium mt-0.5 ${isOwn ? "text-stone-700" : "text-stone-400"}`}>
               #{item.position}
             </span>
             <div className="flex-1 min-w-0">
               {item.title && (
-                <p className={`text-xs font-medium truncate ${isOwn ? "text-green-800" : "text-stone-700"}`}>
+                <p className={`text-xs font-medium truncate ${isOwn ? "text-stone-800" : "text-stone-700"}`}>
                   {item.title}
-                  {isOwn && <span className="ml-1.5 text-green-600 text-[10px] font-semibold uppercase tracking-wide">Din side</span>}
+                  {isOwn && <span className="ml-1.5 text-[#D4AF37] text-[10px] font-semibold uppercase tracking-wide">Din side</span>}
                 </p>
               )}
-              <p className={`text-[10px] truncate ${isOwn ? "text-green-600" : "text-stone-400"}`}>
+              <p className={`text-[10px] truncate ${isOwn ? "text-[#D4AF37]" : "text-stone-400"}`}>
                 {item.domain}
               </p>
             </div>
@@ -325,19 +325,19 @@ export function KeywordTracker() {
 
       <div className="grid grid-cols-5 gap-px bg-stone-200 border border-stone-200">
         <div className="bg-white p-3 text-center">
-          <div className="text-xl font-bold text-green-600" data-testid="text-tracker-top10">{top10}</div>
+          <div className="text-xl font-bold text-[#D4AF37]" data-testid="text-tracker-top10">{top10}</div>
           <div className="text-xs text-stone-500">Topp 10</div>
         </div>
         <div className="bg-white p-3 text-center">
-          <div className="text-xl font-bold text-yellow-600" data-testid="text-tracker-11-20">{pos11to20}</div>
+          <div className="text-xl font-bold text-stone-500" data-testid="text-tracker-11-20">{pos11to20}</div>
           <div className="text-xs text-stone-500">11–20</div>
         </div>
         <div className="bg-white p-3 text-center">
-          <div className="text-xl font-bold text-orange-600" data-testid="text-tracker-21-50">{pos21to50}</div>
+          <div className="text-xl font-bold text-stone-500" data-testid="text-tracker-21-50">{pos21to50}</div>
           <div className="text-xs text-stone-500">21–50</div>
         </div>
         <div className="bg-white p-3 text-center">
-          <div className="text-xl font-bold text-red-600" data-testid="text-tracker-51-100">{pos51plus}</div>
+          <div className="text-xl font-bold text-stone-500" data-testid="text-tracker-51-100">{pos51plus}</div>
           <div className="text-xs text-stone-500">51–100</div>
         </div>
         <div className="bg-white p-3 text-center">
@@ -376,23 +376,23 @@ export function KeywordTracker() {
       </div>
 
       {syncMutation.isSuccess && syncMutation.data && (
-        <div className="bg-green-50 border border-green-200 p-3 text-sm text-green-800" data-testid="sync-result">
+        <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-800" data-testid="sync-result">
           Synk fullført: {syncMutation.data.collected} nye, {syncMutation.data.updated} oppdatert
           {syncMutation.data.errors?.length > 0 && (
-            <span className="text-red-600 ml-2">({syncMutation.data.errors.length} feil)</span>
+            <span className="text-stone-500 ml-2">({syncMutation.data.errors.length} feil)</span>
           )}
         </div>
       )}
 
       {addMutation.isError && (
-        <div className="bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+        <div className="bg-stone-50 border border-stone-200 p-3 text-sm text-stone-600">
           {(addMutation.error as Error)?.message || "Kunne ikke legge til søkeord"}
         </div>
       )}
 
       <div className="border border-stone-200 bg-white overflow-hidden">
         {isError ? (
-          <div className="p-8 text-center text-red-400">
+          <div className="p-8 text-center text-stone-400">
             <p className="font-medium">Kunne ikke hente søkeord</p>
             <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
           </div>
@@ -476,7 +476,7 @@ export function KeywordTracker() {
                       <td className="p-2.5">
                         <button
                           onClick={e => { e.stopPropagation(); deleteMutation.mutate(kw.id); }}
-                          className="text-stone-300 hover:text-red-500 transition-colors"
+                          className="text-stone-300 hover:text-stone-500 transition-colors"
                           data-testid={`button-delete-${kw.id}`}
                         >
                           <X size={14} />

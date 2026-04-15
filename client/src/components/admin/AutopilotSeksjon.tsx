@@ -64,10 +64,10 @@ interface PipelineStats {
 function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
   const steps = [
     { label: "Planlagt", count: stats.planned, icon: Clock, color: "text-stone-500", bg: "bg-stone-100", border: "border-stone-200" },
-    { label: "Godkjent", count: stats.approved, icon: CheckCircle2, color: "text-amber-600", bg: "bg-amber-50", border: "border-amber-200" },
-    { label: "Genereres", count: stats.generating, icon: Loader2, color: "text-blue-600", bg: "bg-blue-50", border: "border-blue-200" },
-    { label: "Generert", count: stats.generated, icon: FileText, color: "text-emerald-600", bg: "bg-emerald-50", border: "border-emerald-200" },
-    { label: "Publisert", count: stats.published, icon: CheckCircle2, color: "text-green-700", bg: "bg-green-50", border: "border-green-200" },
+    { label: "Godkjent", count: stats.approved, icon: CheckCircle2, color: "text-stone-500", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: "Genereres", count: stats.generating, icon: Loader2, color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: "Generert", count: stats.generated, icon: FileText, color: "text-[#D4AF37]", bg: "bg-stone-50", border: "border-stone-200" },
+    { label: "Publisert", count: stats.published, icon: CheckCircle2, color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" },
   ];
 
   return (
@@ -75,7 +75,7 @@ function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
       <div className="flex items-center gap-3 mb-4">
         <h2 className="text-lg font-semibold text-stone-900">Autopilot Pipeline</h2>
         {stats.failed > 0 && (
-          <span className="flex items-center gap-1 text-xs text-red-600 bg-red-50 border border-red-200 px-2 py-0.5">
+          <span className="flex items-center gap-1 text-xs text-stone-500 bg-stone-50 border border-stone-200 px-2 py-0.5">
             <AlertTriangle size={12} /> {stats.failed} feilet
           </span>
         )}

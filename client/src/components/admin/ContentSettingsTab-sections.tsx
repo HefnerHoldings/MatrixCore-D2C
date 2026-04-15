@@ -81,7 +81,7 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
             <button
               key={key}
               onClick={() => applyPreset(key)}
-              className="text-left p-4 border border-stone-200 hover:border-[#D4AF37] hover:bg-amber-50/30 transition-all group"
+              className="text-left p-4 border border-stone-200 hover:border-[#D4AF37] hover:bg-stone-50/30 transition-all group"
               data-testid={`button-preset-${key}`}
             >
               <h4 className="text-sm font-semibold text-stone-800 group-hover:text-[#D4AF37] transition-colors">{preset.label}</h4>
@@ -149,12 +149,12 @@ export function OverviewSection({ onOpenWizard, currentPhase, intelligence, fixi
                     <td className="py-2.5 font-medium text-stone-800">{t.category}</td>
                     <td className="py-2.5 text-center text-stone-600">{t.articleCount}</td>
                     <td className="py-2.5 text-center">
-                      <span className={`text-xs font-medium px-2 py-0.5 ${t.avgSeoScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgSeoScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                      <span className={`text-xs font-medium px-2 py-0.5 ${t.avgSeoScore >= 70 ? "bg-stone-100 text-stone-700" : t.avgSeoScore >= 50 ? "bg-stone-100 text-stone-600" : "bg-stone-100 text-stone-600"}`}>
                         {t.avgSeoScore}
                       </span>
                     </td>
                     <td className="py-2.5 text-center">
-                      <span className={`text-xs font-medium px-2 py-0.5 ${t.avgLlmScore >= 70 ? "bg-emerald-100 text-emerald-700" : t.avgLlmScore >= 50 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>
+                      <span className={`text-xs font-medium px-2 py-0.5 ${t.avgLlmScore >= 70 ? "bg-stone-100 text-stone-700" : t.avgLlmScore >= 50 ? "bg-stone-100 text-stone-600" : "bg-stone-100 text-stone-600"}`}>
                         {t.avgLlmScore}
                       </span>
                     </td>
@@ -231,7 +231,7 @@ export function TemplatesSection() {
         <h4 className="text-sm font-medium text-stone-700 mb-2">Malfordeling per fase</h4>
         <div className="grid md:grid-cols-3 gap-4 text-xs">
           <div>
-            <p className="font-semibold text-amber-700 mb-1">MOFU (Fase 1)</p>
+            <p className="font-semibold text-stone-600 mb-1">MOFU (Fase 1)</p>
             <p className="text-stone-600">Sammenligning: 40% · Problem→Løsning: 40%</p>
             <p className="text-stone-600">Dybdeguide: 10% · E-E-A-T: 10%</p>
           </div>
@@ -241,7 +241,7 @@ export function TemplatesSection() {
             <p className="text-stone-600">Problem→Løsning: 20% · Sammenligning: 15%</p>
           </div>
           <div>
-            <p className="font-semibold text-emerald-700 mb-1">Datadrevet (Fase 3)</p>
+            <p className="font-semibold text-stone-700 mb-1">Datadrevet (Fase 3)</p>
             <p className="text-stone-600">Jevnt fordelt: 25% per mal</p>
             <p className="text-stone-600">Justeres automatisk av auto-tuning</p>
           </div>
@@ -284,7 +284,7 @@ export function ScheduleSection({
             max={10}
             value={articlesPerWeek}
             onChange={(e) => setArticlesPerWeek(Math.max(1, Math.min(10, parseInt(e.target.value) || 1)))}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-articles-per-week"
           />
         </div>
@@ -297,7 +297,7 @@ export function ScheduleSection({
             max={7}
             value={daysBeforePublish}
             onChange={(e) => setDaysBeforePublish(Math.max(1, Math.min(7, parseInt(e.target.value) || 3)))}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="input-days-before-publish"
           />
         </div>
@@ -307,7 +307,7 @@ export function ScheduleSection({
           <select
             value={generationHour}
             onChange={(e) => setGenerationHour(parseInt(e.target.value))}
-            className="border border-stone-200 rounded-lg px-3 py-2 text-sm w-full"
+            className="border border-stone-200 rounded-none px-3 py-2 text-sm w-full"
             data-testid="select-generation-hour"
           >
             {[5, 6, 7, 8, 9].map((h) => (
@@ -352,7 +352,7 @@ export function ScheduleSection({
             aria-checked={autoApproveProposals}
             onClick={() => setAutoApproveProposals(!autoApproveProposals)}
             data-testid="toggle-auto-approve-proposals"
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:ring-offset-2 ${autoApproveProposals ? "bg-amber-500" : "bg-stone-300"}`}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#D4AF37] focus:ring-offset-2 ${autoApproveProposals ? "bg-stone-400" : "bg-stone-300"}`}
           >
             <span
               className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoApproveProposals ? "translate-x-6" : "translate-x-1"}`}
@@ -360,9 +360,9 @@ export function ScheduleSection({
           </button>
         </div>
         {autoApproveProposals && (
-          <div className="mt-3 bg-amber-50 border border-amber-200 rounded-lg p-3 flex gap-2" data-testid="warning-auto-approve">
-            <span className="text-amber-500 text-sm">⚠</span>
-            <p className="text-xs text-amber-800">
+          <div className="mt-3 bg-stone-50 border border-stone-200 rounded-none p-3 flex gap-2" data-testid="warning-auto-approve">
+            <span className="text-stone-400 text-sm">⚠</span>
+            <p className="text-xs text-stone-700">
               <strong>Advarsel:</strong> Når denne toggle er på, publiseres AI-generert innhold uten manuell gjennomgang. Pass på at fokus-nøkkelord og innholdsinnstillinger er korrekt konfigurert.
             </p>
           </div>

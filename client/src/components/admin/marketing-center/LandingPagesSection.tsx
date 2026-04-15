@@ -28,7 +28,7 @@ export function LandingPagesSection({ days }: { days: number }) {
   }
 
   if (error || !data) {
-    return <p className="text-sm text-red-500 text-center py-8">Kunne ikke laste landingssidedata</p>;
+    return <p className="text-sm text-stone-500 text-center py-8">Kunne ikke laste landingssidedata</p>;
   }
 
   if (data.landingPages.length === 0) {

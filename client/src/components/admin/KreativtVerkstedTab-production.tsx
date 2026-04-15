@@ -54,7 +54,7 @@ export function Step4Produksjon({
                     <span className="text-[10px] text-stone-400 ml-2">{vc.angleName.substring(0, 50)}</span>
                   </div>
                   {variantAssets.every(a => a.status === "done") && (
-                    <span className="text-[10px] text-emerald-600 flex items-center gap-1"><Check size={10} /> Ferdig</span>
+                    <span className="text-[10px] text-[#D4AF37] flex items-center gap-1"><Check size={10} /> Ferdig</span>
                   )}
                 </div>
                 <div className="p-4">
@@ -71,7 +71,7 @@ export function Step4Produksjon({
                       <div className="w-full h-1.5 bg-stone-100 mb-3">
                         <div
                           className={`h-full transition-all duration-500 ${
-                            asset.status === "done" ? "bg-emerald-500" : asset.status === "error" ? "bg-red-500" : "bg-[#D4AF37]"
+                            asset.status === "done" ? "bg-[#D4AF37]" : asset.status === "error" ? "bg-stone-500" : "bg-[#D4AF37]"
                           }`}
                           style={{ width: `${asset.progress}%` }}
                         />
@@ -141,7 +141,7 @@ export function Step4Produksjon({
       )}
 
       {running && (
-        <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 text-xs text-amber-700 mb-4">
+        <div className="flex items-center gap-2 p-3 bg-stone-50 border border-stone-200 text-xs text-stone-600 mb-4">
           <Loader2 size={14} className="animate-spin" />
           Produksjon pågår — vennligst vent…
         </div>
@@ -261,8 +261,8 @@ export function Step5Review({
             <div
               key={vi}
               className={`border bg-white ${
-                review?.status === "approved" ? "border-emerald-300 ring-1 ring-emerald-100" :
-                review?.status === "rejected" ? "border-red-300 ring-1 ring-red-100 opacity-60" :
+                review?.status === "approved" ? "border-stone-300 ring-1 ring-stone-200" :
+                review?.status === "rejected" ? "border-stone-300 ring-1 ring-stone-100 opacity-60" :
                 "border-stone-200"
               }`}
               data-testid={`review-variant-${vi}`}
@@ -270,10 +270,10 @@ export function Step5Review({
               <div className="px-4 py-3 border-b border-stone-100 flex items-center justify-between">
                 <span className="text-xs font-semibold text-stone-700">Variant {String.fromCharCode(65 + vi)}</span>
                 {review?.status === "approved" && (
-                  <span className="text-[10px] text-emerald-600 flex items-center gap-1"><ThumbsUp size={10} /> Godkjent</span>
+                  <span className="text-[10px] text-[#D4AF37] flex items-center gap-1"><ThumbsUp size={10} /> Godkjent</span>
                 )}
                 {review?.status === "rejected" && (
-                  <span className="text-[10px] text-red-500 flex items-center gap-1"><ThumbsDown size={10} /> Avvist</span>
+                  <span className="text-[10px] text-stone-500 flex items-center gap-1"><ThumbsDown size={10} /> Avvist</span>
                 )}
               </div>
 
@@ -291,8 +291,8 @@ export function Step5Review({
                     )}
                     className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-medium border transition-colors ${
                       review?.status === "approved"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                        : "bg-white text-stone-500 border-stone-200 hover:border-emerald-300 hover:text-emerald-600"
+                        ? "bg-stone-50 text-stone-700 border-stone-300"
+                        : "bg-white text-stone-500 border-stone-200 hover:border-stone-300 hover:text-[#D4AF37]"
                     }`}
                     data-testid={`button-approve-${vi}`}
                   >
@@ -304,8 +304,8 @@ export function Step5Review({
                     )}
                     className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-medium border transition-colors ${
                       review?.status === "rejected"
-                        ? "bg-red-50 text-red-600 border-red-300"
-                        : "bg-white text-stone-500 border-stone-200 hover:border-red-300 hover:text-red-500"
+                        ? "bg-stone-50 text-stone-500 border-stone-300"
+                        : "bg-white text-stone-500 border-stone-200 hover:border-stone-300 hover:text-stone-500"
                     }`}
                     data-testid={`button-reject-${vi}`}
                   >
@@ -360,10 +360,10 @@ export function Step5Review({
             {saveStatus === "saving" ? "Lagrer…" : "Lagre til kampanje"}
           </button>
           {saveStatus === "saved" && (
-            <p className="text-xs text-emerald-600 mt-2 text-center">Lagret!</p>
+            <p className="text-xs text-[#D4AF37] mt-2 text-center">Lagret!</p>
           )}
           {saveStatus === "error" && (
-            <p className="text-xs text-red-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
+            <p className="text-xs text-stone-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
           )}
         </div>
       )}

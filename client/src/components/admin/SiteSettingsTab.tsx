@@ -241,7 +241,7 @@ export function SiteSettingsTab() {
                   <button
                     type="button"
                     onClick={() => updateField("logoUrl", null)}
-                    className="text-xs text-stone-400 hover:text-red-500 flex items-center gap-1"
+                    className="text-xs text-stone-400 hover:text-stone-500 flex items-center gap-1"
                     data-testid="button-remove-logo"
                   >
                     <X size={10} /> Fjern
@@ -461,7 +461,7 @@ export function SiteSettingsTab() {
                   <button
                     type="button"
                     onClick={() => updateField("seoOgImage", null)}
-                    className="text-xs text-stone-400 hover:text-red-500 flex items-center gap-1"
+                    className="text-xs text-stone-400 hover:text-stone-500 flex items-center gap-1"
                     data-testid="button-remove-og-image"
                   >
                     <X size={10} /> Fjern

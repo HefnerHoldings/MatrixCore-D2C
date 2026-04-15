@@ -277,7 +277,7 @@ function DraftsPanel({ onEditArticle, onNewArticle, onReviewArticle }: ContentWo
                               deleteMutation.mutate(article.id);
                             }
                           }}
-                          className="p-1.5 text-stone-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                          className="p-1.5 text-stone-500 hover:text-stone-500 hover:bg-stone-50 transition-colors"
                           title="Slett"
                           data-testid={`button-delete-draft-${article.id}`}
                         >

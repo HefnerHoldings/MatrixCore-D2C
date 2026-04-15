@@ -123,10 +123,10 @@ export function RefreshedArticlesSection() {
 
   const statusBadge = (status: string, reviewStatus: string | null) => {
     if (reviewStatus === "pending_review") {
-      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">Venter på godkjenning</span>;
+      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-600">Venter på godkjenning</span>;
     }
     if (status === "published") {
-      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">Publisert</span>;
+      return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-700">Publisert</span>;
     }
     return <span className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">{status}</span>;
   };
@@ -179,10 +179,10 @@ export function RefreshedArticlesSection() {
                     </div>
                   </div>
                   <div className="flex gap-1.5 text-[10px] shrink-0">
-                    <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.seoScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                    <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-stone-50 text-stone-700" : (article.seoScore || 0) >= 50 ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-600"}`}>
                       SEO {article.seoScore || 0}
                     </span>
-                    <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.llmScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                    <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-stone-50 text-stone-700" : (article.llmScore || 0) >= 50 ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-600"}`}>
                       LLM {article.llmScore || 0}
                     </span>
                   </div>

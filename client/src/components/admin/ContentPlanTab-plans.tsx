@@ -184,13 +184,13 @@ export function PlansSubTab() {
   return (
     <div className="space-y-6" data-testid="panel-plans">
       {pendingArticles.length > 0 && (
-        <div className="bg-white border border-amber-200 p-5" data-testid="panel-pending-reviews">
+        <div className="bg-white border border-stone-200 p-5" data-testid="panel-pending-reviews">
           <div className="flex items-center gap-2 mb-4">
-            <span className="w-5 h-5 bg-amber-100 flex items-center justify-center flex-shrink-0">
-              <Clock size={12} className="text-amber-600" />
+            <span className="w-5 h-5 bg-stone-100 flex items-center justify-center flex-shrink-0">
+              <Clock size={12} className="text-stone-500" />
             </span>
             <h3 className="text-sm font-semibold text-stone-900">Venter på godkjenning</h3>
-            <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5">{pendingArticles.length}</span>
+            <span className="text-[10px] font-bold bg-stone-100 text-stone-600 px-1.5 py-0.5">{pendingArticles.length}</span>
           </div>
           <div className="space-y-1.5">
             {pendingArticles.map((article) => (
@@ -198,7 +198,7 @@ export function PlansSubTab() {
                 className="flex items-center gap-3 px-3 py-2.5 border border-stone-100 hover:border-stone-200 transition-colors"
                 data-testid={`row-pending-review-${article.id}`}
               >
-                <FileText size={14} className="text-amber-500 flex-shrink-0" />
+                <FileText size={14} className="text-stone-400 flex-shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-[13px] font-medium text-stone-800 truncate">{article.title || "Uten tittel"}</p>
                   <p className="text-[11px] text-stone-500">
@@ -212,7 +212,7 @@ export function PlansSubTab() {
                   <button
                     onClick={() => approveMutation.mutate(article.id)}
                     disabled={approveMutation.isPending}
-                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-green-600 text-white hover:bg-green-700 transition-colors"
+                    className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-[#C4A030] text-white hover:bg-stone-700 transition-colors"
                     data-testid={`button-approve-article-${article.id}`}
                   >
                     <Check size={12} />
@@ -233,7 +233,7 @@ export function PlansSubTab() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowBulkPlan(true)}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-amber-50 transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium border border-[#D4AF37] text-[#D4AF37] hover:bg-stone-50 transition-colors"
               data-testid="button-fill-calendar"
             >
               <Calendar size={16} />
@@ -242,20 +242,20 @@ export function PlansSubTab() {
           <div className="relative">
             <button
               onClick={() => setShowGeneratePlan(!showGeneratePlan)}
-              className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+              className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
               data-testid="button-generate-plan"
             >
               <Plus size={16} />
               Generer ny plan
             </button>
             {showGeneratePlan && (
-              <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-lg shadow-lg p-4 z-20 w-72">
+              <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-none p-4 z-20 w-72">
                 <div className="mb-3">
                   <label className="text-sm font-medium text-stone-700 block mb-1">Måned</label>
                   <select
                     value={genMonth}
                     onChange={(e) => setGenMonth(parseInt(e.target.value))}
-                    className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+                    className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
                     data-testid="select-gen-month"
                   >
                     {monthNames.map((m, i) => (
@@ -269,7 +269,7 @@ export function PlansSubTab() {
                     type="number"
                     value={genYear}
                     onChange={(e) => setGenYear(parseInt(e.target.value))}
-                    className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+                    className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
                     data-testid="input-gen-year"
                   />
                 </div>
@@ -277,7 +277,7 @@ export function PlansSubTab() {
                   <button
                     onClick={() => generatePlanMutation.mutate()}
                     disabled={generatePlanMutation.isPending}
-                    className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
+                    className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
                     data-testid="button-confirm-generate-plan"
                   >
                     {generatePlanMutation.isPending ? (
@@ -289,7 +289,7 @@ export function PlansSubTab() {
                   </button>
                   <button
                     onClick={() => setShowGeneratePlan(false)}
-                    className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-lg px-3 py-2 text-sm font-medium"
+                    className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-3 py-2 text-sm font-medium"
                     data-testid="button-cancel-generate-plan"
                   >
                     Avbryt
@@ -314,7 +314,7 @@ export function PlansSubTab() {
             {plans.map((plan) => {
               const isExpanded = expandedPlanId === plan.id;
               return (
-                <div key={plan.id} className="border border-stone-200 rounded-lg overflow-hidden" data-testid={`card-plan-${plan.id}`}>
+                <div key={plan.id} className="border border-stone-200 rounded-none overflow-hidden" data-testid={`card-plan-${plan.id}`}>
                   <button
                     onClick={() => setExpandedPlanId(isExpanded ? null : plan.id)}
                     className="w-full flex items-center justify-between p-4 hover:bg-stone-50 transition-colors text-left"
@@ -329,13 +329,13 @@ export function PlansSubTab() {
                           <span>{plan.totalArticles} artikler</span>
                           <span>Opprettet {formatDateShort(plan.createdAt)}</span>
                           {plan.approvedAt && (
-                            <span className="text-green-600">Godkjent {formatDateShort(plan.approvedAt)}</span>
+                            <span className="text-[#D4AF37]">Godkjent {formatDateShort(plan.approvedAt)}</span>
                           )}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getPlanStatusBadge(plan.status)}`}>
+                      <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${getPlanStatusBadge(plan.status)}`}>
                         {plan.status === "approved" ? "Godkjent" : plan.status === "active" ? "Aktiv" : plan.status === "completed" ? "Fullført" : plan.status}
                       </span>
                       {isExpanded ? <ChevronUp size={16} className="text-stone-500" /> : <ChevronDown size={16} className="text-stone-500" />}
@@ -349,7 +349,7 @@ export function PlansSubTab() {
                           <button
                             onClick={() => approvePlanMutation.mutate(plan.id)}
                             disabled={approvePlanMutation.isPending}
-                            className="bg-green-600 text-white hover:bg-green-700 rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+                            className="bg-[#C4A030] text-white hover:bg-stone-700 rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
                             data-testid={`button-approve-plan-${plan.id}`}
                           >
                             {approvePlanMutation.isPending ? (
@@ -397,12 +397,12 @@ export function PlansSubTab() {
                                       <div className="font-medium text-stone-800 flex items-center gap-1.5 flex-wrap">
                                         {item.searchPhrase}
                                         {item.articleId && (
-                                          <span className="text-[10px] text-green-600">
+                                          <span className="text-[10px] text-[#D4AF37]">
                                             <FileText size={10} className="inline" /> Artikkel
                                           </span>
                                         )}
                                         {item.similarityWarning && (
-                                          <span className="text-[10px] bg-amber-100 text-amber-700 px-1.5 py-0.5 flex items-center gap-0.5 flex-shrink-0" title={item.similarityWarning}>
+                                          <span className="text-[10px] bg-stone-100 text-stone-600 px-1.5 py-0.5 flex items-center gap-0.5 flex-shrink-0" title={item.similarityWarning}>
                                             <AlertCircle size={9} />
                                             Ligner
                                           </span>
@@ -412,7 +412,7 @@ export function PlansSubTab() {
                                         <p className="text-xs text-stone-500 mt-1 line-clamp-2" title={item.contentBrief} data-testid={`text-content-brief-${item.id}`}>{item.contentBrief}</p>
                                       )}
                                       {item.llmFocus && (
-                                        <p className="text-[10px] text-blue-600 mt-0.5 italic line-clamp-1" title={item.llmFocus} data-testid={`text-llm-focus-${item.id}`}>{item.llmFocus}</p>
+                                        <p className="text-[10px] text-stone-600 mt-0.5 italic line-clamp-1" title={item.llmFocus} data-testid={`text-llm-focus-${item.id}`}>{item.llmFocus}</p>
                                       )}
                                     </td>
                                     <td className="py-3 px-3 text-stone-600">{cat?.name || "–"}</td>
@@ -422,25 +422,25 @@ export function PlansSubTab() {
                                     <td className="py-3 px-3 text-stone-600">{item.competition || "–"}</td>
                                     <td className="text-center py-3 px-3">
                                       {item.relevanceScore != null ? (
-                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getRelevanceBg(item.relevanceScore)}`}>
+                                        <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${getRelevanceBg(item.relevanceScore)}`}>
                                           {item.relevanceScore}
                                         </span>
                                       ) : "–"}
                                     </td>
                                     <td className="text-right py-3 px-3 tabular-nums text-stone-600" data-testid={`text-estimated-value-${item.id}`}>
                                       {item.estimatedValue != null ? (
-                                        <span className={`font-medium ${item.estimatedValue >= 500 ? "text-green-700" : item.estimatedValue >= 100 ? "text-amber-700" : "text-stone-600"}`}>
+                                        <span className={`font-medium ${item.estimatedValue >= 500 ? "text-stone-700" : item.estimatedValue >= 100 ? "text-stone-600" : "text-stone-600"}`}>
                                           {item.estimatedValue.toLocaleString("nb-NO")} kr
                                         </span>
                                       ) : "–"}
                                     </td>
                                     <td className="text-center py-3 px-3">
                                       <div className="flex flex-col items-center gap-1">
-                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${getPlanItemStatusBadge(item.status)}`} data-testid={`badge-item-status-${item.id}`}>
+                                        <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${getPlanItemStatusBadge(item.status)}`} data-testid={`badge-item-status-${item.id}`}>
                                           {generatingItemIds.has(item.id) ? "Genererer..." : getPlanItemStatusLabel(item.status)}
                                         </span>
                                         {item.lastError && !generatingItemIds.has(item.id) && (
-                                          <span className="text-[10px] text-red-500 max-w-[100px] text-center line-clamp-1" title={item.lastError} data-testid={`text-item-error-${item.id}`}>
+                                          <span className="text-[10px] text-stone-500 max-w-[100px] text-center line-clamp-1" title={item.lastError} data-testid={`text-item-error-${item.id}`}>
                                             Feil
                                           </span>
                                         )}
@@ -452,7 +452,7 @@ export function PlansSubTab() {
                                           <button
                                             onClick={() => retryItemMutation.mutate(item.id)}
                                             disabled={retryItemMutation.isPending}
-                                            className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-red-600 hover:bg-red-700 transition-colors disabled:opacity-50"
+                                            className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-stone-600 hover:bg-stone-600 transition-colors disabled:opacity-50"
                                             title="Prøv igjen"
                                             data-testid={`button-retry-item-${item.id}`}
                                           >
@@ -473,7 +473,7 @@ export function PlansSubTab() {
                                           </button>
                                         )}
                                         {(item.status === "generating" || generatingItemIds.has(item.id)) && (
-                                          <span className="flex items-center gap-1 px-2 py-1 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 max-w-[130px]" title={item.generationStage || "Genererer..."}>
+                                          <span className="flex items-center gap-1 px-2 py-1 text-[11px] text-stone-600 bg-stone-50 border border-stone-200 max-w-[130px]" title={item.generationStage || "Genererer..."}>
                                             <RefreshCw size={11} className="animate-spin flex-shrink-0" />
                                             <span className="truncate">{item.generationStage || "Genererer..."}</span>
                                           </span>
@@ -490,7 +490,7 @@ export function PlansSubTab() {
                                           onClick={() => {
                                             if (confirm("Fjerne dette elementet fra planen?")) deleteItemMutation.mutate(item.id);
                                           }}
-                                          className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                                          className="p-1.5 text-stone-500 hover:bg-stone-50 rounded"
                                           title="Fjern"
                                           data-testid={`button-delete-item-${item.id}`}
                                         >

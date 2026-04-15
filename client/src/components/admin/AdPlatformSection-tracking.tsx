@@ -13,10 +13,10 @@ import type { TrackingEvent, TrackingHealthData } from "./AdPlatformSection-type
 
 function StatusDot({ status }: { status: TrackingEvent["status"] }) {
   const colors = {
-    active: "bg-green-500",
-    idle: "bg-amber-500",
-    inactive: "bg-red-500",
-    configured: "bg-blue-500",
+    active: "bg-[#D4AF37]",
+    idle: "bg-stone-400",
+    inactive: "bg-stone-600",
+    configured: "bg-stone-600",
   };
   return (
     <span className={`inline-block w-2 h-2 rounded-full ${colors[status]}`} />
@@ -113,13 +113,13 @@ function EventTable({ events, platform }: { events: TrackingEvent[]; platform: "
                 {ev.last7d !== null ? ev.last7d : "—"}
               </td>
               <td className="text-right px-2 py-2" title={`${ev.errors24h} feil/blokkerte events siste 24 timer`}>
-                <span className={`font-mono ${ev.errors24h > 0 ? "text-red-600 font-semibold" : "text-stone-400"}`}>
+                <span className={`font-mono ${ev.errors24h > 0 ? "text-stone-500 font-semibold" : "text-stone-400"}`}>
                   {ev.errors24h}
                 </span>
               </td>
               <td className="text-right px-3 py-2 text-stone-500">
                 {ev.status === "configured" ? (
-                  <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.5 border border-blue-200" title="Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig">Klient-side</span>
+                  <span className="text-[10px] bg-stone-50 text-stone-700 px-1.5 py-0.5 border border-stone-200" title="Fyres fra brukerens nettleser — ingen server-side logging tilgjengelig">Klient-side</span>
                 ) : (
                   <span title={ev.lastFired ? `Sist vellykket: ${ev.lastFired}` : "Ingen vellykkede events registrert"}>{formatEventTime(ev.lastFired)}</span>
                 )}
@@ -138,8 +138,8 @@ const healthScoreTooltips: Record<string, string> = {
 };
 
 function HealthScore({ score, label }: { score: number; label: string }) {
-  const color = score >= 90 ? "text-green-700" : score >= 70 ? "text-amber-600" : "text-red-600";
-  const bg = score >= 90 ? "bg-green-50 border-green-200" : score >= 70 ? "bg-amber-50 border-amber-200" : "bg-red-50 border-red-200";
+  const color = score >= 90 ? "text-stone-700" : score >= 70 ? "text-stone-600" : "text-stone-500";
+  const bg = score >= 90 ? "bg-stone-50 border-stone-200" : score >= 70 ? "bg-stone-50 border-stone-200" : "bg-stone-100 border-stone-300";
   return (
     <div className={`border px-3 py-2 cursor-help ${bg}`} data-testid={`health-score-${label.toLowerCase().replace(/\s/g, "-")}`} title={healthScoreTooltips[label] || ""}>
       <p className="text-[10px] uppercase tracking-wider text-stone-500">{label}</p>
@@ -175,10 +175,10 @@ export function TrackingHealthSection() {
           Tracking Health
         </h3>
         <div className="flex items-center gap-3 text-[10px] text-stone-500">
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt minst én gang de siste 24 timene"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" /> Aktiv (24t)</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt siste 7 dager, men ikke siste 24 timer"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> Inaktiv 24t</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet har aldri fyrt, eller har kun feilet"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> Ikke fyrt</span>
-          <span className="flex items-center gap-1 cursor-help" title="Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block" /> Klient-side</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt minst én gang de siste 24 timene"><span className="w-2 h-2 rounded-full bg-[#D4AF37] inline-block" /> Aktiv (24t)</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har fyrt siste 7 dager, men ikke siste 24 timer"><span className="w-2 h-2 rounded-full bg-stone-400 inline-block" /> Inaktiv 24t</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet har aldri fyrt, eller har kun feilet"><span className="w-2 h-2 rounded-full bg-stone-500 inline-block" /> Ikke fyrt</span>
+          <span className="flex items-center gap-1 cursor-help" title="Eventet fyres fra brukerens nettleser via JavaScript — logges ikke server-side"><span className="w-2 h-2 rounded-full bg-stone-600 inline-block" /> Klient-side</span>
         </div>
       </div>
 
@@ -186,28 +186,28 @@ export function TrackingHealthSection() {
         <div className="bg-white p-3 cursor-help" title="Google Analytics 4 måle-ID. Brukes for GA4 page_view, scroll og engagement-events fra nettleseren">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Tag</p>
           <div className="flex items-center gap-1 mt-1">
-            {config.googleTagId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
+            {config.googleTagId ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
             <span className="text-xs font-medium text-stone-900">{config.googleTagId || "Ikke satt"}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Google Ads konto-ID. Brukes for Enhanced Conversions og konverteringssporing med server-side brukerdata">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Google Ads</p>
           <div className="flex items-center gap-1 mt-1">
-            {config.googleAdsConnected ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
+            {config.googleAdsConnected ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
             <span className="text-xs font-medium text-stone-900">{config.googleAdsId || "Ikke konfigurert"}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Facebook Pixel ID. Brukes for server-side Conversions API (CAPI) events som PageView, Purchase, Lead m.fl.">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">FB Pixel</p>
           <div className="flex items-center gap-1 mt-1">
-            {config.fbPixelId ? <CheckCircle className="w-3 h-3 text-green-600" /> : <AlertCircle className="w-3 h-3 text-amber-500" />}
+            {config.fbPixelId ? <CheckCircle className="w-3 h-3 text-[#D4AF37]" /> : <AlertCircle className="w-3 h-3 text-stone-400" />}
             <span className="text-xs font-medium text-stone-900">{config.fbPixelId || "Ikke satt"}</span>
           </div>
         </div>
         <div className="bg-white p-3 cursor-help" title="Server-side Enhanced Conversions sender hashed brukerdata (e-post, telefon, navn) direkte til Google for bedre matching av konverteringer">
           <p className="text-[10px] uppercase tracking-wider text-stone-500">Enhanced Conv.</p>
           <div className="flex items-center gap-1 mt-1">
-            <CheckCircle className="w-3 h-3 text-green-600" />
+            <CheckCircle className="w-3 h-3 text-[#D4AF37]" />
             <span className="text-xs font-medium text-stone-900">Aktiv (server)</span>
           </div>
         </div>
@@ -217,7 +217,7 @@ export function TrackingHealthSection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-blue-600 inline-block" />
+              <span className="w-2 h-2 rounded-full bg-stone-700 inline-block" />
               Meta / Facebook CAPI
             </h4>
             <span className="text-[10px] text-stone-400">{summary.fbTotalSent7d} events (7d)</span>
@@ -228,7 +228,7 @@ export function TrackingHealthSection() {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold text-stone-700 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-red-600 inline-block" />
+              <span className="w-2 h-2 rounded-full bg-stone-600 inline-block" />
               Google Ads / GA4
             </h4>
             <span className="text-[10px] text-stone-400">{summary.gTotalFired7d} konverteringer (7d)</span>

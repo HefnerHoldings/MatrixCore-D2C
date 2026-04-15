@@ -228,7 +228,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
         {propertiesLoading ? (
           <div className="h-12 bg-stone-50 animate-pulse" />
         ) : propertiesError ? (
-          <p className="text-xs text-red-400">Kunne ikke hente GA4-properties. Sjekk at GSC er koblet til med Analytics-tilgang.</p>
+          <p className="text-xs text-stone-400">Kunne ikke hente GA4-properties. Sjekk at GSC er koblet til med Analytics-tilgang.</p>
         ) : ga4Properties?.properties?.length > 0 ? (
           <div className="space-y-2">
             <p className="text-xs text-stone-500">Velg hvilken GA4-property du vil koble til dashboardet:</p>
@@ -250,7 +250,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
               ))}
             </div>
             {selectPropertyMutation.isError && (
-              <p className="text-xs text-red-400 mt-2">Kunne ikke velge property. Prøv igjen.</p>
+              <p className="text-xs text-stone-400 mt-2">Kunne ikke velge property. Prøv igjen.</p>
             )}
           </div>
         ) : (
@@ -321,7 +321,7 @@ function GA4Panel({ internalPageViews, internalSessions }: { internalPageViews: 
           ))}
         </div>
       ) : metricsError ? (
-        <p className="text-xs text-red-400 py-4 text-center">Kunne ikke laste GA4-data. Sjekk at property er korrekt og at tilkoblingen fungerer.</p>
+        <p className="text-xs text-stone-400 py-4 text-center">Kunne ikke laste GA4-data. Sjekk at property er korrekt og at tilkoblingen fungerer.</p>
       ) : m ? (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-3">
@@ -380,7 +380,7 @@ function GA4KPI({ label, value, icon }: { label: string; value: string; icon: Re
 
 function ComparisonRow({ label, internal, ga4, diff }: { label: string; internal: number; ga4: number; diff: number }) {
   const absDiff = Math.abs(diff);
-  const diffColor = absDiff < 10 ? "text-green-600" : absDiff < 25 ? "text-amber-600" : "text-red-500";
+  const diffColor = absDiff < 10 ? "text-[#D4AF37]" : absDiff < 25 ? "text-stone-500" : "text-stone-500";
   const diffLabel = diff > 0 ? `+${absDiff.toFixed(0)}%` : `-${absDiff.toFixed(0)}%`;
 
   return (

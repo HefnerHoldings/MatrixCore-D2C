@@ -63,7 +63,7 @@ export function AIStrategistSection() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2 text-xs text-stone-500" data-testid="text-ai-status">
-            <div className={`w-2 h-2 rounded-full ${lastAnalysis ? "bg-emerald-400" : "bg-stone-300"}`} />
+            <div className={`w-2 h-2 rounded-full ${lastAnalysis ? "bg-stone-400" : "bg-stone-300"}`} />
             <span>{lastAnalysis ? "AI-strateg aktiv" : "AI-strateg inaktiv"}</span>
           </div>
           {lastAnalysis && (
@@ -73,7 +73,7 @@ export function AIStrategistSection() {
             </span>
           )}
           {pendingCount > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded" data-testid="badge-pending-proposals">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-stone-600 bg-stone-50 px-2 py-0.5 rounded" data-testid="badge-pending-proposals">
               <AlertTriangle size={10} />
               {pendingCount} ventende forslag
             </span>
@@ -106,7 +106,7 @@ export function AIStrategistSection() {
       </div>
 
       {(analyzeMutation.isSuccess || researchMutation.isSuccess) && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded" data-testid="alert-ai-success">
+        <div className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 text-stone-800 text-xs rounded" data-testid="alert-ai-success">
           <CheckCircle2 size={12} />
           {analyzeMutation.isSuccess && analyzeMutation.data?.message}
           {researchMutation.isSuccess && researchMutation.data?.message}
@@ -114,7 +114,7 @@ export function AIStrategistSection() {
       )}
 
       {(analyzeMutation.isError || researchMutation.isError) && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded" data-testid="alert-ai-error">
+        <div className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 text-stone-600 text-xs rounded" data-testid="alert-ai-error">
           <XCircle size={12} />
           {(analyzeMutation.error as any)?.message || (researchMutation.error as any)?.message || "Noe gikk galt"}
         </div>
@@ -135,7 +135,7 @@ export function AIStrategistSection() {
             <tab.icon size={12} />
             {tab.label}
             {tab.badge && (
-              <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-100 text-amber-800 rounded">
+              <span className="ml-1 px-1.5 py-0.5 text-[9px] font-bold bg-stone-100 text-stone-700 rounded">
                 {tab.badge}
               </span>
             )}
@@ -242,7 +242,7 @@ export function AIStrategistSection() {
                       )}
 
                       {proposal.implementedExperimentId && (
-                        <div className="flex items-center gap-1 text-[10px] text-emerald-700">
+                        <div className="flex items-center gap-1 text-[10px] text-stone-700">
                           <CheckCircle2 size={10} />
                           Implementert som eksperiment #{proposal.implementedExperimentId}
                         </div>
@@ -322,7 +322,7 @@ export function AIStrategistSection() {
                           {(log.sourcesChecked as any[]).slice(0, 5).map((src: any, si: number) => (
                             <div key={si} className="flex items-center gap-1 text-[10px]">
                               {src.relevant ? (
-                                <CheckCircle2 size={9} className="text-emerald-500" />
+                                <CheckCircle2 size={9} className="text-[#D4AF37]" />
                               ) : (
                                 <XCircle size={9} className="text-stone-300" />
                               )}

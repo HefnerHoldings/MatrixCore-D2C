@@ -511,7 +511,7 @@ export function InnholdTab({
           <DialogContent className="max-w-md" data-testid="dialog-permanent-delete">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2" data-testid="text-permanent-delete-title">
-                <AlertTriangle size={20} className="text-red-500" />
+                <AlertTriangle size={20} className="text-stone-500" />
                 Slett permanent
               </DialogTitle>
             </DialogHeader>
@@ -530,7 +530,7 @@ export function InnholdTab({
                 </Button>
                 <Button
                   size="sm"
-                  className="bg-red-600 hover:bg-red-700 text-white"
+                  className="bg-stone-600 hover:bg-stone-600 text-white"
                   disabled={permanentDeleteArticleMutation.isPending}
                   onClick={() => permanentDeleteArticleMutation.mutate(confirmPermanentDelete.id)}
                   data-testid="button-permanent-delete-confirm"

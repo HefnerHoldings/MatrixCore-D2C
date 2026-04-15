@@ -202,7 +202,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                         <div
                           className={`absolute left-[-18px] top-1 w-[14px] h-[14px] rounded-full border-2 ${
                             item.type === "funnel"
-                              ? "border-[#D4AF37] bg-amber-50"
+                              ? "border-[#D4AF37] bg-stone-50"
                               : "border-stone-400 bg-stone-50"
                           }`}
                         />
@@ -212,7 +212,7 @@ export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order;
                               {formatTime(item.timestamp)}
                             </span>
                             {item.type === "funnel" ? (
-                              <span className="text-xs font-medium text-[#D4AF37] bg-amber-50 px-1.5 py-0.5 rounded">
+                              <span className="text-xs font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5 rounded">
                                 {item.label}
                               </span>
                             ) : (

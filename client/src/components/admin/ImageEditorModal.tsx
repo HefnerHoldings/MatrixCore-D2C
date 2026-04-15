@@ -267,9 +267,9 @@ export default function ImageEditorModal({
           </div>
 
           {aiLoading && (
-            <div className="flex items-center gap-2 p-2 bg-amber-900/30 border border-amber-700/50 mb-4">
+            <div className="flex items-center gap-2 p-2 bg-stone-800/30 border border-stone-500/50 mb-4">
               <Loader2 size={12} className="animate-spin text-[#D4AF37]" />
-              <span className="text-[10px] text-amber-200">
+              <span className="text-[10px] text-stone-300">
                 {aiLoading === "remove-bg" && "Fjerner bakgrunn…"}
                 {aiLoading === "upscale" && "Øker kvalitet…"}
                 {aiLoading === "harmonize" && "Harmoniserer bilde…"}
@@ -278,8 +278,8 @@ export default function ImageEditorModal({
           )}
 
           {aiError && (
-            <div className="p-2 bg-red-900/30 border border-red-700/50 mb-4">
-              <p className="text-[10px] text-red-300">{aiError}</p>
+            <div className="p-2 bg-stone-800/30 border border-stone-500/50 mb-4">
+              <p className="text-[10px] text-stone-400">{aiError}</p>
             </div>
           )}
 

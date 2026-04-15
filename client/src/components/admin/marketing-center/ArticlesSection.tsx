@@ -44,7 +44,7 @@ export function ArticlesSection({ days }: { days: number }) {
   }
 
   if (error || !data) {
-    return <p className="text-sm text-red-500 text-center py-8">Kunne ikke laste artikkeldata</p>;
+    return <p className="text-sm text-stone-500 text-center py-8">Kunne ikke laste artikkeldata</p>;
   }
 
   if (data.articles.length === 0) {
@@ -85,20 +85,20 @@ export function ArticlesSection({ days }: { days: number }) {
 
   const hypothesisIcon = (type: string) => {
     switch (type) {
-      case "opportunity": return <Lightbulb size={12} className="text-amber-500" />;
+      case "opportunity": return <Lightbulb size={12} className="text-stone-400" />;
       case "improvement": return <TrendingUp size={12} className="text-stone-500" />;
-      case "warning": return <AlertTriangle size={12} className="text-red-500" />;
-      case "expand": return <ArrowUpRight size={12} className="text-emerald-500" />;
+      case "warning": return <AlertTriangle size={12} className="text-stone-500" />;
+      case "expand": return <ArrowUpRight size={12} className="text-[#D4AF37]" />;
       default: return <Lightbulb size={12} className="text-stone-400" />;
     }
   };
 
   const hypothesisBg = (type: string) => {
     switch (type) {
-      case "opportunity": return "bg-amber-50 border-amber-200";
+      case "opportunity": return "bg-stone-50 border-stone-200";
       case "improvement": return "bg-stone-50 border-stone-200";
-      case "warning": return "bg-red-50 border-red-200";
-      case "expand": return "bg-emerald-50 border-emerald-200";
+      case "warning": return "bg-stone-50 border-stone-200";
+      case "expand": return "bg-stone-50 border-stone-200";
       default: return "bg-stone-50 border-stone-200";
     }
   };
@@ -184,9 +184,9 @@ export function ArticlesSection({ days }: { days: number }) {
           <tbody>
             {sorted.map((a, idx) => {
               const mc = milestoneConfig[a.milestone] || milestoneConfig["ny"];
-              const seoColor = a.seoScore >= 80 ? "text-emerald-700 bg-emerald-50" :
-                a.seoScore >= 50 ? "text-amber-700 bg-amber-50" :
-                a.seoScore > 0 ? "text-red-600 bg-red-50" : "text-stone-400 bg-stone-50";
+              const seoColor = a.seoScore >= 80 ? "text-stone-700 bg-stone-50" :
+                a.seoScore >= 50 ? "text-stone-600 bg-stone-50" :
+                a.seoScore > 0 ? "text-stone-500 bg-stone-50" : "text-stone-400 bg-stone-50";
 
               return (
                 <tr
@@ -236,7 +236,7 @@ export function ArticlesSection({ days }: { days: number }) {
                       {a.seoScore > 0 ? a.seoScore : "—"}
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-right tabular-nums text-emerald-700 font-semibold" data-testid={`text-profit-${idx}`}>
+                  <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-semibold" data-testid={`text-profit-${idx}`}>
                     {a.contentProfit > 0 ? formatKr(a.contentProfit) : "—"}
                   </td>
                 </tr>
@@ -254,7 +254,7 @@ export function ArticlesSection({ days }: { days: number }) {
             data-testid="button-toggle-hypotheses"
           >
             {showHypotheses ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <Lightbulb size={13} className="text-amber-500" />
+            <Lightbulb size={13} className="text-stone-400" />
             Hypoteser og forslag ({hypotheses.length})
             <span className="text-[10px] font-normal text-stone-400 ml-1">— sendes til Matrix for vurdering</span>
           </button>

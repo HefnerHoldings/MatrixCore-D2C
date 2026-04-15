@@ -203,7 +203,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           </div>
           <p
             className={`text-xl font-bold tabular-nums ${
-              (summary?.overallRoi || 0) >= 0 ? "text-green-600" : "text-red-500"
+              (summary?.overallRoi || 0) >= 0 ? "text-[#D4AF37]" : "text-stone-500"
             }`}
             data-testid="text-overall-roi"
           >
@@ -293,7 +293,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                     <td className="px-4 py-3">
                       <span
                         className={`inline-flex items-center gap-1 font-semibold tabular-nums ${
-                          item.roi >= 0 ? "text-green-600" : "text-red-500"
+                          item.roi >= 0 ? "text-[#D4AF37]" : "text-stone-500"
                         }`}
                         data-testid={`text-roi-${item.articleId}`}
                       >
@@ -336,7 +336,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                     <span>{cat.totalConversions} konv.</span>
                     <span>Inntekt: {formatKr(cat.totalRevenue)}</span>
                     <span
-                      className={`font-semibold ${cat.roi >= 0 ? "text-green-600" : "text-red-500"}`}
+                      className={`font-semibold ${cat.roi >= 0 ? "text-[#D4AF37]" : "text-stone-500"}`}
                       data-testid={`text-category-roi-${cat.category}`}
                     >
                       {cat.roi >= 0 ? "+" : ""}{cat.roi}%
@@ -345,7 +345,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                 </div>
                 <div className="w-full bg-stone-100 h-2">
                   <div
-                    className={`h-2 transition-all ${cat.roi >= 0 ? "bg-green-500" : "bg-red-400"}`}
+                    className={`h-2 transition-all ${cat.roi >= 0 ? "bg-[#D4AF37]" : "bg-stone-400"}`}
                     style={{ width: `${Math.min((cat.totalRevenue / maxCategoryRevenue) * 100, 100)}%` }}
                     data-testid={`bar-category-${cat.category}`}
                   />
@@ -357,12 +357,12 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
           {summary?.bestCategory && summary?.worstCategory && (
             <div className="mt-6 pt-4 border-t border-stone-100 flex items-center gap-6 text-xs">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 bg-green-500 rounded-full" />
+                <span className="w-2 h-2 bg-[#D4AF37] rounded-full" />
                 <span className="text-stone-500">Beste kategori:</span>
                 <span className="font-medium text-stone-900" data-testid="text-best-category">{summary.bestCategory.name}</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 bg-red-400 rounded-full" />
+                <span className="w-2 h-2 bg-stone-400 rounded-full" />
                 <span className="text-stone-500">Svakeste kategori:</span>
                 <span className="font-medium text-stone-900" data-testid="text-worst-category">{summary.worstCategory?.name}</span>
               </div>

@@ -189,7 +189,7 @@ export function PartnereTab() {
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="bg-white border border-stone-200 rounded-lg p-4 space-y-3"
+          className="bg-white border border-stone-200 rounded-none p-4 space-y-3"
           data-testid="form-partner"
         >
           <h3 className="text-xs font-bold text-stone-700">
@@ -197,7 +197,7 @@ export function PartnereTab() {
           </h3>
 
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-600 text-xs rounded px-3 py-2" data-testid="text-form-error">
+            <div className="bg-stone-50 border border-stone-200 text-stone-500 text-xs rounded px-3 py-2" data-testid="text-form-error">
               {error}
             </div>
           )}
@@ -294,14 +294,14 @@ export function PartnereTab() {
       {isLoading ? (
         <div className="space-y-2">
           {[1, 2, 3].map(i => (
-            <div key={i} className="bg-white border border-stone-200 rounded-lg p-4 animate-pulse">
+            <div key={i} className="bg-white border border-stone-200 rounded-none p-4 animate-pulse">
               <div className="h-3 bg-stone-100 rounded w-32 mb-2" />
               <div className="h-2 bg-stone-100 rounded w-48" />
             </div>
           ))}
         </div>
       ) : partnerList.length === 0 ? (
-        <div className="bg-white border border-stone-200 rounded-lg p-8 text-center">
+        <div className="bg-white border border-stone-200 rounded-none p-8 text-center">
           <Handshake size={32} className="mx-auto text-stone-300 mb-3" />
           <p className="text-sm text-stone-600 font-medium">Ingen partnere ennå</p>
           <p className="text-xs text-stone-400 mt-1">Opprett en partner for å gi dem tilgang til KPI-dashboardet.</p>
@@ -311,13 +311,13 @@ export function PartnereTab() {
           {partnerList.map(p => (
             <div
               key={p.id}
-              className={`bg-white border rounded-lg p-4 flex items-center justify-between ${p.isActive ? "border-stone-200" : "border-stone-200 opacity-60"}`}
+              className={`bg-white border rounded-none p-4 flex items-center justify-between ${p.isActive ? "border-stone-200" : "border-stone-200 opacity-60"}`}
               data-testid={`partner-card-${p.id}`}
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-stone-800">{p.name}</span>
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded ${p.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
+                  <span className={`text-[9px] px-1.5 py-0.5 rounded ${p.isActive ? "bg-stone-50 text-stone-700" : "bg-stone-100 text-stone-500"}`}>
                     {p.isActive ? "Aktiv" : "Inaktiv"}
                   </span>
                 </div>
@@ -346,7 +346,7 @@ export function PartnereTab() {
                 </button>
                 <button
                   onClick={() => toggleMutation.mutate({ id: p.id, isActive: !p.isActive })}
-                  className={`p-1.5 rounded ${p.isActive ? "text-stone-400 hover:text-red-500 hover:bg-red-50" : "text-stone-400 hover:text-emerald-500 hover:bg-emerald-50"}`}
+                  className={`p-1.5 rounded ${p.isActive ? "text-stone-400 hover:text-stone-500 hover:bg-stone-50" : "text-stone-400 hover:text-[#D4AF37] hover:bg-stone-50"}`}
                   title={p.isActive ? "Deaktiver" : "Aktiver"}
                   data-testid={`button-toggle-${p.id}`}
                 >
@@ -366,7 +366,7 @@ export function PartnereTab() {
                       deleteMutation.mutate(p.id);
                     }
                   }}
-                  className="p-1.5 text-stone-400 hover:text-red-500 hover:bg-red-50 rounded"
+                  className="p-1.5 text-stone-400 hover:text-stone-500 hover:bg-stone-50 rounded"
                   title="Slett"
                   data-testid={`button-delete-${p.id}`}
                 >

@@ -99,7 +99,7 @@ export function LiveIndicator({ isConnected }: { isConnected: boolean }) {
     <span
       className={`inline-flex items-center gap-1.5 text-[10px] font-medium px-2 py-1 ${
         isConnected
-          ? "text-emerald-600 bg-emerald-50"
+          ? "text-[#D4AF37] bg-stone-50"
           : "text-stone-400 bg-stone-100"
       }`}
       data-testid="indicator-live"
@@ -107,9 +107,9 @@ export function LiveIndicator({ isConnected }: { isConnected: boolean }) {
     >
       <span className="relative flex h-2 w-2">
         {isConnected && (
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-stone-400 opacity-75" />
         )}
-        <span className={`relative inline-flex rounded-full h-2 w-2 ${isConnected ? "bg-emerald-500" : "bg-stone-300"}`} />
+        <span className={`relative inline-flex rounded-full h-2 w-2 ${isConnected ? "bg-[#D4AF37]" : "bg-stone-300"}`} />
       </span>
       {isConnected ? "Live" : "Offline"}
     </span>
