@@ -671,3 +671,30 @@ export const insertTrackedKeywordSchema = createInsertSchema(trackedKeywords).om
 });
 export type InsertTrackedKeyword = z.infer<typeof insertTrackedKeywordSchema>;
 export type TrackedKeyword = typeof trackedKeywords.$inferSelect;
+
+export const contentExperiments = pgTable("content_experiments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  type: text("type").notNull(),
+  baselineSettings: jsonb("baseline_settings"),
+  experimentSettings: jsonb("experiment_settings"),
+  startDate: timestamp("start_date").notNull(),
+  endDate: timestamp("end_date").notNull(),
+  status: text("status").notNull().default("active"),
+  baselineMetrics: jsonb("baseline_metrics"),
+  experimentMetrics: jsonb("experiment_metrics"),
+  aiRecommendation: text("ai_recommendation"),
+  userDecision: text("user_decision"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("content_experiments_status_idx").on(table.status),
+]);
+
+export const insertContentExperimentSchema = createInsertSchema(contentExperiments).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertContentExperiment = z.infer<typeof insertContentExperimentSchema>;
+export type ContentExperiment = typeof contentExperiments.$inferSelect;

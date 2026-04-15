@@ -113,6 +113,52 @@ async function getImageStyleDirective(): Promise<string> {
   }
 }
 
+export interface ImagePlanPreview {
+  motifCategory: string;
+  motifDescription: string;
+  composition: string;
+  lighting: string;
+  colorTone: string;
+  sceneInstruction: string;
+  imageSource: string;
+}
+
+export async function previewImagePlan(
+  title: string,
+  excerpt?: string | null,
+  keywords?: string | null
+): Promise<ImagePlanPreview> {
+  try {
+    const recentLog = await getRecentImageLog(25);
+    const plainContent = `${title} ${excerpt || ""} ${keywords || ""}`;
+    const motif = await selectImageMotif(title, plainContent, recentLog);
+
+    const [settings] = await db.select().from(pipelineSettings).limit(1);
+    const imageSource = settings?.imagePreference || "ai";
+
+    return {
+      motifCategory: motif.category,
+      motifDescription: MOTIF_CATEGORY_DESCRIPTIONS[motif.category as ImageMotifCategory] || motif.category,
+      composition: motif.composition,
+      lighting: motif.lighting,
+      colorTone: motif.colorTone,
+      sceneInstruction: motif.sceneInstruction,
+      imageSource,
+    };
+  } catch (error) {
+    console.error("[ImagePipeline] Preview plan error:", error);
+    return {
+      motifCategory: "natur_solnedgang",
+      motifDescription: "Solnedgangsbilder over vann eller landskap",
+      composition: "golden_ratio",
+      lighting: "golden_hour",
+      colorTone: "warm_amber",
+      sceneInstruction: "Default scene — unable to generate AI preview",
+      imageSource: "ai",
+    };
+  }
+}
+
 export async function getRecentImageLog(limit: number = 25): Promise<ImageLog[]> {
   try {
     return await db.select().from(imageLog).orderBy(desc(imageLog.createdAt)).limit(limit);

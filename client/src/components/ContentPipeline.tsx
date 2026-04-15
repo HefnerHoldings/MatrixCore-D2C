@@ -632,6 +632,12 @@ function InboxView({
                 <div className="py-3.5 px-1 flex items-center gap-4">
                   <div className={`w-1.5 h-10 shrink-0 ${config.dot}`} />
 
+                  {proposal.featuredImageUrl && (
+                    <div className="w-12 h-12 shrink-0 border border-stone-100 overflow-hidden bg-stone-50">
+                      <img src={proposal.featuredImageUrl} alt="" className="w-full h-full object-cover" data-testid={`img-pipeline-preview-${proposal.id}`} />
+                    </div>
+                  )}
+
                   <button
                     className="flex-1 text-left min-w-0"
                     onClick={() => setExpandedId(isExpanded ? null : proposal.id)}
