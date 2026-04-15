@@ -562,6 +562,22 @@ export function registerContentReviewRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/content-review/:articleId/image-plan", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId));
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const plan = await previewImagePlan(article.title, article.keywords, article.excerpt);
+      res.json(plan);
+    } catch (error) {
+      console.error("Image plan error:", error);
+      res.status(500).json({ error: "Kunne ikke generere bildeplan" });
+    }
+  });
+
   app.post("/api/admin/articles/:articleId/regenerate-image", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
@@ -589,6 +605,33 @@ export function registerContentReviewRoutes(app: Express) {
     }
   });
 
+  app.post("/api/admin/content-review/:articleId/regenerate-image", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId));
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const result = await generateArticleFeaturedImage(
+        articleId,
+        article.title,
+        article.excerpt,
+        article.slug,
+        article.keywords
+      );
+
+      if (result) {
+        res.json({ success: true, url: result.url, alt: result.alt });
+      } else {
+        res.status(500).json({ error: "Kunne ikke generere nytt bilde" });
+      }
+    } catch (error) {
+      console.error("Image regeneration error:", error);
+      res.status(500).json({ error: "Feil ved bildegenerering" });
+    }
+  });
+
   app.patch("/api/admin/articles/:articleId/swap-image", requireAdmin, async (req, res) => {
     try {
       const { articleId } = req.params;
@@ -609,6 +652,50 @@ export function registerContentReviewRoutes(app: Express) {
     } catch (error) {
       console.error("Image swap error:", error);
       res.status(500).json({ error: "Kunne ikke bytte bilde" });
+    }
+  });
+
+  app.post("/api/admin/content-review/:articleId/regenerate-image", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId));
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const result = await generateArticleFeaturedImage(
+        articleId,
+        article.title,
+        article.excerpt,
+        article.slug,
+        article.keywords
+      );
+
+      if (result) {
+        res.json({ success: true, url: result.url, alt: result.alt });
+      } else {
+        res.status(500).json({ error: "Kunne ikke generere nytt bilde" });
+      }
+    } catch (error) {
+      console.error("Image regeneration error:", error);
+      res.status(500).json({ error: "Feil ved bildegenerering" });
+    }
+  });
+
+  app.post("/api/admin/pipeline/proposals/:id/image-plan", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!isValidId(id)) return res.status(400).json({ error: "Ugyldig ID" });
+
+      const { contentProposals } = await import("@shared/schema");
+      const [proposal] = await db.select().from(contentProposals).where(eq(contentProposals.id, id));
+      if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
+
+      const plan = await previewImagePlan(proposal.title, proposal.keyword, proposal.introPreview);
+      res.json(plan);
+    } catch (error) {
+      console.error("Proposal image plan error:", error);
+      res.status(500).json({ error: "Kunne ikke generere bildeplan" });
     }
   });
 }

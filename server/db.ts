@@ -668,3 +668,33 @@ export async function ensureGoogleIndexingLogTable(): Promise<void> {
     console.error('[Database] Failed to ensure google indexing log table:', message);
   }
 }
+
+export async function ensureContentExperimentsTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "content_experiments" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "name" text NOT NULL,
+        "type" text NOT NULL,
+        "baseline_settings" jsonb NOT NULL DEFAULT '{}',
+        "experiment_settings" jsonb NOT NULL DEFAULT '{}',
+        "start_date" timestamp NOT NULL,
+        "end_date" timestamp NOT NULL,
+        "status" text NOT NULL DEFAULT 'active',
+        "baseline_metrics" jsonb,
+        "experiment_metrics" jsonb,
+        "ai_recommendation" text,
+        "user_decision" text,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "content_experiments_status_idx" ON "content_experiments" ("status");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "content_experiments_type_idx" ON "content_experiments" ("type");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "content_experiments_end_date_idx" ON "content_experiments" ("end_date");`);
+    console.log('[Database] Content experiments table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure content experiments table:', message);
+  }
+}

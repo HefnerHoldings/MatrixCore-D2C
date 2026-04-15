@@ -22,6 +22,7 @@ import {
   Brain,
   List,
   Sparkles,
+  FlaskConical,
 } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import { apiRequest } from "@/lib/admin-utils";
@@ -93,6 +94,44 @@ interface ContentExperiment {
   endDate: string;
   status: string;
 }
+
+interface ActiveExperiment {
+  id: string;
+  name: string;
+  type: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+}
+
+function ActiveExperimentBanner({ experiment }: { experiment: ActiveExperiment }) {
+  const startDate = new Date(experiment.startDate);
+  const endDate = new Date(experiment.endDate);
+  const now = new Date();
+  const totalDays = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+  const elapsedDays = Math.min(totalDays, Math.ceil((now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)));
+
+  return (
+    <div className="mb-4 bg-amber-50 border border-amber-200 px-4 py-2.5 flex items-center gap-3" data-testid="banner-active-experiment">
+      <FlaskConical size={16} className="text-amber-600 flex-shrink-0" />
+      <div className="flex-1 min-w-0">
+        <span className="text-sm font-medium text-amber-800">
+          Eksperiment aktiv: {experiment.name}
+        </span>
+        <span className="text-xs text-amber-600 ml-2">
+          — {elapsedDays} av {totalDays} dager
+        </span>
+      </div>
+      <div className="w-20 bg-amber-100 h-1.5 flex-shrink-0">
+        <div
+          className="bg-amber-500 h-1.5 transition-all"
+          style={{ width: `${Math.min(100, Math.round((elapsedDays / totalDays) * 100))}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 
 function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
   const steps = [
@@ -452,6 +491,12 @@ export function AutopilotSeksjon({
     refetchInterval: 30000,
   });
 
+  const { data: activeExperiment } = useQuery<ActiveExperiment | null>({
+    queryKey: ["active-experiment"],
+    queryFn: () => apiRequest<ActiveExperiment | null>("/api/admin/content-experiments/active"),
+    refetchInterval: 60000,
+  });
+
   const stats = statsData ?? { planned: 0, approved: 0, generating: 0, generated: 0, published: 0, failed: 0, total: 0 };
 
   return (
@@ -461,6 +506,10 @@ export function AutopilotSeksjon({
         activeKey={activeSection}
         onSelect={(key) => setActiveSection(key as AutopilotSection)}
       />
+
+      {activeExperiment && activeSection === "oversikt" && (
+        <ActiveExperimentBanner experiment={activeExperiment} />
+      )}
 
       <PipelineOverviewHeader stats={stats} />
 
@@ -472,12 +521,12 @@ export function AutopilotSeksjon({
         <ContentPlanTab />
       )}
 
-      {activeSection === "innstillinger" && (
-        <SettingsAndMemoryTab />
-      )}
-
       {activeSection === "resultater" && (
         <PipelineResultsTab />
+      )}
+
+      {activeSection === "innstillinger" && (
+        <SettingsAndMemoryTab />
       )}
     </div>
   );

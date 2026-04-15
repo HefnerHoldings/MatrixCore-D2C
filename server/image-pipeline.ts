@@ -113,52 +113,6 @@ async function getImageStyleDirective(): Promise<string> {
   }
 }
 
-export interface ImagePlanPreview {
-  motifCategory: string;
-  motifDescription: string;
-  composition: string;
-  lighting: string;
-  colorTone: string;
-  sceneInstruction: string;
-  imageSource: string;
-}
-
-export async function previewImagePlan(
-  title: string,
-  excerpt?: string | null,
-  keywords?: string | null
-): Promise<ImagePlanPreview> {
-  try {
-    const recentLog = await getRecentImageLog(25);
-    const plainContent = `${title} ${excerpt || ""} ${keywords || ""}`;
-    const motif = await selectImageMotif(title, plainContent, recentLog);
-
-    const [settings] = await db.select().from(pipelineSettings).limit(1);
-    const imageSource = settings?.imagePreference || "ai";
-
-    return {
-      motifCategory: motif.category,
-      motifDescription: MOTIF_CATEGORY_DESCRIPTIONS[motif.category as ImageMotifCategory] || motif.category,
-      composition: motif.composition,
-      lighting: motif.lighting,
-      colorTone: motif.colorTone,
-      sceneInstruction: motif.sceneInstruction,
-      imageSource,
-    };
-  } catch (error) {
-    console.error("[ImagePipeline] Preview plan error:", error);
-    return {
-      motifCategory: "natur_solnedgang",
-      motifDescription: "Solnedgangsbilder over vann eller landskap",
-      composition: "golden_ratio",
-      lighting: "golden_hour",
-      colorTone: "warm_amber",
-      sceneInstruction: "Default scene — unable to generate AI preview",
-      imageSource: "ai",
-    };
-  }
-}
-
 export async function getRecentImageLog(limit: number = 25): Promise<ImageLog[]> {
   try {
     return await db.select().from(imageLog).orderBy(desc(imageLog.createdAt)).limit(limit);
@@ -1145,6 +1099,44 @@ export async function regenerateSingleImage(
     console.error("[ImagePipeline] Single image regen error:", error);
     return null;
   }
+}
+
+export interface ImagePlanPreview {
+  motifCategory: string;
+  motifLabel: string;
+  composition: string;
+  compositionLabel: string;
+  lighting: string;
+  lightingLabel: string;
+  colorTone: string;
+  colorToneLabel: string;
+  sourcePreference: "ai" | "pexels";
+  sceneInstruction: string;
+}
+
+export async function previewImagePlan(
+  title: string,
+  keyword?: string | null,
+  excerpt?: string | null,
+): Promise<ImagePlanPreview> {
+  const recentLog = await getRecentImageLog(25);
+  const plainContent = `${title} ${excerpt || ""} ${keyword || ""}`;
+  const motif = await selectImageMotif(title, plainContent, recentLog);
+
+  const hasOpenAI = !!process.env.OPENAI_API_KEY;
+
+  return {
+    motifCategory: motif.category,
+    motifLabel: MOTIF_CATEGORY_DESCRIPTIONS[motif.category] || motif.category,
+    composition: motif.composition,
+    compositionLabel: COMPOSITION_DESCRIPTIONS[motif.composition] || motif.composition,
+    lighting: motif.lighting,
+    lightingLabel: LIGHTING_DESCRIPTIONS[motif.lighting] || motif.lighting,
+    colorTone: motif.colorTone,
+    colorToneLabel: COLOR_TONE_DESCRIPTIONS[motif.colorTone] || motif.colorTone,
+    sourcePreference: hasOpenAI ? "ai" : "pexels",
+    sceneInstruction: motif.sceneInstruction,
+  };
 }
 
 export async function generateArticleFeaturedImage(

@@ -12,6 +12,21 @@ export { processAdSync, processAdmarketSync } from "./marketing-jobs";
 export { processContentRefresh, processPerformanceMemory, runScheduleNow } from "./content-generation";
 
 let lastKeywordSync = 0;
+let lastExperimentCheck = 0;
+
+async function processExperimentCheck(): Promise<void> {
+  try {
+    const now = Date.now();
+    const ONE_HOUR = 60 * 60 * 1000;
+    if (now - lastExperimentCheck < ONE_HOUR) return;
+    lastExperimentCheck = now;
+
+    const { checkExpiredExperiments } = await import("../routes/content-experiments");
+    await checkExpiredExperiments();
+  } catch (error: unknown) {
+    logger.error("Experiments", "Check error", { error: String(error) });
+  }
+}
 
 async function processTrackedKeywordSync(): Promise<void> {
   try {
@@ -175,7 +190,7 @@ async function runQuickTasks(): Promise<void> {
     await processSubscriptionSync();
     await processConversionRetry();
     await processReviewRequests();
-    await processExpiredExperiments();
+    await processExperimentCheck();
 
     const now = Date.now();
     const ONE_HOUR = 60 * 60 * 1000;
@@ -246,67 +261,6 @@ export async function runScheduler(): Promise<void> {
     }
   } catch (error: unknown) {
     logger.error("Scheduler", "Error running scheduler", { error: String(error) });
-  }
-}
-
-async function processExpiredExperiments(): Promise<void> {
-  try {
-    const { db } = await import("../db");
-    const { eq, lte, sql } = await import("drizzle-orm");
-    const { and, gte } = await import("drizzle-orm");
-
-    let rows: Array<{ id: string; name: string; startDate: Date; endDate: Date; baselineMetrics: unknown }> = [];
-    try {
-      rows = (await db.execute(sql`
-        SELECT id, name, start_date as "startDate", end_date as "endDate", baseline_metrics as "baselineMetrics"
-        FROM content_experiments
-        WHERE status = 'active' AND end_date <= NOW()
-      `)).rows as typeof rows;
-    } catch { return; }
-
-    if (rows.length === 0) return;
-
-    const { articles } = await import("@shared/schema");
-
-    for (const exp of rows) {
-      const publishedAfterStart = (await db.execute(sql`
-        SELECT
-          COALESCE(AVG(views), 0)::int as "avgViews",
-          COALESCE(AVG(seo_score), 0)::int as "avgSeo",
-          COUNT(*)::int as "count"
-        FROM articles
-        WHERE status = 'published' AND published_at >= ${exp.startDate}
-      `)).rows as Array<{ avgViews: number; avgSeo: number; count: number }>;
-
-      const expMetrics = {
-        avgViews: Number(publishedAfterStart[0]?.avgViews) || 0,
-        avgSeoScore: Number(publishedAfterStart[0]?.avgSeo) || 0,
-        articleCount: Number(publishedAfterStart[0]?.count) || 0,
-      };
-
-      let recommendation = "Utilstrekkelig data for anbefaling";
-      if (expMetrics.articleCount >= 3) {
-        const baselineMetrics = exp.baselineMetrics as Record<string, number> | null;
-        if (baselineMetrics?.avgViews) {
-          const viewDiff = ((expMetrics.avgViews - baselineMetrics.avgViews) / baselineMetrics.avgViews) * 100;
-          if (viewDiff > 10) recommendation = `Behold — ${Math.round(viewDiff)}% økning i trafikk`;
-          else if (viewDiff < -10) recommendation = `Rull tilbake — ${Math.round(Math.abs(viewDiff))}% nedgang i trafikk`;
-          else recommendation = "Juster videre — ingen signifikant endring observert";
-        }
-      }
-
-      await db.execute(sql`
-        UPDATE content_experiments
-        SET status = 'completed',
-            experiment_metrics = ${JSON.stringify(expMetrics)}::jsonb,
-            ai_recommendation = ${recommendation},
-            updated_at = NOW()
-        WHERE id = ${exp.id}
-      `);
-      logger.info("Scheduler", `Experiment "${exp.name}" auto-completed with recommendation: ${recommendation}`);
-    }
-  } catch (error: unknown) {
-    logger.warn("Scheduler", "Experiment evaluation error (non-critical)", { error: String(error) });
   }
 }
 
