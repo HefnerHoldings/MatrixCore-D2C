@@ -9,7 +9,7 @@ import crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { reviseArticleSection } from "../anthropic";
 import { sendReviewEmail } from "../email";
-import { generateArticleFeaturedImage, processArticleImages } from "../image-pipeline";
+import { generateArticleFeaturedImage, processArticleImages, previewImagePlan, regenerateSingleImage } from "../image-pipeline";
 
 const magicLinkLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -538,6 +538,77 @@ export function registerContentReviewRoutes(app: Express) {
     } catch (error) {
       console.error("Revision error:", error);
       res.status(500).json({ error: "Kunne ikke revidere seksjon" });
+    }
+  });
+
+  app.get("/api/admin/articles/:articleId/image-plan", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const plan = await previewImagePlan(article.title, article.excerpt, article.keywords);
+      res.json({
+        articleId,
+        title: article.title,
+        currentImage: article.featuredImageUrl || null,
+        plan,
+      });
+    } catch (error) {
+      console.error("Image plan preview error:", error);
+      res.status(500).json({ error: "Kunne ikke generere bildeplan" });
+    }
+  });
+
+  app.post("/api/admin/articles/:articleId/regenerate-image", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      const result = await generateArticleFeaturedImage(
+        articleId,
+        article.title,
+        article.excerpt,
+        article.slug,
+        article.keywords
+      );
+
+      if (result) {
+        res.json({ success: true, url: result.url, alt: result.alt });
+      } else {
+        res.status(500).json({ error: "Bildegenerering feilet" });
+      }
+    } catch (error) {
+      console.error("Image regeneration error:", error);
+      res.status(500).json({ error: "Kunne ikke regenerere bilde" });
+    }
+  });
+
+  app.patch("/api/admin/articles/:articleId/swap-image", requireAdmin, async (req, res) => {
+    try {
+      const { articleId } = req.params;
+      const { imageUrl, imageAlt } = req.body;
+      if (!isValidId(articleId)) return res.status(400).json({ error: "Ugyldig artikkel-ID" });
+      if (!imageUrl) return res.status(400).json({ error: "imageUrl er påkrevd" });
+
+      const [article] = await db.select().from(articles).where(eq(articles.id, articleId)).limit(1);
+      if (!article) return res.status(404).json({ error: "Artikkel ikke funnet" });
+
+      await db.update(articles).set({
+        featuredImageUrl: imageUrl,
+        featuredImageAlt: imageAlt || article.featuredImageAlt,
+        updatedAt: new Date(),
+      }).where(eq(articles.id, articleId));
+
+      res.json({ success: true, imageUrl, imageAlt: imageAlt || article.featuredImageAlt });
+    } catch (error) {
+      console.error("Image swap error:", error);
+      res.status(500).json({ error: "Kunne ikke bytte bilde" });
     }
   });
 }

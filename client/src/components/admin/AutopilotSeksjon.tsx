@@ -1,52 +1,61 @@
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ContentPipeline } from "@/components/ContentPipeline";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
 import { ContentSettingsTab } from "@/components/admin/ContentSettingsTab";
 import { AiMemoryTab } from "@/components/admin/AiMemoryTab";
+import { PipelineKanbanBoard, PipelineQueueView, PipelineCalendarView } from "@/components/admin/PipelineKanbanBoard";
+import { PipelineResultsTab } from "@/components/admin/PipelineResultsTab";
 import {
   Zap,
-  ListChecks,
   Search,
   Settings,
-  Brain,
+  BarChart3,
   CheckCircle2,
   Clock,
   Loader2,
   AlertTriangle,
   FileText,
   ArrowRight,
+  Columns3,
+  Calendar,
+  Beaker,
+  Brain,
+  List,
+  Sparkles,
 } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import { apiRequest } from "@/lib/admin-utils";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
 
-type AutopilotSection = "oversikt" | "ko" | "sokeord" | "innstillinger" | "ai-minne";
+type AutopilotSection = "oversikt" | "sokeord" | "innstillinger" | "resultater";
 
 const sectionMap: Record<string, AutopilotSection> = {
   oversikt: "oversikt",
   pipeline: "oversikt",
-  ko: "ko",
-  queue: "ko",
+  ko: "oversikt",
+  queue: "oversikt",
   sokeord: "sokeord",
   plans: "sokeord",
   planer: "sokeord",
   innstillinger: "innstillinger",
   strategy: "innstillinger",
-  "ai-minne": "ai-minne",
-  "ai-memory": "ai-minne",
+  "ai-minne": "innstillinger",
+  "ai-memory": "innstillinger",
+  resultater: "resultater",
+  results: "resultater",
 };
 
 const SUB_NAV_ITEMS = [
-  { key: "oversikt", label: "Pipeline", icon: <Zap size={14} /> },
-  { key: "ko", label: "Kø & Status", icon: <ListChecks size={14} /> },
+  { key: "oversikt", label: "Oversikt", icon: <Zap size={14} /> },
   { key: "sokeord", label: "Søkeord & Planer", icon: <Search size={14} /> },
-  { key: "innstillinger", label: "Innstillinger", icon: <Settings size={14} /> },
-  { key: "ai-minne", label: "AI-minne", icon: <Brain size={14} /> },
+  { key: "innstillinger", label: "Innstillinger & AI-minne", icon: <Settings size={14} /> },
+  { key: "resultater", label: "Resultater", icon: <BarChart3 size={14} /> },
 ];
 
 interface AutopilotSeksjonProps {
   initialSection?: string;
-  onEditArticle?: (article: any) => void;
+  onEditArticle?: (article: Record<string, unknown>) => void;
   onNewArticle?: () => void;
   onReviewArticle?: (articleId: string) => void;
 }
@@ -59,6 +68,30 @@ interface PipelineStats {
   published: number;
   failed: number;
   total: number;
+}
+
+interface UnifiedItem {
+  id: string;
+  source: "proposal" | "planItem";
+  title: string;
+  keyword: string;
+  column: string;
+  status: string;
+}
+
+interface UnifiedStatus {
+  columns: { planned: number; ready: number; inProgress: number; review: number; published: number };
+  items: UnifiedItem[];
+  weekSummary: { planned: number; inProgress: number; review: number; published: number; totalVolume: number };
+}
+
+interface ContentExperiment {
+  id: string;
+  name: string;
+  type: string;
+  startDate: string;
+  endDate: string;
+  status: string;
 }
 
 function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
@@ -100,6 +133,293 @@ function PipelineOverviewHeader({ stats }: { stats: PipelineStats }) {
   );
 }
 
+function WeekSummary({ summary, onGenerate, isGenerating }: {
+  summary: UnifiedStatus["weekSummary"];
+  onGenerate: () => void;
+  isGenerating: boolean;
+}) {
+  return (
+    <div className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3" data-testid="week-summary">
+      <div className="flex items-center gap-4 text-sm">
+        <span className="font-medium text-stone-700">Denne uken:</span>
+        <span className="text-stone-600">{summary.planned} planlagt</span>
+        <span className="text-stone-400">·</span>
+        <span className="text-stone-600">{summary.inProgress} genereres</span>
+        <span className="text-stone-400">·</span>
+        <span className="text-stone-600">{summary.review} til godkjenning</span>
+        <span className="text-stone-400">·</span>
+        <span className="text-stone-600">{summary.published} publisert</span>
+        {summary.totalVolume > 0 && (
+          <>
+            <span className="text-stone-400">·</span>
+            <span className="text-stone-500 text-xs">Est. søkevolum: {summary.totalVolume.toLocaleString("nb-NO")}/mnd</span>
+          </>
+        )}
+      </div>
+      <Button
+        size="sm"
+        className="h-7 text-xs bg-stone-900 hover:bg-stone-800 text-white rounded-none"
+        onClick={onGenerate}
+        disabled={isGenerating}
+        data-testid="button-generate-week-articles"
+      >
+        {isGenerating ? (
+          <Loader2 size={12} className="animate-spin mr-1.5" />
+        ) : (
+          <Sparkles size={12} className="mr-1.5" />
+        )}
+        Generer ukens artikler
+      </Button>
+    </div>
+  );
+}
+
+function ExperimentBanner({ experiments }: { experiments: ContentExperiment[] }) {
+  const active = experiments.filter(e => e.status === "active");
+  if (active.length === 0) return null;
+
+  return (
+    <div className="space-y-2 mb-4" data-testid="experiment-banner">
+      {active.map(exp => {
+        const now = new Date();
+        const start = new Date(exp.startDate);
+        const end = new Date(exp.endDate);
+        const totalDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+        const elapsedDays = Math.min(totalDays, Math.ceil((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+
+        return (
+          <div key={exp.id} className="bg-blue-50 border border-blue-200 px-4 py-2.5 flex items-center gap-3" data-testid={`experiment-banner-${exp.id}`}>
+            <Beaker size={14} className="text-blue-600 shrink-0" />
+            <span className="text-sm text-blue-800">
+              <span className="font-medium">Eksperiment aktiv:</span> {exp.name} — {elapsedDays} av {totalDays} dager
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type OversiktView = "kanban" | "calendar" | "queue";
+
+function OversiktTab() {
+  const [viewMode, setViewMode] = useState<OversiktView>("kanban");
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const { data: unifiedData } = useQuery<UnifiedStatus>({
+    queryKey: ["unified-pipeline-status"],
+    queryFn: () => apiRequest<UnifiedStatus>("/api/admin/pipeline/unified-status"),
+    refetchInterval: 15000,
+  });
+
+  const { data: experiments = [] } = useQuery<ContentExperiment[]>({
+    queryKey: ["content-experiments"],
+    queryFn: () => apiRequest<ContentExperiment[]>("/api/admin/content-experiments"),
+  });
+
+  const generateWeekMutation = useMutation({
+    mutationFn: () => apiRequest("/api/admin/content-plan/generate-week", { method: "POST" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["unified-pipeline-status"] });
+      queryClient.invalidateQueries({ queryKey: ["autopilot-stats"] });
+      toast({ title: "Ukens artikler genereres — sjekk pipelinen for fremdrift" });
+    },
+    onError: (err: Error) => {
+      toast({ title: err.message || "Kunne ikke starte ukesgenerering", variant: "destructive" });
+    },
+  });
+
+  const weekSummary = unifiedData?.weekSummary || { planned: 0, inProgress: 0, review: 0, published: 0, totalVolume: 0 };
+
+  return (
+    <div data-testid="oversikt-tab">
+      <ExperimentBanner experiments={experiments} />
+      <WeekSummary
+        summary={weekSummary}
+        onGenerate={() => generateWeekMutation.mutate()}
+        isGenerating={generateWeekMutation.isPending}
+      />
+
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex border border-stone-200 divide-x divide-stone-200">
+          <button
+            onClick={() => setViewMode("kanban")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors ${
+              viewMode === "kanban" ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+            }`}
+            data-testid="button-view-kanban"
+          >
+            <Columns3 size={13} />
+            Kolonner
+          </button>
+          <button
+            onClick={() => setViewMode("queue")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors ${
+              viewMode === "queue" ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+            }`}
+            data-testid="button-view-queue"
+          >
+            <List size={13} />
+            Kø & Status
+          </button>
+          <button
+            onClick={() => setViewMode("calendar")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors ${
+              viewMode === "calendar" ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+            }`}
+            data-testid="button-view-calendar"
+          >
+            <Calendar size={13} />
+            Kalender
+          </button>
+        </div>
+      </div>
+
+      {viewMode === "kanban" ? (
+        <PipelineKanbanBoard />
+      ) : viewMode === "queue" ? (
+        <PipelineQueueView />
+      ) : (
+        <PipelineCalendarView />
+      )}
+    </div>
+  );
+}
+
+interface PipelineSettingsData {
+  defaultTone?: string;
+  defaultLength?: string;
+  defaultAudience?: string;
+  articlesPerWeek?: number;
+  brandMentionLevel?: string;
+  imagePreference?: string;
+  styleGuide?: string;
+  autoPublish?: boolean;
+}
+
+interface AiFeedbackRule {
+  id: string;
+  type: string;
+  content: string;
+  isActive: boolean;
+}
+
+function ActiveInstructionPreview() {
+  const { data: settings } = useQuery<PipelineSettingsData>({
+    queryKey: ["pipeline-settings"],
+    queryFn: () => apiRequest<PipelineSettingsData>("/api/admin/pipeline-settings"),
+  });
+
+  const { data: rules = [] } = useQuery<AiFeedbackRule[]>({
+    queryKey: ["ai-feedback-rules"],
+    queryFn: () => apiRequest<AiFeedbackRule[]>("/api/admin/ai-feedback-rules"),
+  });
+
+  const activeRules = rules.filter(r => r.isActive);
+
+  return (
+    <div className="border border-stone-200 bg-stone-50 p-4 h-fit sticky top-4" data-testid="active-instruction-preview">
+      <div className="flex items-center gap-2 mb-3">
+        <FileText size={14} className="text-stone-600" />
+        <span className="text-sm font-semibold text-stone-800">Aktive instruksjoner</span>
+      </div>
+      <div className="space-y-3 text-xs">
+        {settings && (
+          <>
+            <div>
+              <span className="font-medium text-stone-600">Tone:</span>{" "}
+              <span className="text-stone-800">{settings.defaultTone || "Informativ"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Lengde:</span>{" "}
+              <span className="text-stone-800">{settings.defaultLength || "Medium"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Målgruppe:</span>{" "}
+              <span className="text-stone-800 line-clamp-2">{settings.defaultAudience || "Ikke definert"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Artikler/uke:</span>{" "}
+              <span className="text-stone-800">{settings.articlesPerWeek ?? 3}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Merkeomtale:</span>{" "}
+              <span className="text-stone-800">{settings.brandMentionLevel || "Subtil"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Bilder:</span>{" "}
+              <span className="text-stone-800">{settings.imagePreference || "Stock"}</span>
+            </div>
+            <div>
+              <span className="font-medium text-stone-600">Auto-publiser:</span>{" "}
+              <span className="text-stone-800">{settings.autoPublish ? "Ja" : "Nei"}</span>
+            </div>
+          </>
+        )}
+        {activeRules.length > 0 && (
+          <div className="pt-2 border-t border-stone-200">
+            <span className="font-medium text-stone-600 block mb-1.5">AI-regler ({activeRules.length}):</span>
+            <ul className="space-y-1">
+              {activeRules.slice(0, 5).map(rule => (
+                <li key={rule.id} className="text-stone-700 flex items-start gap-1">
+                  <span className="text-stone-400 mt-0.5">•</span>
+                  <span className="line-clamp-2">{rule.content}</span>
+                </li>
+              ))}
+              {activeRules.length > 5 && (
+                <li className="text-stone-400">+{activeRules.length - 5} flere regler</li>
+              )}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SettingsAndMemoryTab() {
+  const [activePanel, setActivePanel] = useState<"settings" | "memory">("settings");
+
+  return (
+    <div data-testid="settings-memory-tab">
+      <div className="flex border border-stone-200 divide-x divide-stone-200 mb-6">
+        <button
+          onClick={() => setActivePanel("settings")}
+          className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium transition-colors ${
+            activePanel === "settings" ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+          }`}
+          data-testid="button-panel-settings"
+        >
+          <Settings size={14} />
+          Innstillinger
+        </button>
+        <button
+          onClick={() => setActivePanel("memory")}
+          className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium transition-colors ${
+            activePanel === "memory" ? "bg-stone-900 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+          }`}
+          data-testid="button-panel-memory"
+        >
+          <Brain size={14} />
+          AI-minne & Regler
+        </button>
+      </div>
+
+      <div className="grid grid-cols-[1fr_280px] gap-6">
+        <div>
+          {activePanel === "settings" ? (
+            <ContentSettingsTab />
+          ) : (
+            <AiMemoryTab />
+          )}
+        </div>
+        <ActiveInstructionPreview />
+      </div>
+    </div>
+  );
+}
+
 export function AutopilotSeksjon({
   initialSection,
   onEditArticle,
@@ -120,7 +440,7 @@ export function AutopilotSeksjon({
   const { data: statsData } = useQuery<PipelineStats>({
     queryKey: ["autopilot-stats"],
     queryFn: async () => {
-      const items = await apiRequest<any[]>("/api/admin/content-plan-items");
+      const items = await apiRequest<Array<{ status: string }>>("/api/admin/content-plan-items");
       const stats: PipelineStats = { planned: 0, approved: 0, generating: 0, generated: 0, published: 0, failed: 0, total: 0 };
       for (const item of items) {
         const s = item.status as keyof PipelineStats;
@@ -145,11 +465,7 @@ export function AutopilotSeksjon({
       <PipelineOverviewHeader stats={stats} />
 
       {activeSection === "oversikt" && (
-        <ContentPipeline />
-      )}
-
-      {activeSection === "ko" && (
-        <ContentPipeline queueMode />
+        <OversiktTab />
       )}
 
       {activeSection === "sokeord" && (
@@ -157,11 +473,11 @@ export function AutopilotSeksjon({
       )}
 
       {activeSection === "innstillinger" && (
-        <ContentSettingsTab />
+        <SettingsAndMemoryTab />
       )}
 
-      {activeSection === "ai-minne" && (
-        <AiMemoryTab />
+      {activeSection === "resultater" && (
+        <PipelineResultsTab />
       )}
     </div>
   );
