@@ -612,6 +612,42 @@ export async function ensureAutopilotConfigColumns(): Promise<void> {
   }
 }
 
+export async function ensureAutopilotRunsTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "autopilot_runs" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "status" text NOT NULL DEFAULT 'running',
+        "triggered_by" text NOT NULL DEFAULT 'scheduler',
+        "texts_generated" integer DEFAULT 0,
+        "images_generated" integer DEFAULT 0,
+        "videos_generated" integer DEFAULT 0,
+        "landing_pages_generated" integer DEFAULT 0,
+        "quality_gate_pass_rate" real,
+        "quality_gate_avg_score" real,
+        "approved_count" integer DEFAULT 0,
+        "rejected_count" integer DEFAULT 0,
+        "pending_count" integer DEFAULT 0,
+        "playbook_updated" boolean DEFAULT false,
+        "analysis_run_id" varchar,
+        "strategy_brief_summary" text,
+        "segment_insights" jsonb DEFAULT '[]'::jsonb,
+        "targeting_suggestions" jsonb DEFAULT '[]'::jsonb,
+        "error" text,
+        "duration_ms" integer,
+        "started_at" timestamp NOT NULL DEFAULT now(),
+        "completed_at" timestamp
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "autopilot_runs_status_idx" ON "autopilot_runs" ("status");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "autopilot_runs_started_idx" ON "autopilot_runs" ("started_at");`);
+    console.log('[Database] Autopilot runs table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure autopilot runs table:', message);
+  }
+}
+
 export async function ensureGoogleIndexingLogTable(): Promise<void> {
   try {
     await pool.query(`
