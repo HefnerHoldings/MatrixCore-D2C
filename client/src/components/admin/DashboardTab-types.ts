@@ -1,4 +1,4 @@
-import { formatCurrency } from "@/lib/admin-utils";
+import { formatKr } from "@/lib/admin-utils";
 import { fmt } from "./shared/formatters";
 
 export interface AnalyticsOverview {
@@ -232,7 +232,7 @@ export const categoryLabels: Record<string, string> = {
 };
 
 export const formatMetricValue = (metric: string, value: number) => {
-  if (metricUnits[metric] === "kr") return formatCurrency(value);
+  if (metricUnits[metric] === "kr") return formatKr(value);
   if (metricUnits[metric] === "%") return `${Math.round(value * 10) / 10}%`;
   return fmt(value);
 };

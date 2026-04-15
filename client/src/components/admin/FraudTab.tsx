@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   ShieldAlert,
   AlertTriangle,
@@ -196,7 +196,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <ShoppingCart size={10} /> Holdt verdi <InfoTooltip text="Samlet ordreverdi for ordrer som er holdt tilbake for svindelsjekk." size={10} />
           </div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{formatCurrency(totalHeldValue)}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{formatKr(totalHeldValue)}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
@@ -296,7 +296,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                       <span className="text-sm text-stone-600">{order.firstName} {order.lastName}</span>
                       {order.orderValue && (
                         <span className="text-xs font-semibold text-stone-800 bg-stone-100 px-1.5 py-0.5">
-                          {formatCurrency(order.orderValue)}
+                          {formatKr(order.orderValue)}
                         </span>
                       )}
                       {!order.fraudReviewed ? (

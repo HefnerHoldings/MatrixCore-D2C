@@ -32,8 +32,8 @@ import {
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
-import { fmtCurrency, fmtCompact } from "@/components/admin/shared/formatters";
-import { apiRequest } from "@/lib/admin-utils";
+import { fmtCompact } from "@/components/admin/shared/formatters";
+import { formatKr, apiRequest } from "@/lib/admin-utils";
 
 type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | "kampanjeanalyse" | null;
 
@@ -409,10 +409,10 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <MiniKPIStripe
         items={[
-          { label: "Forbruk", value: fmtCurrency(totalSpend), icon: <DollarSign size={12} /> },
+          { label: "Forbruk", value: formatKr(totalSpend), icon: <DollarSign size={12} /> },
           { label: "Konverteringer", value: fmtCompact(totalConv), icon: <ShoppingCart size={12} /> },
           { label: "ROAS", value: `${roas}x`, icon: <TrendingUp size={12} /> },
-          { label: "Snitt CPA", value: avgCpa > 0 ? `${fmtCurrency(avgCpa)}` : "–", icon: <Target size={12} /> },
+          { label: "Snitt CPA", value: avgCpa > 0 ? `${formatKr(avgCpa)}` : "–", icon: <Target size={12} /> },
         ]}
       />
 
@@ -441,7 +441,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     <span className="text-xs font-medium text-stone-800 truncate">{c.name}</span>
                   </div>
                   <div className="flex items-center gap-4 text-[11px] text-stone-500 shrink-0">
-                    <span>{fmtCurrency(c.totalSpend || 0)}</span>
+                    <span>{formatKr(c.totalSpend || 0)}</span>
                     <span>{c.totalConversions || 0} konv.</span>
                     <span>{cRoas}x</span>
                   </div>
@@ -554,7 +554,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                 { label: "Visninger", value: fmtCompact(vgPerformance.summary.totalImpressions), icon: <Eye size={11} /> },
                 { label: "Klikk", value: fmtCompact(vgPerformance.summary.totalClicks), icon: <MousePointerClick size={11} /> },
                 { label: "CTR", value: `${vgPerformance.summary.avgCtr}%`, icon: <Target size={11} /> },
-                { label: "Forbruk", value: fmtCurrency(vgPerformance.summary.totalSpend), icon: <DollarSign size={11} /> },
+                { label: "Forbruk", value: formatKr(vgPerformance.summary.totalSpend), icon: <DollarSign size={11} /> },
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white p-2.5" data-testid={`kpi-vg-${kpi.label}`}>
                   <div className="flex items-center gap-1 text-stone-400 mb-0.5">{kpi.icon}<span className="text-[9px]">{kpi.label}</span></div>

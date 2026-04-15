@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Webhook,
   AlertTriangle,
@@ -274,7 +274,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Holdt verdi</span>
-              <span className="font-semibold text-stone-900">{formatCurrency(fraudStats.totalHeldValue)}</span>
+              <span className="font-semibold text-stone-900">{formatKr(fraudStats.totalHeldValue)}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Kritisk (≥31)</span>

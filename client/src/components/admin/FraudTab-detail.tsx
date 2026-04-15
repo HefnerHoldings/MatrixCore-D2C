@@ -1,5 +1,5 @@
 import React from "react";
-import { formatCurrency } from "@/lib/admin-utils";
+import { formatKr } from "@/lib/admin-utils";
 import {
   AlertTriangle,
   CheckCircle,
@@ -144,7 +144,7 @@ export function OrderExpandedDetail({
         <div>
           <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider">Ordre</p>
           <div className="mt-1 space-y-0.5">
-            <p className="text-sm font-medium text-stone-800">{order.orderValue ? formatCurrency(order.orderValue) : "—"}</p>
+            <p className="text-sm font-medium text-stone-800">{order.orderValue ? formatKr(order.orderValue) : "—"}</p>
             <p className="text-xs text-stone-500">Status: {order.status || "pending"}</p>
             {order.wooOrderId && <p className="text-xs text-stone-500">WooCommerce #{order.wooOrderId}</p>}
           </div>
@@ -231,7 +231,7 @@ export function OrderExpandedDetail({
                       <td className="py-2 px-2 text-center">
                         <span className={`px-1.5 py-0.5 text-[10px] font-semibold ${coStatus.bg} ${coStatus.color}`}>{coStatus.label}</span>
                       </td>
-                      <td className="py-2 px-2 text-right font-medium text-stone-800">{co.orderValue ? formatCurrency(co.orderValue) : "—"}</td>
+                      <td className="py-2 px-2 text-right font-medium text-stone-800">{co.orderValue ? formatKr(co.orderValue) : "—"}</td>
                     </tr>
                   );
                 })}

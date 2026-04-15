@@ -16,7 +16,8 @@ import {
   Unplug,
 } from "lucide-react";
 import type { OverviewData } from "./types";
-import { fmt, fmtCurrency } from "./utils";
+import { fmt } from "./utils";
+import { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
 function TrendBadge({ value, invert = false }: { value: number; invert?: boolean }) {
   if (value === 0) return null;
@@ -59,8 +60,7 @@ export function OverviewSection({ days }: { days: number }) {
   const kpiCards: { label: string; value: string; suffix?: string; trend: number; icon: any; iconBg: string; iconColor: string; invert?: boolean; disabled?: boolean }[] = [
     {
       label: "Omsetning",
-      value: fmtCurrency(kpis.revenue.current),
-      suffix: "kr",
+      value: formatKr(kpis.revenue.current),
       trend: kpis.revenue.trend,
       icon: DollarSign,
       iconBg: "bg-amber-50",
@@ -93,8 +93,7 @@ export function OverviewSection({ days }: { days: number }) {
     },
     {
       label: "Annonsekost",
-      value: hasAdPlatform ? fmtCurrency(kpis.adSpend.current) : "—",
-      suffix: hasAdPlatform ? "kr" : undefined,
+      value: hasAdPlatform ? formatKr(kpis.adSpend.current) : "—",
       trend: hasAdPlatform ? kpis.adSpend.trend : 0,
       icon: Megaphone,
       iconBg: "bg-red-50",
@@ -104,8 +103,7 @@ export function OverviewSection({ days }: { days: number }) {
     },
     {
       label: "CPA",
-      value: hasAdPlatform ? fmtCurrency(kpis.cpa.current) : "—",
-      suffix: hasAdPlatform ? "kr" : undefined,
+      value: hasAdPlatform ? formatKr(kpis.cpa.current) : "—",
       trend: hasAdPlatform ? kpis.cpa.trend : 0,
       icon: Target,
       iconBg: "bg-orange-50",

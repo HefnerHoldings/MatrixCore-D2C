@@ -32,10 +32,10 @@ import {
   type SalesDashboardData,
   statusConfig,
   pipelineSteps,
-  formatCurrency,
   formatDate,
   getStatusBadge,
 } from "./OrdersTab-types";
+import { formatKr } from "@/lib/admin-utils";
 import { OrderDetailDialog } from "./OrdersTab-detail";
 import { ChannelQualityDashboard } from "./OrdersTab-channels";
 import { SalesKPISection, UserPatternsSection } from "./OrdersTab-sales";
@@ -247,7 +247,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                     </Button>
                   )}
                   <span className="text-sm font-medium text-stone-700">
-                    {order.orderValue ? formatCurrency(order.orderValue) : "-"}
+                    {order.orderValue ? formatKr(order.orderValue) : "-"}
                   </span>
                 </div>
               </div>
@@ -477,7 +477,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                       </div>
                     </td>
                     <td className="px-6 py-3 text-sm text-stone-800 font-medium text-right" data-testid={`text-order-value-${idx}`}>
-                      {order.orderValue ? formatCurrency(order.orderValue) : "-"}
+                      {order.orderValue ? formatKr(order.orderValue) : "-"}
                     </td>
                   </tr>
                 ))

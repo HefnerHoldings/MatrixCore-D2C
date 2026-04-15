@@ -17,7 +17,7 @@ import { InfoTooltip } from "@/components/ui/info-tooltip";
 import { type PeriodSelection } from "@/components/admin/shared/PeriodSelector";
 import { KPICard, KPIGrid } from "@/components/admin/shared/KPICard";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
-import { fmtCurrency } from "@/components/admin/shared/formatters";
+import { formatKrCompact } from "@/lib/admin-utils";
 import { type SalesDashboardData } from "./OrdersTab-types";
 
 function MiniSparkline({ data, color = "#D4AF37" }: { data: number[]; color?: string }) {
@@ -85,7 +85,7 @@ export function SalesKPISection({ period }: { period: PeriodSelection }) {
         <KPICard
           icon={<DollarSign size={16} />}
           label="Brutto omsetning"
-          value={`${fmtCurrency(cur?.grossRevenue || 0)} kr`}
+          value={formatKrCompact(cur?.grossRevenue || 0)}
           current={cur?.grossRevenue}
           previous={prev?.grossRevenue}
           tooltip="Total omsetning inkludert frakt fra aktive ordrer"
@@ -96,7 +96,7 @@ export function SalesKPISection({ period }: { period: PeriodSelection }) {
         <KPICard
           icon={<Package size={16} />}
           label="Produktinntekt"
-          value={`${fmtCurrency(cur?.productRevenue || 0)} kr`}
+          value={formatKrCompact(cur?.productRevenue || 0)}
           current={cur?.productRevenue}
           previous={prev?.productRevenue}
           tooltip="Omsetning fra produkter (brutto minus frakt)"
@@ -106,7 +106,7 @@ export function SalesKPISection({ period }: { period: PeriodSelection }) {
         <KPICard
           icon={<Truck size={16} />}
           label="Fraktinntekt"
-          value={`${fmtCurrency(cur?.shippingRevenue || 0)} kr`}
+          value={formatKrCompact(cur?.shippingRevenue || 0)}
           current={cur?.shippingRevenue}
           previous={prev?.shippingRevenue}
           tooltip="49 kr frakt per aktiv ordre"
@@ -116,7 +116,7 @@ export function SalesKPISection({ period }: { period: PeriodSelection }) {
         <KPICard
           icon={<BarChart3 size={16} />}
           label="Snitt ordreverdi"
-          value={`${fmtCurrency(cur?.avgOrderValue || 0)} kr`}
+          value={formatKrCompact(cur?.avgOrderValue || 0)}
           current={cur?.avgOrderValue}
           previous={prev?.avgOrderValue}
           tooltip="Gjennomsnittlig ordreverdi for aktive ordrer"

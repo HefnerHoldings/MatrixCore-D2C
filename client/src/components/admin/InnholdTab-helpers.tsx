@@ -105,10 +105,6 @@ export function getArticleWarnings(article: Article): ArticleWarning[] {
   return warnings;
 }
 
-export function formatCurrency(value: number): string {
-  if (value === 0) return "—";
-  return `${Math.round(value).toLocaleString("nb-NO")} kr`;
-}
 
 export function ActionMenu({
   article,

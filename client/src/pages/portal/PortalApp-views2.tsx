@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Campaign, SalesData, FraudOrder, AlertConfig, AlertEvent } from "./PortalApp-types";
-import { fmtCurrency, fmtDate } from "./PortalApp-types";
+import { fmtDate } from "./PortalApp-types";
+import { formatKrCompact } from "@/lib/admin-utils";
 import { KPICard, LoadingSpinner } from "./PortalApp-views";
 
 export function SalgView() {
@@ -31,7 +32,7 @@ export function SalgView() {
 
       <div className="grid grid-cols-2 gap-3 mb-5">
         <KPICard label="Ordrer (30d)" value={String(data.totalOrders)} />
-        <KPICard label="Omsetning" value={fmtCurrency(data.totalRevenue)} />
+        <KPICard label="Omsetning" value={formatKrCompact(data.totalRevenue)} />
         <KPICard label="Fullført" value={String(data.completedCount)} />
         <KPICard label="Konv.rate" value={`${data.conversionRate}%`} />
       </div>

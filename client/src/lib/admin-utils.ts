@@ -18,8 +18,16 @@ export function formatDateTime(date: string | null): string {
   });
 }
 
-export function formatCurrency(value: number | undefined | null): string {
+export function formatKr(value: number | undefined | null): string {
   if (value == null || isNaN(value)) return "0 kr";
+  return value.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + " kr";
+}
+
+export function formatKrCompact(value: number | undefined | null): string {
+  if (value == null || isNaN(value)) return "0 kr";
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M kr`;
+  if (value >= 10000) return `${(value / 1000).toFixed(0)}k kr`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k kr`;
   return value.toLocaleString("nb-NO") + " kr";
 }
 

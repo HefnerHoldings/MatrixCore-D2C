@@ -18,9 +18,7 @@ interface CannibalizationSummary {
   }>;
 }
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("nb-NO", { style: "decimal" }).format(amount) + " kr";
-}
+import { formatKr } from "@/lib/admin-utils";
 
 export function CannibalizationPanel() {
   const queryClient = useQueryClient();
@@ -84,7 +82,7 @@ export function CannibalizationPanel() {
               <div className="border border-stone-100 p-3">
                 <p className="text-xs text-stone-500">Potensiell besparelse</p>
                 <p className="text-lg font-semibold text-amber-600" data-testid="text-potential-savings">
-                  {formatCurrency(data.totalPotentialSavings)}
+                  {formatKr(data.totalPotentialSavings)}
                 </p>
                 <p className="text-[10px] text-stone-400">per måned</p>
               </div>
@@ -108,8 +106,8 @@ export function CannibalizationPanel() {
                       </div>
                       <div className="flex items-center gap-3 text-[10px] text-stone-500 mb-1.5">
                         <span>Organisk pos: {report.organicPosition || "—"}</span>
-                        <span>Betalt: {formatCurrency(report.paidSpend)}</span>
-                        <span className="text-amber-600 font-medium">Spar: {formatCurrency(report.potentialSavings)}</span>
+                        <span>Betalt: {formatKr(report.paidSpend)}</span>
+                        <span className="text-amber-600 font-medium">Spar: {formatKr(report.potentialSavings)}</span>
                       </div>
                       <p className="text-[10px] text-stone-500">{report.recommendation}</p>
                     </div>

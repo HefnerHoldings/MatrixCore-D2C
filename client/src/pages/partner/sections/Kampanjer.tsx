@@ -33,8 +33,9 @@ interface LandingPage { id: string; url: string; label: string; }
 
 type View = "list" | "campaign" | "adset";
 
+import { formatKr } from "@/lib/admin-utils";
+
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
-function fmtKr(n: number): string { return `${(n || 0).toLocaleString("nb-NO")} kr`; }
 
 function StatusBadge({ status }: { status: string }) {
   const cls = status === "active" ? "bg-emerald-500/10 text-emerald-400" :
@@ -80,11 +81,11 @@ function CampaignList({ campaigns, onSelect }: { campaigns: Campaign[]; onSelect
             </div>
             <div>
               <span className="text-[10px] text-stone-500 block">Inntekt</span>
-              <span className="text-sm font-medium text-[#D4AF37]">{fmtKr(c.totalRevenue)}</span>
+              <span className="text-sm font-medium text-[#D4AF37]">{formatKr(c.totalRevenue)}</span>
             </div>
             <div>
               <span className="text-[10px] text-stone-500 block">Kostnad</span>
-              <span className="text-sm font-medium text-white">{fmtKr(c.totalSpend)}</span>
+              <span className="text-sm font-medium text-white">{formatKr(c.totalSpend)}</span>
             </div>
           </div>
         </button>
@@ -130,7 +131,7 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div className="bg-[#1a1a1a] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><DollarSign size={10} /> Kostnad</span>
-            <span className="text-sm font-bold text-white">{fmtKr(c.totalSpend)}</span>
+            <span className="text-sm font-bold text-white">{formatKr(c.totalSpend)}</span>
           </div>
           <div className="bg-[#1a1a1a] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><ShoppingCart size={10} /> Konv.</span>
@@ -138,7 +139,7 @@ function CampaignDetail({ campaignId, onBack, onSelectAdSet }: {
           </div>
           <div className="bg-[#1a1a1a] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><DollarSign size={10} /> Inntekt</span>
-            <span className="text-sm font-bold text-[#D4AF37]">{fmtKr(c.totalRevenue)}</span>
+            <span className="text-sm font-bold text-[#D4AF37]">{formatKr(c.totalRevenue)}</span>
           </div>
           <div className="bg-[#1a1a1a] rounded-lg p-3">
             <span className="text-[10px] text-stone-500 flex items-center gap-1"><Globe size={10} /> UTM</span>
@@ -249,7 +250,7 @@ function AdSetDetail({ adSetId, onBack }: { adSetId: string; onBack: () => void 
                   </div>
                   <div>
                     <span className="text-[10px] text-stone-500 block">Inntekt</span>
-                    <span className="text-sm font-medium text-[#D4AF37]">{fmtKr(v.revenue)}</span>
+                    <span className="text-sm font-medium text-[#D4AF37]">{formatKr(v.revenue)}</span>
                   </div>
                 </div>
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Target,
   Globe,
@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { CrossMatrixData, AdCreativeData, TargetSuggestion, ExperimentListItem } from "./types";
-import { fmt, fmtCurrency, crColor, platformColor, platformIcon } from "./utils";
+import { fmt, crColor, platformColor, platformIcon } from "./utils";
 
 export function AdTestSection({ days }: { days: number }) {
   const [selectedExperiment, setSelectedExperiment] = useState<string>("all");
@@ -217,9 +217,9 @@ export function AdTestSection({ days }: { days: number }) {
                                 {at.conversionRate}%
                               </span>
                             </td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(at.spend)}</td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatCurrency(at.revenue)}</td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(at.cpa)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(at.spend)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatKr(at.revenue)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(at.cpa)}</td>
                             <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{at.roas}x</td>
                           </tr>
                         );
@@ -313,7 +313,7 @@ export function AdTestSection({ days }: { days: number }) {
                           <span className="text-stone-400 text-[10px]">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(c.spend)}</td>
+                      <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(c.spend)}</td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-600">{fmt(c.clicks || c.visits || 0)}</td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{fmt(c.conversions)}</td>
                       <td className="py-3 px-3 text-right">
@@ -322,7 +322,7 @@ export function AdTestSection({ days }: { days: number }) {
                           c.cpa > 500 ? "bg-red-50 text-red-600" :
                           "bg-stone-100 text-stone-600"
                         }`}>
-                          {c.cpa > 0 ? `${formatCurrency(c.cpa)}` : "—"}
+                          {c.cpa > 0 ? `${formatKr(c.cpa)}` : "—"}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-600">{c.ctr != null ? `${c.ctr}%` : c.conversionRate != null ? `${c.conversionRate}%` : "—"}</td>
@@ -372,14 +372,14 @@ export function AdTestSection({ days }: { days: number }) {
                         s.cpa > 0 ? "bg-amber-50 text-amber-700" :
                         "bg-stone-100 text-stone-500"
                       }`}>
-                        CPA: {s.cpa > 0 ? `${fmtCurrency(s.cpa)} kr` : "N/A"}
+                        CPA: {s.cpa > 0 ? formatKr(s.cpa) : "N/A"}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div>
                         <p className="text-stone-500">Kostnad</p>
-                        <p className="text-stone-800 font-medium tabular-nums">{fmtCurrency(s.spend)} kr</p>
+                        <p className="text-stone-800 font-medium tabular-nums">{formatKr(s.spend)}</p>
                       </div>
                       <div>
                         <p className="text-stone-500">Konverteringer</p>
@@ -419,13 +419,13 @@ export function AdTestSection({ days }: { days: number }) {
                 const anomalies: { platform: string; issue: string; severity: "warning" | "critical" }[] = [];
                 for (const s of targetData.suggestions) {
                   if (s.cpa > 500 && s.conversions > 0) {
-                    anomalies.push({ platform: s.platform, issue: `Høy CPA (${fmtCurrency(s.cpa)} kr) — bør optimaliseres`, severity: "warning" });
+                    anomalies.push({ platform: s.platform, issue: `Høy CPA (${formatKr(s.cpa)}) — bør optimaliseres`, severity: "warning" });
                   }
                   if (s.ctr < 0.5 && s.impressions > 1000) {
                     anomalies.push({ platform: s.platform, issue: `Svært lav CTR (${s.ctr}%) — kreativene engasjerer ikke`, severity: "critical" });
                   }
                   if (s.spend > 0 && s.conversions === 0) {
-                    anomalies.push({ platform: s.platform, issue: `${fmtCurrency(s.spend)} kr brukt uten konverteringer`, severity: "critical" });
+                    anomalies.push({ platform: s.platform, issue: `${formatKr(s.spend)} brukt uten konverteringer`, severity: "critical" });
                   }
                 }
                 if (anomalies.length === 0) return null;

@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest, formatCurrency, formatDateShort } from "@/lib/admin-utils";
+import { apiRequest, formatKr, formatDateShort } from "@/lib/admin-utils";
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import { ExtendedRoiPanel } from "./ExtendedRoiPanel";
 import { motion } from "framer-motion";
@@ -159,11 +159,11 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
             <span className="text-xs text-stone-500">Total investering</span>
           </div>
           <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-total-investment">
-            {formatCurrency(summary?.totalInvestment || 0)}
+            {formatKr(summary?.totalInvestment || 0)}
           </p>
           {summary?.costPerVisitor !== undefined && (
             <p className="text-[11px] text-stone-500 mt-1">
-              {formatCurrency(Math.round(summary.costPerVisitor))} per besøkende
+              {formatKr(Math.round(summary.costPerVisitor))} per besøkende
             </p>
           )}
         </div>
@@ -279,7 +279,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                       {formatDateShort(item.publishedAt)}
                     </td>
                     <td className="px-4 py-3 text-stone-700 tabular-nums" data-testid={`text-cost-${item.articleId}`}>
-                      {formatCurrency(item.cost)}
+                      {formatKr(item.cost)}
                     </td>
                     <td className="px-4 py-3 text-stone-700 tabular-nums">
                       {item.views.toLocaleString("nb-NO")}
@@ -288,7 +288,7 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                       {item.conversions}
                     </td>
                     <td className="px-4 py-3 text-stone-700 tabular-nums" data-testid={`text-revenue-${item.articleId}`}>
-                      {formatCurrency(item.revenue)}
+                      {formatKr(item.revenue)}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -331,10 +331,10 @@ export function ContentBudgetTab({ onBack }: ContentBudgetTabProps = {}) {
                     </span>
                   </div>
                   <div className="flex items-center gap-4 text-xs text-stone-500">
-                    <span>Kostnad: {formatCurrency(cat.totalCost)}</span>
+                    <span>Kostnad: {formatKr(cat.totalCost)}</span>
                     <span>{cat.totalViews.toLocaleString("nb-NO")} visninger</span>
                     <span>{cat.totalConversions} konv.</span>
-                    <span>Inntekt: {formatCurrency(cat.totalRevenue)}</span>
+                    <span>Inntekt: {formatKr(cat.totalRevenue)}</span>
                     <span
                       className={`font-semibold ${cat.roi >= 0 ? "text-green-600" : "text-red-500"}`}
                       data-testid={`text-category-roi-${cat.category}`}

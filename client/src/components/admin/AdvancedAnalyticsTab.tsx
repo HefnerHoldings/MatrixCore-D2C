@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { motion } from "framer-motion";
 import {
   BarChart3, Globe, GitBranch, Clock, Users, TrendingUp,
@@ -297,7 +297,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
               <MiniTable
                 headers={["Kilde", "Besøkende", "Sesjoner", "Ordre", "Omsetning"]}
                 rows={demographics.trafficSources.slice(0, 6).map((t: any) => [
-                  t.source, fmt(t.visitors), fmt(t.sessions), t.orders, formatCurrency(t.revenue)
+                  t.source, fmt(t.visitors), fmt(t.sessions), t.orders, formatKr(t.revenue)
                 ])}
               />
             </div>
@@ -332,7 +332,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                         <MiniTable
                           headers={["By", "Ordre", "Omsetning"]}
                           rows={geo.ordersByCity.slice(0, 5).map((o: any) => [
-                            o.city, o.orders, formatCurrency(o.revenue)
+                            o.city, o.orders, formatKr(o.revenue)
                           ])}
                         />
                       </div>
@@ -472,7 +472,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                   <MiniTable
                     headers={["Kilde", "Ordre", "Omsetning"]}
                     rows={attribution.lastTouch.map((l: any) => [
-                      l.source, l.orders, formatCurrency(l.revenue)
+                      l.source, l.orders, formatKr(l.revenue)
                     ])}
                   />
                 </div>
@@ -622,7 +622,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                   <MiniTable
                     headers={["Telefon", "Ordre", "Omsetning", "Dager mellom"]}
                     rows={retention.topCustomers.map((c: any) => [
-                      c.phone, c.orders, formatCurrency(c.revenue), c.avgDaysBetween ?? "–"
+                      c.phone, c.orders, formatKr(c.revenue), c.avgDaysBetween ?? "–"
                     ])}
                   />
                 </div>
@@ -723,7 +723,7 @@ export function AdvancedAnalyticsTab({ onBack }: AdvancedAnalyticsTabProps = {})
                         <span className="text-[11px] ml-2 opacity-70">{seg.customers} kunder</span>
                       </div>
                       <div className="text-right text-[11px]">
-                        <span className="font-medium">Snitt: {formatCurrency(seg.avgRevenue)}</span>
+                        <span className="font-medium">Snitt: {formatKr(seg.avgRevenue)}</span>
                         <span className="ml-3 opacity-70">{seg.avgOrders} ordre</span>
                       </div>
                     </div>

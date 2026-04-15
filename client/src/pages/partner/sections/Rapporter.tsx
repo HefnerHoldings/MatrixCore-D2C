@@ -28,8 +28,9 @@ interface AdSetRef { id: string; name: string; campaignId: string; }
 
 type Period = "7" | "30" | "90";
 
+import { formatKr } from "@/lib/admin-utils";
+
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
-function fmtKr(n: number): string { return `${(n || 0).toLocaleString("nb-NO")} kr`; }
 
 export function Rapporter({ partner }: { partner: PartnerInfo }) {
   const [period, setPeriod] = useState<Period>("30");
@@ -166,7 +167,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
             { label: "Sidevisninger", value: fmt(overview.pageViews), icon: <Eye size={14} className="text-[#D4AF37]" /> },
             { label: "Konverteringer", value: fmt(overview.conversions), icon: <ShoppingCart size={14} className="text-emerald-400" /> },
             { label: "Konv.rate", value: `${overview.conversionRate}%`, icon: <MousePointerClick size={14} className="text-[#D4AF37]" /> },
-            { label: "Inntekt", value: fmtKr(overview.revenue), icon: <DollarSign size={14} className="text-[#D4AF37]" />, accent: true },
+            { label: "Inntekt", value: formatKr(overview.revenue), icon: <DollarSign size={14} className="text-[#D4AF37]" />, accent: true },
             { label: "Unike", value: fmt(overview.uniqueVisitors), icon: <Users size={14} className="text-[#D4AF37]" /> },
             { label: "Sider/okt", value: `${overview.pagesPerSession}`, icon: <Target size={14} className="text-[#D4AF37]" /> },
             { label: "Bounce", value: `${overview.bounceRate}%`, icon: <BarChart3 size={14} className="text-[#D4AF37]" /> },
@@ -212,7 +213,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                     <td className="py-2 pr-3 text-right text-white">{fmt(v.clicks)}</td>
                     <td className="py-2 pr-3 text-right text-white">{v.ctr || "0"}%</td>
                     <td className="py-2 pr-3 text-right text-emerald-400">{fmt(v.conversions)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{fmtKr(v.revenue)}</td>
+                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(v.revenue)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -242,7 +243,7 @@ export function Rapporter({ partner }: { partner: PartnerInfo }) {
                     <td className="py-2 pr-3 text-right text-white">{fmt(lp.impressions)}</td>
                     <td className="py-2 pr-3 text-right text-white">{fmt(lp.clicks)}</td>
                     <td className="py-2 pr-3 text-right text-emerald-400">{fmt(lp.conversions)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{fmtKr(lp.revenue)}</td>
+                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(lp.revenue)}</td>
                   </tr>
                 ))}
               </tbody>

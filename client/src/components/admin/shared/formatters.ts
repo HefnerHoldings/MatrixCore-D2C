@@ -3,13 +3,6 @@ export function fmt(n: number | null | undefined): string {
   return n.toLocaleString("nb-NO");
 }
 
-export function fmtCurrency(n: number | null | undefined): string {
-  if (n == null || isNaN(n)) return "0";
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-  if (n >= 10000) return `${(n / 1000).toFixed(0)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
-  return fmt(Math.round(n));
-}
 
 export function fmtPercent(n: number | null | undefined): string {
   if (n == null || isNaN(n)) return "0%";

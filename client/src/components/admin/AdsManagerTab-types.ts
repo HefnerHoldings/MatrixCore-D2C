@@ -87,9 +87,6 @@ export const STATUS_COLORS: Record<string, string> = {
   loser: "bg-red-50 text-red-600",
 };
 
-export function formatKr(value: number): string {
-  return value.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + " kr";
-}
 
 export function getEmptyFormState(): FormState {
   return {

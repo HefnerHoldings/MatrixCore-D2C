@@ -28,9 +28,9 @@ import {
   formatDuration,
   shortenUrl,
   getStatusBadge,
-  formatCurrency,
   formatDate,
 } from "./OrdersTab-types";
+import { formatKr } from "@/lib/admin-utils";
 
 export function OrderDetailDialog({ order, open, onOpenChange }: { order: Order; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { data: journey, isLoading: journeyLoading } = useQuery<CustomerJourney>({

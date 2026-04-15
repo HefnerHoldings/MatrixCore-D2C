@@ -13,7 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fmtCurrency } from "./dashboard-charts";
+import { formatKrCompact } from "@/lib/admin-utils";
 import {
   SyncLogEntry,
   PlatformConnection,
@@ -377,7 +377,7 @@ export function DailySpendChart({ data }: { data: DailySpend[] }) {
         const totalDay = dayData.reduce((s, d) => s + d.spend, 0);
         const pct = (totalDay / maxSpend) * 100;
         return (
-          <div key={date} className="flex-1 flex flex-col items-stretch justify-end group relative" title={`${format(new Date(date), "d. MMM", { locale: nb })}: ${fmtCurrency(totalDay)} kr`}>
+          <div key={date} className="flex-1 flex flex-col items-stretch justify-end group relative" title={`${format(new Date(date), "d. MMM", { locale: nb })}: ${formatKrCompact(totalDay)}`}>
             <div className="flex flex-col" style={{ height: `${Math.max(pct, 2)}%` }}>
               {dayData.map((d) => {
                 const segPct = totalDay > 0 ? (d.spend / totalDay) * 100 : 0;

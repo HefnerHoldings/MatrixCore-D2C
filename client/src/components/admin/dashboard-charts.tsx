@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
-import { formatCurrency } from "@/lib/admin-utils";
+import { formatKr } from "@/lib/admin-utils";
 import {
   Eye,
   ShoppingBag,
@@ -99,8 +99,9 @@ export interface PurchaseJourneys {
   };
 }
 
-import { fmt, fmtCurrency, fmtTime, pageName } from "./shared/formatters";
-export { fmt, fmtCurrency, fmtTime, pageName };
+import { fmt, fmtTime, pageName } from "./shared/formatters";
+export { fmt, fmtTime, pageName };
+export { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
 export function SectionSkeleton() {
   return (
@@ -536,7 +537,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                 <td className="text-right py-3 px-3 tabular-nums text-stone-700">{src.orders}</td>
                 <td className="text-right py-3 tabular-nums">
                   {src.revenue > 0 ? (
-                    <span className="font-semibold text-stone-900">{formatCurrency(src.revenue)}</span>
+                    <span className="font-semibold text-stone-900">{formatKr(src.revenue)}</span>
                   ) : (
                     <span className="text-stone-500">-</span>
                   )}
@@ -555,7 +556,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
               {totalSessions > 0 ? ((sources.reduce((s, r) => s + r.conversions, 0) / totalSessions) * 100).toFixed(1) : "0"}%
             </td>
             <td className="text-right py-3 px-3 tabular-nums font-bold text-stone-800">{sources.reduce((s, r) => s + r.orders, 0)}</td>
-            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{formatCurrency(sources.reduce((s, r) => s + r.revenue, 0))}</td>
+            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{formatKr(sources.reduce((s, r) => s + r.revenue, 0))}</td>
           </tr>
         </tfoot>
       </table>

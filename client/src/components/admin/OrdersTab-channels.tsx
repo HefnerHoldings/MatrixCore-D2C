@@ -15,8 +15,8 @@ import {
   type SalesDashboardData,
   type ChannelQualityItem,
   type CampaignItem,
-  formatCurrency,
 } from "./OrdersTab-types";
+import { formatKr } from "@/lib/admin-utils";
 
 type ChannelSortKey = keyof ChannelQualityItem;
 type ChannelSortDir = "asc" | "desc";
@@ -222,7 +222,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                           {ch.qualityScore}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{formatCurrency(ch.revenue)}</td>
+                      <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{formatKr(ch.revenue)}</td>
                     </tr>
                     {isExpanded && (
                       <tr key={`${ch.source}-detail`} className="bg-stone-50/50">
@@ -235,7 +235,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                                   {data.salesByMedium.filter(m => m.medium !== "none").map((m, i) => (
                                     <div key={i} className="flex justify-between text-[11px] text-stone-600 py-0.5 border-b border-stone-100 last:border-0">
                                       <span>{m.medium}</span>
-                                      <span className="font-medium">{m.orders} ordrer · {formatCurrency(m.revenue)}</span>
+                                      <span className="font-medium">{m.orders} ordrer · {formatKr(m.revenue)}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -250,7 +250,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                                   {data.salesByContent.filter(c => c.content !== "none").map((c, i) => (
                                     <div key={i} className="flex justify-between text-[11px] text-stone-600 py-0.5 border-b border-stone-100 last:border-0">
                                       <span className="truncate max-w-[120px]">{c.content}</span>
-                                      <span className="font-medium">{c.orders} ordrer · {formatCurrency(c.revenue)}</span>
+                                      <span className="font-medium">{c.orders} ordrer · {formatKr(c.revenue)}</span>
                                     </div>
                                   ))}
                                 </div>
@@ -341,7 +341,7 @@ export function ChannelQualityDashboard({ data }: { data: SalesDashboardData }) 
                         <span className="text-red-500 ml-1">(+{camp.cancelledOrders} kansellert)</span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-stone-800 font-medium">{formatCurrency(camp.revenue)}</td>
+                    <td className="px-3 py-2.5 text-xs text-stone-800 font-medium">{formatKr(camp.revenue)}</td>
                     <td className="px-3 py-2.5 text-xs text-stone-600">{camp.conversionRate}%</td>
                     <td className="px-3 py-2.5 text-xs text-stone-600">{camp.cancellationRate}%</td>
                   </tr>

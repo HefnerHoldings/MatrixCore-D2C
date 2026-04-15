@@ -23,7 +23,8 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { ProductEconomicsData, CpaScalingData, BudgetRecommendationData, HypothesesData } from "./types";
-import { fmt, fmtCurrency } from "./utils";
+import { fmt } from "./utils";
+import { formatKr } from "@/lib/admin-utils";
 
 export function BudgetSection({ days }: { days: number }) {
   const [insightSearch, setInsightSearch] = useState("");
@@ -184,9 +185,9 @@ export function BudgetSection({ days }: { days: number }) {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             {[
-              { label: "Daglig budsjett", value: `${fmtCurrency(budgetData.currentDailyBudget)} kr` },
-              { label: "Ukentlig budsjett", value: `${fmtCurrency(budgetData.currentWeeklyBudget)} kr` },
-              { label: "Nåværende CPA", value: `${fmtCurrency(budgetData.currentCpa)} kr` },
+              { label: "Daglig budsjett", value: formatKr(budgetData.currentDailyBudget) },
+              { label: "Ukentlig budsjett", value: formatKr(budgetData.currentWeeklyBudget) },
+              { label: "Nåværende CPA", value: formatKr(budgetData.currentCpa) },
               { label: "ROAS", value: `${budgetData.roas}x` },
             ].map((item, i) => (
               <div key={i} className="bg-white border border-stone-200 p-3 rounded" data-testid={`card-budget-${i}`}>
@@ -215,9 +216,9 @@ export function BudgetSection({ days }: { days: number }) {
             </div>
           </div>
           <div className="flex items-center gap-4 mt-3 text-[10px] text-stone-500">
-            <span>Target CPA: <strong className="text-stone-700">{fmtCurrency(budgetData.targetCpa)} kr</strong></span>
-            <span>Break-even CPA: <strong className="text-stone-700">{fmtCurrency(budgetData.breakEvenCpa)} kr</strong></span>
-            <span>Totalt spend: <strong className="text-stone-700">{fmtCurrency(budgetData.totalSpend)} kr</strong></span>
+            <span>Target CPA: <strong className="text-stone-700">{formatKr(budgetData.targetCpa)}</strong></span>
+            <span>Break-even CPA: <strong className="text-stone-700">{formatKr(budgetData.breakEvenCpa)}</strong></span>
+            <span>Totalt spend: <strong className="text-stone-700">{formatKr(budgetData.totalSpend)}</strong></span>
             <span>Konv.: <strong className="text-stone-700">{fmt(budgetData.totalConversions)}</strong></span>
           </div>
         </div>
@@ -242,7 +243,7 @@ export function BudgetSection({ days }: { days: number }) {
                       <div
                         className="flex-1 bg-stone-200 rounded-t transition-all group-hover:bg-stone-300"
                         style={{ height: `${spendH}%`, minHeight: 2 }}
-                        title={`Spend: ${fmtCurrency(point.spend)} kr`}
+                        title={`Spend: ${formatKr(point.spend)}`}
                       />
                       <div
                         className="flex-1 bg-[#D4AF37] rounded-t transition-all group-hover:bg-[#c9a432]"
@@ -257,7 +258,7 @@ export function BudgetSection({ days }: { days: number }) {
                     </div>
                     <span className="text-[9px] text-stone-400 tabular-nums">{weekLabel}</span>
                     <div className="absolute bottom-full mb-2 bg-stone-900 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-10">
-                      <div>Spend: {fmtCurrency(point.spend)} kr</div>
+                      <div>Spend: {formatKr(point.spend)}</div>
                       <div>CPA: {point.cpa} kr</div>
                       <div>Marginal CPA: {point.marginalCpa} kr</div>
                       <div>Konv.: {point.conversions}</div>

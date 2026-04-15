@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   FileText,
   Eye,
@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ArticlesResponse } from "./types";
-import { fmt, fmtCurrency, crColor, milestoneConfig, generateArticleHypotheses } from "./utils";
+import { fmt, crColor, milestoneConfig, generateArticleHypotheses } from "./utils";
 
 export function ArticlesSection({ days }: { days: number }) {
   const [sortBy, setSortBy] = useState<"revenue" | "pageViews" | "conversionRate" | "seoScore">("revenue");
@@ -108,7 +108,7 @@ export function ArticlesSection({ days }: { days: number }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border border-stone-200" data-testid="panel-article-kpis">
         <div className="bg-white p-4">
           <p className="text-[10px] text-stone-500 mb-1">Total omsetning (artikler)</p>
-          <p className="text-lg font-bold text-stone-900 tabular-nums" data-testid="text-article-total-revenue">{fmtCurrency(totalRevenue)} <span className="text-xs font-medium text-stone-500">kr</span></p>
+          <p className="text-lg font-bold text-stone-900 tabular-nums" data-testid="text-article-total-revenue">{formatKr(totalRevenue)}</p>
         </div>
         <div className="bg-white p-4">
           <p className="text-[10px] text-stone-500 mb-1">Sidevisninger</p>
@@ -230,14 +230,14 @@ export function ArticlesSection({ days }: { days: number }) {
                       {a.conversionRate}%
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatCurrency(a.revenue)}</td>
+                  <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatKr(a.revenue)}</td>
                   <td className="py-3 px-3 text-right">
                     <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums ${seoColor}`} data-testid={`badge-seo-${idx}`}>
                       {a.seoScore > 0 ? a.seoScore : "—"}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right tabular-nums text-emerald-700 font-semibold" data-testid={`text-profit-${idx}`}>
-                    {a.contentProfit > 0 ? formatCurrency(a.contentProfit) : "—"}
+                    {a.contentProfit > 0 ? formatKr(a.contentProfit) : "—"}
                   </td>
                 </tr>
               );

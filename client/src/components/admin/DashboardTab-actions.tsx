@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -83,7 +83,7 @@ export function ActionItemsPanel({ onNavigate, onReviewArticle }: { onNavigate: 
                         {order.firstName} {order.lastName}
                       </p>
                       <p className="text-[11px] text-stone-500 truncate">
-                        {flagText || `Svindelvurdering`} · {formatCurrency(order.orderValue || 0)}
+                        {flagText || `Svindelvurdering`} · {formatKr(order.orderValue || 0)}
                       </p>
                     </div>
                     <span className="text-[11px] font-bold text-red-600 tabular-nums flex-shrink-0">{order.fraudScore}p</span>

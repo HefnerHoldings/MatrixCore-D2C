@@ -15,14 +15,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
+import { getStatusBadgeClass, getStatusLabel, formatKr } from "@/lib/admin-utils";
 import type { Article, ArticleStats, Category, SortKey } from "./InnholdTab-types";
 import {
   SeoScoreBar,
   getArticleOrigin,
   ImageThumbnail,
   getArticleWarnings,
-  formatCurrency,
   ActionMenu,
 } from "./InnholdTab-helpers";
 
@@ -512,7 +511,7 @@ export function ArticleListSection({
                   <td className="px-3 py-3 text-right align-top">
                     {stats && stats.revenue > 0 ? (
                       <div data-testid={`text-revenue-${article.id}`}>
-                        <span className="text-sm font-medium text-[#D4AF37]">{formatCurrency(stats.revenue)}</span>
+                        <span className="text-sm font-medium text-[#D4AF37]">{formatKr(stats.revenue)}</span>
                         <div className="flex items-center justify-end gap-1 mt-0.5">
                           <ShoppingCart size={10} className="text-stone-400" />
                           <span className="text-[10px] text-stone-500">{stats.conversions} salg</span>

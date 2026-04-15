@@ -1,3 +1,4 @@
+import { formatKr } from "@/lib/admin-utils";
 import {
   ArrowUpRight,
   ArrowDownRight,
@@ -28,9 +29,6 @@ export function fmt(n: number | null | undefined): string {
   return (n as number).toLocaleString("nb-NO");
 }
 
-export function fmtCurrency(n: number): string {
-  return n.toLocaleString("nb-NO");
-}
 
 export function crColor(cr: number): string {
   if (cr >= 5) return "text-emerald-700 bg-emerald-50";
@@ -158,7 +156,7 @@ export function generateArticleHypotheses(articles: ArticlePerformance[]): { typ
     hypotheses.push({
       type: "expand",
       title: `"${a.title}" genererer inntekt — vurder utvidelse`,
-      description: `Denne artikkelen har generert ${fmtCurrency(a.revenue)} kr i omsetning. Vurder å skrive oppfølgingsartikler, utvide med nye seksjoner, eller bruke som annonseinnhold.`,
+      description: `Denne artikkelen har generert ${formatKr(a.revenue)} i omsetning. Vurder å skrive oppfølgingsartikler, utvide med nye seksjoner, eller bruke som annonseinnhold.`,
       confidence: 0.75,
       articleSlug: a.slug,
     });

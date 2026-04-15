@@ -143,9 +143,6 @@ export const funnelStepLabels: Record<string, string> = {
   checkout_complete: "Fullført kjøp",
 };
 
-export function formatCurrency(num: number) {
-  return num.toLocaleString("nb-NO") + " kr";
-}
 
 export function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("nb-NO", {

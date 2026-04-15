@@ -7,8 +7,9 @@ import {
   Layers, FileText, Globe, Loader2
 } from "lucide-react";
 import {
-  formatKr, CopyBtn, KPICard
+  CopyBtn, KPICard
 } from "./AdsPartnersSeksjon-types";
+import { formatKr } from "@/lib/admin-utils";
 
 interface PartnerData {
   id: string;

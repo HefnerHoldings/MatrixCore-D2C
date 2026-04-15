@@ -12,8 +12,8 @@ import {
 import type { Campaign, Variant, FormState, ChatMessage } from "./AdsManagerTab-types";
 import {
   CTA_OPTIONS, FRAMEWORK_OPTIONS, OBJECTIVE_OPTIONS, TONE_OPTIONS,
-  formatKr,
 } from "./AdsManagerTab-types";
+import { formatKr } from "@/lib/admin-utils";
 import {
   CopyButton, StatusBadge, KPICard, SectionPanel, TagInput,
   MiniStat, CopyAllButton,

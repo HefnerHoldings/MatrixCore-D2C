@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   FlaskConical,
   CheckCircle2,
@@ -22,7 +22,7 @@ import {
   Trophy,
 } from "lucide-react";
 import type { ExperimentData, ExperimentDetailData, UtmLinksData } from "./types";
-import { fmt, fmtCurrency, crColor, goalMetricLabel } from "./utils";
+import { fmt, crColor, goalMetricLabel } from "./utils";
 
 function statusBadge(status: string) {
   const config: Record<string, { label: string; bg: string; text: string }> = {
@@ -147,9 +147,9 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
           { label: "Besøk", value: fmt(totalVisits) },
           { label: "Konv.", value: fmt(totalConversions) },
           { label: "CR", value: `${overallCR}%` },
-          { label: "Kostnad", value: `${fmtCurrency(totalSpend)} kr` },
-          { label: "Omsetning", value: `${fmtCurrency(totalRevenue)} kr` },
-          { label: "CPA", value: `${fmtCurrency(overallCPA)} kr` },
+          { label: "Kostnad", value: formatKr(totalSpend) },
+          { label: "Omsetning", value: formatKr(totalRevenue) },
+          { label: "CPA", value: formatKr(overallCPA) },
           { label: "ROAS", value: `${overallROAS}x` },
         ].map((kpi) => (
           <div key={kpi.label} className="bg-white p-3">
@@ -186,7 +186,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
         {exp.adTypes?.map((at) => (
           <span key={at} className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded">{at}</span>
         ))}
-        {exp.weeklyBudget && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{fmtCurrency(exp.weeklyBudget)} kr/uke</span>}
+        {exp.weeklyBudget && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{formatKr(exp.weeklyBudget)}/uke</span>}
         {exp.plannedDurationWeeks && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{exp.plannedDurationWeeks} uker</span>}
       </div>
 
@@ -224,8 +224,8 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
                         </span>
                       ) : "—"}
                     </td>
-                    <td className="py-2 px-2 text-right tabular-nums text-stone-600">{r.spend ? formatCurrency(r.spend) : "—"}</td>
-                    <td className="py-2 px-2 text-right tabular-nums text-stone-700 font-medium">{r.revenue ? formatCurrency(r.revenue) : "—"}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-stone-600">{r.spend ? formatKr(r.spend) : "—"}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-stone-700 font-medium">{r.revenue ? formatKr(r.revenue) : "—"}</td>
                   </tr>
                 ))}
               </tbody>

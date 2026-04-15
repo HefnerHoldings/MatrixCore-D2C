@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient, useIsFetching } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { dashboardQueryOptions, DASHBOARD_STALE_TIME } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
@@ -52,7 +52,8 @@ import type {
 } from "./dashboard-charts";
 import { KPICard, KPIGrid, KPISkeleton } from "./shared/KPICard";
 import { StatusDot } from "./shared/StatusBadge";
-import { fmt, fmtCurrency } from "./shared/formatters";
+import { fmt } from "./shared/formatters";
+import { formatKrCompact } from "@/lib/admin-utils";
 import { useArticleSummary } from "@/contexts/AdminDataContext";
 import type { AnalyticsOverview, OrderStats, ComparisonStats, SystemHealth, SystemEvent, DashboardGoal, AiGoalSuggestion, AiGoalAnalysis, AiStrategyPlan, AiRecommendation, WidgetId, DashboardLayout, DashboardTabProps } from "./DashboardTab-types";
 import { WIDGET_LABELS, DEFAULT_LAYOUT } from "./DashboardTab-types";
@@ -629,7 +630,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                   return (
                     <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
                       <KPIGrid cols={5} data-testid="panel-kpi-cards">
-                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={formatKrCompact(orderStats?.totalRevenue || 0)} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatKr(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                         <KPICard icon={<Search size={15} />} iconBg="bg-emerald-50" iconColor="text-emerald-600" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" orbId="orb-kpi-organic" onClick={() => nav("analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                         <KPICard icon={<TrendingUp size={15} />} iconBg="bg-stone-100" iconColor="text-stone-600" label="Konvertering" value={`${overview?.conversionRate || 0}%`} subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`} current={comparison?.current.conversionRate} previous={comparison?.previous.conversionRate} tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />} delay={0.15} testId="card-kpi-conversions" orbId="orb-kpi-conversion" onClick={() => nav("advanced-analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                         <KPICard icon={<AlertCircle size={15} />} iconBg="bg-red-50" iconColor="text-red-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" orbId="orb-kpi-cancellation" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
@@ -689,12 +690,12 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                           <div className="bg-emerald-50 border border-emerald-100 p-4" data-testid="card-status-godkjent">
                             <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-emerald-500" /><span className="text-xs font-semibold text-emerald-800">Godkjent</span><InfoTooltip text="Ordren er godkjent ved import" id="status-godkjent" /></div>
                             <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-godkjent-count">{orderStats?.completedOrders || 0}</p>
-                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">{formatKr(orderStats?.totalRevenue || 0)}</p>
                           </div>
                           <div className="bg-amber-50 border border-amber-100 p-4" data-testid="card-status-venter">
                             <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-amber-500" /><span className="text-xs font-semibold text-amber-800">Venter</span><InfoTooltip text="Ordren er mottatt og venter på behandling" id="status-venter" /></div>
                             <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-venter-count">{orderStats?.pendingOrders || 0}</p>
-                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">{formatCurrency(orderStats?.pendingRevenue || 0)}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">{formatKr(orderStats?.pendingRevenue || 0)}</p>
                           </div>
                           <div className="bg-red-50 border border-red-100 p-4" data-testid="card-status-avvist">
                             <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-red-500" /><span className="text-xs font-semibold text-red-800">Avvist</span><InfoTooltip text="Ordren ble avvist ved import" id="status-avvist" /></div>

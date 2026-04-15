@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   AlertTriangle,
   ShieldAlert,
@@ -342,7 +342,7 @@ export function CustomerIntelligencePanel() {
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Total brukt</p>
-                              <p className="text-xs font-medium text-stone-800">{formatCurrency(c.totalSpent)}</p>
+                              <p className="text-xs font-medium text-stone-800">{formatKr(c.totalSpent)}</p>
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Første ordre</p>
