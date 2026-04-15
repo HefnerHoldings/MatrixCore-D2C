@@ -668,7 +668,12 @@ VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
       res.json({ plan, items: savedItems, totalSlots: savedItems.length });
     } catch (error: any) {
       logger.error("ContentPlans", "Bulk plan error", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke generere bulkplan: " + (error.message || "Ukjent feil") });
+      const msg = String(error?.message || error || "");
+      if (msg.includes("credit balance is too low") || msg.includes("insufficient_quota") || msg.includes("rate_limit")) {
+        res.status(503).json({ error: "AI-tjenesten er midlertidig utilgjengelig — kontoen har brukt opp kreditter. Kontakt administrator for å fylle på." });
+      } else {
+        res.status(500).json({ error: "Kunne ikke generere bulkplan: " + (error.message || "Ukjent feil") });
+      }
     }
   });
 
