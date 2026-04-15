@@ -20,6 +20,7 @@ interface Article {
   scheduledAt: string | null;
   unpublishAt: string | null;
   categoryId: string | null;
+  createdAt: string | null;
 }
 
 interface Category {
@@ -102,10 +103,14 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
       const dateStr = date.toISOString().split("T")[0];
       
       const dayArticles = articles.filter(article => {
-        if (article.status !== "published" && article.status !== "scheduled") return false;
+        if (!["published", "scheduled", "draft", "in_review"].includes(article.status)) return false;
         const publishedDate = article.publishedAt ? article.publishedAt.split("T")[0] : null;
         const scheduledDate = article.scheduledAt ? article.scheduledAt.split("T")[0] : null;
+        const createdDate = article.createdAt ? article.createdAt.split("T")[0] : null;
         
+        if (article.status === "draft" || article.status === "in_review") {
+          return scheduledDate === dateStr || createdDate === dateStr;
+        }
         return publishedDate === dateStr || scheduledDate === dateStr;
       });
       
@@ -205,7 +210,7 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
                               <TooltipTrigger asChild>
                                 <button
                                   onClick={() => onArticleClick?.(article.id)}
-                                  className={`w-full text-left text-xs p-1.5 rounded border truncate cursor-pointer hover:opacity-80 transition-opacity ${getStatusColor(article.status)}`}
+                                  className={`w-full text-left text-xs p-1.5 rounded border truncate cursor-pointer hover:opacity-80 transition-opacity ${getStatusColor(article.status)} ${article.status === "draft" ? "border-dashed" : ""} ${article.status === "in_review" ? "ring-1 ring-yellow-400" : ""}`}
                                   data-testid={`calendar-article-${article.id}`}
                                 >
                                   <span className="truncate block">{article.title}</span>
@@ -264,6 +269,14 @@ export function ContentCalendar({ onArticleClick }: ContentCalendarProps) {
         <div className="flex items-center gap-2">
           <div className="w-3 h-3 rounded bg-amber-100 border border-amber-200" />
           <span className="text-stone-600">Planlagt</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="w-3 h-3 rounded bg-stone-100 border border-stone-200 border-dashed" />
+          <span className="text-stone-600">Utkast</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="w-3 h-3 rounded bg-yellow-100 border border-yellow-200 ring-1 ring-yellow-400" />
+          <span className="text-stone-600">Til gjennomgang</span>
         </div>
       </div>
     </motion.div>

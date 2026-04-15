@@ -54,7 +54,7 @@ export function InnholdTab({
 
   const { data: categories } = useQuery<Category[]>({
     queryKey: ["categories"],
-    queryFn: () => fetch("/api/categories").then(r => r.json()),
+    queryFn: () => apiRequest<Category[]>("/api/categories"),
   });
 
   const { data: articleStats } = useQuery<Record<string, ArticleStats>>({

@@ -149,7 +149,7 @@ export function AutopilotSeksjon({
       )}
 
       {activeSection === "ko" && (
-        <ContentPipeline />
+        <ContentPipeline queueMode />
       )}
 
       {activeSection === "sokeord" && (

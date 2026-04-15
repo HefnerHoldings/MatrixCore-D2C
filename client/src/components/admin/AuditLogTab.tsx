@@ -174,7 +174,7 @@ export function AuditLogTab() {
                     <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
                       <span className="flex items-center gap-1">
                         <User size={10} />
-                        {log.adminUser.substring(0, 8)}...
+                        {(log as any).adminUsername || log.adminUser.substring(0, 8) + "..."}
                       </span>
                       <span className="flex items-center gap-1">
                         <Clock size={10} />

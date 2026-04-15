@@ -144,11 +144,11 @@ const PIPELINE_STEPS = ["suggested", "approved", "structured", "written", "publi
 
 type PipelineView = "inbox" | "keywords" | "calendar";
 
-export function ContentPipeline({ onOpenWizard }: { onOpenWizard?: () => void } = {}) {
+export function ContentPipeline({ onOpenWizard, queueMode }: { onOpenWizard?: () => void; queueMode?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [activeView, setActiveView] = useState<PipelineView>("inbox");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(queueMode ? "suggested" : "all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detailProposal, setDetailProposal] = useState<ContentProposal | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(new Date());
@@ -305,7 +305,8 @@ export function ContentPipeline({ onOpenWizard }: { onOpenWizard?: () => void } 
       if (p.status !== "suggested") tokens += 2000;
       return sum + tokens;
     }, 0);
-    const estimatedCost = (estimatedTokens / 1000000) * 15;
+    const costPerMillionTokens = settings?.defaultLength === "long" ? 30 : settings?.defaultLength === "short" ? 5 : 15;
+    const estimatedCost = (estimatedTokens / 1000000) * costPerMillionTokens;
 
     const generationCount = allProposals.filter(p => p.generatedContent).length;
     const outlineCount = allProposals.filter(p => p.outline).length;
@@ -322,7 +323,7 @@ export function ContentPipeline({ onOpenWizard }: { onOpenWizard?: () => void } 
       generationCount,
       outlineCount,
     };
-  }, [allProposals]);
+  }, [allProposals, settings]);
 
   const getNextAction = (proposal: ContentProposal) => {
     switch (proposal.status) {
@@ -440,6 +441,7 @@ export function ContentPipeline({ onOpenWizard }: { onOpenWizard?: () => void } 
           publishMutation={publishMutation}
           articleSlugMap={articleSlugMap}
           onOpenWizard={onOpenWizard}
+          queueMode={queueMode}
         />
       )}
 
@@ -543,6 +545,7 @@ function InboxView({
   publishMutation,
   articleSlugMap,
   onOpenWizard,
+  queueMode,
 }: {
   proposals: ContentProposal[];
   categories: Category[];
@@ -559,6 +562,7 @@ function InboxView({
   publishMutation: any;
   articleSlugMap: Map<string, string>;
   onOpenWizard?: () => void;
+  queueMode?: boolean;
 }) {
   return (
     <div className="space-y-0">
@@ -569,12 +573,12 @@ function InboxView({
               <SelectValue placeholder="Filtrer status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Alle statuser</SelectItem>
+              {!queueMode && <SelectItem value="all">Alle statuser</SelectItem>}
               <SelectItem value="suggested">Foreslått</SelectItem>
               <SelectItem value="approved">Godkjent</SelectItem>
               <SelectItem value="structured">Strukturert</SelectItem>
               <SelectItem value="written">Skrevet</SelectItem>
-              <SelectItem value="published">Publisert</SelectItem>
+              {!queueMode && <SelectItem value="published">Publisert</SelectItem>}
               <SelectItem value="rejected">Avvist</SelectItem>
             </SelectContent>
           </Select>

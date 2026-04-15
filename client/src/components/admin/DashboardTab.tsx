@@ -230,6 +230,11 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
   });
 
   const { articles } = useArticleSummary();
+  const { data: dashboardKpiExtras } = useQuery<{ avgSeoScore: number; repeatRate: number }>({
+    queryKey: ["dashboard-kpi-extras"],
+    queryFn: () => apiRequest<{ avgSeoScore: number; repeatRate: number }>("/api/admin/dashboard-kpi-extras"),
+    ...dashboardQueryOptions,
+  });
   const { data: systemHealth } = useQuery<SystemHealth>({
     queryKey: ["system-health"],
     queryFn: async () => {
@@ -445,10 +450,10 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     }
     map.organic_traffic = organicSessions;
     map.cancellation_rate = orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0;
-    map.seo_score = 0;
-    map.repeat_rate = 0;
+    map.seo_score = dashboardKpiExtras?.avgSeoScore ?? 0;
+    map.repeat_rate = dashboardKpiExtras?.repeatRate ?? 0;
     return map;
-  }, [orderStats, overview, articles, organicSessions]);
+  }, [orderStats, overview, articles, organicSessions, dashboardKpiExtras]);
 
   if (isLoading) {
     return (
