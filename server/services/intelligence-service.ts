@@ -6,7 +6,7 @@ import { createSubscriptionOrder } from "../woocommerce";
 import { recordFraudSignal, computeAddressHash } from "../fraud-engine";
 import { createPendingConversion as createPendingConversionFn } from "../delayed-conversion";
 import { unblockFraudOrder } from "../routes/orders";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import crypto from "crypto";
 
 export async function handleFraudReviewApprove(order: any, baseUrl: string) {
@@ -364,10 +364,9 @@ export async function generateCustomerInsights() {
     .slice(0, 5)
     .map(c => ({ name: `${c.firstName || ''} ${c.lastName || ''}`.trim(), orders: c.totalOrders, revenue: c.totalRevenue || 0, segment: c.rfmSegment }));
 
-  const anthropic = new Anthropic();
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 800,
+    maxTokens: 800,
     messages: [{
       role: "user",
       content: `Du er en e-handelsanalytiker for Royal Tan (norsk kosttilskudd). Gi en kort kundeanalyse på norsk (maks 200 ord).
@@ -381,8 +380,7 @@ Data:
 Inkluder: 1) Oppsummering av kundebasen, 2) Anbefalinger for å beholde "at risk" kunder, 3) Vekstmuligheter. Bruk norsk.`
     }]
   });
-  const text = message.content[0].type === 'text' ? message.content[0].text : '';
-  return { analysis: text, stats, segments };
+  return { analysis: aiResult.text, stats, segments };
 }
 
 export async function generateFraudInsights() {
@@ -403,10 +401,9 @@ export async function generateFraudInsights() {
     }
   });
 
-  const anthropic = new Anthropic();
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 800,
+    maxTokens: 800,
     messages: [{
       role: "user",
       content: `Du er en svindelanalytiker for Royal Tan (norsk kosttilskudd, faktura-betaling). Gi en svindelanalyse på norsk (maks 200 ord).
@@ -420,8 +417,7 @@ Data:
 Inkluder: 1) Risikovurdering, 2) Vanligste svindelmønstre, 3) Anbefalte tiltak. Bruk norsk.`
     }]
   });
-  const text = message.content[0].type === 'text' ? message.content[0].text : '';
-  return { analysis: text, stats: { totalProfiles, activeCount, severityCounts, riskTypeSummary } };
+  return { analysis: aiResult.text, stats: { totalProfiles, activeCount, severityCounts, riskTypeSummary } };
 }
 
 export async function generateFraudAssessment(order: any, customerOrders: any[]) {
@@ -440,10 +436,9 @@ export async function generateFraudAssessment(order: any, customerOrders: any[])
   const addrMismatch = new Set(orderHistory.map((o: any) => o.address.toLowerCase())).size > 1;
   const ipMismatch = new Set(orderHistory.map((o: any) => o.ip)).size > 1;
 
-  const anthropic = new Anthropic();
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 1000,
+    maxTokens: 1000,
     messages: [{
       role: "user",
       content: `Du er en svindelanalytiker for Royal Tan (norsk betakaroten-kosttilskudd, faktura-betaling, 228 kr/mnd).
@@ -480,7 +475,7 @@ Vurder: ordrefrekvens, avvik mellom ordrer, flagg-alvorlighet, VPN-bruk, gjentat
     }]
   });
 
-  const text = message.content[0].type === 'text' ? message.content[0].text : '{}';
+  const text = aiResult.text || '{}';
   try {
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     return jsonMatch ? JSON.parse(jsonMatch[0]) : { riskLevel: "medium", summary: text, concerns: [], recommendation: "undersøk nærmere", reasoning: text };

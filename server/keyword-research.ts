@@ -1,12 +1,8 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import { keywordSuggestions, articles, contentPlanItems, keywordRankings, orders } from "@shared/schema";
 import { eq, and, sql, or, ilike, desc, gte } from "drizzle-orm";
 import { isDataForSEOConfigured, enrichKeywords } from "./dataforseo";
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+import { callAI } from "./anthropic/client";
 
 export interface KeywordOpportunity {
   keyword: string;
@@ -51,14 +47,13 @@ Kontekst: Royal Tan selger betakaroten-kosttilskudd for naturlig solbrun glød. 
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 1024,
+    maxTokens: 1024,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = aiResult.text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse søkeordforslag fra AI");
   }
@@ -79,14 +74,13 @@ For hvert søkeord, estimer:
 Returner kun JSON-array, ingen forklaring:
 [{"keyword": "...", "searchVolume": 100, "difficulty": 30, "searchIntent": "informational"}, ...]`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 2048,
+    maxTokens: 2048,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = aiResult.text.match(/\[[\s\S]*\]/);
   const result = new Map<string, { volume: number; difficulty: number; intent: string }>();
 
   if (jsonMatch) {

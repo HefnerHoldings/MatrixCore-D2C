@@ -1,4 +1,4 @@
-import { anthropic, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
+import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
 import type {
   CopilotRequest,
   CopilotResponse,
@@ -45,14 +45,14 @@ Hvis du bare svarer på spørsmål uten et konkret forslag, inkluder ikke JSON.`
     { role: "user" as const, content: request.message },
   ];
 
-  const response = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 2048,
+    maxTokens: 2048,
     system: systemPrompt,
     messages,
   });
 
-  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+  const responseText = aiResult.text;
 
   const jsonMatch = responseText.match(/\{"suggestion":\s*\{[^}]+\}\}/);
   let suggestion: CopilotResponse["suggestion"] | undefined;
@@ -102,13 +102,13 @@ ${originalContent.substring(0, 3000)}${originalContent.length > 3000 ? "..." : "
 
 Returner kun den reviderte seksjonen som HTML, ingen ekstra kommentarer.`;
 
-  const reviseMsg = await anthropic.messages.create({
+  const reviseResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  return reviseMsg.content[0].type === 'text' ? reviseMsg.content[0].text : '';
+  return reviseResult.text;
 }
 
 export async function generateArticleRefresh(params: {
@@ -160,22 +160,21 @@ Returner kun JSON (ingen markdown):
   "shortAnswer": "Oppdatert kort faktasvar (30-80 ord)"
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 8192,
+    maxTokens: 8192,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse oppdatert artikkel fra AI");
   }
 
   const parsed = JSON.parse(jsonMatch[0]) as ArticleRefreshResult;
   parsed.usage = {
-    inputTokens: message.usage?.input_tokens || 0,
-    outputTokens: message.usage?.output_tokens || 0,
+    inputTokens: aiResult.inputTokens,
+    outputTokens: aiResult.outputTokens,
   };
   return parsed;
 }
@@ -337,14 +336,13 @@ Returner kun JSON-array med 3–5 regler (ingen markdown):
 Regler skal være spesifikke og basert på faktisk data, ikke generelle råd.
 Vekt (1-10) indikerer hvor sterk evidensen er.`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 2048,
+    maxTokens: 2048,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = aiResult.text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
   }
@@ -375,18 +373,17 @@ ${linksText}
 **Artikkel:**
 ${content}`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 8192,
+    maxTokens: 8192,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
   return {
-    content: responseText.trim(),
+    content: aiResult.text.trim(),
     usage: {
-      inputTokens: message.usage?.input_tokens || 0,
-      outputTokens: message.usage?.output_tokens || 0,
+      inputTokens: aiResult.inputTokens,
+      outputTokens: aiResult.outputTokens,
     },
   };
 }
@@ -415,18 +412,17 @@ export async function enhanceWithExternalLinks(
 **Artikkel:**
 ${content}`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 8192,
+    maxTokens: 8192,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
   return {
-    content: responseText.trim(),
+    content: aiResult.text.trim(),
     usage: {
-      inputTokens: message.usage?.input_tokens || 0,
-      outputTokens: message.usage?.output_tokens || 0,
+      inputTokens: aiResult.inputTokens,
+      outputTokens: aiResult.outputTokens,
     },
   };
 }

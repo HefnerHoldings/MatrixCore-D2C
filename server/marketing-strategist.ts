@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { db } from "./db";
 import {
   marketingKnowledgeBase,
@@ -15,8 +14,8 @@ import {
   adSpend,
 } from "@shared/schema";
 import { eq, desc, gte, and, sql, count } from "drizzle-orm";
+import { callAI } from "./anthropic/client";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 const MODEL = "claude-sonnet-4-20250514";
 
 async function getPerformanceData(days: number = 7) {
@@ -154,15 +153,14 @@ Returner JSON:
   "summary": "Kort oppsummering av ukens funn"
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: MODEL,
-    max_tokens: 4096,
+    maxTokens: 4096,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Could not parse AI strategy response");
   }
@@ -260,15 +258,14 @@ Returner JSON:
   "sourcesChecked": [{"url": "...", "title": "...", "relevant": true}]
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: MODEL,
-    max_tokens: 4096,
+    maxTokens: 4096,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Could not parse AI research response");
   }
@@ -353,12 +350,12 @@ Svar på norsk. Vær konkret og datadrevet.`;
     { role: "user", content: message },
   ];
 
-  const response = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: MODEL,
-    max_tokens: 2048,
+    maxTokens: 2048,
     system: systemPrompt,
     messages,
   });
 
-  return response.content[0].type === "text" ? response.content[0].text : "";
+  return aiResult.text;
 }

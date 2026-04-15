@@ -55,6 +55,7 @@ import { WelcomeModal } from "@/components/admin/WelcomeModal";
 import { ChangelogModal, useChangelogBadge } from "@/components/admin/ChangelogModal";
 import { GlobalSearch } from "@/components/admin/GlobalSearch";
 import { NotificationBell } from "@/components/admin/NotificationBell";
+import { AIProviderStatus } from "@/components/admin/AIProviderStatus";
 import { apiRequest } from "@/lib/admin-utils";
 import { usePermissions } from "@/hooks/usePermissions";
 import { type Section } from "@shared/permissions";
@@ -680,6 +681,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
             </Link>
             <NotificationBell onNavigate={handleNavigate} />
           </div>
+          <AIProviderStatus />
           
           <nav className="flex-1 overflow-y-auto py-2 px-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#333 transparent' }}>
             <div className="space-y-0.5">

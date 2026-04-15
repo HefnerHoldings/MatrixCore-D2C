@@ -1,4 +1,4 @@
-import { anthropic, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
+import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
 import type {
   ArticleGenerationRequest,
   GeneratedArticle,
@@ -60,15 +60,13 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
   "suggestedCategory": "foreslått kategori fra: hudpleie, solbrunhet, kosthold, vitenskap, livsstil"
 }`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = result.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse AI-respons som JSON");
   }
@@ -77,8 +75,8 @@ Returner JSON med følgende struktur (ingen markdown-blokker, kun ren JSON):
   return {
     ...article,
     usage: {
-      inputTokens: message.usage?.input_tokens || 0,
-      outputTokens: message.usage?.output_tokens || 0,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
     },
   };
 }
@@ -101,15 +99,13 @@ Fokuser på:
 Returner kun en JSON-array med søkeordene, ingen forklaring:
 ["søkeord 1", "søkeord 2", ...]`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 1024,
+    maxTokens: 1024,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = result.text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse søkeordforslag");
   }
@@ -127,13 +123,13 @@ ${content}
 
 Returner kun den forbedrede artikkelen med HTML-formatering, ingen ekstra kommentarer.`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  return message.content[0].type === 'text' ? message.content[0].text : '';
+  return result.text;
 }
 
 export async function generateArticleCTA(articleTitle: string, articleExcerpt: string, articleContent: string, articleTemplate?: string): Promise<ArticleCTA> {
@@ -236,15 +232,13 @@ Returner kun JSON (ingen markdown):
   "callToAction": "Kort tekst for knapp eller instruksjon (maks 60 tegn)"
 }`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 512,
+    maxTokens: 512,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = result.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     return {
       headline: "Klar for naturlig glød?",
@@ -302,14 +296,13 @@ Returner kun JSON-array (ingen markdown):
   "suggestedLength": "short|medium|long"
 }]`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = result.text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse temaforslag fra AI");
   }
@@ -375,14 +368,13 @@ Returner kun JSON (ingen markdown):
   "plannedImageCount": 3
 }`;
 
-  const message = await anthropic.messages.create({
+  const result = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = result.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse artikkelstruktur fra AI");
   }

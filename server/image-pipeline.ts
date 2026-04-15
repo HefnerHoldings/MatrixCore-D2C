@@ -5,7 +5,7 @@ import { articles, pipelineSettings, imageLog, IMAGE_MOTIF_CATEGORIES, IMAGE_COM
 import type { ImageMotifCategory, ImageComposition, ImageLighting, ImageColorTone, ImageLog } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 import OpenAI from "openai";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "./anthropic/client";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -124,16 +124,15 @@ export async function getRecentImageLog(limit: number = 25): Promise<ImageLog[]>
 
 async function generateImageDescription(prompt: string, motifCategory: string): Promise<string> {
   try {
-    const anthropic = new Anthropic();
-    const response = await anthropic.messages.create({
+    const aiResult = await callAI({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 100,
+      maxTokens: 100,
       messages: [{
         role: "user",
         content: `Basert på denne bildeinstruksjonen, skriv en kort beskrivelse (1-2 setninger, maks 100 ord) av hva bildet viser. Kategori: ${motifCategory}. Prompt: "${prompt.slice(0, 300)}". Svar KUN med beskrivelsen på norsk.`,
       }],
     });
-    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    const text = aiResult.text.trim();
     if (text.length > 10) return text;
   } catch (err) {
     console.warn("[ImagePipeline] AI description generation failed:", err);
@@ -205,7 +204,6 @@ async function selectImageMotif(
   recentLog: ImageLog[],
 ): Promise<MotifSelection> {
   try {
-    const anthropic = new Anthropic();
     const recentCategories = recentLog.map(l => l.motifCategory).slice(0, 25);
     const recentSummary = recentCategories.length > 0
       ? recentCategories.map((c, i) => `${i + 1}. ${MOTIF_CATEGORY_DESCRIPTIONS[c as ImageMotifCategory] || c}`).join("\n")
@@ -225,9 +223,9 @@ SISTE 5 BRUKTE KOMPOSISJONER: ${recentCompositions.length > 0 ? recentCompositio
 SISTE 5 BRUKTE LYSSETTINGER: ${recentLightings.length > 0 ? recentLightings.join(", ") : "ingen"}
 SISTE 5 BRUKTE FARGETONER: ${recentColorTones.length > 0 ? recentColorTones.join(", ") : "ingen"}`;
 
-    const response = await anthropic.messages.create({
+    const aiResult = await callAI({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 600,
+      maxTokens: 600,
       messages: [{
         role: "user",
         content: `Du er art director for en helse/skjønnhets-blogg om betakaroten og naturlig hudpleie.
@@ -270,7 +268,7 @@ Returner KUN JSON (ingen markdown):
       }],
     });
 
-    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    const text = aiResult.text.trim();
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       const parsed = JSON.parse(jsonMatch[0]);
@@ -696,10 +694,9 @@ async function generateContextualPrompt(
     ? `\nDE SISTE BILDENE VAR: ${motifContext.recentCategories.slice(0, 5).join(", ")} — velg noe HELT annerledes!`
     : "";
   try {
-    const anthropic = new Anthropic();
-    const response = await anthropic.messages.create({
+    const aiResult = await callAI({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 300,
+      maxTokens: 300,
       messages: [{
         role: "user",
         content: `Du er en art director for en helse/skjønnhets-blogg. Lag en UNIK fotobeskrivelse for et AI-bildeverktøy.
@@ -723,7 +720,7 @@ Krav:
 Svar KUN med bildebeskrivelsen, ingen annen tekst.`
       }],
     });
-    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    const text = aiResult.text.trim();
     if (text.length > 20) return text;
   } catch (err) {
     console.warn("[ImagePipeline] AI prompt generation failed, using enhanced fallback:", err);
@@ -752,10 +749,9 @@ async function generateFeaturedPrompt(
     ? `\nDE SISTE BILDENE VAR: ${motifContext.recentCategories.slice(0, 5).join(", ")} — velg noe HELT annerledes!`
     : "";
   try {
-    const anthropic = new Anthropic();
-    const response = await anthropic.messages.create({
+    const aiResult = await callAI({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 400,
+      maxTokens: 400,
       messages: [{
         role: "user",
         content: `Du er en art director for betakaroten.plus — en luksuriøs helse/skjønnhets-blogg om betakaroten og naturlig hudpleie.
@@ -783,7 +779,7 @@ Krav:
 Svar KUN med bildebeskrivelsen.`
       }],
     });
-    const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+    const text = aiResult.text.trim();
     if (text.length > 30) return text;
   } catch (err) {
     console.warn("[ImagePipeline] Featured prompt generation failed:", err);

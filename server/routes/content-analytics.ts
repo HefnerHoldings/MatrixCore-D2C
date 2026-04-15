@@ -5,7 +5,7 @@ import { articles, categories, pageViews, sessions, conversions, orders, keyword
 import { eq, and, gte, lte, sql, desc, asc, count, sum, ne, isNotNull, inArray } from "drizzle-orm";
 import { scoreArticle } from "../seo-scorer";
 import { getInternalLinkSuggestions } from "../internal-linker";
-import Anthropic from '@anthropic-ai/sdk';
+import { callAI } from '../anthropic/client';
 
 const AI_REFERRER_DOMAINS = [
   'chatgpt.com', 'chat.openai.com', 'perplexity.ai', 'claude.ai',
@@ -552,11 +552,9 @@ export function registerContentAnalyticsRoutes(app: Express) {
         .filter(([, v]: [string, any]) => v.score < v.max * 0.6)
         .map(([k, v]: [string, any]) => `${k}: ${v.score}/${v.max} - ${v.suggestion || "Trenger forbedring"}`);
 
-      const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-      const response = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 2000,
+        maxTokens: 2000,
         messages: [{
           role: "user",
           content: `Du er en norsk SEO- og innholdsekspert. Analyser denne artikkelen og gi konkrete forbedringsforslag.
@@ -601,13 +599,12 @@ Svar i JSON-format:
         }],
       });
 
-      const textBlock = response.content.find((c: any) => c.type === 'text');
       let parsed;
       try {
-        const jsonStr = (textBlock as any)?.text?.match(/\{[\s\S]*\}/)?.[0] || '{}';
+        const jsonStr = aiResult.text.match(/\{[\s\S]*\}/)?.[0] || '{}';
         parsed = JSON.parse(jsonStr);
       } catch {
-        parsed = { suggestions: [], summary: (textBlock as any)?.text || "" };
+        parsed = { suggestions: [], summary: aiResult.text || "" };
       }
 
       res.json({
@@ -749,11 +746,9 @@ Svar i JSON-format:
       const { reportData } = req.body;
       if (!reportData) return res.status(400).json({ error: "reportData required" });
 
-      const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-      const response = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 1500,
+        maxTokens: 1500,
         messages: [{
           role: "user",
           content: `Du er en norsk innholdsanalytiker. Lag en kort m\u00e5nedlig oppsummering med forbedringsforslag basert p\u00e5 denne rapporten.
@@ -781,13 +776,12 @@ Svar p\u00e5 norsk i JSON:
         }],
       });
 
-      const textBlock = response.content.find((c: any) => c.type === 'text');
       let parsed;
       try {
-        const jsonStr = (textBlock as any)?.text?.match(/\{[\s\S]*\}/)?.[0] || '{}';
+        const jsonStr = aiResult.text.match(/\{[\s\S]*\}/)?.[0] || '{}';
         parsed = JSON.parse(jsonStr);
       } catch {
-        parsed = { summary: (textBlock as any)?.text || "", positives: [], improvements: [], goals: [] };
+        parsed = { summary: aiResult.text || "", positives: [], improvements: [], goals: [] };
       }
 
       res.json(parsed);

@@ -13,7 +13,7 @@ import {
   categories,
   articles,
 } from "@shared/schema";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import { z } from "zod";
 import { logger } from "../logger";
 
@@ -31,8 +31,6 @@ const pipelineSettingsSchema = z.object({
   seoMinScore: z.number().int().min(0).max(100).optional(),
   readabilityMinScore: z.number().int().min(0).max(100).optional(),
 }).passthrough();
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 async function generateSearchTermsAI(categoryName: string, existingKeywords: string[], count: number = 20) {
   const existingList = existingKeywords.length > 0
@@ -57,14 +55,13 @@ Fokuser på:
 Returner JSON-array:
 [{"keyword":"...", "searchVolume":..., "difficulty":..., "relevanceScore":..., "searchIntent":"...", "estimatedTraffic":..., "isLongTail":true}]`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+  const jsonMatch = aiResult.text.match(/\[[\s\S]*\]/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse AI-respons");
   }
@@ -580,13 +577,13 @@ Returner JSON-array med ett objekt per dato:
 
 VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
 
-      const planMessage = await anthropic.messages.create({
+      const planResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 8000,
+        maxTokens: 8000,
         messages: [{ role: "user", content: planningPrompt }],
       });
 
-      const planText = planMessage.content[0].type === "text" ? planMessage.content[0].text : "[]";
+      const planText = planResult.text || "[]";
       const jsonMatch = planText.match(/\[[\s\S]*\]/);
       if (!jsonMatch) {
         logger.error("ContentPlans", "Bulk plan AI response invalid", { planText: planText.slice(0, 500) });

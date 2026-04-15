@@ -5,7 +5,6 @@ import { clampInt } from "./shared";
 import { insertMediaAssetSchema } from "@shared/schema";
 import { runScheduleNow } from "../scheduler/index";
 import { invalidateSitemapCache } from "../sitemap";
-import Anthropic from "@anthropic-ai/sdk";
 
 export function registerMediaSeoRoutes(app: Express) {
 

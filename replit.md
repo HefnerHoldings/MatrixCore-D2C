@@ -21,7 +21,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform based in Norway, sp
 
 ### Backend
 - **Runtime**: Node.js with Express and TypeScript (using tsx runner).
-- **AI Integration**: Utilizes Anthropic Claude for content and ad generation, and OpenAI GPT-4o for the Orb AI assistant and advanced analytics.
+- **AI Integration**: Utilizes Anthropic Claude for content and ad generation, and OpenAI GPT-4o for the Orb AI assistant and advanced analytics. All AI calls are routed through a central `server/ai-provider.ts` module that provides automatic OpenAI GPT-4o fallback when Anthropic fails (credit exhaustion, rate limits, downtime). The system tracks the active provider, sends admin notifications on failures, and auto-recovers when Anthropic becomes available again. Norwegian error messages are used for all user-facing AI errors. The admin sidebar shows a live AI provider status indicator (`AIProviderStatus` component). For tool-use calls (reports), `safeAnthropicCall()` is used instead of `callAI()` since OpenAI fallback is not available for Anthropic-specific tool schemas.
 - **Machine Learning**: TensorFlow.js for conversion prediction and ml-kmeans for visitor clustering.
 - **Modular Structure**: Features 46 modular route files, 9 business logic services, 4 specialized engine files (analysis, playbook, strategy, orchestrator), and 5 job modules for scheduling.
 

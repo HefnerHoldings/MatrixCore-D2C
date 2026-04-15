@@ -1,14 +1,10 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { storage } from "../storage";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import { z } from "zod";
 import { logger } from "../logger";
 import { suggestionSchema } from "./article-audit";
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
 
 const DEFAULT_MODEL = "claude-sonnet-4-20250514";
 
@@ -77,12 +73,12 @@ export function registerArticleOptimizeRoutes(app: Express) {
 Krav: 30-60 tegn, inkluder nøkkelord, engasjerende.
 Kontekst: ${description}
 Returner KUN den nye meta-tittelen, ingen annen tekst.`;
-            const metaMsg = await anthropic.messages.create({
+            const metaResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 120,
+              maxTokens: 120,
               messages: [{ role: "user", content: metaPrompt }],
             });
-            const newMetaTitle = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            const newMetaTitle = metaResult.text.trim().replace(/^["']|["']$/g, "");
             if (newMetaTitle) {
               const version = await storage.createArticleVersion({
                 articleId,
@@ -104,12 +100,12 @@ Returner KUN den nye meta-tittelen, ingen annen tekst.`;
 Krav: 120-160 tegn, inkluder nøkkelord, tydelig verdiforslag med gjerne spørsmål eller tall.
 Kontekst: ${description}
 Returner KUN den nye meta-beskrivelsen, ingen annen tekst.`;
-            const metaMsg = await anthropic.messages.create({
+            const metaResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 200,
+              maxTokens: 200,
               messages: [{ role: "user", content: metaPrompt }],
             });
-            const newMetaDesc = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            const newMetaDesc = metaResult.text.trim().replace(/^["']|["']$/g, "");
             if (newMetaDesc) {
               const version = await storage.createArticleVersion({
                 articleId,
@@ -184,12 +180,12 @@ Returner KUN JSON i dette formatet (ingen annen tekst):
   {"question": "Spørsmål?", "answer": "Svar her..."},
   {"question": "Spørsmål 2?", "answer": "Svar her..."}
 ]`;
-            const faqMsg = await anthropic.messages.create({
+            const faqResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 1500,
+              maxTokens: 1500,
               messages: [{ role: "user", content: faqPrompt }],
             });
-            const faqText = faqMsg.content[0].type === "text" ? faqMsg.content[0].text.trim() : "";
+            const faqText = faqResult.text.trim();
             const jsonMatch = faqText.match(/\[[\s\S]*\]/);
             if (jsonMatch) {
               const faqItems = JSON.parse(jsonMatch[0]);
@@ -217,12 +213,12 @@ ${(currentArticle.content || "").substring(0, 1500)}
 Skriv et kortfattet, direkte svar (30-80 ord) på det viktigste spørsmålet artikkelen besvarer.
 Inkluder gjerne konkrete tall, tidsrammer eller mengder hvis relevant.
 Returner KUN det korte svaret, ingen annen tekst eller overskrift.`;
-            const saMsg = await anthropic.messages.create({
+            const saResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 200,
+              maxTokens: 200,
               messages: [{ role: "user", content: saPrompt }],
             });
-            const shortAnswer = saMsg.content[0].type === "text" ? saMsg.content[0].text.trim() : "";
+            const shortAnswer = saResult.text.trim();
             if (shortAnswer) {
               const version = await storage.createArticleVersion({
                 articleId,
@@ -250,12 +246,12 @@ Returner KUN JSON i dette formatet (ingen annen tekst):
   {"term": "Begrep", "definition": "Definisjon her..."},
   {"term": "Begrep 2", "definition": "Definisjon her..."}
 ]`;
-            const defMsg = await anthropic.messages.create({
+            const defResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 800,
+              maxTokens: 800,
               messages: [{ role: "user", content: defPrompt }],
             });
-            const defText = defMsg.content[0].type === "text" ? defMsg.content[0].text.trim() : "";
+            const defText = defResult.text.trim();
             const jsonMatch = defText.match(/\[[\s\S]*\]/);
             if (jsonMatch) {
               const defItems = JSON.parse(jsonMatch[0]);
@@ -285,12 +281,12 @@ Returner KUN JSON i dette formatet (ingen annen tekst):
   {"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver", "year": 2024},
   {"title": "Kildetittel 2", "url": "https://...", "publisher": "Utgiver", "year": 2023}
 ]`;
-            const citMsg = await anthropic.messages.create({
+            const citResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 800,
+              maxTokens: 800,
               messages: [{ role: "user", content: citPrompt }],
             });
-            const citText = citMsg.content[0].type === "text" ? citMsg.content[0].text.trim() : "";
+            const citText = citResult.text.trim();
             const jsonMatch = citText.match(/\[[\s\S]*\]/);
             if (jsonMatch) {
               const citItems = JSON.parse(jsonMatch[0]);
@@ -356,12 +352,12 @@ ${currentArticle.keywords ? `Nøkkelord: ${currentArticle.keywords}` : ""}
 Generer en beskrivende og SEO-optimert alt-tekst for artikkelens forsidebilde.
 Krav: 80-125 tegn, inkluder nøkkelord, beskriv hva bildet typisk ville vise for dette temaet.
 Returner KUN alt-teksten, ingen annen tekst eller anførsels\u00ADtegn.`;
-            const altMsg = await anthropic.messages.create({
+            const altResult = await callAI({
               model: DEFAULT_MODEL,
-              max_tokens: 150,
+              maxTokens: 150,
               messages: [{ role: "user", content: altPrompt }],
             });
-            const newAlt = altMsg.content[0].type === "text" ? altMsg.content[0].text.trim().replace(/^["']|["']$/g, "") : "";
+            const newAlt = altResult.text.trim().replace(/^["']|["']$/g, "");
             if (newAlt) {
               const version = await storage.createArticleVersion({
                 articleId,
@@ -404,12 +400,12 @@ Returner KUN alt-teksten, ingen annen tekst eller anførsels\u00ADtegn.`;
             const field = payload.field as string;
             if (field === "metaTitle" || field === "title") {
               const metaPrompt = `Generer en forbedret meta-tittel (maks 60 tegn) for "${currentArticle.title}". ${payload.suggestion || description}. Returner KUN tittelen.`;
-              const metaMsg = await anthropic.messages.create({
+              const metaResult2 = await callAI({
                 model: DEFAULT_MODEL,
-                max_tokens: 100,
+                maxTokens: 100,
                 messages: [{ role: "user", content: metaPrompt }],
               });
-              const newMeta = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim() : "";
+              const newMeta = metaResult2.text.trim();
               const version = await storage.createArticleVersion({
                 articleId,
                 title: currentArticle.title,
@@ -427,12 +423,12 @@ Returner KUN alt-teksten, ingen annen tekst eller anførsels\u00ADtegn.`;
               });
             } else if (field === "metaDescription") {
               const metaPrompt = `Generer en forbedret meta-beskrivelse (120-160 tegn) for "${currentArticle.title}". ${payload.suggestion || description}. Returner KUN beskrivelsen.`;
-              const metaMsg = await anthropic.messages.create({
+              const metaResult3 = await callAI({
                 model: DEFAULT_MODEL,
-                max_tokens: 200,
+                maxTokens: 200,
                 messages: [{ role: "user", content: metaPrompt }],
               });
-              const newMeta = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim() : "";
+              const newMeta = metaResult3.text.trim();
               const version = await storage.createArticleVersion({
                 articleId,
                 title: currentArticle.title,
@@ -466,13 +462,13 @@ ${currentArticle.content}
 Returner den OPPDATERTE artikkelen med HTML. Behold alt eksisterende innhold, men utfør forbedringen.
 Returner KUN HTML, ingen markdown eller ekstra tekst.`;
 
-          const message = await anthropic.messages.create({
+          const aiResult = await callAI({
             model: DEFAULT_MODEL,
-            max_tokens: 8192,
+            maxTokens: 8192,
             messages: [{ role: "user", content: prompt }],
           });
 
-          let updatedContent = message.content[0].type === "text" ? message.content[0].text : "";
+          let updatedContent = aiResult.text;
           updatedContent = updatedContent.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
 
           const version = await storage.createArticleVersion({
@@ -625,9 +621,9 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
       return res.status(400).json({ error: "keyword required" });
     }
     try {
-      const msg = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: DEFAULT_MODEL,
-        max_tokens: 600,
+        maxTokens: 600,
         messages: [{
           role: "user",
           content: `Du er en ekspert på norsk innholdsproduksjon for kosttilskudd og helse. Generer en kortfattet artikkelskisse for søkefrasen: "${keyword}".
@@ -641,7 +637,7 @@ Svar KUN med JSON i dette formatet (ingen annen tekst):
         }],
       });
 
-      const text = ((msg.content[0] as { type: string; text?: string }).text || "").trim();
+      const text = aiResult.text.trim();
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) throw new Error("Ingen JSON i svar");
       const parsed = JSON.parse(jsonMatch[0]);
