@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Target,
   Globe,
@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { CrossMatrixData, AdCreativeData, TargetSuggestion, ExperimentListItem } from "./types";
-import { fmt, fmtCurrency, crColor, platformColor, platformIcon } from "./utils";
+import { fmt, crColor, platformColor, platformIcon } from "./utils";
 
 export function AdTestSection({ days }: { days: number }) {
   const [selectedExperiment, setSelectedExperiment] = useState<string>("all");
@@ -154,13 +154,13 @@ export function AdTestSection({ days }: { days: number }) {
                 <motion.div
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex items-center gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded"
+                  className="flex items-center gap-3 px-4 py-3 bg-stone-50 border border-stone-200 rounded"
                   data-testid="panel-winner"
                 >
-                  <Trophy size={16} className="text-emerald-600 flex-shrink-0" />
+                  <Trophy size={16} className="text-[#D4AF37] flex-shrink-0" />
                   <div>
-                    <p className="text-xs font-semibold text-emerald-800">Vinner identifisert</p>
-                    <p className="text-[11px] text-emerald-700 mt-0.5">
+                    <p className="text-xs font-semibold text-stone-800">Vinner identifisert</p>
+                    <p className="text-[11px] text-stone-700 mt-0.5">
                       <span className="font-medium">{matrixData.winner.landingPage}</span> × <span className="font-medium">{matrixData.winner.adType}</span> — {matrixData.winner.conversionRate}% CR
                     </p>
                   </div>
@@ -192,7 +192,7 @@ export function AdTestSection({ days }: { days: number }) {
                           <tr
                             key={`${row.landingPage}-${at.adType}`}
                             className={`border-b border-stone-100 transition-colors ${
-                              isWinner ? "bg-emerald-50/30" : "hover:bg-stone-50"
+                              isWinner ? "bg-stone-50/30" : "hover:bg-stone-50"
                             }`}
                             data-testid={`row-matrix-${ri}-${ati}`}
                           >
@@ -206,7 +206,7 @@ export function AdTestSection({ days }: { days: number }) {
                             ) : null}
                             <td className="py-3 px-3 text-stone-600">
                               <span className="inline-flex items-center gap-1">
-                                {isWinner && <Trophy size={10} className="text-emerald-600" />}
+                                {isWinner && <Trophy size={10} className="text-[#D4AF37]" />}
                                 {at.adType}
                               </span>
                             </td>
@@ -217,9 +217,9 @@ export function AdTestSection({ days }: { days: number }) {
                                 {at.conversionRate}%
                               </span>
                             </td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(at.spend)}</td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatCurrency(at.revenue)}</td>
-                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(at.cpa)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(at.spend)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatKr(at.revenue)}</td>
+                            <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(at.cpa)}</td>
                             <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{at.roas}x</td>
                           </tr>
                         );
@@ -313,16 +313,16 @@ export function AdTestSection({ days }: { days: number }) {
                           <span className="text-stone-400 text-[10px]">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(c.spend)}</td>
+                      <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(c.spend)}</td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-600">{fmt(c.clicks || c.visits || 0)}</td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{fmt(c.conversions)}</td>
                       <td className="py-3 px-3 text-right">
                         <span className={`inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold tabular-nums ${
-                          c.cpa > 0 && c.cpa < 200 ? "bg-emerald-50 text-emerald-700" :
-                          c.cpa > 500 ? "bg-red-50 text-red-600" :
+                          c.cpa > 0 && c.cpa < 200 ? "bg-stone-50 text-stone-700" :
+                          c.cpa > 500 ? "bg-stone-50 text-stone-500" :
                           "bg-stone-100 text-stone-600"
                         }`}>
-                          {c.cpa > 0 ? `${formatCurrency(c.cpa)}` : "—"}
+                          {c.cpa > 0 ? `${formatKr(c.cpa)}` : "—"}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right tabular-nums text-stone-600">{c.ctr != null ? `${c.ctr}%` : c.conversionRate != null ? `${c.conversionRate}%` : "—"}</td>
@@ -367,19 +367,19 @@ export function AdTestSection({ days }: { days: number }) {
                         {platformIcon(s.platform)}
                       </span>
                       <span className={`text-[10px] font-medium px-2 py-0.5 rounded ${
-                        s.cpa > 0 && s.cpa < 200 ? "bg-emerald-50 text-emerald-700" :
-                        s.cpa > 500 ? "bg-red-50 text-red-600" :
-                        s.cpa > 0 ? "bg-amber-50 text-amber-700" :
+                        s.cpa > 0 && s.cpa < 200 ? "bg-stone-50 text-stone-700" :
+                        s.cpa > 500 ? "bg-stone-50 text-stone-500" :
+                        s.cpa > 0 ? "bg-stone-50 text-stone-600" :
                         "bg-stone-100 text-stone-500"
                       }`}>
-                        CPA: {s.cpa > 0 ? `${fmtCurrency(s.cpa)} kr` : "N/A"}
+                        CPA: {s.cpa > 0 ? formatKr(s.cpa) : "N/A"}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div>
                         <p className="text-stone-500">Kostnad</p>
-                        <p className="text-stone-800 font-medium tabular-nums">{fmtCurrency(s.spend)} kr</p>
+                        <p className="text-stone-800 font-medium tabular-nums">{formatKr(s.spend)}</p>
                       </div>
                       <div>
                         <p className="text-stone-500">Konverteringer</p>
@@ -403,12 +403,12 @@ export function AdTestSection({ days }: { days: number }) {
                 ))}
               </div>
 
-              <div className="bg-amber-50/50 border border-amber-200/60 rounded px-4 py-3" data-testid="info-targeting-hypothesis">
+              <div className="bg-stone-50/50 border border-stone-200/60 rounded px-4 py-3" data-testid="info-targeting-hypothesis">
                 <div className="flex items-start gap-2">
-                  <Info size={13} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                  <Info size={13} className="text-stone-500 mt-0.5 flex-shrink-0" />
                   <div>
-                    <p className="text-xs font-medium text-amber-800">Targeting-forslag er hypoteser</p>
-                    <p className="text-[11px] text-amber-700 mt-0.5">
+                    <p className="text-xs font-medium text-stone-700">Targeting-forslag er hypoteser</p>
+                    <p className="text-[11px] text-stone-600 mt-0.5">
                       Forslagene over er basert på historiske data og vises som informasjon. Endringer i targeting og budsjett styres via MatrixCORE.
                     </p>
                   </div>
@@ -419,13 +419,13 @@ export function AdTestSection({ days }: { days: number }) {
                 const anomalies: { platform: string; issue: string; severity: "warning" | "critical" }[] = [];
                 for (const s of targetData.suggestions) {
                   if (s.cpa > 500 && s.conversions > 0) {
-                    anomalies.push({ platform: s.platform, issue: `Høy CPA (${fmtCurrency(s.cpa)} kr) — bør optimaliseres`, severity: "warning" });
+                    anomalies.push({ platform: s.platform, issue: `Høy CPA (${formatKr(s.cpa)}) — bør optimaliseres`, severity: "warning" });
                   }
                   if (s.ctr < 0.5 && s.impressions > 1000) {
                     anomalies.push({ platform: s.platform, issue: `Svært lav CTR (${s.ctr}%) — kreativene engasjerer ikke`, severity: "critical" });
                   }
                   if (s.spend > 0 && s.conversions === 0) {
-                    anomalies.push({ platform: s.platform, issue: `${fmtCurrency(s.spend)} kr brukt uten konverteringer`, severity: "critical" });
+                    anomalies.push({ platform: s.platform, issue: `${formatKr(s.spend)} brukt uten konverteringer`, severity: "critical" });
                   }
                 }
                 if (anomalies.length === 0) return null;
@@ -440,8 +440,8 @@ export function AdTestSection({ days }: { days: number }) {
                         key={i}
                         className={`flex items-center gap-2 px-3 py-2 text-xs rounded ${
                           a.severity === "critical"
-                            ? "bg-red-50 border border-red-200 text-red-800"
-                            : "bg-amber-50 border border-amber-200 text-amber-800"
+                            ? "bg-stone-50 border border-stone-200 text-stone-700"
+                            : "bg-stone-50 border border-stone-200 text-stone-700"
                         }`}
                         data-testid={`alert-targeting-${i}`}
                       >

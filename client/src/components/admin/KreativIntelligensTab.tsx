@@ -312,7 +312,7 @@ function EditableListField({ label, items, onChange }: { label: string; items: s
             />
             <button
               onClick={() => onChange(items.filter((_, idx) => idx !== i))}
-              className="p-0.5 text-stone-400 hover:text-red-500"
+              className="p-0.5 text-stone-400 hover:text-stone-500"
               data-testid={`remove-${label.toLowerCase()}-${i}`}
             >
               <X size={10} />
@@ -487,9 +487,9 @@ function ResearchSection() {
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-medium text-stone-700">{scan.domain}</span>
                   <span className={`text-[10px] px-1.5 py-0.5 ${
-                    scan.status === "completed" ? "bg-emerald-100 text-emerald-700" :
-                    scan.status === "failed" ? "bg-red-100 text-red-700" :
-                    scan.status === "scanning" || scan.status === "analyzing" ? "bg-amber-100 text-amber-700" :
+                    scan.status === "completed" ? "bg-stone-100 text-stone-700" :
+                    scan.status === "failed" ? "bg-stone-100 text-stone-600" :
+                    scan.status === "scanning" || scan.status === "analyzing" ? "bg-stone-100 text-stone-600" :
                     "bg-stone-100 text-stone-600"
                   }`}>{scan.status}</span>
                 </div>
@@ -536,7 +536,7 @@ function ResearchSection() {
                     )}
                     <button
                       onClick={() => deleteMutation.mutate(selectedScan.id)}
-                      className="p-1.5 text-stone-400 hover:text-red-500"
+                      className="p-1.5 text-stone-400 hover:text-stone-500"
                       data-testid={`delete-scan-${selectedScan.id}`}
                     >
                       <Trash2 size={12} />
@@ -580,7 +580,7 @@ function ResearchSection() {
                         <div className="p-2">
                           <span className={`text-[10px] px-1.5 py-0.5 ${
                             img.type === "logo" ? "bg-[#D4AF37]/15 text-[#1C1C1C]" :
-                            img.type === "product" ? "bg-emerald-100 text-emerald-700" :
+                            img.type === "product" ? "bg-stone-100 text-stone-700" :
                             "bg-stone-100 text-stone-600"
                           }`}>{img.type}</span>
                           {img.alt && <p className="text-[10px] text-stone-500 mt-1 truncate">{img.alt}</p>}
@@ -707,7 +707,7 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
           <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">Toneord</span>
           <div className="flex flex-wrap gap-1">
             {analysis.toneWords.map((w, i) => (
-              <span key={i} className="text-xs px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200">{w}</span>
+              <span key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-700 border border-stone-200">{w}</span>
             ))}
           </div>
         </div>
@@ -715,7 +715,7 @@ function BrandVoiceDisplay({ analysis }: { analysis: NonNullable<ResearchScan["b
           <span className="text-xs font-semibold text-stone-700 uppercase tracking-wide block mb-2">Unngå-ord</span>
           <div className="flex flex-wrap gap-1">
             {analysis.avoidWords.map((w, i) => (
-              <span key={i} className="text-xs px-2 py-1 bg-red-50 text-red-700 border border-red-200">{w}</span>
+              <span key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200">{w}</span>
             ))}
           </div>
         </div>
@@ -914,13 +914,13 @@ function GallerySection() {
 
   const getCategoryBadgeClass = (cat: string) => {
     switch (cat) {
-      case "product": return "bg-emerald-100 text-emerald-700";
-      case "studio": return "bg-blue-100 text-blue-700";
-      case "lifestyle": return "bg-violet-100 text-violet-700";
+      case "product": return "bg-stone-100 text-stone-700";
+      case "studio": return "bg-stone-100 text-stone-700";
+      case "lifestyle": return "bg-stone-100 text-stone-700";
       case "rendered": return "bg-cyan-100 text-cyan-700";
       case "logo": return "bg-[#D4AF37]/15 text-[#1C1C1C]";
-      case "graphic": return "bg-pink-100 text-pink-700";
-      case "video": return "bg-amber-100 text-amber-700";
+      case "graphic": return "bg-stone-100 text-stone-700";
+      case "video": return "bg-stone-100 text-stone-600";
       default: return "bg-stone-100 text-stone-600";
     }
   };
@@ -1032,8 +1032,8 @@ function GallerySection() {
       {selectedAssets.size > 0 && (
         <div className="bg-[#D4AF37]/10 border border-[#D4AF37] p-2 mb-4 flex items-center gap-3" data-testid="bulk-actions">
           <span className="text-xs font-medium text-stone-700">{selectedAssets.size} valgt</span>
-          <button onClick={() => bulkUpdateMutation.mutate({ ids: Array.from(selectedAssets), data: { approved: true } })} className="text-xs px-2 py-1 bg-emerald-500 text-white hover:bg-emerald-600" data-testid="bulk-approve"><CheckCircle size={10} className="inline mr-1" />Godkjenn</button>
-          <button onClick={() => bulkDeleteMutation.mutate(Array.from(selectedAssets))} className="text-xs px-2 py-1 bg-red-500 text-white hover:bg-red-600" data-testid="bulk-delete"><Trash2 size={10} className="inline mr-1" />Slett</button>
+          <button onClick={() => bulkUpdateMutation.mutate({ ids: Array.from(selectedAssets), data: { approved: true } })} className="text-xs px-2 py-1 bg-[#D4AF37] text-white hover:bg-[#C4A030]" data-testid="bulk-approve"><CheckCircle size={10} className="inline mr-1" />Godkjenn</button>
+          <button onClick={() => bulkDeleteMutation.mutate(Array.from(selectedAssets))} className="text-xs px-2 py-1 bg-stone-500 text-white hover:bg-stone-600" data-testid="bulk-delete"><Trash2 size={10} className="inline mr-1" />Slett</button>
           <button onClick={() => setSelectedAssets(new Set())} className="text-xs text-stone-500 hover:text-stone-700">Avbryt</button>
         </div>
       )}
@@ -1113,7 +1113,7 @@ function GallerySection() {
                       <button onClick={(e) => { e.stopPropagation(); analyzeMutation.mutate(asset.id); }} className="p-1 bg-white/90 text-[#D4AF37] hover:bg-[#D4AF37]/10 border border-stone-200" title="AI-analyse" data-testid={`analyze-asset-${asset.id}`}>
                         {analyzeMutation.isPending ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 bg-white/90 text-red-500 hover:bg-red-50 border border-stone-200" data-testid={`delete-asset-${asset.id}`}>
+                      <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 bg-white/90 text-stone-500 hover:bg-stone-50 border border-stone-200" data-testid={`delete-asset-${asset.id}`}>
                         <Trash2 size={10} />
                       </button>
                     </div>
@@ -1123,7 +1123,7 @@ function GallerySection() {
                       </div>
                     )}
                     {asset.qualityScore !== null && asset.qualityScore !== undefined && (
-                      <div className={`absolute bottom-1 right-1 px-1.5 py-0.5 text-[10px] font-medium ${asset.qualityScore >= 70 ? "bg-emerald-500 text-white" : asset.qualityScore >= 40 ? "bg-amber-500 text-white" : "bg-red-500 text-white"}`}>
+                      <div className={`absolute bottom-1 right-1 px-1.5 py-0.5 text-[10px] font-medium ${asset.qualityScore >= 70 ? "bg-[#D4AF37] text-white" : asset.qualityScore >= 40 ? "bg-stone-400 text-white" : "bg-stone-500 text-white"}`}>
                         {Math.round(asset.qualityScore)}
                       </div>
                     )}
@@ -1131,7 +1131,7 @@ function GallerySection() {
                   <div className="p-2">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-medium text-stone-700 truncate flex-1">{asset.name}</p>
-                      {asset.approved && <CheckCircle size={10} className="text-emerald-500 flex-shrink-0 ml-1" />}
+                      {asset.approved && <CheckCircle size={10} className="text-[#D4AF37] flex-shrink-0 ml-1" />}
                     </div>
                     <div className="flex items-center gap-1 mt-1 flex-wrap">
                       <span className={`text-[10px] px-1.5 py-0.5 ${getCategoryBadgeClass(asset.category)}`}>
@@ -1175,13 +1175,13 @@ function GallerySection() {
                       <span className={`text-[10px] px-1.5 py-0.5 ${getCategoryBadgeClass(asset.category)}`}>{GALLERY_CATEGORIES[asset.category]?.label || asset.category}</span>
                       {asset.subCategory && <span className="text-[10px] text-stone-400">{asset.subCategory}</span>}
                       {asset.canonicalReference && <Award size={10} className="text-[#D4AF37]" />}
-                      {asset.approved && <CheckCircle size={10} className="text-emerald-500" />}
+                      {asset.approved && <CheckCircle size={10} className="text-[#D4AF37]" />}
                       {asset.qualityScore !== null && asset.qualityScore !== undefined && <span className="text-[10px] text-stone-400">Q:{Math.round(asset.qualityScore)}</span>}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
                     <button onClick={(e) => { e.stopPropagation(); analyzeMutation.mutate(asset.id); }} className="p-1 text-stone-400 hover:text-[#D4AF37]" data-testid={`analyze-list-${asset.id}`}><Sparkles size={12} /></button>
-                    <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 text-stone-400 hover:text-red-500" data-testid={`delete-list-${asset.id}`}><Trash2 size={12} /></button>
+                    <button onClick={(e) => { e.stopPropagation(); deleteMutation.mutate(asset.id); }} className="p-1 text-stone-400 hover:text-stone-500" data-testid={`delete-list-${asset.id}`}><Trash2 size={12} /></button>
                   </div>
                 </div>
               ))}
@@ -1227,7 +1227,7 @@ function GallerySection() {
                     <div><span className="text-stone-400">Format:</span> {previewAsset.mimeType}</div>
                   )}
                   {previewAsset.qualityScore !== null && previewAsset.qualityScore !== undefined && (
-                    <div><span className="text-stone-400">Kvalitet:</span> <span className={`font-medium ${previewAsset.qualityScore >= 70 ? "text-emerald-600" : previewAsset.qualityScore >= 40 ? "text-amber-600" : "text-red-600"}`}>{Math.round(previewAsset.qualityScore)}/100</span></div>
+                    <div><span className="text-stone-400">Kvalitet:</span> <span className={`font-medium ${previewAsset.qualityScore >= 70 ? "text-[#D4AF37]" : previewAsset.qualityScore >= 40 ? "text-stone-500" : "text-stone-500"}`}>{Math.round(previewAsset.qualityScore)}/100</span></div>
                   )}
                 </div>
 
@@ -1260,7 +1260,7 @@ function GallerySection() {
                     <div className="flex items-center gap-2 mt-1">
                       <Award size={12} className="text-[#D4AF37]" />
                       <span className="text-xs font-medium text-[#D4AF37]">{previewAsset.canonicalAngle}</span>
-                      <button onClick={() => { removeCanonicalMutation.mutate(previewAsset.id); setPreviewAsset({ ...previewAsset, canonicalReference: false, canonicalAngle: null }); }} className="text-[10px] text-red-500 hover:underline" data-testid="remove-canonical">Fjern</button>
+                      <button onClick={() => { removeCanonicalMutation.mutate(previewAsset.id); setPreviewAsset({ ...previewAsset, canonicalReference: false, canonicalAngle: null }); }} className="text-[10px] text-stone-500 hover:underline" data-testid="remove-canonical">Fjern</button>
                     </div>
                   ) : previewAsset.productId ? (
                     <div className="flex flex-wrap gap-1 mt-1">
@@ -1302,13 +1302,13 @@ function GallerySection() {
                 )}
 
                 <div className="flex gap-2 pt-2">
-                  <button onClick={() => { updateMutation.mutate({ id: previewAsset.id, data: { approved: !previewAsset.approved } as any }); setPreviewAsset({ ...previewAsset, approved: !previewAsset.approved }); }} className={`flex items-center gap-1 text-xs px-3 py-1.5 border transition-colors ${previewAsset.approved ? "border-emerald-300 bg-emerald-50 text-emerald-700" : "border-stone-200 text-stone-500 hover:border-emerald-300"}`} data-testid="toggle-approved">
+                  <button onClick={() => { updateMutation.mutate({ id: previewAsset.id, data: { approved: !previewAsset.approved } as any }); setPreviewAsset({ ...previewAsset, approved: !previewAsset.approved }); }} className={`flex items-center gap-1 text-xs px-3 py-1.5 border transition-colors ${previewAsset.approved ? "border-stone-300 bg-stone-50 text-stone-700" : "border-stone-200 text-stone-500 hover:border-stone-300"}`} data-testid="toggle-approved">
                     <CheckCircle size={10} /> {previewAsset.approved ? "Godkjent" : "Godkjenn"}
                   </button>
                   <button onClick={() => { if (!previewAsset.aiAnalysis) analyzeMutation.mutate(previewAsset.id); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-stone-200 text-stone-500 hover:border-[#D4AF37]" data-testid="run-ai-analysis">
                     <Sparkles size={10} /> {previewAsset.aiAnalysis ? "Analysert" : "Kjør AI-analyse"}
                   </button>
-                  <button onClick={() => { deleteMutation.mutate(previewAsset.id); setPreviewAsset(null); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-red-200 text-red-500 hover:bg-red-50" data-testid="delete-from-preview">
+                  <button onClick={() => { deleteMutation.mutate(previewAsset.id); setPreviewAsset(null); }} className="flex items-center gap-1 text-xs px-3 py-1.5 border border-stone-200 text-stone-500 hover:bg-stone-50" data-testid="delete-from-preview">
                     <Trash2 size={10} /> Slett
                   </button>
                 </div>
@@ -1418,7 +1418,7 @@ function ProductProfilesSection() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-stone-800">{product.name}</span>
-                    {hasProfile ? <CheckCircle size={14} className="text-emerald-500" /> : <AlertTriangle size={14} className="text-amber-500" />}
+                    {hasProfile ? <CheckCircle size={14} className="text-[#D4AF37]" /> : <AlertTriangle size={14} className="text-stone-400" />}
                   </div>
                   <span className="text-xs text-stone-500">{product.slug}</span>
                 </button>
@@ -1508,9 +1508,9 @@ function ProductProfilesSection() {
 
 function ListSection({ title, items, color }: { title: string; items: string[]; color: string }) {
   const colorMap: Record<string, string> = {
-    emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    red: "bg-red-50 text-red-700 border-red-200",
-    amber: "bg-amber-50 text-amber-700 border-amber-200",
+    emerald: "bg-stone-50 text-stone-700 border-stone-200",
+    red: "bg-stone-50 text-stone-600 border-stone-200",
+    amber: "bg-stone-50 text-stone-600 border-stone-200",
     stone: "bg-stone-50 text-stone-700 border-stone-200",
     gold: "bg-[#D4AF37]/10 text-[#1C1C1C] border-[#D4AF37]/30",
   };
@@ -1602,8 +1602,8 @@ function BrandbookSection() {
           {(val as string[]).map((item, i) => (
             <span key={i} className={`text-xs px-2 py-0.5 border ${
               rule.ruleType.includes("avoid") || rule.ruleType.includes("forbidden")
-                ? "bg-red-50 text-red-700 border-red-200"
-                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                ? "bg-stone-50 text-stone-600 border-stone-200"
+                : "bg-stone-50 text-stone-700 border-stone-200"
             }`}>{String(item)}</span>
           ))}
         </div>
@@ -1753,10 +1753,10 @@ function BrandbookSection() {
                             <span className="text-xs font-medium text-stone-600">{formatRuleType(rule.ruleType)}</span>
                             <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-500">pri: {rule.priority}</span>
                             {rule.platformException && (
-                              <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-700">{rule.platformException}</span>
+                              <span className="text-[10px] px-1.5 py-0.5 bg-stone-100 text-stone-600">{rule.platformException}</span>
                             )}
                           </div>
-                          <button onClick={() => deleteMutation.mutate(rule.id)} className="p-1 text-stone-400 hover:text-red-500 transition-colors" data-testid={`delete-rule-${rule.id}`}>
+                          <button onClick={() => deleteMutation.mutate(rule.id)} className="p-1 text-stone-400 hover:text-stone-500 transition-colors" data-testid={`delete-rule-${rule.id}`}>
                             <Trash2 size={10} />
                           </button>
                         </div>
@@ -1887,7 +1887,7 @@ function PlaybookSection() {
                     <span className="text-xs text-stone-500 uppercase tracking-wide">Vinnende mønstre</span>
                     <div className="mt-1 space-y-1">
                       {pb.winningPatterns.map((p, i) => (
-                        <div key={i} className="text-xs px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200">{p.pattern} (score: {p.score})</div>
+                        <div key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-700 border border-stone-200">{p.pattern} (score: {p.score})</div>
                       ))}
                     </div>
                   </div>
@@ -1897,7 +1897,7 @@ function PlaybookSection() {
                     <span className="text-xs text-stone-500 uppercase tracking-wide">Tapende mønstre</span>
                     <div className="mt-1 space-y-1">
                       {pb.losingPatterns.map((p, i) => (
-                        <div key={i} className="text-xs px-2 py-1 bg-red-50 text-red-700 border border-red-200">{p.pattern} (score: {p.score})</div>
+                        <div key={i} className="text-xs px-2 py-1 bg-stone-50 text-stone-600 border border-stone-200">{p.pattern} (score: {p.score})</div>
                       ))}
                     </div>
                   </div>
@@ -2036,7 +2036,7 @@ function StrategyBriefsSection() {
                     <span className="text-sm font-medium text-stone-800">{brief.goal}</span>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className={`text-[10px] px-1.5 py-0.5 font-medium ${brief.funnelStage === "tofu" ? "bg-stone-200 text-stone-700" : brief.funnelStage === "mofu" ? "bg-stone-300 text-stone-800" : "bg-stone-100 text-stone-600"}`}>{brief.funnelStage.toUpperCase()}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 ${brief.status === "active" ? "bg-emerald-100 text-emerald-700" : brief.status === "completed" ? "bg-stone-200 text-stone-600" : "bg-amber-100 text-amber-700"}`}>{brief.status}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 ${brief.status === "active" ? "bg-stone-100 text-stone-700" : brief.status === "completed" ? "bg-stone-200 text-stone-600" : "bg-stone-100 text-stone-600"}`}>{brief.status}</span>
                     </div>
                   </div>
                 </div>
@@ -2049,7 +2049,7 @@ function StrategyBriefsSection() {
                   {brief.toneDirective && (<div><span className="text-xs text-stone-500 uppercase tracking-wide">Tone</span><p className="text-sm text-stone-700 mt-0.5">{brief.toneDirective}</p></div>)}
                   <div className="grid grid-cols-3 gap-3">
                     {brief.secondaryHooks.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Sekundære hooks</span><div className="mt-1 space-y-0.5">{brief.secondaryHooks.map((h, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{h}</div>))}</div></div>)}
-                    {brief.testVariables.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Testvariabler</span><div className="mt-1 space-y-0.5">{brief.testVariables.map((v, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200">{v}</div>))}</div></div>)}
+                    {brief.testVariables.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Testvariabler</span><div className="mt-1 space-y-0.5">{brief.testVariables.map((v, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{v}</div>))}</div></div>)}
                     {brief.recommendedFormats.length > 0 && (<div><span className="text-[10px] text-stone-500 uppercase">Formater</span><div className="mt-1 space-y-0.5">{brief.recommendedFormats.map((f, i) => (<div key={i} className="text-xs px-2 py-0.5 bg-stone-50 text-stone-600 border border-stone-200">{f}</div>))}</div></div>)}
                   </div>
                 </div>
@@ -2250,9 +2250,9 @@ function EnginesQualityGateSection() {
                       <span className="text-sm font-medium text-stone-800">{engine.name}</span>
                     </div>
                     <span className={`text-[10px] px-1.5 py-0.5 font-medium ${
-                      (engine.stats?.passRate || 0) >= 80 ? "bg-emerald-100 text-emerald-700" :
-                      (engine.stats?.passRate || 0) >= 60 ? "bg-amber-100 text-amber-700" :
-                      "bg-red-100 text-red-700"
+                      (engine.stats?.passRate || 0) >= 80 ? "bg-stone-100 text-stone-700" :
+                      (engine.stats?.passRate || 0) >= 60 ? "bg-stone-100 text-stone-600" :
+                      "bg-stone-100 text-stone-600"
                     }`}>{engine.stats?.passRate || 0}% pass</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -2280,7 +2280,7 @@ function EnginesQualityGateSection() {
                         {Object.entries(engine.stats.byContentType).map(([type, data]) => (
                           <div key={type} className="flex items-center justify-between text-xs">
                             <span className="text-stone-600">{type}</span>
-                            <span className={`font-medium ${data.passRate >= 70 ? "text-emerald-600" : "text-amber-600"}`}>
+                            <span className={`font-medium ${data.passRate >= 70 ? "text-[#D4AF37]" : "text-stone-500"}`}>
                               {data.passRate}% ({data.passed}/{data.generations})
                             </span>
                           </div>
@@ -2316,8 +2316,8 @@ function EngineCard({ engine, onUpdate }: { engine: EngineItem; onUpdate: (data:
         </div>
         <div className="flex items-center gap-1">
           <span className={`text-[10px] px-1.5 py-0.5 ${
-            engine.available === "active" ? "bg-emerald-100 text-emerald-700" :
-            engine.available === "maintenance" ? "bg-amber-100 text-amber-700" :
+            engine.available === "active" ? "bg-stone-100 text-stone-700" :
+            engine.available === "maintenance" ? "bg-stone-100 text-stone-600" :
             "bg-stone-200 text-stone-600"
           }`}>{engine.available}</span>
         </div>
@@ -2365,15 +2365,15 @@ function QualityGateCard({ evaluation }: { evaluation: QualityGateEval }) {
   const passed = evaluation.passed === "true";
 
   return (
-    <div className={`bg-white border p-3 ${passed ? "border-stone-200" : "border-amber-200"}`} data-testid={`qg-eval-${evaluation.id}`}>
+    <div className={`bg-white border p-3 ${passed ? "border-stone-200" : "border-stone-200"}`} data-testid={`qg-eval-${evaluation.id}`}>
       <button onClick={() => setExpanded(!expanded)} className="w-full text-left" data-testid={`qg-toggle-${evaluation.id}`}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {passed ? <CheckCircle size={14} className="text-emerald-500" /> : <AlertTriangle size={14} className="text-amber-500" />}
+            {passed ? <CheckCircle size={14} className="text-[#D4AF37]" /> : <AlertTriangle size={14} className="text-stone-400" />}
             <span className="text-sm font-medium text-stone-800">
               Score: {evaluation.overallScore}/100
             </span>
-            <span className={`text-[10px] px-1.5 py-0.5 ${passed ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+            <span className={`text-[10px] px-1.5 py-0.5 ${passed ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
               {passed ? "Godkjent" : "Underkjent"}
             </span>
           </div>
@@ -2401,7 +2401,7 @@ function QualityGateCard({ evaluation }: { evaluation: QualityGateEval }) {
                 ].map(s => (
                   <div key={s.label} className="flex items-center justify-between text-xs px-2 py-1 bg-stone-50">
                     <span className="text-stone-600">{s.label}</span>
-                    <span className={`font-medium ${s.value >= 70 ? "text-emerald-600" : s.value >= 50 ? "text-amber-600" : "text-red-600"}`}>
+                    <span className={`font-medium ${s.value >= 70 ? "text-[#D4AF37]" : s.value >= 50 ? "text-stone-500" : "text-stone-500"}`}>
                       {s.value}
                     </span>
                   </div>
@@ -2416,7 +2416,7 @@ function QualityGateCard({ evaluation }: { evaluation: QualityGateEval }) {
                   <span className="text-[10px] text-stone-500 uppercase">Styrker</span>
                   <div className="mt-1 space-y-0.5">
                     {evaluation.feedback.strengths.map((s, i) => (
-                      <div key={i} className="text-xs text-emerald-700 px-2 py-0.5 bg-emerald-50">{s}</div>
+                      <div key={i} className="text-xs text-stone-700 px-2 py-0.5 bg-stone-50">{s}</div>
                     ))}
                   </div>
                 </div>
@@ -2426,7 +2426,7 @@ function QualityGateCard({ evaluation }: { evaluation: QualityGateEval }) {
                   <span className="text-[10px] text-stone-500 uppercase">Svakheter</span>
                   <div className="mt-1 space-y-0.5">
                     {evaluation.feedback.weaknesses.map((w, i) => (
-                      <div key={i} className="text-xs text-amber-700 px-2 py-0.5 bg-amber-50">{w}</div>
+                      <div key={i} className="text-xs text-stone-600 px-2 py-0.5 bg-stone-50">{w}</div>
                     ))}
                   </div>
                 </div>

@@ -63,7 +63,7 @@ export function AiMarkdown({ content, className }: { content: string; className?
         flushList();
         elements.push(
           <h4 key={key++} className="text-sm font-bold text-stone-800 mt-3 mb-1.5 flex items-center gap-2">
-            <span className="w-1 h-4 bg-amber-400 shrink-0" />
+            <span className="w-1 h-4 bg-stone-300 shrink-0" />
             {renderInline(trimmed.slice(3))}
           </h4>
         );

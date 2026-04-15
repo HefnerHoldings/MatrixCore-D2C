@@ -1,4 +1,4 @@
-import { formatCurrency } from "@/lib/admin-utils";
+import { formatKr } from "@/lib/admin-utils";
 import { fmt } from "./shared/formatters";
 
 export interface AnalyticsOverview {
@@ -232,7 +232,7 @@ export const categoryLabels: Record<string, string> = {
 };
 
 export const formatMetricValue = (metric: string, value: number) => {
-  if (metricUnits[metric] === "kr") return formatCurrency(value);
+  if (metricUnits[metric] === "kr") return formatKr(value);
   if (metricUnits[metric] === "%") return `${Math.round(value * 10) / 10}%`;
   return fmt(value);
 };
@@ -243,11 +243,11 @@ export const paceStatus = (goal: DashboardGoal, currentVal: number) => {
   if (isNaN(deadlineMs)) return null;
   const daysLeft = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 86400000));
   const valueProgress = goal.targetValue > 0 ? (currentVal / goal.targetValue) * 100 : 0;
-  if (valueProgress >= 100) return { label: "Mål nådd", color: "text-emerald-600", bg: "bg-emerald-50", daysLeft };
-  if (daysLeft === 0) return { label: "Frist utløpt", color: "text-red-600", bg: "bg-red-50", daysLeft: 0 };
+  if (valueProgress >= 100) return { label: "Mål nådd", color: "text-[#D4AF37]", bg: "bg-stone-50", daysLeft };
+  if (daysLeft === 0) return { label: "Frist utløpt", color: "text-stone-500", bg: "bg-stone-50", daysLeft: 0 };
   const totalDays = Math.max(30, daysLeft + 30);
   const timeProgress = ((totalDays - daysLeft) / totalDays) * 100;
-  if (valueProgress >= timeProgress * 0.9) return { label: "I rute", color: "text-emerald-600", bg: "bg-emerald-50", daysLeft };
-  if (valueProgress >= timeProgress * 0.6) return { label: "Litt bak", color: "text-amber-600", bg: "bg-amber-50", daysLeft };
-  return { label: "Bak skjema", color: "text-red-600", bg: "bg-red-50", daysLeft };
+  if (valueProgress >= timeProgress * 0.9) return { label: "I rute", color: "text-[#D4AF37]", bg: "bg-stone-50", daysLeft };
+  if (valueProgress >= timeProgress * 0.6) return { label: "Litt bak", color: "text-stone-500", bg: "bg-stone-50", daysLeft };
+  return { label: "Bak skjema", color: "text-stone-500", bg: "bg-stone-50", daysLeft };
 };

@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient, useIsFetching } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { dashboardQueryOptions, DASHBOARD_STALE_TIME } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
@@ -52,7 +52,8 @@ import type {
 } from "./dashboard-charts";
 import { KPICard, KPIGrid, KPISkeleton } from "./shared/KPICard";
 import { StatusDot } from "./shared/StatusBadge";
-import { fmt, fmtCurrency } from "./shared/formatters";
+import { fmt } from "./shared/formatters";
+import { formatKrCompact } from "@/lib/admin-utils";
 import { useArticleSummary } from "@/contexts/AdminDataContext";
 import type { AnalyticsOverview, OrderStats, ComparisonStats, SystemHealth, SystemEvent, DashboardGoal, AiGoalSuggestion, AiGoalAnalysis, AiStrategyPlan, AiRecommendation, WidgetId, DashboardLayout, DashboardTabProps } from "./DashboardTab-types";
 import { WIDGET_LABELS, DEFAULT_LAYOUT } from "./DashboardTab-types";
@@ -229,6 +230,11 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
   });
 
   const { articles } = useArticleSummary();
+  const { data: dashboardKpiExtras } = useQuery<{ avgSeoScore: number; repeatRate: number }>({
+    queryKey: ["dashboard-kpi-extras"],
+    queryFn: () => apiRequest<{ avgSeoScore: number; repeatRate: number }>("/api/admin/dashboard-kpi-extras"),
+    ...dashboardQueryOptions,
+  });
   const { data: systemHealth } = useQuery<SystemHealth>({
     queryKey: ["system-health"],
     queryFn: async () => {
@@ -444,10 +450,10 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     }
     map.organic_traffic = organicSessions;
     map.cancellation_rate = orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0;
-    map.seo_score = 0;
-    map.repeat_rate = 0;
+    map.seo_score = dashboardKpiExtras?.avgSeoScore ?? 0;
+    map.repeat_rate = dashboardKpiExtras?.repeatRate ?? 0;
     return map;
-  }, [orderStats, overview, articles, organicSessions]);
+  }, [orderStats, overview, articles, organicSessions, dashboardKpiExtras]);
 
   if (isLoading) {
     return (
@@ -468,7 +474,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
   if (error && !overview && !orderStats) {
     return (
       <div className="text-center py-8 space-y-3">
-        <p className="text-sm text-red-500">Kunne ikke laste data</p>
+        <p className="text-sm text-stone-500">Kunne ikke laste data</p>
         <Button variant="outline" size="sm" onClick={refreshAllDashboard} data-testid="button-retry-load">
           <RefreshCw size={14} className="mr-1.5" />
           Prøv igjen
@@ -489,7 +495,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
         </div>
         <div className="flex items-center gap-2">
           {kpiIsStale && (
-            <Button variant="outline" size="sm" onClick={refreshAllDashboard} className="h-7 text-xs text-amber-600 border-amber-200 hover:bg-amber-50 gap-1" data-testid="button-stale-refresh">
+            <Button variant="outline" size="sm" onClick={refreshAllDashboard} className="h-7 text-xs text-stone-500 border-stone-200 hover:bg-stone-50 gap-1" data-testid="button-stale-refresh">
               <RefreshCw size={12} />
               Oppdater
             </Button>
@@ -627,20 +633,20 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
               switch (widgetId) {
                 case "kpi":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <KPIGrid cols={5} data-testid="panel-kpi-cards">
-                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Omsetning" value={`${fmtCurrency(orderStats?.totalRevenue || 0)} kr`} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatCurrency(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
-                        <KPICard icon={<Search size={15} />} iconBg="bg-emerald-50" iconColor="text-emerald-600" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" orbId="orb-kpi-organic" onClick={() => nav("analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<DollarSign size={15} />} iconBg="bg-stone-50" iconColor="text-[#D4AF37]" label="Omsetning" value={formatKrCompact(orderStats?.totalRevenue || 0)} subValue={`${orderStats?.completedOrders || 0} ordre · snitt ${formatKr(orderStats?.averageOrderValue || 0)}`} current={comparison?.current.revenue} previous={comparison?.previous.revenue} tooltip="Total omsetning fra alle ordrer i valgt periode (ekskl. kansellerte/refunderte)." sparkline={<Sparkline data={convTrend} color="#D4AF37" height={28} width={64} />} delay={0.05} testId="card-kpi-revenue" orbId="orb-kpi-revenue" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<Search size={15} />} iconBg="bg-stone-50" iconColor="text-[#D4AF37]" label="Organisk" value={fmt(organicSessions)} subValue={`${fmt(overview?.uniqueVisitors || 0)} totalt besøkende${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.avgPagesPerSession} sider/sesjon` : ""}`} current={comparison?.current.visitors} previous={comparison?.previous.visitors} tooltip="Organiske besøkende fra søkemotorer — innholdssystemets viktigste vekstmåler." sparkline={<Sparkline data={sessionTrend} color="#16a34a" height={28} width={64} />} delay={0.1} testId="card-kpi-organic" orbId="orb-kpi-organic" onClick={() => nav("analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                         <KPICard icon={<TrendingUp size={15} />} iconBg="bg-stone-100" iconColor="text-stone-600" label="Konvertering" value={`${overview?.conversionRate || 0}%`} subValue={`${fmt(overview?.totalConversions || 0)} konverteringer${pagePerformance?.siteMetrics ? ` · ${pagePerformance.siteMetrics.bounceRate}% bounce` : ""}`} current={comparison?.current.conversionRate} previous={comparison?.previous.conversionRate} tooltip="Andel besøkende som fullfører et kjøp. (konverteringer / unike besøkende) × 100." sparkline={<Sparkline data={convTrend} color="#78716c" height={28} width={64} />} delay={0.15} testId="card-kpi-conversions" orbId="orb-kpi-conversion" onClick={() => nav("advanced-analytics")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
-                        <KPICard icon={<AlertCircle size={15} />} iconBg="bg-red-50" iconColor="text-red-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" orbId="orb-kpi-cancellation" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
-                        <KPICard icon={<Repeat size={15} />} iconBg="bg-amber-50" iconColor="text-[#D4AF37]" label="Abonnement" value={fmt(orderStats?.completedOrders || 0)} subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`} tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." delay={0.25} testId="card-kpi-subscriptions" orbId="orb-kpi-subscriptions" onClick={() => nav("woocommerce")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<AlertCircle size={15} />} iconBg="bg-stone-100" iconColor="text-stone-500" label="Kanselleringsrate" value={`${orderStats?.totalOrders ? Math.round(((orderStats?.cancelledOrders || 0) / orderStats.totalOrders) * 1000) / 10 : 0}%`} subValue={`${orderStats?.cancelledOrders || 0} kansellert av ${orderStats?.totalOrders || 0} ordrer`} tooltip="Andel ordrer som er kansellert — viser andelen som avvises i backend-vasken." delay={0.2} testId="card-kpi-cancellation-rate" orbId="orb-kpi-cancellation" onClick={() => nav("orders")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
+                        <KPICard icon={<Repeat size={15} />} iconBg="bg-stone-50" iconColor="text-[#D4AF37]" label="Abonnement" value={fmt(orderStats?.completedOrders || 0)} subValue={`${publishedCount} artikler live · ${orderStats?.pendingOrders || 0} venter`} tooltip="Abonnement og gjenkjøp. MRR = månedlig gjentakende inntekt." delay={0.25} testId="card-kpi-subscriptions" orbId="orb-kpi-subscriptions" onClick={() => nav("woocommerce")} lastUpdated={kpiLastUpdated} isStale={kpiIsStale} isError={kpiHasError} isCachedFallback={kpiIsCachedFallback} />
                       </KPIGrid>
                     </div>
                   );
 
                 case "system-health":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-4 pb-4 border-b border-stone-200" data-testid="panel-system-health" data-orb-id="orb-panel-system-health">
                         <div className="flex items-center gap-6 text-[11px]">
                           <span className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider">System</span>
@@ -658,7 +664,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                           <div className="space-y-1">
                             {systemEvents.slice(0, 5).map((event) => (
                               <div key={event.id} className="flex items-center gap-2 text-[11px] py-1" data-testid={`event-${event.id}`}>
-                                <span className={`w-1.5 h-1.5 flex-shrink-0 ${event.severity === "error" ? "bg-red-500" : event.severity === "warning" ? "bg-amber-500" : "bg-stone-300"}`} />
+                                <span className={`w-1.5 h-1.5 flex-shrink-0 ${event.severity === "error" ? "bg-stone-500" : event.severity === "warning" ? "bg-stone-400" : "bg-stone-300"}`} />
                                 <span className="text-stone-600 flex-1 truncate">{event.title}</span>
                                 {event.detail && <span className="text-stone-400 truncate max-w-[160px]">{event.detail}</span>}
                                 <span className="text-stone-400 flex-shrink-0 tabular-nums">{new Date(event.createdAt).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -672,32 +678,32 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
 
                 case "action-items":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <ActionItemsPanel onNavigate={nav} onReviewArticle={onReviewArticle} />
                     </div>
                   );
 
                 case "order-status":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.27 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-order-status-breakdown" data-orb-id="orb-panel-orders">
                         <div className="flex items-center justify-between mb-4">
                           <h3 className="text-sm font-semibold text-stone-900">Ordrestatus</h3>
                           {onNavigate && <button onClick={() => nav("orders")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-orders">Se alle <ExternalLink size={10} /></button>}
                         </div>
                         <div className="grid grid-cols-3 gap-4">
-                          <div className="bg-emerald-50 border border-emerald-100 p-4" data-testid="card-status-godkjent">
-                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-emerald-500" /><span className="text-xs font-semibold text-emerald-800">Godkjent</span><InfoTooltip text="Ordren er godkjent ved import" id="status-godkjent" /></div>
+                          <div className="bg-stone-50 border border-stone-100 p-4" data-testid="card-status-godkjent">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-[#D4AF37]" /><span className="text-xs font-semibold text-stone-800">Godkjent</span><InfoTooltip text="Ordren er godkjent ved import" id="status-godkjent" /></div>
                             <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-godkjent-count">{orderStats?.completedOrders || 0}</p>
-                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">{formatCurrency(orderStats?.totalRevenue || 0)}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-godkjent-revenue">{formatKr(orderStats?.totalRevenue || 0)}</p>
                           </div>
-                          <div className="bg-amber-50 border border-amber-100 p-4" data-testid="card-status-venter">
-                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-amber-500" /><span className="text-xs font-semibold text-amber-800">Venter</span><InfoTooltip text="Ordren er mottatt og venter på behandling" id="status-venter" /></div>
+                          <div className="bg-stone-50 border border-stone-100 p-4" data-testid="card-status-venter">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-stone-400" /><span className="text-xs font-semibold text-stone-700">Venter</span><InfoTooltip text="Ordren er mottatt og venter på behandling" id="status-venter" /></div>
                             <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-venter-count">{orderStats?.pendingOrders || 0}</p>
-                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">{formatCurrency(orderStats?.pendingRevenue || 0)}</p>
+                            <p className="text-[11px] text-stone-500 mt-1" data-testid="text-status-venter-revenue">{formatKr(orderStats?.pendingRevenue || 0)}</p>
                           </div>
-                          <div className="bg-red-50 border border-red-100 p-4" data-testid="card-status-avvist">
-                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-red-500" /><span className="text-xs font-semibold text-red-800">Avvist</span><InfoTooltip text="Ordren ble avvist ved import" id="status-avvist" /></div>
+                          <div className="bg-stone-50 border border-stone-100 p-4" data-testid="card-status-avvist">
+                            <div className="flex items-center gap-1.5 mb-2"><span className="w-2 h-2 rounded-full bg-stone-500" /><span className="text-xs font-semibold text-stone-700">Avvist</span><InfoTooltip text="Ordren ble avvist ved import" id="status-avvist" /></div>
                             <p className="text-xl font-bold text-stone-900 tabular-nums" data-testid="text-status-avvist-count">{orderStats?.cancelledOrders || 0}</p>
                             <p className="text-[11px] text-stone-500 mt-1">{orderStats?.failedOrders || 0} feilet</p>
                           </div>
@@ -728,7 +734,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
 
                 case "traffic-sources":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-8 pb-6 border-b border-stone-200">
                         <div className="flex items-center justify-between mb-5">
                           <div>
@@ -747,7 +753,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
 
                 case "trends-funnel":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
                         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-3" data-testid="card-chart-trends" data-orb-id="orb-chart-trend">
                           <div className="flex items-center justify-between mb-4">
@@ -769,7 +775,7 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
 
                 case "journeys":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }} className="pt-8 pb-6 border-b border-stone-200">
                         <div className="flex items-center justify-between mb-5">
                           <h3 className="text-sm font-semibold text-stone-900">Kjøpsbaner & kundejourney</h3>
@@ -782,14 +788,14 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
 
                 case "quick-actions":
                   return (
-                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+                    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
                       <div className="grid lg:grid-cols-5 gap-8 pt-8 pb-6 border-b border-stone-200">
                         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="lg:col-span-3" data-testid="section-quick-actions">
                           <h3 className="text-sm font-semibold text-stone-900 mb-4">Hurtighandlinger</h3>
                           <div className="space-y-0.5">
                             {[
-                              { label: "Ny artikkel", desc: "AI-generert innhold", tab: "generate", icon: Sparkles, iconBg: "bg-amber-50", iconColor: "text-[#D4AF37]" },
-                              { label: "Se ordre", desc: `${orderStats?.totalOrders || 0} totalt`, tab: "orders", icon: ShoppingBag, iconBg: "bg-emerald-50", iconColor: "text-emerald-600" },
+                              { label: "Ny artikkel", desc: "AI-generert innhold", tab: "generate", icon: Sparkles, iconBg: "bg-stone-50", iconColor: "text-[#D4AF37]" },
+                              { label: "Se ordre", desc: `${orderStats?.totalOrders || 0} totalt`, tab: "orders", icon: ShoppingBag, iconBg: "bg-stone-50", iconColor: "text-[#D4AF37]" },
                               { label: "Innholdspipeline", desc: "Planlegg & produser", tab: "pipeline", icon: Layers, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
                               { label: "Full analyse", desc: "Detaljerte data", tab: "analytics", icon: BarChart3, iconBg: "bg-stone-100", iconColor: "text-stone-600" },
                             ].map((action) => {
@@ -813,9 +819,9 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
                             {onNavigate && <button onClick={() => nav("articles")} className="text-[11px] text-stone-500 hover:text-stone-700 flex items-center gap-1 transition-colors font-medium" data-testid="link-articles">Alle artikler <ExternalLink size={10} /></button>}
                           </div>
                           <div className="space-y-3">
-                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-emerald-500 animate-pulse" />Publisert</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{publishedCount}</span></div>
+                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-[#D4AF37] animate-pulse" />Publisert</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{publishedCount}</span></div>
                             <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-stone-300" />Utkast</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.status === "draft").length || 0}</span></div>
-                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-amber-500" />Planlagt</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).length || 0}</span></div>
+                            <div className="flex items-center justify-between py-2 border-b border-stone-100"><span className="text-[13px] text-stone-600 flex items-center gap-2"><span className="w-2 h-2 bg-stone-400" />Planlagt</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.filter(a => a.scheduledAt && new Date(a.scheduledAt) > new Date()).length || 0}</span></div>
                             <div className="flex items-center justify-between py-2"><span className="text-[13px] text-stone-600">Totalt</span><span className="text-[13px] font-bold text-stone-900 tabular-nums">{articles?.length || 0}</span></div>
                           </div>
                         </motion.div>

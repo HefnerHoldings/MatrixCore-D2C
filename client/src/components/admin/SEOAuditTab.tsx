@@ -156,15 +156,15 @@ function ScoreCircle({ score, grade }: { score: number; grade: string }) {
 }
 
 function StatusBadge({ status }: { status: "pass" | "warning" | "fail" }) {
-  if (status === "pass") return <Badge className="bg-green-100 text-green-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">Bestått</Badge>;
-  if (status === "warning") return <Badge className="bg-amber-100 text-amber-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-warning">Advarsel</Badge>;
-  return <Badge className="bg-red-100 text-red-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-fail">Feil</Badge>;
+  if (status === "pass") return <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-pass">Bestått</Badge>;
+  if (status === "warning") return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-warning">Advarsel</Badge>;
+  return <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-fail">Feil</Badge>;
 }
 
 function StatusIcon({ status }: { status: "pass" | "warning" | "fail" }) {
-  if (status === "pass") return <CheckCircle2 size={16} className="text-green-600 shrink-0" />;
-  if (status === "warning") return <AlertTriangle size={16} className="text-amber-500 shrink-0" />;
-  return <XCircle size={16} className="text-red-500 shrink-0" />;
+  if (status === "pass") return <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />;
+  if (status === "warning") return <AlertTriangle size={16} className="text-stone-400 shrink-0" />;
+  return <XCircle size={16} className="text-stone-500 shrink-0" />;
 }
 
 export function SEOAuditTab() {
@@ -270,15 +270,15 @@ export function SEOAuditTab() {
                     <div className="text-xs text-stone-500 mt-1">Totalt</div>
                   </div>
                   <div className="bg-white p-4 text-center">
-                    <div className="text-2xl font-bold text-green-600">{audit.passed}</div>
+                    <div className="text-2xl font-bold text-[#D4AF37]">{audit.passed}</div>
                     <div className="text-xs text-stone-500 mt-1">Bestått</div>
                   </div>
                   <div className="bg-white p-4 text-center">
-                    <div className="text-2xl font-bold text-amber-500">{audit.warnings}</div>
+                    <div className="text-2xl font-bold text-stone-400">{audit.warnings}</div>
                     <div className="text-xs text-stone-500 mt-1">Advarsler</div>
                   </div>
                   <div className="bg-white p-4 text-center">
-                    <div className="text-2xl font-bold text-red-500">{audit.failed}</div>
+                    <div className="text-2xl font-bold text-stone-500">{audit.failed}</div>
                     <div className="text-xs text-stone-500 mt-1">Feil</div>
                   </div>
                 </div>
@@ -309,8 +309,8 @@ export function SEOAuditTab() {
                   <div className="flex items-center gap-3">
                     <Icon size={18} className="text-stone-600" />
                     <span className="font-medium text-stone-900">{label}</span>
-                    {failCount > 0 && <Badge className="bg-red-100 text-red-700 text-xs px-1.5 py-0 font-medium">{failCount} feil</Badge>}
-                    {warnCount > 0 && <Badge className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0 font-medium">{warnCount} advarsel</Badge>}
+                    {failCount > 0 && <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0 font-medium">{failCount} feil</Badge>}
+                    {warnCount > 0 && <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0 font-medium">{warnCount} advarsel</Badge>}
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-medium" style={{ color: getScoreColor(catPercent) }}>{catPercent}%</span>
@@ -359,7 +359,7 @@ export function SEOAuditTab() {
                                   className="h-7 text-xs border-stone-200 text-stone-600 hover:bg-stone-50 px-3"
                                   data-testid={`button-copy-prompt-${check.id}`}
                                 >
-                                  {copiedId === check.id ? <Check size={12} className="mr-1 text-green-600" /> : <Copy size={12} className="mr-1" />}
+                                  {copiedId === check.id ? <Check size={12} className="mr-1 text-[#D4AF37]" /> : <Copy size={12} className="mr-1" />}
                                   {copiedId === check.id ? "Kopiert!" : "Kopier prompt"}
                                 </Button>
                               )}
@@ -401,13 +401,13 @@ export function SEOAuditTab() {
                 {pushHistory.slice(0, 10).map((item, i) => (
                   <div key={i} className="flex items-center gap-3 px-4 py-2.5 text-xs" data-testid={`indexnow-history-${i}`}>
                     {item.success
-                      ? <CheckCircle2 size={14} className="text-green-500 shrink-0" />
-                      : <XCircle size={14} className="text-red-500 shrink-0" />}
+                      ? <CheckCircle2 size={14} className="text-[#D4AF37] shrink-0" />
+                      : <XCircle size={14} className="text-stone-500 shrink-0" />}
                     <span className="text-stone-600">
                       {item.urlCount} URL{item.urlCount !== 1 ? 'er' : ''} pushet
                     </span>
                     {item.statusCode && <span className="text-stone-400">HTTP {item.statusCode}</span>}
-                    {item.error && <span className="text-red-500 truncate max-w-[200px]">{item.error}</span>}
+                    {item.error && <span className="text-stone-500 truncate max-w-[200px]">{item.error}</span>}
                     <span className="text-stone-400 ml-auto flex items-center gap-1">
                       <Clock size={12} />
                       {new Date(item.timestamp).toLocaleString('nb-NO')}
@@ -428,13 +428,13 @@ export function SEOAuditTab() {
             <div className="p-4 border-b border-stone-100">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <UploadCloud size={18} className="text-blue-600" />
+                  <UploadCloud size={18} className="text-stone-600" />
                   <span className="font-medium text-stone-900">Google Indexing API — Direkte push</span>
                 </div>
                 <Button
                   onClick={() => pushAllGoogleMutation.mutate()}
                   disabled={pushAllGoogleMutation.isPending}
-                  className="bg-blue-600 text-white hover:bg-blue-700 text-sm px-4 py-2"
+                  className="bg-stone-700 text-white hover:bg-stone-800 text-sm px-4 py-2"
                   data-testid="button-push-all-google"
                 >
                   {pushAllGoogleMutation.isPending ? <RefreshCw size={14} className="animate-spin mr-2" /> : <Send size={14} className="mr-2" />}
@@ -445,7 +445,7 @@ export function SEOAuditTab() {
                 Sender URL_UPDATED direkte til Google Indexing API for raskere indeksering. Bruker samme OAuth som Google Search Console.
               </p>
               {pushAllGoogleMutation.isSuccess && pushAllGoogleMutation.data && (
-                <div className="mt-2 text-xs text-green-700 bg-green-50 border border-green-200 p-2 rounded" data-testid="google-indexing-bulk-result">
+                <div className="mt-2 text-xs text-stone-700 bg-stone-50 border border-stone-200 p-2 rounded" data-testid="google-indexing-bulk-result">
                   Bulk push fullfort: {pushAllGoogleMutation.data.succeeded} OK, {pushAllGoogleMutation.data.failed} feilet av {pushAllGoogleMutation.data.total} totalt
                 </div>
               )}
@@ -456,16 +456,16 @@ export function SEOAuditTab() {
                 {googleIndexingHistory.slice(0, 10).map((item, i) => (
                   <div key={i} className="flex items-center gap-3 px-4 py-2.5 text-xs" data-testid={`google-indexing-history-${i}`}>
                     {item.success
-                      ? <CheckCircle2 size={14} className="text-green-500 shrink-0" />
-                      : <XCircle size={14} className="text-red-500 shrink-0" />}
+                      ? <CheckCircle2 size={14} className="text-[#D4AF37] shrink-0" />
+                      : <XCircle size={14} className="text-stone-500 shrink-0" />}
                     <span className="text-stone-600 truncate max-w-[250px]" title={item.url}>
                       {item.url.replace(/^https?:\/\/[^/]+/, '')}
                     </span>
-                    <Badge className={`text-xs px-1.5 py-0 font-medium ${item.type === 'URL_UPDATED' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>
+                    <Badge className={`text-xs px-1.5 py-0 font-medium ${item.type === 'URL_UPDATED' ? 'bg-stone-100 text-stone-700' : 'bg-stone-100 text-stone-600'}`}>
                       {item.type === 'URL_UPDATED' ? 'Oppdatert' : 'Slettet'}
                     </Badge>
                     {item.statusCode && <span className="text-stone-400">HTTP {item.statusCode}</span>}
-                    {item.error && <span className="text-red-500 truncate max-w-[200px]" title={item.error}>{item.error}</span>}
+                    {item.error && <span className="text-stone-500 truncate max-w-[200px]" title={item.error}>{item.error}</span>}
                     <span className="text-stone-400 ml-auto flex items-center gap-1 shrink-0">
                       <Clock size={12} />
                       {new Date(item.timestamp).toLocaleString('nb-NO')}
@@ -521,10 +521,10 @@ export function SEOAuditTab() {
           </div>
 
           {fixMutation.isSuccess && fixMutation.data && (
-            <div className="border border-green-200 bg-green-50 p-4" data-testid="fix-result">
+            <div className="border border-stone-200 bg-stone-50 p-4" data-testid="fix-result">
               <div className="flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-green-600" />
-                <span className="text-sm text-green-800 font-medium">{fixMutation.data.message}</span>
+                <CheckCircle2 size={16} className="text-[#D4AF37]" />
+                <span className="text-sm text-stone-800 font-medium">{fixMutation.data.message}</span>
               </div>
             </div>
           )}
@@ -550,9 +550,9 @@ export function SEOAuditTab() {
 
 function OpportunityBadge({ opportunity }: { opportunity: string }) {
   const labels: Record<string, { text: string; className: string }> = {
-    low_ctr: { text: "Lav CTR", className: "bg-amber-100 text-amber-700" },
-    push_to_page_1: { text: "Nær side 1", className: "bg-blue-100 text-blue-700" },
-    high_volume_improvable: { text: "Høyt volum", className: "bg-purple-100 text-purple-700" },
+    low_ctr: { text: "Lav CTR", className: "bg-stone-100 text-stone-600" },
+    push_to_page_1: { text: "Nær side 1", className: "bg-stone-100 text-stone-700" },
+    high_volume_improvable: { text: "Høyt volum", className: "bg-stone-100 text-stone-700" },
     general: { text: "Mulighet", className: "bg-stone-100 text-stone-600" },
   };
   const l = labels[opportunity] || labels.general;
@@ -564,7 +564,7 @@ function ChangeIndicator({ value, inverted = false }: { value: number; inverted?
   const isNegative = inverted ? value > 0 : value < 0;
   if (value === 0) return <Minus size={12} className="text-stone-400" />;
   return (
-    <span className={`flex items-center gap-0.5 text-xs font-medium ${isPositive ? 'text-green-600' : isNegative ? 'text-red-500' : 'text-stone-400'}`}>
+    <span className={`flex items-center gap-0.5 text-xs font-medium ${isPositive ? 'text-[#D4AF37]' : isNegative ? 'text-stone-500' : 'text-stone-400'}`}>
       {isPositive ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
       {Math.abs(value)}%
     </span>
@@ -726,15 +726,15 @@ function GSCDashboard() {
               {statusLoading ? (
                 <Badge className="bg-stone-100 text-stone-500 text-xs px-2 py-0.5">Laster...</Badge>
               ) : needsReauth ? (
-                <Badge className="bg-red-100 text-red-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-reauth">
+                <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-reauth">
                   <AlertCircle size={10} className="mr-1" /> Ugyldig tilkobling
                 </Badge>
               ) : gscStatus?.connected ? (
-                <Badge className="bg-green-100 text-green-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-connected">
+                <Badge className="bg-stone-100 text-stone-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-connected">
                   <Wifi size={10} className="mr-1" /> Koblet til
                 </Badge>
               ) : (
-                <Badge className="bg-red-100 text-red-700 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-disconnected">
+                <Badge className="bg-stone-100 text-stone-600 text-xs px-2 py-0.5 font-medium" data-testid="badge-gsc-disconnected">
                   <WifiOff size={10} className="mr-1" /> Ikke koblet
                 </Badge>
               )}
@@ -743,7 +743,7 @@ function GSCDashboard() {
               {needsReauth && (
                 <Button
                   onClick={handleReconnect}
-                  className="bg-red-600 text-white hover:bg-red-700 text-sm px-4 py-2"
+                  className="bg-stone-600 text-white hover:bg-stone-600 text-sm px-4 py-2"
                   data-testid="button-gsc-reconnect"
                 >
                   <Link2 size={14} className="mr-2" />
@@ -775,7 +775,7 @@ function GSCDashboard() {
               {!gscStatus?.connected && !statusLoading && !needsReauth && (
                 <Button
                   onClick={handleReconnect}
-                  className="bg-blue-600 text-white hover:bg-blue-700 text-sm px-4 py-2"
+                  className="bg-stone-700 text-white hover:bg-stone-800 text-sm px-4 py-2"
                   data-testid="button-gsc-connect"
                 >
                   <Link2 size={14} className="mr-2" />
@@ -786,11 +786,11 @@ function GSCDashboard() {
           </div>
 
           {needsReauth && (
-            <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700 flex items-start gap-2" data-testid="gsc-reauth-warning">
+            <div className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded text-sm text-stone-600 flex items-start gap-2" data-testid="gsc-reauth-warning">
               <AlertCircle size={16} className="shrink-0 mt-0.5" />
               <div>
                 <p className="font-medium">Tilkoblingen til Google Search Console er ugyldig</p>
-                <p className="text-xs mt-1 text-red-600">Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt.</p>
+                <p className="text-xs mt-1 text-stone-500">Refresh-tokenet er utløpt eller tilbakekalt. Klikk «Re-koble Google Search Console» for å koble til på nytt.</p>
               </div>
             </div>
           )}
@@ -807,12 +807,12 @@ function GSCDashboard() {
                 </span>
               )}
               {gscStatus.syncError && !gscStatus.syncError.startsWith("INVALID_REFRESH_TOKEN") && (
-                <span className="text-red-500">Feil: {gscStatus.syncError}</span>
+                <span className="text-stone-500">Feil: {gscStatus.syncError}</span>
               )}
             </div>
           )}
           {syncMutation.isSuccess && (
-            <div className="mt-2 text-xs text-green-600 flex items-center gap-1" data-testid="gsc-sync-success">
+            <div className="mt-2 text-xs text-[#D4AF37] flex items-center gap-1" data-testid="gsc-sync-success">
               <CheckCircle2 size={12} />
               Synk fullført: {syncMutation.data?.keywordsSaved || 0} søkeord lagret
             </div>
@@ -825,12 +825,12 @@ function GSCDashboard() {
                 const failed = results.filter(r => !r.success);
                 return (
                   <>
-                    <div className={`flex items-center gap-1 ${failed.length > 0 ? 'text-amber-600' : 'text-green-600'}`}>
+                    <div className={`flex items-center gap-1 ${failed.length > 0 ? 'text-stone-500' : 'text-[#D4AF37]'}`}>
                       {failed.length > 0 ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />}
                       {succeeded}/{results.length} sidekart sendt inn
                     </div>
                     {failed.map((f, i) => (
-                      <div key={i} className="text-red-500 pl-4">{f.url.split('/').pop()}: {f.error}</div>
+                      <div key={i} className="text-stone-500 pl-4">{f.url.split('/').pop()}: {f.error}</div>
                     ))}
                   </>
                 );
@@ -850,7 +850,7 @@ function GSCDashboard() {
                 data-testid="button-toggle-comparison"
               >
                 <div className="flex items-center gap-2">
-                  <TrendingUp size={18} className="text-blue-600" />
+                  <TrendingUp size={18} className="text-stone-600" />
                   <span className="font-medium text-stone-900">Historisk sammenligning (28 dager)</span>
                 </div>
                 {showComparison ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
@@ -946,7 +946,7 @@ function GSCDashboard() {
                             <td className="p-3 text-right text-stone-500">{row.impressions.toLocaleString('nb-NO')}</td>
                             <td className="p-3 text-right text-stone-500">{(row.ctr * 100).toFixed(1)}%</td>
                             <td className="p-3 text-right">
-                              <span className={`font-medium ${row.position <= 10 ? 'text-green-600' : row.position <= 20 ? 'text-amber-600' : 'text-stone-500'}`}>
+                              <span className={`font-medium ${row.position <= 10 ? 'text-[#D4AF37]' : row.position <= 20 ? 'text-stone-500' : 'text-stone-500'}`}>
                                 {row.position.toFixed(1)}
                               </span>
                             </td>
@@ -1004,13 +1004,13 @@ function GSCDashboard() {
                 <div className="flex items-center gap-2">
                   <TrendingUp size={18} className="text-[#D4AF37]" />
                   <span className="font-medium text-stone-900">Quick Wins</span>
-                  <Badge className="bg-amber-100 text-amber-700 text-xs px-1.5 py-0">{quickWins.length}</Badge>
+                  <Badge className="bg-stone-100 text-stone-600 text-xs px-1.5 py-0">{quickWins.length}</Badge>
                 </div>
                 {showQuickWins ? <ChevronDown size={16} className="text-stone-400" /> : <ChevronRight size={16} className="text-stone-400" />}
               </button>
               {showQuickWins && (
                 <div className="border-t border-stone-100 overflow-x-auto">
-                  <div className="p-3 text-xs text-stone-500 bg-amber-50 border-b border-stone-100">
+                  <div className="p-3 text-xs text-stone-500 bg-stone-50 border-b border-stone-100">
                     Søkeord nær side 1 som kan forbedres med innholdsoptimalisering
                   </div>
                   <table className="w-full text-sm" data-testid="table-quick-wins">
@@ -1033,7 +1033,7 @@ function GSCDashboard() {
                           <td className="p-3 text-right text-stone-500">{qw.impressions.toLocaleString('nb-NO')}</td>
                           <td className="p-3 text-right text-stone-500">{qw.ctr.toFixed(1)}%</td>
                           <td className="p-3 text-right">
-                            <span className={`font-medium ${qw.position <= 10 ? 'text-green-600' : 'text-amber-600'}`}>
+                            <span className={`font-medium ${qw.position <= 10 ? 'text-[#D4AF37]' : 'text-stone-500'}`}>
                               {qw.position.toFixed(1)}
                             </span>
                           </td>
@@ -1070,14 +1070,14 @@ function GSCDashboard() {
                 {inspectResults.map((result, i) => (
                   <div key={i} className="flex items-center gap-3 px-4 py-3" data-testid={`index-result-${i}`}>
                     {result.indexed
-                      ? <CheckCircle2 size={16} className="text-green-500 shrink-0" />
-                      : <XCircle size={16} className="text-red-500 shrink-0" />}
+                      ? <CheckCircle2 size={16} className="text-[#D4AF37] shrink-0" />
+                      : <XCircle size={16} className="text-stone-500 shrink-0" />}
                     <div className="flex-1 min-w-0">
                       <div className="text-sm text-stone-800 truncate">{result.url}</div>
                       <div className="text-xs text-stone-500 flex gap-3 mt-0.5">
-                        <span>Status: <span className={result.indexed ? 'text-green-600' : 'text-red-500'}>{result.verdict}</span></span>
+                        <span>Status: <span className={result.indexed ? 'text-[#D4AF37]' : 'text-stone-500'}>{result.verdict}</span></span>
                         {result.lastCrawled && <span>Sist crawlet: {new Date(result.lastCrawled).toLocaleDateString('nb-NO')}</span>}
-                        {result.error && <span className="text-red-500">{result.error}</span>}
+                        {result.error && <span className="text-stone-500">{result.error}</span>}
                       </div>
                     </div>
                   </div>

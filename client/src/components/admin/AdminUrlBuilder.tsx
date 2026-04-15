@@ -32,7 +32,7 @@ function CopyButton({ text }: { text: string }) {
       className="text-stone-400 hover:text-[#D4AF37] transition-colors shrink-0"
       data-testid="button-copy-url"
     >
-      {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+      {copied ? <Check size={14} className="text-stone-500" /> : <Copy size={14} />}
     </button>
   );
 }
@@ -134,7 +134,7 @@ export function AdminUrlBuilder({ filterByCampaignId, compact }: AdminUrlBuilder
                     <span className="px-1.5 py-0.5 bg-stone-200 text-[10px] text-stone-600 uppercase">{v.adFormat}</span>
                   )}
                   <span className={`px-1.5 py-0.5 text-[10px] uppercase ${
-                    v.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-500"
+                    v.status === "active" ? "bg-stone-50 text-stone-700" : "bg-stone-200 text-stone-500"
                   }`}>
                     {v.status}
                   </span>

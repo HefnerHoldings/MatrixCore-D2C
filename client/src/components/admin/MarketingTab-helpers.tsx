@@ -13,7 +13,7 @@ import {
   Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fmtCurrency } from "./dashboard-charts";
+import { formatKrCompact } from "@/lib/admin-utils";
 import {
   SyncLogEntry,
   PlatformConnection,
@@ -35,17 +35,17 @@ export function PlatformStatusSection({ connections }: { connections: PlatformCo
         return (
           <div
             key={p}
-            className={`p-4 border ${isConnected ? "border-green-200 bg-green-50/50" : "border-stone-200 bg-stone-50"}`}
+            className={`p-4 border ${isConnected ? "border-stone-200 bg-stone-50/50" : "border-stone-200 bg-stone-50"}`}
             data-testid={`card-platform-${p}`}
           >
             <div className="flex items-center gap-2 mb-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${isConnected ? "bg-green-500" : "bg-stone-300"}`} />
+              <span className={`w-2.5 h-2.5 rounded-full ${isConnected ? "bg-[#D4AF37]" : "bg-stone-300"}`} />
               <span className="text-xs font-medium text-stone-700">{platformLabel(p)}</span>
             </div>
             <div className="text-[10px] text-stone-500">
               {isConnected ? (
                 <>
-                  <div className="flex items-center gap-1 text-green-700">
+                  <div className="flex items-center gap-1 text-stone-700">
                     <CheckCircle className="w-3 h-3" />
                     <span>Tilkoblet</span>
                   </div>
@@ -53,7 +53,7 @@ export function PlatformStatusSection({ connections }: { connections: PlatformCo
                     <p className="mt-1">Sist synkronisert: {format(new Date(lastSync), "d. MMM HH:mm", { locale: nb })}</p>
                   )}
                   {conn?.syncError && (
-                    <p className="mt-1 text-amber-600 truncate" title={conn.syncError}>Advarsel: {conn.syncError}</p>
+                    <p className="mt-1 text-stone-500 truncate" title={conn.syncError}>Advarsel: {conn.syncError}</p>
                   )}
                 </>
               ) : (
@@ -242,7 +242,7 @@ export function SetupGuideSection({
                           data-testid={`button-copy-payload-${guide.platform}`}
                         >
                           {copied === `payload-${guide.platform}` ? (
-                            <><Check className="w-3 h-3 text-green-600 mr-1" /> Kopiert</>
+                            <><Check className="w-3 h-3 text-[#D4AF37] mr-1" /> Kopiert</>
                           ) : (
                             <><Copy className="w-3 h-3 mr-1" /> Kopier</>
                           )}
@@ -335,18 +335,18 @@ export function SyncLogSection({ logs }: { logs: SyncLogEntry[] }) {
                   <td className="py-2 text-right text-stone-700 tabular-nums">{log.entriesImported}</td>
                   <td className="py-2 text-right text-stone-700 tabular-nums">{log.entriesUpdated}</td>
                   <td className="py-2 text-right tabular-nums">
-                    <span className={hasErrors ? "text-red-600 font-medium" : "text-stone-500"}>
+                    <span className={hasErrors ? "text-stone-500 font-medium" : "text-stone-500"}>
                       {log.entriesErrored}
                     </span>
                   </td>
                   <td className="py-2 pl-3">
                     {hasErrors ? (
-                      <span className="inline-flex items-center gap-1 text-amber-600">
+                      <span className="inline-flex items-center gap-1 text-stone-500">
                         <AlertCircle className="w-3 h-3" />
                         Delvis
                       </span>
                     ) : total > 0 ? (
-                      <span className="inline-flex items-center gap-1 text-green-600">
+                      <span className="inline-flex items-center gap-1 text-[#D4AF37]">
                         <CheckCircle className="w-3 h-3" />
                         OK
                       </span>
@@ -377,7 +377,7 @@ export function DailySpendChart({ data }: { data: DailySpend[] }) {
         const totalDay = dayData.reduce((s, d) => s + d.spend, 0);
         const pct = (totalDay / maxSpend) * 100;
         return (
-          <div key={date} className="flex-1 flex flex-col items-stretch justify-end group relative" title={`${format(new Date(date), "d. MMM", { locale: nb })}: ${fmtCurrency(totalDay)} kr`}>
+          <div key={date} className="flex-1 flex flex-col items-stretch justify-end group relative" title={`${format(new Date(date), "d. MMM", { locale: nb })}: ${formatKrCompact(totalDay)}`}>
             <div className="flex flex-col" style={{ height: `${Math.max(pct, 2)}%` }}>
               {dayData.map((d) => {
                 const segPct = totalDay > 0 ? (d.spend / totalDay) * 100 : 0;

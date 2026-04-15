@@ -74,7 +74,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-start justify-center overflow-y-auto py-8" data-testid="modal-bulk-plan">
-      <div className="bg-white w-full max-w-3xl mx-4 shadow-xl">
+      <div className="bg-white w-full max-w-3xl mx-4">
         <div className="flex items-center justify-between p-5 border-b border-stone-200">
           <div>
             <h3 className="text-lg font-serif text-[#1C1C1C]">Fyll kalender med AI</h3>
@@ -136,7 +136,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                 {bulkPreviewSlots.map((slot, i) => (
                   <div
                     key={slot.date}
-                    className={`border ${slot.similarityWarning ? "border-amber-200 bg-amber-50" : "border-stone-200 bg-stone-50"} p-3`}
+                    className={`border ${slot.similarityWarning ? "border-stone-200 bg-stone-50" : "border-stone-200 bg-stone-50"} p-3`}
                     data-testid={`slot-bulk-${i}`}
                   >
                     <button
@@ -151,7 +151,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                           <span className="text-[10px] px-1.5 py-0.5 bg-stone-200 text-stone-600 flex-shrink-0">{intentLabels[slot.searchIntent] || slot.searchIntent}</span>
                         )}
                         {slot.similarityWarning && (
-                          <span className="text-[10px] px-1.5 py-0.5 bg-amber-200 text-amber-700 flex-shrink-0 flex items-center gap-1">
+                          <span className="text-[10px] px-1.5 py-0.5 bg-stone-200 text-stone-600 flex-shrink-0 flex items-center gap-1">
                             <AlertCircle size={10} />
                             Ligner eksisterende
                           </span>
@@ -181,8 +181,8 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                             <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Planlagte interne lenker</p>
                             <ul className="space-y-0.5">
                               {slot.plannedInternalLinks.map((l, li) => (
-                                <li key={li} className="text-xs text-blue-700 flex items-center gap-1">
-                                  <span className="w-1 h-1 rounded-full bg-blue-400 flex-shrink-0" />
+                                <li key={li} className="text-xs text-stone-700 flex items-center gap-1">
+                                  <span className="w-1 h-1 rounded-full bg-stone-500 flex-shrink-0" />
                                   {l.title} <span className="text-stone-400">({l.slug})</span>
                                 </li>
                               ))}
@@ -190,7 +190,7 @@ export function BulkPlanModal({ onClose }: BulkPlanModalProps) {
                           </div>
                         )}
                         {slot.similarityWarning && (
-                          <div className="bg-amber-100 text-amber-800 text-xs p-2 flex items-start gap-1.5">
+                          <div className="bg-stone-100 text-stone-700 text-xs p-2 flex items-start gap-1.5">
                             <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
                             <span>{slot.similarityWarning}</span>
                           </div>
@@ -276,7 +276,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
               type="text"
               value={editForm.searchPhrase}
               onChange={(e) => setEditForm({ ...editForm, searchPhrase: e.target.value })}
-              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+              className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
               data-testid="input-edit-search-phrase"
             />
           </div>
@@ -286,7 +286,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
               type="date"
               value={editForm.publishDate}
               onChange={(e) => setEditForm({ ...editForm, publishDate: e.target.value })}
-              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+              className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
               data-testid="input-edit-publish-date"
             />
           </div>
@@ -295,7 +295,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
             <select
               value={editForm.categoryId}
               onChange={(e) => setEditForm({ ...editForm, categoryId: e.target.value })}
-              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+              className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
               data-testid="select-edit-category"
             >
               <option value="">Ingen kategori</option>
@@ -310,7 +310,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
               value={editForm.notes}
               onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
               rows={3}
-              className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm"
+              className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
               data-testid="textarea-edit-notes"
             />
           </div>
@@ -326,7 +326,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
               })
             }
             disabled={isSaving}
-            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium flex items-center gap-2"
+            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
             data-testid="button-save-edit-item"
           >
             {isSaving && <RefreshCw size={14} className="animate-spin" />}
@@ -334,7 +334,7 @@ export function EditItemDialog({ item, categories, onClose, onSave, isSaving }: 
           </button>
           <button
             onClick={onClose}
-            className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-lg px-4 py-2 text-sm font-medium"
+            className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-4 py-2 text-sm font-medium"
             data-testid="button-cancel-edit-item"
           >
             Avbryt

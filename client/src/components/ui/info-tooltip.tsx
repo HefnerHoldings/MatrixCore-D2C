@@ -29,7 +29,7 @@ export function InfoTooltip({ text, side = "top", size = 12, className = "", id 
         </TooltipTrigger>
         <TooltipContent
           side={side}
-          className="max-w-[240px] bg-stone-900 text-white text-[11px] leading-relaxed px-3 py-2 rounded shadow-lg"
+          className="max-w-[240px] bg-stone-900 text-white text-[11px] leading-relaxed px-3 py-2 rounded"
         >
           {text}
         </TooltipContent>

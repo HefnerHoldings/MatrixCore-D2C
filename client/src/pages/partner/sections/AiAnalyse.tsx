@@ -68,8 +68,9 @@ function RecommendationBadge({ text }: { text: string }) {
   );
 }
 
+import { formatKr } from "@/lib/admin-utils";
+
 function fmt(n: number): string { return (n || 0).toLocaleString("nb-NO"); }
-function fmtKr(n: number): string { return `${(n || 0).toLocaleString("nb-NO")} kr`; }
 
 export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
   const { data, isLoading, isFetching } = useQuery<{ campaigns: CampaignAnalysis[] }>({
@@ -232,7 +233,7 @@ export function AiAnalyse({ partner }: { partner: PartnerInfo }) {
                     <span>{fmt(c.totalImpressions)} visn.</span>
                     <span>{fmt(c.totalClicks)} klikk</span>
                     <span>{fmt(c.totalConversions)} konv.</span>
-                    <span className="text-[#D4AF37]">{fmtKr(c.totalRevenue)}</span>
+                    <span className="text-[#D4AF37]">{formatKr(c.totalRevenue)}</span>
                   </div>
                 </div>
               </div>

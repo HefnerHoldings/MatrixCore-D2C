@@ -84,7 +84,7 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
           {view !== "campaigns" && (
             <button
               onClick={() => { setView("campaigns"); setSelectedCampaignId(null); setEditingCampaignId(null); }}
-              className="p-2 rounded-lg hover:bg-stone-200 transition-colors"
+              className="p-2 rounded-none hover:bg-stone-200 transition-colors"
               data-testid="button-back"
             >
               <ChevronLeft size={20} />
@@ -108,13 +108,13 @@ export default function AdsManagerTab({ onBack }: AdsManagerTabProps = {}) {
         <div className="flex gap-2">
           {view === "campaigns" && (
             <>
-              <button onClick={() => setView("knowledge-base")} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg hover:bg-stone-50 transition-colors" data-testid="button-knowledge-base">
+              <button onClick={() => setView("knowledge-base")} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-none hover:bg-stone-50 transition-colors" data-testid="button-knowledge-base">
                 <Brain size={16} /> Kunnskapsbase
               </button>
-              <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg hover:bg-stone-50 transition-colors" data-testid="button-sync">
+              <button onClick={() => syncMutation.mutate()} disabled={syncMutation.isPending} className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-stone-200 rounded-none hover:bg-stone-50 transition-colors" data-testid="button-sync">
                 <RefreshCw size={16} className={syncMutation.isPending ? "animate-spin" : ""} /> Synk
               </button>
-              <button onClick={() => openBuilder()} className="flex items-center gap-2 px-4 py-2 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-lg hover:bg-[#C4A030] font-medium transition-colors" data-testid="button-new-campaign">
+              <button onClick={() => openBuilder()} className="flex items-center gap-2 px-4 py-2 text-sm bg-[#D4AF37] text-[#1C1C1C] rounded-none hover:bg-[#C4A030] font-medium transition-colors" data-testid="button-new-campaign">
                 <Plus size={16} /> Ny kampanje
               </button>
             </>

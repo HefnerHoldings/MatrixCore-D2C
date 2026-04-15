@@ -32,8 +32,8 @@ import {
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
-import { fmtCurrency, fmtCompact } from "@/components/admin/shared/formatters";
-import { apiRequest } from "@/lib/admin-utils";
+import { fmtCompact } from "@/components/admin/shared/formatters";
+import { formatKr, apiRequest } from "@/lib/admin-utils";
 
 type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | "kampanjeanalyse" | null;
 
@@ -107,10 +107,10 @@ const STATUS_LABELS: Record<string, string> = {
 
 const STATUS_COLORS: Record<string, string> = {
   draft: "bg-stone-100 text-stone-600",
-  active: "bg-emerald-50 text-emerald-700",
-  paused: "bg-amber-50 text-amber-700",
+  active: "bg-stone-50 text-stone-700",
+  paused: "bg-stone-50 text-stone-600",
   completed: "bg-stone-100 text-stone-700",
-  running: "bg-emerald-50 text-emerald-700",
+  running: "bg-stone-50 text-stone-700",
 };
 
 const PLATFORM_OPTIONS = [
@@ -134,22 +134,22 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
       className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
       data-testid={`button-copy-${label || "text"}`}
     >
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Copy size={12} />}
       {copied ? "Kopiert!" : (label || "Kopier")}
     </button>
   );
 }
 
 const ALERT_ICONS: Record<string, React.ReactNode> = {
-  danger: <AlertCircle size={14} className="text-red-500 shrink-0" />,
-  warning: <AlertTriangle size={14} className="text-amber-500 shrink-0" />,
-  info: <Info size={14} className="text-blue-500 shrink-0" />,
+  danger: <AlertCircle size={14} className="text-stone-500 shrink-0" />,
+  warning: <AlertTriangle size={14} className="text-stone-400 shrink-0" />,
+  info: <Info size={14} className="text-stone-500 shrink-0" />,
 };
 
 const ALERT_COLORS: Record<string, string> = {
-  danger: "border-red-200 bg-red-50",
-  warning: "border-amber-200 bg-amber-50",
-  info: "border-blue-200 bg-blue-50",
+  danger: "border-stone-200 bg-stone-50",
+  warning: "border-stone-200 bg-stone-50",
+  info: "border-stone-200 bg-stone-50",
 };
 
 interface VgSyncStatus {
@@ -374,23 +374,23 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           <p className="text-xs text-stone-600 mb-3 leading-relaxed">{aiPanel.summary}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
             {aiPanel.winners.length > 0 && (
-              <div className="flex items-start gap-2 p-2 bg-emerald-50 border border-emerald-100" data-testid="ai-top-variant">
-                <ArrowUpRight size={12} className="text-emerald-600 mt-0.5 shrink-0" />
+              <div className="flex items-start gap-2 p-2 bg-stone-50 border border-stone-100" data-testid="ai-top-variant">
+                <ArrowUpRight size={12} className="text-[#D4AF37] mt-0.5 shrink-0" />
                 <div>
-                  <p className="text-[10px] font-medium text-emerald-700">Toppvarianter</p>
+                  <p className="text-[10px] font-medium text-stone-700">Toppvarianter</p>
                   {aiPanel.winners.map((w, i) => (
-                    <p key={i} className="text-[10px] text-emerald-600">{w}</p>
+                    <p key={i} className="text-[10px] text-[#D4AF37]">{w}</p>
                   ))}
                 </div>
               </div>
             )}
             {aiPanel.losers.length > 0 && (
-              <div className="flex items-start gap-2 p-2 bg-red-50 border border-red-100" data-testid="ai-bottom-variant">
-                <AlertTriangle size={12} className="text-red-500 mt-0.5 shrink-0" />
+              <div className="flex items-start gap-2 p-2 bg-stone-50 border border-stone-100" data-testid="ai-bottom-variant">
+                <AlertTriangle size={12} className="text-stone-500 mt-0.5 shrink-0" />
                 <div>
-                  <p className="text-[10px] font-medium text-red-700">Svakeste</p>
+                  <p className="text-[10px] font-medium text-stone-600">Svakeste</p>
                   {aiPanel.losers.map((l, i) => (
-                    <p key={i} className="text-[10px] text-red-600">{l}</p>
+                    <p key={i} className="text-[10px] text-stone-500">{l}</p>
                   ))}
                 </div>
               </div>
@@ -409,10 +409,10 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       <MiniKPIStripe
         items={[
-          { label: "Forbruk", value: fmtCurrency(totalSpend), icon: <DollarSign size={12} /> },
+          { label: "Forbruk", value: formatKr(totalSpend), icon: <DollarSign size={12} /> },
           { label: "Konverteringer", value: fmtCompact(totalConv), icon: <ShoppingCart size={12} /> },
           { label: "ROAS", value: `${roas}x`, icon: <TrendingUp size={12} /> },
-          { label: "Snitt CPA", value: avgCpa > 0 ? `${fmtCurrency(avgCpa)}` : "–", icon: <Target size={12} /> },
+          { label: "Snitt CPA", value: avgCpa > 0 ? `${formatKr(avgCpa)}` : "–", icon: <Target size={12} /> },
         ]}
       />
 
@@ -441,7 +441,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     <span className="text-xs font-medium text-stone-800 truncate">{c.name}</span>
                   </div>
                   <div className="flex items-center gap-4 text-[11px] text-stone-500 shrink-0">
-                    <span>{fmtCurrency(c.totalSpend || 0)}</span>
+                    <span>{formatKr(c.totalSpend || 0)}</span>
                     <span>{c.totalConversions || 0} konv.</span>
                     <span>{cRoas}x</span>
                   </div>
@@ -468,7 +468,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
             {segments.slice(0, 5).map(seg => (
               <div key={seg.id} className="flex items-center justify-between py-1.5 border-b border-stone-50 last:border-0" data-testid={`row-segment-${seg.id}`}>
                 <div className="flex items-center gap-2">
-                  <span className={`w-1.5 h-1.5 rounded-full ${seg.isActive ? "bg-emerald-500" : "bg-stone-300"}`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${seg.isActive ? "bg-[#D4AF37]" : "bg-stone-300"}`} />
                   <span className="text-xs font-medium text-stone-800">{seg.name}</span>
                   <span className="text-[10px] text-stone-400">{seg.segmentType === "lookalike_seed" ? "Lookalike" : "Custom"}</span>
                 </div>
@@ -528,12 +528,12 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                 {importCsvMutation.isPending ? "Importerer..." : "Last opp rapport"}
               </button>
               {csvImportResult && (
-                <span className="flex items-center gap-1 text-[10px] text-emerald-600" data-testid="text-csv-import-success">
+                <span className="flex items-center gap-1 text-[10px] text-[#D4AF37]" data-testid="text-csv-import-success">
                   <CheckCircle2 size={10} /> {csvImportResult.rowsParsed} rader — {csvImportResult.campaignsMatched} matchet
                 </span>
               )}
               {importCsvMutation.isError && (
-                <span className="flex items-center gap-1 text-[10px] text-red-500" data-testid="text-csv-import-error">
+                <span className="flex items-center gap-1 text-[10px] text-stone-500" data-testid="text-csv-import-error">
                   <AlertCircle size={10} /> {(importCsvMutation.error as Error)?.message || "Import feilet"}
                 </span>
               )}
@@ -542,7 +542,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
               <span className="text-[10px] text-stone-400" data-testid="text-last-sync">
                 Siste synk: {new Date(vgSyncStatus.latest.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
                 {vgSyncStatus.latest.status === "failed" && (
-                  <span className="ml-1 text-red-400">(feilet)</span>
+                  <span className="ml-1 text-stone-400">(feilet)</span>
                 )}
               </span>
             )}
@@ -554,7 +554,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                 { label: "Visninger", value: fmtCompact(vgPerformance.summary.totalImpressions), icon: <Eye size={11} /> },
                 { label: "Klikk", value: fmtCompact(vgPerformance.summary.totalClicks), icon: <MousePointerClick size={11} /> },
                 { label: "CTR", value: `${vgPerformance.summary.avgCtr}%`, icon: <Target size={11} /> },
-                { label: "Forbruk", value: fmtCurrency(vgPerformance.summary.totalSpend), icon: <DollarSign size={11} /> },
+                { label: "Forbruk", value: formatKr(vgPerformance.summary.totalSpend), icon: <DollarSign size={11} /> },
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white p-2.5" data-testid={`kpi-vg-${kpi.label}`}>
                   <div className="flex items-center gap-1 text-stone-400 mb-0.5">{kpi.icon}<span className="text-[9px]">{kpi.label}</span></div>
@@ -575,7 +575,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           )}
 
           {vgSyncStatus?.latest?.status === "failed" && vgSyncStatus.latest.errorMessage && (
-            <div className="flex items-start gap-2 text-[11px] text-red-600 bg-red-50 border border-red-200 p-2.5" data-testid="text-vg-sync-error-detail">
+            <div className="flex items-start gap-2 text-[11px] text-stone-500 bg-stone-50 border border-stone-200 p-2.5" data-testid="text-vg-sync-error-detail">
               <AlertCircle size={12} className="shrink-0 mt-0.5" />
               <span>{vgSyncStatus.latest.errorMessage}</span>
             </div>
@@ -599,7 +599,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
 
       {showQuickLaunch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="quick-launch-overlay">
-          <div className="bg-white border border-stone-200 shadow-xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" data-testid="quick-launch-dialog">
+          <div className="bg-white border border-stone-200 w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" data-testid="quick-launch-dialog">
             <div className="flex items-center justify-between p-4 border-b border-stone-200">
               <div className="flex items-center gap-2">
                 <Zap size={16} className="text-[#D4AF37]" />
@@ -640,7 +640,7 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                   </div>
                 </div>
                 {quickLaunchMutation.isError && (
-                  <p className="text-xs text-red-500" data-testid="text-ql-error">
+                  <p className="text-xs text-stone-500" data-testid="text-ql-error">
                     {(quickLaunchMutation.error as Error)?.message || "Noe gikk galt"}
                   </p>
                 )}
@@ -665,9 +665,9 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
               </div>
             ) : (
               <div className="p-4 space-y-4">
-                <div className="flex items-center gap-2 p-2 bg-emerald-50 border border-emerald-200">
-                  <Check size={14} className="text-emerald-600" />
-                  <p className="text-xs font-medium text-emerald-700">Kampanje opprettet: {qlResult.campaign.name}</p>
+                <div className="flex items-center gap-2 p-2 bg-stone-50 border border-stone-200">
+                  <Check size={14} className="text-[#D4AF37]" />
+                  <p className="text-xs font-medium text-stone-700">Kampanje opprettet: {qlResult.campaign.name}</p>
                 </div>
 
                 <div className="space-y-3">

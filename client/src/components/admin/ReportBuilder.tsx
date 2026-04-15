@@ -86,14 +86,14 @@ function KpiBlock({ kpis }: { kpis: Array<{ label: string; value: string | numbe
             data-testid={`card-kpi-${i}`}
           >
             <div className="flex items-center gap-2 mb-2">
-              <div className="w-7 h-7 bg-amber-50 flex items-center justify-center">
+              <div className="w-7 h-7 bg-stone-50 flex items-center justify-center">
                 <IconComp size={13} className="text-[#D4AF37]" />
               </div>
               <span className="text-[11px] font-medium text-stone-500 uppercase tracking-wide">{kpi.label}</span>
             </div>
             <p className="text-xl font-bold text-stone-900 tabular-nums">{kpi.value}</p>
             {change != null && (
-              <div className={`flex items-center gap-1 mt-1 text-xs font-medium ${isPositive ? "text-emerald-600" : isNegative ? "text-red-500" : "text-stone-400"}`}>
+              <div className={`flex items-center gap-1 mt-1 text-xs font-medium ${isPositive ? "text-[#D4AF37]" : isNegative ? "text-stone-500" : "text-stone-400"}`}>
                 {isPositive ? <TrendingUp size={12} /> : isNegative ? <TrendingDown size={12} /> : null}
                 {change > 0 ? "+" : ""}{change}%
               </div>
@@ -205,9 +205,9 @@ function TableBlock({ title, headers, rows }: { title?: string; headers: string[
 
 function CalloutBlock({ type, title, content }: { type: "info" | "warning" | "success"; title?: string; content: string }) {
   const styles = {
-    info: { bg: "bg-blue-50 border-blue-200", icon: <Info size={16} className="text-blue-600" />, titleColor: "text-blue-900", textColor: "text-blue-800" },
-    warning: { bg: "bg-amber-50 border-amber-200", icon: <AlertTriangle size={16} className="text-amber-600" />, titleColor: "text-amber-900", textColor: "text-amber-800" },
-    success: { bg: "bg-emerald-50 border-emerald-200", icon: <CheckCircle size={16} className="text-emerald-600" />, titleColor: "text-emerald-900", textColor: "text-emerald-800" },
+    info: { bg: "bg-stone-50 border-stone-200", icon: <Info size={16} className="text-stone-600" />, titleColor: "text-stone-900", textColor: "text-stone-800" },
+    warning: { bg: "bg-stone-50 border-stone-200", icon: <AlertTriangle size={16} className="text-stone-500" />, titleColor: "text-stone-800", textColor: "text-stone-700" },
+    success: { bg: "bg-stone-50 border-stone-200", icon: <CheckCircle size={16} className="text-[#D4AF37]" />, titleColor: "text-stone-900", textColor: "text-stone-800" },
   };
   const s = styles[type] || styles.info;
   return (
@@ -332,7 +332,7 @@ function ToolFeed({ events }: { events: ToolEvent[] }) {
       <div className="space-y-1">
         {events.map((e, i) => (
           <div key={i} className="flex items-center gap-2 text-xs text-stone-600">
-            <CheckCircle size={11} className="text-emerald-500 flex-shrink-0" />
+            <CheckCircle size={11} className="text-[#D4AF37] flex-shrink-0" />
             <span>{TOOL_LABELS[e.tool] || e.tool}</span>
           </div>
         ))}
@@ -395,7 +395,7 @@ function GeneratingView({ prompt, toolEvents, blocks, isComplete, reportId, onVi
     <div data-testid="panel-generating-view">
       <div className="flex items-center gap-3 mb-4">
         {!isComplete && <Loader2 size={18} className="animate-spin text-[#D4AF37]" />}
-        {isComplete && <CheckCircle size={18} className="text-emerald-500" />}
+        {isComplete && <CheckCircle size={18} className="text-[#D4AF37]" />}
         <div>
           <p className="text-sm font-semibold text-stone-800">
             {isComplete ? "Rapport ferdig" : "Genererer rapport..."}
@@ -461,8 +461,8 @@ function ReportList({ reports: reportList, onSelect, onDelete }: { reports: Repo
                 <FileText size={14} className="text-[#D4AF37] flex-shrink-0" />
                 <h3 className="text-sm font-semibold text-stone-800 truncate">{report.title}</h3>
                 <span className={`text-[10px] px-1.5 py-0.5 font-medium ${
-                  report.status === "completed" ? "bg-emerald-50 text-emerald-700" :
-                  report.status === "generating" ? "bg-amber-50 text-amber-700" :
+                  report.status === "completed" ? "bg-stone-50 text-stone-700" :
+                  report.status === "generating" ? "bg-stone-50 text-stone-600" :
                   "bg-stone-100 text-stone-500"
                 }`}>
                   {report.status === "completed" ? "Ferdig" : report.status === "generating" ? "Genererer..." : report.status}
@@ -476,7 +476,7 @@ function ReportList({ reports: reportList, onSelect, onDelete }: { reports: Repo
             <div className="flex items-center gap-2 ml-3">
               <button
                 onClick={(e) => { e.stopPropagation(); onDelete(report.id); }}
-                className="p-1.5 text-stone-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all"
+                className="p-1.5 text-stone-400 hover:text-stone-500 opacity-0 group-hover:opacity-100 transition-all"
                 data-testid={`button-delete-report-${report.id}`}
               >
                 <Trash2 size={14} />

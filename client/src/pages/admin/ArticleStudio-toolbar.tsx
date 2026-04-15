@@ -113,7 +113,7 @@ export function StudioToolbar({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-stone-500">
-          {hasUnsavedChanges && <span className="text-yellow-400 text-xs">Ulagret</span>}
+          {hasUnsavedChanges && <span className="text-stone-400 text-xs">Ulagret</span>}
           {lastSaved && (
             <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
           )}
@@ -151,7 +151,7 @@ export function StudioToolbar({
             <Button 
               variant="ghost" 
               size="sm"
-              className="text-red-400 hover:bg-red-500/10 hover:text-red-300 h-8 w-8 p-0"
+              className="text-stone-400 hover:bg-stone-500/10 hover:text-stone-300 h-8 w-8 p-0"
               onClick={() => setShowDeleteDialog(true)}
               data-testid="button-delete-article"
             >
@@ -247,7 +247,7 @@ export function StudioToolbar({
           <div className="flex items-center gap-3 text-xs text-stone-400">
             <span>{wordCount} ord</span>
             <span>{Math.max(1, Math.ceil(wordCount / 200))} min lesing</span>
-            {hasUnsavedChanges && <span className="text-yellow-500">Ulagret</span>}
+            {hasUnsavedChanges && <span className="text-stone-400">Ulagret</span>}
           </div>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="sm" onClick={() => handleSave()} disabled={isSaving} className="h-7 px-2 text-xs text-stone-500">

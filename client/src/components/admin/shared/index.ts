@@ -6,7 +6,6 @@ export { SubNav } from "./SubNav";
 export { SectionHeader } from "./SectionHeader";
 export {
   fmt,
-  fmtCurrency,
   fmtPercent,
   fmtDate,
   fmtTime,

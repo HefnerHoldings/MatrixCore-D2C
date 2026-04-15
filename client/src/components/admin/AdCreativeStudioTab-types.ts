@@ -106,7 +106,7 @@ export const PLATFORM_BADGE: Record<string, string> = {
 };
 
 export const STATUS_DOT: Record<string, string> = {
-  active: "bg-green-500", paused: "bg-stone-400", draft: "bg-yellow-400", completed: "bg-blue-400", scaling: "bg-[#D4AF37]",
+  active: "bg-[#D4AF37]", paused: "bg-stone-400", draft: "bg-stone-500", completed: "bg-stone-400", scaling: "bg-[#D4AF37]",
 };
 
 export const OVERVIEW_PLATFORMS = [

@@ -74,7 +74,7 @@ export function ProductionHealthDashboard() {
         </div>
         <div className="bg-white border border-stone-200 p-4" data-testid="stat-generated-week">
           <div className="flex items-center gap-2 mb-2">
-            <TrendingUp size={16} className="text-blue-500" />
+            <TrendingUp size={16} className="text-stone-500" />
             <span className="text-xs font-medium text-stone-500 uppercase tracking-wide">Denne uka</span>
           </div>
           <p className="text-2xl font-bold text-stone-900">
@@ -85,12 +85,12 @@ export function ProductionHealthDashboard() {
             {stats.weeklyTarget ? `av ukemål ${stats.weeklyTarget}` : "artikler generert"}
           </p>
           {stats.weeklyTarget && (stats.weeklyProgress ?? stats.generatedThisWeek) >= stats.weeklyTarget && (
-            <span className="inline-block mt-1 text-[10px] font-medium text-green-600 bg-green-50 px-1.5 py-0.5">Mål nådd</span>
+            <span className="inline-block mt-1 text-[10px] font-medium text-[#D4AF37] bg-stone-50 px-1.5 py-0.5">Mål nådd</span>
           )}
         </div>
         <div className="bg-white border border-stone-200 p-4" data-testid="stat-image-rate">
           <div className="flex items-center gap-2 mb-2">
-            <ImageIcon size={16} className="text-purple-500" />
+            <ImageIcon size={16} className="text-stone-500" />
             <span className="text-xs font-medium text-stone-500 uppercase tracking-wide">Bilder OK</span>
           </div>
           <p className="text-2xl font-bold text-stone-900">{stats.imageStats.rate}%</p>
@@ -98,7 +98,7 @@ export function ProductionHealthDashboard() {
         </div>
         <div className="bg-white border border-stone-200 p-4" data-testid="stat-seo-avg">
           <div className="flex items-center gap-2 mb-2">
-            <BarChart3 size={16} className="text-green-500" />
+            <BarChart3 size={16} className="text-[#D4AF37]" />
             <span className="text-xs font-medium text-stone-500 uppercase tracking-wide">Snitt SEO</span>
           </div>
           <p className="text-2xl font-bold text-stone-900">{stats.seoStats.avg}</p>
@@ -115,10 +115,10 @@ export function ProductionHealthDashboard() {
           <div className="space-y-2.5">
             {[
               { label: "Planlagt", count: stats.plannedCount, color: "bg-stone-300" },
-              { label: "Godkjent", count: stats.approvedCount, color: "bg-green-400" },
-              { label: "Generert", count: stats.generatedCount, color: "bg-blue-400" },
-              { label: "Feilet", count: stats.failedItems.length, color: "bg-red-400" },
-              { label: "Genererer nå", count: stats.generatingCount, color: "bg-amber-400" },
+              { label: "Godkjent", count: stats.approvedCount, color: "bg-[#D4AF37]" },
+              { label: "Generert", count: stats.generatedCount, color: "bg-stone-500" },
+              { label: "Feilet", count: stats.failedItems.length, color: "bg-stone-400" },
+              { label: "Genererer nå", count: stats.generatingCount, color: "bg-stone-300" },
             ].map(({ label, count, color }) => (
               <div key={label} className="flex items-center gap-3">
                 <span className="text-xs text-stone-600 w-24 flex-shrink-0">{label}</span>
@@ -136,7 +136,7 @@ export function ProductionHealthDashboard() {
 
         <div className="bg-white border border-stone-200 p-5" data-testid="panel-seo-distribution">
           <h4 className="text-sm font-semibold text-stone-800 mb-4 flex items-center gap-2">
-            <BarChart3 size={14} className="text-green-500" />
+            <BarChart3 size={14} className="text-[#D4AF37]" />
             SEO-score fordeling
           </h4>
           <div className="space-y-2.5">
@@ -159,11 +159,11 @@ export function ProductionHealthDashboard() {
           </div>
           <div className="mt-4 pt-4 border-t border-stone-100 space-y-2">
             <div className="flex items-center gap-2">
-              <div className={`w-3 h-3 rounded-full ${stats.imageStats.rate >= 80 ? "bg-green-400" : stats.imageStats.rate >= 50 ? "bg-amber-400" : "bg-red-400"}`} />
+              <div className={`w-3 h-3 rounded-full ${stats.imageStats.rate >= 80 ? "bg-[#D4AF37]" : stats.imageStats.rate >= 50 ? "bg-stone-300" : "bg-stone-400"}`} />
               <span className="text-xs text-stone-600">
                 Bildedekning: {stats.imageStats.rate}%
                 {stats.imageStats.failed > 0 && (
-                  <span className="text-red-600 ml-1">({stats.imageStats.failed} feilet)</span>
+                  <span className="text-stone-500 ml-1">({stats.imageStats.failed} feilet)</span>
                 )}
               </span>
             </div>
@@ -172,13 +172,13 @@ export function ProductionHealthDashboard() {
                 <span>Bildekilde:</span>
                 {stats.imageStats.pexels !== undefined && (
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-blue-400 inline-block" />
+                    <span className="w-2 h-2 rounded-full bg-stone-500 inline-block" />
                     Pexels: {stats.imageStats.pexels}
                   </span>
                 )}
                 {stats.imageStats.ai !== undefined && stats.imageStats.ai > 0 && (
                   <span className="flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />
+                    <span className="w-2 h-2 rounded-full bg-stone-300 inline-block" />
                     AI: {stats.imageStats.ai}
                   </span>
                 )}
@@ -189,32 +189,32 @@ export function ProductionHealthDashboard() {
       </div>
 
       {stats.failedItems.length > 0 && (
-        <div className="bg-white border border-red-200 p-5" data-testid="panel-failed-items">
-          <h4 className="text-sm font-semibold text-red-800 mb-4 flex items-center gap-2">
-            <AlertCircle size={14} className="text-red-500" />
+        <div className="bg-white border border-stone-200 p-5" data-testid="panel-failed-items">
+          <h4 className="text-sm font-semibold text-stone-700 mb-4 flex items-center gap-2">
+            <AlertCircle size={14} className="text-stone-500" />
             Feilede genereringer ({stats.failedItems.length})
           </h4>
           <div className="space-y-2">
             {stats.failedItems.map((item) => (
               <div
                 key={item.id}
-                className="flex items-start gap-3 p-3 bg-red-50 border border-red-100"
+                className="flex items-start gap-3 p-3 bg-stone-50 border border-stone-100"
                 data-testid={`row-failed-item-${item.id}`}
               >
-                <AlertCircle size={14} className="text-red-500 flex-shrink-0 mt-0.5" />
+                <AlertCircle size={14} className="text-stone-500 flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-stone-800 truncate">{item.searchPhrase}</p>
                   {item.publishDate && (
                     <p className="text-xs text-stone-500 mt-0.5">Planlagt: {formatDateShort(item.publishDate)}</p>
                   )}
                   {item.lastError && (
-                    <p className="text-xs text-red-600 mt-1 line-clamp-2" data-testid={`text-last-error-${item.id}`}>{item.lastError}</p>
+                    <p className="text-xs text-stone-500 mt-1 line-clamp-2" data-testid={`text-last-error-${item.id}`}>{item.lastError}</p>
                   )}
                 </div>
                 <button
                   onClick={() => retryMutation.mutate(item.id)}
                   disabled={retryMutation.isPending}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 transition-colors disabled:opacity-50 flex-shrink-0"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-stone-600 hover:bg-stone-600 transition-colors disabled:opacity-50 flex-shrink-0"
                   data-testid={`button-retry-failed-${item.id}`}
                 >
                   {retryMutation.isPending ? (
@@ -231,22 +231,22 @@ export function ProductionHealthDashboard() {
       )}
 
       {stats.generatingItems && stats.generatingItems.length > 0 && (
-        <div className="bg-white border border-amber-200 p-5" data-testid="panel-generating-items">
-          <h4 className="text-sm font-semibold text-amber-800 mb-4 flex items-center gap-2">
-            <RefreshCw size={14} className="text-amber-500 animate-spin" />
+        <div className="bg-white border border-stone-200 p-5" data-testid="panel-generating-items">
+          <h4 className="text-sm font-semibold text-stone-700 mb-4 flex items-center gap-2">
+            <RefreshCw size={14} className="text-stone-400 animate-spin" />
             Pågående genereringer ({stats.generatingItems.length})
           </h4>
           <div className="space-y-2">
             {stats.generatingItems.map((item) => (
               <div
                 key={item.id}
-                className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-100"
+                className="flex items-center gap-3 p-3 bg-stone-50 border border-stone-100"
                 data-testid={`row-generating-item-${item.id}`}
               >
-                <RefreshCw size={14} className="text-amber-500 animate-spin flex-shrink-0" />
+                <RefreshCw size={14} className="text-stone-400 animate-spin flex-shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-stone-800 truncate">{item.searchPhrase}</p>
-                  <p className="text-xs text-amber-700 mt-0.5" data-testid={`text-generating-stage-${item.id}`}>{item.generationStage || "Genererer..."}</p>
+                  <p className="text-xs text-stone-600 mt-0.5" data-testid={`text-generating-stage-${item.id}`}>{item.generationStage || "Genererer..."}</p>
                 </div>
               </div>
             ))}
@@ -265,11 +265,11 @@ export function ProductionHealthDashboard() {
       </div>
 
       {stats.failedItems.length === 0 && stats.generatingCount === 0 && (
-        <div className="bg-white border border-green-200 p-4 flex items-center gap-3" data-testid="panel-pipeline-healthy">
-          <CheckCircle2 size={18} className="text-green-500 flex-shrink-0" />
+        <div className="bg-white border border-stone-200 p-4 flex items-center gap-3" data-testid="panel-pipeline-healthy">
+          <CheckCircle2 size={18} className="text-[#D4AF37] flex-shrink-0" />
           <div>
-            <p className="text-sm font-medium text-green-800">Pipen kjører normalt</p>
-            <p className="text-xs text-green-600">Ingen feil eller aktive genereringer</p>
+            <p className="text-sm font-medium text-stone-800">Pipen kjører normalt</p>
+            <p className="text-xs text-[#D4AF37]">Ingen feil eller aktive genereringer</p>
           </div>
         </div>
       )}

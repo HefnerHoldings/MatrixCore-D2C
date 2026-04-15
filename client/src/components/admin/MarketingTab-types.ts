@@ -86,12 +86,12 @@ export function platformLabel(p: string): string {
 
 export function platformColor(p: string): string {
   const colors: Record<string, string> = {
-    meta: "bg-blue-500",
-    google: "bg-red-500",
+    meta: "bg-stone-500",
+    google: "bg-stone-500",
     tiktok: "bg-stone-800",
-    snapchat: "bg-yellow-500",
-    pinterest: "bg-red-600",
-    linkedin: "bg-blue-700",
+    snapchat: "bg-stone-500",
+    pinterest: "bg-stone-600",
+    linkedin: "bg-stone-700",
     twitter: "bg-sky-500",
   };
   return colors[p] || "bg-stone-400";
@@ -99,12 +99,12 @@ export function platformColor(p: string): string {
 
 export function platformTextColor(p: string): string {
   const colors: Record<string, string> = {
-    meta: "text-blue-600",
-    google: "text-red-600",
+    meta: "text-stone-600",
+    google: "text-stone-500",
     tiktok: "text-stone-800",
-    snapchat: "text-yellow-600",
-    pinterest: "text-red-700",
-    linkedin: "text-blue-800",
+    snapchat: "text-stone-500",
+    pinterest: "text-stone-600",
+    linkedin: "text-stone-800",
     twitter: "text-sky-600",
   };
   return colors[p] || "text-stone-500";

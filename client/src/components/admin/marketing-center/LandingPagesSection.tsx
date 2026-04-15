@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Globe,
   ChevronDown,
@@ -28,7 +28,7 @@ export function LandingPagesSection({ days }: { days: number }) {
   }
 
   if (error || !data) {
-    return <p className="text-sm text-red-500 text-center py-8">Kunne ikke laste landingssidedata</p>;
+    return <p className="text-sm text-stone-500 text-center py-8">Kunne ikke laste landingssidedata</p>;
   }
 
   if (data.landingPages.length === 0) {
@@ -91,11 +91,11 @@ export function LandingPagesSection({ days }: { days: number }) {
                         {lp.conversionRate}%
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatCurrency(lp.revenue)}</td>
+                    <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{formatKr(lp.revenue)}</td>
                     {lp.spend !== undefined && (
                       <>
-                        <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(lp.spend || 0)}</td>
-                        <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatCurrency(lp.cpa || 0)}</td>
+                        <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(lp.spend || 0)}</td>
+                        <td className="py-3 px-3 text-right tabular-nums text-stone-600">{formatKr(lp.cpa || 0)}</td>
                         <td className="py-3 px-3 text-right tabular-nums text-stone-700 font-medium">{lp.roas || 0}x</td>
                       </>
                     )}
@@ -121,10 +121,10 @@ export function LandingPagesSection({ days }: { days: number }) {
                             {at.conversionRate}%
                           </span>
                         </td>
-                        <td className="py-2 px-3 text-right tabular-nums text-stone-600 text-[11px]">{formatCurrency(at.revenue)}</td>
+                        <td className="py-2 px-3 text-right tabular-nums text-stone-600 text-[11px]">{formatKr(at.revenue)}</td>
                         {at.spend !== undefined && (
                           <>
-                            <td className="py-2 px-3 text-right tabular-nums text-stone-500 text-[11px]">{formatCurrency(at.spend)}</td>
+                            <td className="py-2 px-3 text-right tabular-nums text-stone-500 text-[11px]">{formatKr(at.spend)}</td>
                             <td className="py-2 px-3 text-right tabular-nums text-stone-500 text-[11px]"></td>
                             <td className="py-2 px-3 text-right tabular-nums text-stone-500 text-[11px]"></td>
                           </>

@@ -32,17 +32,17 @@ const CWV_THRESHOLDS: Record<string, { good: number; poor: number; unit: string;
 function getStatusColor(metricKey: string, p75: number | null | undefined): string {
   const t = CWV_THRESHOLDS[metricKey];
   if (!t || p75 == null) return "text-stone-500";
-  if (p75 <= t.good) return "text-green-600";
-  if (p75 <= t.poor) return "text-yellow-600";
-  return "text-red-600";
+  if (p75 <= t.good) return "text-[#D4AF37]";
+  if (p75 <= t.poor) return "text-stone-500";
+  return "text-stone-500";
 }
 
 function getStatusBg(metricKey: string, p75: number | null | undefined): string {
   const t = CWV_THRESHOLDS[metricKey];
   if (!t || p75 == null) return "bg-stone-100 border-stone-200";
-  if (p75 <= t.good) return "bg-green-50 border-green-200";
-  if (p75 <= t.poor) return "bg-yellow-50 border-yellow-200";
-  return "bg-red-50 border-red-200";
+  if (p75 <= t.good) return "bg-stone-50 border-stone-200";
+  if (p75 <= t.poor) return "bg-stone-50 border-stone-200";
+  return "bg-stone-50 border-stone-200";
 }
 
 function getStatusLabel(metricKey: string, p75: number | null | undefined): string {
@@ -58,9 +58,9 @@ function MetricBar({ good, needsImprovement, poor }: { good: number; needsImprov
   if (total === 0) return null;
   return (
     <div className="flex h-1.5 overflow-hidden mt-1">
-      <div className="bg-green-500" style={{ width: `${(good / total) * 100}%` }} />
-      <div className="bg-yellow-400" style={{ width: `${(needsImprovement / total) * 100}%` }} />
-      <div className="bg-red-500" style={{ width: `${(poor / total) * 100}%` }} />
+      <div className="bg-[#D4AF37]" style={{ width: `${(good / total) * 100}%` }} />
+      <div className="bg-stone-300" style={{ width: `${(needsImprovement / total) * 100}%` }} />
+      <div className="bg-stone-500" style={{ width: `${(poor / total) * 100}%` }} />
     </div>
   );
 }
@@ -98,7 +98,7 @@ export function CoreWebVitals() {
       )}
 
       {isError && (
-        <div className="bg-red-50 border border-red-200 p-4 text-sm text-red-700" data-testid="cwv-error">
+        <div className="bg-stone-50 border border-stone-200 p-4 text-sm text-stone-600" data-testid="cwv-error">
           <p className="font-medium">Kunne ikke hente Core Web Vitals</p>
           <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
         </div>

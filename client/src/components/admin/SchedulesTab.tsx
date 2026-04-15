@@ -216,7 +216,7 @@ export function SchedulesTab() {
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <CheckCircle size={10} /> Suksessrate
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${runStats.successRate >= 80 ? "text-green-600" : runStats.successRate >= 50 ? "text-amber-600" : "text-red-600"}`}>
+          <p className={`text-xl font-bold mt-0.5 ${runStats.successRate >= 80 ? "text-[#D4AF37]" : runStats.successRate >= 50 ? "text-stone-500" : "text-stone-500"}`}>
             {runStats.successRate}%
           </p>
         </div>
@@ -224,7 +224,7 @@ export function SchedulesTab() {
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <XCircle size={10} /> Feilede
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${runStats.failed > 0 ? "text-red-600" : "text-stone-900"}`}>{runStats.failed}</p>
+          <p className={`text-xl font-bold mt-0.5 ${runStats.failed > 0 ? "text-stone-500" : "text-stone-900"}`}>{runStats.failed}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
@@ -329,7 +329,7 @@ export function SchedulesTab() {
                     <div className="flex items-center gap-2 mb-1">
                       <h4 className="font-medium text-stone-900">{schedule.name}</h4>
                       {schedule.isActive ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-50 text-green-700 text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-stone-50 text-stone-700 text-[10px] font-semibold">
                           <Play size={9} /> Aktiv
                         </span>
                       ) : (
@@ -338,7 +338,7 @@ export function SchedulesTab() {
                         </span>
                       )}
                       {failedRuns.length > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-50 text-red-600 text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-stone-50 text-stone-500 text-[10px] font-semibold">
                           <AlertTriangle size={9} /> {failedRuns.length} feil
                         </span>
                       )}
@@ -388,7 +388,7 @@ export function SchedulesTab() {
                     </Button>
                     <Button
                       size="sm" variant="ghost"
-                      className="rounded-none h-8 px-2 text-red-500 hover:text-red-600"
+                      className="rounded-none h-8 px-2 text-stone-500 hover:text-stone-500"
                       onClick={() => { if (confirm("Slette denne planen?")) deleteMutation.mutate(schedule.id); }}
                       data-testid={`button-delete-${schedule.id}`}
                     >
@@ -454,28 +454,28 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
 
   return (
     <div className={`flex items-start gap-3 p-2.5 border transition-colors ${
-      run.status === "failed" ? "border-red-100 bg-red-50/30" :
-      run.status === "running" ? "border-amber-100 bg-amber-50/30" :
+      run.status === "failed" ? "border-stone-100 bg-stone-50/30" :
+      run.status === "running" ? "border-stone-100 bg-stone-50/30" :
       "border-stone-100 bg-stone-50/30"
     }`} data-testid={`run-item-${run.id}`}>
       <div className="mt-0.5 shrink-0">
-        {run.status === "completed" && <CheckCircle size={14} className="text-green-600" />}
-        {run.status === "failed" && <XCircle size={14} className="text-red-500" />}
-        {run.status === "running" && <RefreshCw size={14} className="text-amber-500 animate-spin" />}
+        {run.status === "completed" && <CheckCircle size={14} className="text-[#D4AF37]" />}
+        {run.status === "failed" && <XCircle size={14} className="text-stone-500" />}
+        {run.status === "running" && <RefreshCw size={14} className="text-stone-400 animate-spin" />}
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-medium text-stone-800">{run.keyword || "Ukjent søkeord"}</span>
           {scheduleName && <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{scheduleName}</span>}
           {run.status === "completed" && run.articleId && (
-            <span className="text-[10px] text-green-600 bg-green-50 px-1.5 py-0.5 flex items-center gap-0.5">
+            <span className="text-[10px] text-[#D4AF37] bg-stone-50 px-1.5 py-0.5 flex items-center gap-0.5">
               <FileText size={9} /> Artikkel opprettet
             </span>
           )}
           {run.status === "failed" && (
             <button
               onClick={() => setShowError(!showError)}
-              className="text-[10px] text-red-600 bg-red-50 px-1.5 py-0.5 hover:bg-red-100 transition-colors flex items-center gap-0.5"
+              className="text-[10px] text-stone-500 bg-stone-50 px-1.5 py-0.5 hover:bg-stone-100 transition-colors flex items-center gap-0.5"
               data-testid={`button-show-error-${run.id}`}
             >
               <AlertTriangle size={9} /> {showError ? "Skjul feil" : "Vis feil"}
@@ -484,7 +484,7 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
         </div>
         <p className="text-[11px] text-stone-500 mt-0.5">{formatDateTime(run.startedAt)}</p>
         {showError && run.errorMessage && (
-          <div className="mt-2 p-2.5 bg-red-50 border border-red-200 text-xs text-red-700 font-mono whitespace-pre-wrap break-all" data-testid={`error-detail-${run.id}`}>
+          <div className="mt-2 p-2.5 bg-stone-50 border border-stone-200 text-xs text-stone-600 font-mono whitespace-pre-wrap break-all" data-testid={`error-detail-${run.id}`}>
             {run.errorMessage}
           </div>
         )}

@@ -46,7 +46,7 @@ export function ConvSettingsDialog({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-6 w-6 p-0 text-stone-500 hover:text-red-500"
+                className="h-6 w-6 p-0 text-stone-500 hover:text-stone-500"
                 onClick={() => {
                   const updated = convSteps.filter((_, i) => i !== idx);
                   onUpdateSteps(updated);
@@ -227,8 +227,8 @@ export function GoalDialog({
               <div className="text-center py-8">
                 {aiSuggestError ? (
                   <>
-                    <AlertCircle size={16} className="mx-auto text-red-400 mb-2" />
-                    <p className="text-sm text-red-600">{aiSuggestError}</p>
+                    <AlertCircle size={16} className="mx-auto text-stone-400 mb-2" />
+                    <p className="text-sm text-stone-500">{aiSuggestError}</p>
                   </>
                 ) : (
                   <p className="text-sm text-stone-500">Ingen forslag tilgjengelig</p>
@@ -268,7 +268,7 @@ export function GoalDialog({
                       <div className="mt-2 pt-2 border-t border-stone-100">
                         {suggestion.tactics.slice(0, 2).map((t, j) => (
                           <div key={j} className="flex items-start gap-1.5 text-[10px] text-stone-500">
-                            <span className={`mt-0.5 w-1 h-1 rounded-full shrink-0 ${t.priority === "high" ? "bg-red-400" : t.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                            <span className={`mt-0.5 w-1 h-1 rounded-full shrink-0 ${t.priority === "high" ? "bg-stone-400" : t.priority === "medium" ? "bg-stone-300" : "bg-stone-300"}`} />
                             <span>{t.title}</span>
                           </div>
                         ))}
@@ -351,7 +351,7 @@ export function StrategyDialog({
                   {strategyPlan.prioritizedActions.map((action, i) => (
                     <div key={i} className="border border-stone-100 p-2.5">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`w-1.5 h-1.5 rounded-full ${action.priority === "high" ? "bg-red-400" : action.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full ${action.priority === "high" ? "bg-stone-400" : action.priority === "medium" ? "bg-stone-300" : "bg-stone-300"}`} />
                         <span className="text-[12px] font-medium text-stone-700">{action.title}</span>
                         <span className="text-[9px] px-1.5 py-0.5 bg-stone-50 text-stone-400 ml-auto">{action.timeframe}</span>
                       </div>

@@ -131,7 +131,7 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
           <div className="grid grid-cols-3 gap-4 text-sm">
             <div>
               <p className="text-[10px] uppercase tracking-wide text-stone-500 mb-1">Snitt SEO</p>
-              <p className={`text-lg font-bold tabular-nums ${avgSeo >= 70 ? "text-emerald-600" : avgSeo >= 50 ? "text-amber-600" : "text-red-500"}`} data-testid="text-avg-seo">
+              <p className={`text-lg font-bold tabular-nums ${avgSeo >= 70 ? "text-[#D4AF37]" : avgSeo >= 50 ? "text-stone-500" : "text-stone-500"}`} data-testid="text-avg-seo">
                 {Math.round(avgSeo)}/100
               </p>
             </div>
@@ -203,7 +203,7 @@ export function YtelseDashboard({ onExpand }: YtelseDashboardProps) {
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-stone-500 mb-1">Total ROI</p>
-              <p className={`text-lg font-bold tabular-nums ${budget.overallRoi >= 0 ? "text-emerald-600" : "text-red-500"}`} data-testid="text-budget-roi">
+              <p className={`text-lg font-bold tabular-nums ${budget.overallRoi >= 0 ? "text-[#D4AF37]" : "text-stone-500"}`} data-testid="text-budget-roi">
                 {budget.overallRoi >= 0 ? "+" : ""}{budget.overallRoi}%
               </p>
             </div>

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Webhook,
   AlertTriangle,
@@ -81,11 +81,11 @@ interface DriftDashboardProps {
 }
 
 const syncStatusConfig: Record<string, { label: string; color: string }> = {
-  success: { label: "Vellykket", color: "text-green-700" },
-  completed: { label: "Fullført", color: "text-green-700" },
-  failed: { label: "Feilet", color: "text-red-700" },
-  running: { label: "Kjører", color: "text-blue-700" },
-  pending: { label: "Venter", color: "text-yellow-700" },
+  success: { label: "Vellykket", color: "text-stone-700" },
+  completed: { label: "Fullført", color: "text-stone-700" },
+  failed: { label: "Feilet", color: "text-stone-600" },
+  running: { label: "Kjører", color: "text-stone-700" },
+  pending: { label: "Venter", color: "text-stone-600" },
 };
 
 function formatDateTime(dateStr: string | null) {
@@ -224,15 +224,15 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Vellykket</span>
-              <span className="font-semibold text-green-700">{syncStats.successful}</span>
+              <span className="font-semibold text-stone-700">{syncStats.successful}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Feilet</span>
-              <span className={`font-semibold ${syncStats.failed > 0 ? "text-red-600" : "text-stone-900"}`}>{syncStats.failed}</span>
+              <span className={`font-semibold ${syncStats.failed > 0 ? "text-stone-500" : "text-stone-900"}`}>{syncStats.failed}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Suksessrate</span>
-              <span className={`font-semibold ${syncStats.successRate >= 80 ? "text-green-700" : syncStats.successRate >= 50 ? "text-amber-600" : "text-red-600"}`}>{syncStats.successRate}%</span>
+              <span className={`font-semibold ${syncStats.successRate >= 80 ? "text-stone-700" : syncStats.successRate >= 50 ? "text-stone-500" : "text-stone-500"}`}>{syncStats.successRate}%</span>
             </div>
           </div>
 
@@ -252,7 +252,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
             <span className="flex items-center gap-1"><Zap size={10} /> Konverteringer: {conversionStats.total}</span>
             <span>Sendt: {conversionStats.fired}</span>
             <span>Ventende: {conversionStats.pending}</span>
-            <span>Sendingsrate: <span className={`font-bold ${conversionStats.fireRate >= 70 ? "text-green-600" : conversionStats.fireRate >= 40 ? "text-amber-600" : "text-red-600"}`}>{conversionStats.fireRate}%</span></span>
+            <span>Sendingsrate: <span className={`font-bold ${conversionStats.fireRate >= 70 ? "text-[#D4AF37]" : conversionStats.fireRate >= 40 ? "text-stone-500" : "text-stone-500"}`}>{conversionStats.fireRate}%</span></span>
           </div>
         </div>
       </DashboardSection>
@@ -270,27 +270,27 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
           <div className="grid grid-cols-3 gap-4 text-sm">
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Venter godkjenning</span>
-              <span className={`font-semibold ${fraudStats.held > 0 ? "text-red-600" : "text-stone-900"}`}>{fraudStats.held}</span>
+              <span className={`font-semibold ${fraudStats.held > 0 ? "text-stone-500" : "text-stone-900"}`}>{fraudStats.held}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Holdt verdi</span>
-              <span className="font-semibold text-stone-900">{formatCurrency(fraudStats.totalHeldValue)}</span>
+              <span className="font-semibold text-stone-900">{formatKr(fraudStats.totalHeldValue)}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Kritisk (≥31)</span>
-              <span className={`font-semibold ${fraudStats.critical > 0 ? "text-red-600" : "text-stone-900"}`}>{fraudStats.critical}</span>
+              <span className={`font-semibold ${fraudStats.critical > 0 ? "text-stone-500" : "text-stone-900"}`}>{fraudStats.critical}</span>
             </div>
           </div>
 
           {fraudStats.held > 0 && (
-            <div className="border border-red-100 bg-red-50/50 px-3 py-2 flex items-center justify-between">
+            <div className="border border-stone-100 bg-stone-50/50 px-3 py-2 flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs">
-                <Eye size={12} className="text-red-500" />
-                <span className="text-red-700 font-medium">{fraudStats.held} ordrer venter på manuell gjennomgang</span>
+                <Eye size={12} className="text-stone-500" />
+                <span className="text-stone-600 font-medium">{fraudStats.held} ordrer venter på manuell gjennomgang</span>
               </div>
               <button
                 onClick={() => onExpand("svindel")}
-                className="text-[11px] font-medium text-red-600 hover:text-red-800 transition-colors"
+                className="text-[11px] font-medium text-stone-500 hover:text-stone-700 transition-colors"
                 data-testid="btn-review-fraud"
               >
                 Gjennomgå →
@@ -315,7 +315,7 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">AI-generert</span>
-              <span className="font-semibold text-blue-700">{imageLogStats.aiCount}</span>
+              <span className="font-semibold text-stone-700">{imageLogStats.aiCount}</span>
             </div>
             <div>
               <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">Pexels</span>
@@ -354,12 +354,12 @@ export function DriftDashboard({ onExpand, onNavigate }: DriftDashboardProps) {
                         </span>
                       </td>
                       <td className="px-2 py-1.5">
-                        <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold bg-stone-50 text-stone-700 border border-stone-200">
                           {MOTIF_LABELS[log.motifCategory] || log.motifCategory}
                         </span>
                       </td>
                       <td className="px-2 py-1.5">
-                        <span className={`text-[10px] font-medium ${log.method === "ai" ? "text-blue-600" : "text-green-600"}`}>
+                        <span className={`text-[10px] font-medium ${log.method === "ai" ? "text-stone-600" : "text-[#D4AF37]"}`}>
                           {log.method === "ai" ? "AI" : "Pexels"}
                         </span>
                       </td>

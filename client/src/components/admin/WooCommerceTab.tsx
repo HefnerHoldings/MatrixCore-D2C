@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   RefreshCw,
   Clock,
@@ -55,19 +55,19 @@ interface PendingConversion {
 }
 
 const conversionStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: "Venter", color: "text-yellow-700", bg: "bg-yellow-100" },
-  fired: { label: "Sendt", color: "text-green-700", bg: "bg-green-100" },
-  cancelled: { label: "Kansellert", color: "text-red-700", bg: "bg-red-100" },
-  fraud_blocked: { label: "Fraud-blokkert", color: "text-red-700", bg: "bg-red-100" },
+  pending: { label: "Venter", color: "text-stone-600", bg: "bg-stone-100" },
+  fired: { label: "Sendt", color: "text-stone-700", bg: "bg-stone-100" },
+  cancelled: { label: "Kansellert", color: "text-stone-600", bg: "bg-stone-100" },
+  fraud_blocked: { label: "Fraud-blokkert", color: "text-stone-600", bg: "bg-stone-100" },
   expired: { label: "Utløpt", color: "text-stone-700", bg: "bg-stone-100" },
 };
 
 const syncStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  success: { label: "Vellykket", color: "text-green-700", bg: "bg-green-100" },
-  completed: { label: "Fullført", color: "text-green-700", bg: "bg-green-100" },
-  failed: { label: "Feilet", color: "text-red-700", bg: "bg-red-100" },
+  success: { label: "Vellykket", color: "text-stone-700", bg: "bg-stone-100" },
+  completed: { label: "Fullført", color: "text-stone-700", bg: "bg-stone-100" },
+  failed: { label: "Feilet", color: "text-stone-600", bg: "bg-stone-100" },
   running: { label: "Kjører", color: "text-stone-700", bg: "bg-stone-100" },
-  pending: { label: "Venter", color: "text-yellow-700", bg: "bg-yellow-100" },
+  pending: { label: "Venter", color: "text-stone-600", bg: "bg-stone-100" },
 };
 
 function formatDateTime(dateStr: string | null) {
@@ -146,11 +146,11 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
 
   const pipelineSteps = [
     { label: "Totalt", count: conversionStats.total, color: "bg-stone-500", icon: ShoppingCart },
-    { label: "Ventende", count: conversionStats.pending, color: "bg-yellow-500", icon: Clock },
-    { label: "FB sendt", count: conversionStats.fired, color: "bg-green-500", icon: Zap },
+    { label: "Ventende", count: conversionStats.pending, color: "bg-stone-500", icon: Clock },
+    { label: "FB sendt", count: conversionStats.fired, color: "bg-[#D4AF37]", icon: Zap },
     { label: "Utløpt", count: conversionStats.expired, color: "bg-stone-400", icon: AlertTriangle },
-    { label: "Kansellert", count: conversionStats.cancelled, color: "bg-red-500", icon: XCircle },
-    { label: "Fraud-blokkert", count: conversionStats.fraudBlocked, color: "bg-red-600", icon: ShieldAlert },
+    { label: "Kansellert", count: conversionStats.cancelled, color: "bg-stone-500", icon: XCircle },
+    { label: "Fraud-blokkert", count: conversionStats.fraudBlocked, color: "bg-stone-600", icon: ShieldAlert },
   ];
 
   return (
@@ -166,7 +166,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
         <h2 className="text-2xl font-bold text-stone-900">WooCommerce & Konverteringer</h2>
         <p className="text-stone-500 text-sm mt-1">Synkronisering, ventende konverteringer og FB CAPI-pipeline</p>
       </div>
-      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
 
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-0 border border-stone-200 divide-x divide-stone-200 bg-white mb-6" data-testid="woo-conversion-kpis">
         {pipelineSteps.map(step => {
@@ -188,7 +188,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
           {[
             { label: "Ordre mottatt", color: "bg-stone-500" },
             { label: "WooCommerce godkjent", color: "bg-stone-700" },
-            { label: "FB Purchase sendt", color: "bg-green-600" },
+            { label: "FB Purchase sendt", color: "bg-[#C4A030]" },
           ].map((step, i) => (
             <div key={step.label} className="flex items-center">
               <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-200">
@@ -199,7 +199,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
             </div>
           ))}
           <div className="ml-3 text-[10px] text-stone-500 leading-tight max-w-xs">
-            FB Purchase sendes kun etter WooCommerce-godkjenning (forsinket konvertering). Sendingsrate: <span className={`font-bold ${conversionStats.fireRate >= 70 ? "text-green-600" : conversionStats.fireRate >= 40 ? "text-amber-600" : "text-red-600"}`}>{conversionStats.fireRate}%</span>
+            FB Purchase sendes kun etter WooCommerce-godkjenning (forsinket konvertering). Sendingsrate: <span className={`font-bold ${conversionStats.fireRate >= 70 ? "text-[#D4AF37]" : conversionStats.fireRate >= 40 ? "text-stone-500" : "text-stone-500"}`}>{conversionStats.fireRate}%</span>
           </div>
         </div>
       </div>
@@ -228,7 +228,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
       <div className="border border-stone-200 bg-white mb-6" data-testid="panel-pending-conversions">
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
           <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
-            <Zap size={15} className="text-amber-500" />
+            <Zap size={15} className="text-stone-400" />
             Konverteringer ({filteredConversions.length})
           </h3>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setConversionsPage(1); }}>
@@ -262,7 +262,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
               {filteredConversions.slice((conversionsPage - 1) * PAGE_SIZE, conversionsPage * PAGE_SIZE).map((conv) => {
                 const statusCfg = conversionStatusConfig[conv.status || "pending"] || conversionStatusConfig.pending;
                 return (
-                  <tr key={conv.id} className={`transition-colors ${highlightOrderId && (conv.orderId === highlightOrderId || conv.wooOrderId === highlightOrderId) ? "bg-amber-50 ring-1 ring-inset ring-amber-300" : "hover:bg-stone-50"}`} data-testid={`row-conversion-${conv.id}`}>
+                  <tr key={conv.id} className={`transition-colors ${highlightOrderId && (conv.orderId === highlightOrderId || conv.wooOrderId === highlightOrderId) ? "bg-stone-50 ring-1 ring-inset ring-stone-300" : "hover:bg-stone-50"}`} data-testid={`row-conversion-${conv.id}`}>
                     <td className="py-2.5 px-4 font-medium text-stone-800">#{conv.wooOrderId || conv.orderId?.slice(0, 8) || "—"}</td>
                     <td className="py-2.5 px-4 text-center">
                       <span className={`px-2 py-0.5 text-[10px] font-semibold ${statusCfg.bg} ${statusCfg.color}`}>
@@ -272,7 +272,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
                     <td className="py-2.5 px-4 text-center">
                       {conv.fraudScore !== null ? (
                         <span className={`font-semibold tabular-nums text-xs ${
-                          conv.fraudScore > 60 ? "text-red-600" : conv.fraudScore >= 30 ? "text-amber-600" : "text-green-600"
+                          conv.fraudScore > 60 ? "text-stone-500" : conv.fraudScore >= 30 ? "text-stone-500" : "text-[#D4AF37]"
                         }`}>{conv.fraudScore}</span>
                       ) : (
                         <span className="text-stone-500 text-xs">—</span>
@@ -306,9 +306,9 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
             Synkroniseringslogg ({syncStats.total})
           </h3>
           <div className="flex items-center gap-4 text-xs text-stone-500">
-            <span>Suksessrate: <span className={`font-bold ${syncStats.successRate >= 80 ? "text-green-600" : syncStats.successRate >= 50 ? "text-amber-600" : "text-red-600"}`}>{syncStats.successRate}%</span></span>
+            <span>Suksessrate: <span className={`font-bold ${syncStats.successRate >= 80 ? "text-[#D4AF37]" : syncStats.successRate >= 50 ? "text-stone-500" : "text-stone-500"}`}>{syncStats.successRate}%</span></span>
             <span>Behandlet: <span className="font-bold text-stone-700">{syncStats.totalProcessed}</span></span>
-            {syncStats.totalErrors > 0 && <span>Feil: <span className="font-bold text-red-600">{syncStats.totalErrors}</span></span>}
+            {syncStats.totalErrors > 0 && <span>Feil: <span className="font-bold text-stone-500">{syncStats.totalErrors}</span></span>}
           </div>
         </div>
 
@@ -329,7 +329,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
             return (
               <div key={log.id} data-testid={`row-sync-${log.id}`}>
                 <div className="px-5 py-3 flex items-center gap-4">
-                  <div className={`w-1.5 h-8 shrink-0 ${log.status === "failed" ? "bg-red-500" : log.status === "success" || log.status === "completed" ? "bg-green-500" : "bg-yellow-500"}`} />
+                  <div className={`w-1.5 h-8 shrink-0 ${log.status === "failed" ? "bg-stone-500" : log.status === "success" || log.status === "completed" ? "bg-[#D4AF37]" : "bg-stone-500"}`} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium text-stone-800 text-sm">{log.syncType || "Webhook"}</span>
@@ -343,7 +343,7 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
                       <span>Behandlet: {log.recordsProcessed ?? 0}</span>
                       <span>Opprettet: {log.recordsCreated ?? 0}</span>
                       <span>Oppdatert: {log.recordsUpdated ?? 0}</span>
-                      {errors.length > 0 && <span className="text-red-500">{errors.length} feil</span>}
+                      {errors.length > 0 && <span className="text-stone-500">{errors.length} feil</span>}
                     </div>
                   </div>
                   {errors.length > 0 && (
@@ -358,11 +358,11 @@ export function WooCommerceTab({ onBack, highlightOrderId }: WooCommerceTabProps
                 </div>
                 {isExpanded && errors.length > 0 && (
                   <div className="px-5 pb-3 pl-9">
-                    <div className="bg-red-50 border border-red-200 p-3">
-                      <p className="text-[10px] font-semibold text-red-600 uppercase tracking-wider mb-1.5">Feilmeldinger</p>
+                    <div className="bg-stone-50 border border-stone-200 p-3">
+                      <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1.5">Feilmeldinger</p>
                       <div className="space-y-1">
                         {errors.map((err, i) => (
-                          <p key={i} className="text-xs text-red-700 font-mono break-all">{err}</p>
+                          <p key={i} className="text-xs text-stone-600 font-mono break-all">{err}</p>
                         ))}
                       </div>
                     </div>

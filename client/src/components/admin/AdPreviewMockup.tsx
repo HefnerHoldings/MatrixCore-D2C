@@ -29,12 +29,12 @@ function VGPreview({ data }: { data: AdPreviewData }) {
     <div className="bg-[#f5f0e8] border border-stone-300 w-full max-w-sm mx-auto font-serif">
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-stone-300 bg-[#eee8d8]">
         <span className="text-[9px] font-sans text-stone-500 uppercase tracking-widest">Annonse</span>
-        <span className="text-[13px] font-bold text-red-600 tracking-tight">VG</span>
+        <span className="text-[13px] font-bold text-stone-500 tracking-tight">VG</span>
       </div>
       {data.imageUrl ? (
         <img src={data.imageUrl} alt="Annonsebilde" className="w-full h-40 object-cover" />
       ) : (
-        <div className="w-full h-40 bg-gradient-to-br from-amber-100 to-orange-200 flex items-center justify-center">
+        <div className="w-full h-40 bg-gradient-to-br from-stone-100 to-stone-200 flex items-center justify-center">
           <span className="text-xs text-stone-400">Bilde vises her</span>
         </div>
       )}
@@ -47,7 +47,7 @@ function VGPreview({ data }: { data: AdPreviewData }) {
         </p>
         <div className="flex items-center justify-between">
           <span className="text-[10px] text-stone-400">betakaroten.plus</span>
-          <button className="px-3 py-1 bg-red-600 text-white text-xs font-sans font-medium">
+          <button className="px-3 py-1 bg-stone-600 text-white text-xs font-sans font-medium">
             {data.description || "Les mer"}
           </button>
         </div>
@@ -58,9 +58,9 @@ function VGPreview({ data }: { data: AdPreviewData }) {
 
 function FacebookPreview({ data }: { data: AdPreviewData }) {
   return (
-    <div className="bg-white border border-stone-200 w-full max-w-sm mx-auto font-sans shadow-sm">
+    <div className="bg-white border border-stone-200 w-full max-w-sm mx-auto font-sans">
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <div className="w-8 h-8 rounded-full bg-amber-400 flex items-center justify-center">
+        <div className="w-8 h-8 rounded-full bg-stone-300 flex items-center justify-center">
           <span className="text-xs font-bold text-white">RT</span>
         </div>
         <div>
@@ -74,7 +74,7 @@ function FacebookPreview({ data }: { data: AdPreviewData }) {
       {data.imageUrl ? (
         <img src={data.imageUrl} alt="Annonsebilde" className="w-full h-48 object-cover" />
       ) : (
-        <div className="w-full h-48 bg-gradient-to-br from-amber-100 to-orange-200 flex items-center justify-center">
+        <div className="w-full h-48 bg-gradient-to-br from-stone-100 to-stone-200 flex items-center justify-center">
           <span className="text-xs text-stone-400">Bilde vises her</span>
         </div>
       )}
@@ -101,14 +101,14 @@ function InstagramPreview({ data }: { data: AdPreviewData }) {
       {data.imageUrl ? (
         <img src={data.imageUrl} alt="Annonsebilde" className="absolute inset-0 w-full h-full object-cover" />
       ) : (
-        <div className="absolute inset-0 bg-gradient-to-b from-amber-800 to-orange-900 flex items-center justify-center">
+        <div className="absolute inset-0 bg-gradient-to-b from-stone-700 to-stone-800 flex items-center justify-center">
           <span className="text-xs text-white/50">Bilde vises her</span>
         </div>
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/40" />
       <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center border border-white/30">
+          <div className="w-6 h-6 rounded-full bg-gradient-to-tr from-stone-400 to-stone-500 flex items-center justify-center border border-white/30">
             <span className="text-[8px] font-bold text-white">RT</span>
           </div>
           <div>
@@ -161,7 +161,7 @@ function TikTokPreview({ data }: { data: AdPreviewData }) {
       </div>
       <div className="absolute bottom-0 left-0 right-0 p-2">
         <div className="flex items-center gap-1.5 mb-1">
-          <div className="w-5 h-5 rounded-full bg-amber-400 flex items-center justify-center">
+          <div className="w-5 h-5 rounded-full bg-stone-300 flex items-center justify-center">
             <span className="text-[7px] font-bold text-white">RT</span>
           </div>
           <span className="text-white text-[9px] font-semibold">@royaltan.no</span>

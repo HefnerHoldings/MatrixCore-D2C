@@ -49,7 +49,7 @@ function SuggestButton({ articleId }: { articleId: string }) {
         Foreslå
       </button>
       {suggestMutation.isError && (
-        <p className="text-xs text-red-500 mt-1">{(suggestMutation.error as Error)?.message || "Feil"}</p>
+        <p className="text-xs text-stone-500 mt-1">{(suggestMutation.error as Error)?.message || "Feil"}</p>
       )}
       {suggestions && suggestions.length > 0 && (
         <div className="mt-1.5 border border-stone-200 bg-white divide-y divide-stone-100">
@@ -70,10 +70,10 @@ function SuggestButton({ articleId }: { articleId: string }) {
 
 function ArticleRow({ page, variant }: { page: LinkStat; variant: "orphan" | "no-outgoing" | "low-incoming" | "low-outgoing" }) {
   const colors = {
-    orphan: { text: "text-red-800", stats: "text-red-600" },
-    "no-outgoing": { text: "text-amber-800", stats: "text-amber-600" },
-    "low-incoming": { text: "text-orange-800", stats: "text-orange-600" },
-    "low-outgoing": { text: "text-yellow-800", stats: "text-yellow-600" },
+    orphan: { text: "text-stone-700", stats: "text-stone-500" },
+    "no-outgoing": { text: "text-stone-700", stats: "text-stone-500" },
+    "low-incoming": { text: "text-stone-700", stats: "text-stone-500" },
+    "low-outgoing": { text: "text-stone-700", stats: "text-stone-500" },
   };
   const c = colors[variant];
 
@@ -110,7 +110,7 @@ export function InternalLinksOverview() {
 
   if (isError) {
     return (
-      <div className="p-6 text-center text-red-400 text-sm" data-testid="panel-internal-links-error">
+      <div className="p-6 text-center text-stone-400 text-sm" data-testid="panel-internal-links-error">
         <p className="font-medium">Kunne ikke hente lenkedata</p>
         <p className="text-xs mt-1">{(error as Error)?.message || "Ukjent feil"}</p>
       </div>
@@ -142,44 +142,44 @@ export function InternalLinksOverview() {
       </div>
 
       {data.orphanPages.length > 0 && (
-        <div className="border border-red-200 bg-red-50">
-          <div className="p-2.5 border-b border-red-200 flex items-center gap-1.5">
-            <AlertTriangle size={14} className="text-red-500" />
-            <span className="text-sm font-medium text-red-700">Ingen innkommende lenker ({data.orphanPages.length})</span>
+        <div className="border border-stone-200 bg-stone-50">
+          <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
+            <AlertTriangle size={14} className="text-stone-500" />
+            <span className="text-sm font-medium text-stone-600">Ingen innkommende lenker ({data.orphanPages.length})</span>
           </div>
           <div className="divide-y divide-red-100">
             {data.orphanPages.slice(0, 8).map(page => (
               <ArticleRow key={page.id} page={page} variant="orphan" />
             ))}
             {data.orphanPages.length > 8 && (
-              <div className="px-2.5 py-1.5 text-xs text-red-500">+ {data.orphanPages.length - 8} til</div>
+              <div className="px-2.5 py-1.5 text-xs text-stone-500">+ {data.orphanPages.length - 8} til</div>
             )}
           </div>
         </div>
       )}
 
       {data.noOutgoingLinks.length > 0 && (
-        <div className="border border-amber-200 bg-amber-50">
-          <div className="p-2.5 border-b border-amber-200 flex items-center gap-1.5">
-            <ArrowRight size={14} className="text-amber-600" />
-            <span className="text-sm font-medium text-amber-700">Ingen utgående lenker ({data.noOutgoingLinks.length})</span>
+        <div className="border border-stone-200 bg-stone-50">
+          <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
+            <ArrowRight size={14} className="text-stone-500" />
+            <span className="text-sm font-medium text-stone-600">Ingen utgående lenker ({data.noOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-amber-100">
             {data.noOutgoingLinks.slice(0, 8).map(page => (
               <ArticleRow key={page.id} page={page} variant="no-outgoing" />
             ))}
             {data.noOutgoingLinks.length > 8 && (
-              <div className="px-2.5 py-1.5 text-xs text-amber-500">+ {data.noOutgoingLinks.length - 8} til</div>
+              <div className="px-2.5 py-1.5 text-xs text-stone-400">+ {data.noOutgoingLinks.length - 8} til</div>
             )}
           </div>
         </div>
       )}
 
       {data.fewestIncoming.length > 0 && (
-        <div className="border border-orange-200 bg-orange-50">
-          <div className="p-2.5 border-b border-orange-200 flex items-center gap-1.5">
-            <ArrowDown size={14} className="text-orange-600" />
-            <span className="text-sm font-medium text-orange-700">Færrest innkommende lenker (topp 10)</span>
+        <div className="border border-stone-200 bg-stone-50">
+          <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
+            <ArrowDown size={14} className="text-stone-500" />
+            <span className="text-sm font-medium text-stone-600">Færrest innkommende lenker (topp 10)</span>
           </div>
           <div className="divide-y divide-orange-100">
             {data.fewestIncoming.map(page => (
@@ -190,17 +190,17 @@ export function InternalLinksOverview() {
       )}
 
       {data.lowOutgoingLinks.length > 0 && (
-        <div className="border border-yellow-200 bg-yellow-50">
-          <div className="p-2.5 border-b border-yellow-200 flex items-center gap-1.5">
-            <ArrowRight size={14} className="text-yellow-600" />
-            <span className="text-sm font-medium text-yellow-700">Få utgående lenker ({data.lowOutgoingLinks.length})</span>
+        <div className="border border-stone-200 bg-stone-50">
+          <div className="p-2.5 border-b border-stone-200 flex items-center gap-1.5">
+            <ArrowRight size={14} className="text-stone-500" />
+            <span className="text-sm font-medium text-stone-600">Få utgående lenker ({data.lowOutgoingLinks.length})</span>
           </div>
           <div className="divide-y divide-yellow-100">
             {data.lowOutgoingLinks.slice(0, 8).map(page => (
               <ArticleRow key={page.id} page={page} variant="low-outgoing" />
             ))}
             {data.lowOutgoingLinks.length > 8 && (
-              <div className="px-2.5 py-1.5 text-xs text-yellow-500">+ {data.lowOutgoingLinks.length - 8} til</div>
+              <div className="px-2.5 py-1.5 text-xs text-stone-400">+ {data.lowOutgoingLinks.length - 8} til</div>
             )}
           </div>
         </div>

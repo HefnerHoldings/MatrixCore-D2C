@@ -247,14 +247,14 @@ export function RedirectsTab() {
                       <td className="py-3 px-2 font-mono text-xs">{redirect.fromPath}</td>
                       <td className="py-3 px-2 font-mono text-xs">{redirect.toPath}</td>
                       <td className="py-3 px-2">
-                        <span className={`text-xs px-2 py-0.5 rounded ${redirect.statusCode === 301 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                        <span className={`text-xs px-2 py-0.5 rounded ${redirect.statusCode === 301 ? 'bg-stone-100 text-stone-700' : 'bg-stone-100 text-stone-600'}`}>
                           {redirect.statusCode}
                         </span>
                       </td>
                       <td className="py-3 px-2">{redirect.hitCount}</td>
                       <td className="py-3 px-2">
                         {redirect.isActive ? (
-                          <span className="text-green-600 flex items-center gap-1">
+                          <span className="text-[#D4AF37] flex items-center gap-1">
                             <CheckCircle size={14} /> Aktiv
                           </span>
                         ) : (
@@ -280,7 +280,7 @@ export function RedirectsTab() {
                                 deleteMutation.mutate(redirect.id);
                               }
                             }}
-                            className="text-stone-500 hover:text-red-500"
+                            className="text-stone-500 hover:text-stone-500"
                             title="Slett"
                             data-testid={`button-delete-redirect-auto-${redirect.id}`}
                           >
@@ -333,14 +333,14 @@ export function RedirectsTab() {
                       <td className="py-3 px-2 font-mono text-xs">{redirect.fromPath}</td>
                       <td className="py-3 px-2 font-mono text-xs">{redirect.toPath}</td>
                       <td className="py-3 px-2">
-                        <span className={`text-xs px-2 py-0.5 rounded ${redirect.statusCode === 301 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                        <span className={`text-xs px-2 py-0.5 rounded ${redirect.statusCode === 301 ? 'bg-stone-100 text-stone-700' : 'bg-stone-100 text-stone-600'}`}>
                           {redirect.statusCode}
                         </span>
                       </td>
                       <td className="py-3 px-2">{redirect.hitCount}</td>
                       <td className="py-3 px-2">
                         {redirect.isActive ? (
-                          <span className="text-green-600 flex items-center gap-1">
+                          <span className="text-[#D4AF37] flex items-center gap-1">
                             <CheckCircle size={14} /> Aktiv
                           </span>
                         ) : (
@@ -366,7 +366,7 @@ export function RedirectsTab() {
                                 deleteMutation.mutate(redirect.id);
                               }
                             }}
-                            className="text-stone-500 hover:text-red-500"
+                            className="text-stone-500 hover:text-stone-500"
                             title="Slett"
                             data-testid={`button-delete-redirect-${redirect.id}`}
                           >

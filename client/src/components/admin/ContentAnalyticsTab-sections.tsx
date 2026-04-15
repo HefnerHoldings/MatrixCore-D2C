@@ -90,10 +90,10 @@ export function KeywordRevenueSection() {
                   <td className="py-2 text-center">
                     {kw.position ? (
                       <span className={`inline-flex items-center justify-center w-8 h-6 rounded text-xs font-bold ${
-                        kw.position <= 3 ? "bg-green-100 text-green-800" :
-                        kw.position <= 10 ? "bg-green-50 text-green-700" :
-                        kw.position <= 30 ? "bg-yellow-50 text-yellow-700" :
-                        "bg-red-50 text-red-700"
+                        kw.position <= 3 ? "bg-stone-100 text-stone-800" :
+                        kw.position <= 10 ? "bg-stone-50 text-stone-700" :
+                        kw.position <= 30 ? "bg-stone-50 text-stone-600" :
+                        "bg-stone-50 text-stone-600"
                       }`}>
                         {kw.position}
                       </span>
@@ -105,14 +105,14 @@ export function KeywordRevenueSection() {
                   <td className="py-2 text-right text-stone-600">{kw.traffic || "—"}</td>
                   <td className="py-2 text-right">
                     {kw.conversions > 0 ? (
-                      <span className="text-green-700 font-medium">{kw.conversions}</span>
+                      <span className="text-stone-700 font-medium">{kw.conversions}</span>
                     ) : (
                       <span className="text-stone-300">0</span>
                     )}
                   </td>
                   <td className="py-2 text-right">
                     {kw.revenue > 0 ? (
-                      <span className="text-green-700 font-bold">{kw.revenue.toLocaleString("nb-NO")} kr</span>
+                      <span className="text-stone-700 font-bold">{kw.revenue.toLocaleString("nb-NO")} kr</span>
                     ) : (
                       <span className="text-stone-300">0</span>
                     )}
@@ -184,16 +184,16 @@ export function ContentHealthSection() {
   );
 
   const metrics: HealthMetric[] = [
-    { label: "Gjennomsnitt SEO-score", value: Math.round(avgSeo), max: 100, unit: "/100", color: avgSeo >= 70 ? "text-green-700" : avgSeo >= 50 ? "text-yellow-700" : "text-red-700" },
-    { label: "Artikler med sterk SEO (≥70)", value: top10Pct, max: 100, unit: "%", color: top10Pct >= 60 ? "text-green-700" : top10Pct >= 30 ? "text-yellow-700" : "text-red-700" },
-    { label: "Organisk trafikk", value: organicPct, max: 100, unit: "%", color: organicPct >= 40 ? "text-green-700" : organicPct >= 20 ? "text-yellow-700" : "text-red-700" },
-    { label: "Konverterende søkeord", value: kwConvPct, max: 100, unit: "%", color: kwConvPct >= 20 ? "text-green-700" : kwConvPct >= 5 ? "text-yellow-700" : "text-red-700" },
-    { label: "AI-søk synlighet", value: Math.round(aiPct), max: 100, unit: "%", color: aiPct >= 5 ? "text-green-700" : aiPct >= 1 ? "text-yellow-700" : "text-red-700" },
-    { label: "Publiserte artikler", value: published, max: 50, unit: "", color: published >= 20 ? "text-green-700" : published >= 10 ? "text-yellow-700" : "text-red-700" },
+    { label: "Gjennomsnitt SEO-score", value: Math.round(avgSeo), max: 100, unit: "/100", color: avgSeo >= 70 ? "text-stone-700" : avgSeo >= 50 ? "text-stone-600" : "text-stone-600" },
+    { label: "Artikler med sterk SEO (≥70)", value: top10Pct, max: 100, unit: "%", color: top10Pct >= 60 ? "text-stone-700" : top10Pct >= 30 ? "text-stone-600" : "text-stone-600" },
+    { label: "Organisk trafikk", value: organicPct, max: 100, unit: "%", color: organicPct >= 40 ? "text-stone-700" : organicPct >= 20 ? "text-stone-600" : "text-stone-600" },
+    { label: "Konverterende søkeord", value: kwConvPct, max: 100, unit: "%", color: kwConvPct >= 20 ? "text-stone-700" : kwConvPct >= 5 ? "text-stone-600" : "text-stone-600" },
+    { label: "AI-søk synlighet", value: Math.round(aiPct), max: 100, unit: "%", color: aiPct >= 5 ? "text-stone-700" : aiPct >= 1 ? "text-stone-600" : "text-stone-600" },
+    { label: "Publiserte artikler", value: published, max: 50, unit: "", color: published >= 20 ? "text-stone-700" : published >= 10 ? "text-stone-600" : "text-stone-600" },
   ];
 
-  const hsScoreColor = healthScore >= 70 ? "text-green-600" : healthScore >= 40 ? "text-yellow-600" : "text-red-600";
-  const hsScoreBg = healthScore >= 70 ? "bg-green-50" : healthScore >= 40 ? "bg-yellow-50" : "bg-red-50";
+  const hsScoreColor = healthScore >= 70 ? "text-[#D4AF37]" : healthScore >= 40 ? "text-stone-500" : "text-stone-500";
+  const hsScoreBg = healthScore >= 70 ? "bg-stone-50" : healthScore >= 40 ? "bg-stone-50" : "bg-stone-50";
 
   return (
     <div className="bg-white border border-stone-200 overflow-hidden">
@@ -219,8 +219,8 @@ export function ContentHealthSection() {
                 <div className="w-full bg-stone-200 rounded-full h-1.5 mt-1">
                   <div
                     className={`h-1.5 rounded-full ${
-                      m.color.includes("green") ? "bg-green-500" :
-                      m.color.includes("yellow") ? "bg-yellow-500" : "bg-red-500"
+                      m.color.includes("green") ? "bg-[#D4AF37]" :
+                      m.color.includes("yellow") ? "bg-stone-500" : "bg-stone-500"
                     }`}
                     style={{ width: `${Math.min((m.value / m.max) * 100, 100)}%` }}
                   />
@@ -264,7 +264,7 @@ export function ImprovementCandidatesSection() {
   });
 
   const priorityColor = (p: string) =>
-    p === "Høy" ? "text-red-600 bg-red-50" : p === "Medium" ? "text-amber-600 bg-amber-50" : "text-stone-500 bg-stone-50";
+    p === "Høy" ? "text-stone-500 bg-stone-50" : p === "Medium" ? "text-stone-500 bg-stone-50" : "text-stone-500 bg-stone-50";
 
   return (
     <div className="bg-white border border-stone-200 overflow-hidden" data-testid="card-improvement-candidates">
@@ -280,7 +280,7 @@ export function ImprovementCandidatesSection() {
             <Loader2 size={20} className="animate-spin text-stone-500" />
           </div>
         ) : candidatesError ? (
-          <p className="text-sm text-red-500 py-4 text-center" data-testid="text-improvement-error">Kunne ikke hente forbedringskandidater</p>
+          <p className="text-sm text-stone-500 py-4 text-center" data-testid="text-improvement-error">Kunne ikke hente forbedringskandidater</p>
         ) : !candidates || candidates.length === 0 ? (
           <p className="text-sm text-stone-500 py-4 text-center">Ingen forbedringskandidater funnet. Alle artikler scorer bra!</p>
         ) : (
@@ -300,7 +300,7 @@ export function ImprovementCandidatesSection() {
                       <h4 className="text-sm font-medium text-[#1C1C1C] truncate">{article.title}</h4>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {article.issues?.map((issue: string, i: number) => (
-                          <span key={i} className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                          <span key={i} className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded bg-stone-50 text-stone-600">
                             <AlertTriangle size={10} className="mr-0.5" />
                             {issue}
                           </span>
@@ -309,10 +309,10 @@ export function ImprovementCandidatesSection() {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="flex gap-1.5 text-[10px]">
-                        <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.seoScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                        <span className={`px-1.5 py-0.5 rounded ${(article.seoScore || 0) >= 80 ? "bg-stone-50 text-stone-700" : (article.seoScore || 0) >= 50 ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-600"}`}>
                           SEO {article.seoScore || 0}
                         </span>
-                        <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-emerald-50 text-emerald-700" : (article.llmScore || 0) >= 50 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}>
+                        <span className={`px-1.5 py-0.5 rounded ${(article.llmScore || 0) >= 80 ? "bg-stone-50 text-stone-700" : (article.llmScore || 0) >= 50 ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-600"}`}>
                           LLM {article.llmScore || 0}
                         </span>
                       </div>
@@ -345,7 +345,7 @@ export function ImprovementCandidatesSection() {
                               <h5 className="text-xs font-medium text-[#1C1C1C]">{s.title}</h5>
                               <p className="text-[11px] text-stone-500 mt-0.5">{s.description}</p>
                               {s.expectedImpact && (
-                                <p className="text-[10px] text-emerald-600 mt-1 flex items-center gap-1">
+                                <p className="text-[10px] text-[#D4AF37] mt-1 flex items-center gap-1">
                                   <TrendingUp size={10} /> {s.expectedImpact}
                                 </p>
                               )}
@@ -356,12 +356,12 @@ export function ImprovementCandidatesSection() {
                     ) : (
                       <div className="text-center py-3">
                         {improveMutation.isError && improveMutation.variables === article.id && (
-                          <p className="text-xs text-red-500 mb-2">Kunne ikke generere forslag. Prøv igjen.</p>
+                          <p className="text-xs text-stone-500 mb-2">Kunne ikke generere forslag. Prøv igjen.</p>
                         )}
                         <p className="text-xs text-stone-500 mb-2">Bruk AI til å generere forbedringsforslag</p>
                         <button
                           onClick={() => improveMutation.mutate(article.id)}
-                          className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center"
+                          className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-none px-4 py-2 text-sm font-medium inline-flex items-center"
                           data-testid={`button-ai-improve-${article.id}`}
                         >
                           <Sparkles size={12} className="mr-1.5" />
@@ -424,13 +424,13 @@ export function MonthlyReportSection() {
             Månedlig rapport
           </h3>
           <div className="flex items-center gap-2">
-            <button onClick={prevMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-lg hover:bg-stone-50 text-stone-500" data-testid="button-prev-month">
+            <button onClick={prevMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-none hover:bg-stone-50 text-stone-500" data-testid="button-prev-month">
               <ChevronDown size={14} className="rotate-90" />
             </button>
             <span className="text-sm font-medium text-stone-700 min-w-[120px] text-center">
               {monthNames[month - 1]} {year}
             </span>
-            <button onClick={nextMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-lg hover:bg-stone-50 text-stone-500" data-testid="button-next-month">
+            <button onClick={nextMonth} className="h-7 w-7 p-0 flex items-center justify-center rounded-none hover:bg-stone-50 text-stone-500" data-testid="button-next-month">
               <ChevronUp size={14} className="rotate-90" />
             </button>
           </div>
@@ -442,7 +442,7 @@ export function MonthlyReportSection() {
             <Loader2 size={20} className="animate-spin text-stone-500" />
           </div>
         ) : reportError ? (
-          <p className="text-sm text-red-500 text-center py-4" data-testid="text-report-error">Kunne ikke hente rapporten</p>
+          <p className="text-sm text-stone-500 text-center py-4" data-testid="text-report-error">Kunne ikke hente rapporten</p>
         ) : !report ? (
           <p className="text-sm text-stone-500 text-center py-4">Ingen data for denne perioden</p>
         ) : (
@@ -451,7 +451,7 @@ export function MonthlyReportSection() {
               <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Visninger</p>
                 <p className="text-lg font-bold text-[#1C1C1C]">{report.overview?.totalViews?.toLocaleString() || 0}</p>
-                <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
+                <p className={`text-xs flex items-center gap-0.5 ${(report.overview?.viewsChange || 0) >= 0 ? "text-[#D4AF37]" : "text-stone-500"}`}>
                   {(report.overview?.viewsChange || 0) >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
                   {Math.abs(report.overview?.viewsChange || 0)}% fra forrige
                 </p>
@@ -469,10 +469,10 @@ export function MonthlyReportSection() {
               <div className="bg-stone-50 p-3">
                 <p className="text-[10px] text-stone-500 uppercase tracking-wide">Snitt-score</p>
                 <div className="flex gap-2 mt-1">
-                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgSeo || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgSeo || 0) >= 70 ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
                     SEO {report.scores?.avgSeo || 0}
                   </span>
-                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgLlm || 0) >= 70 ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                  <span className={`text-xs px-1.5 py-0.5 rounded ${(report.scores?.avgLlm || 0) >= 70 ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-600"}`}>
                     LLM {report.scores?.avgLlm || 0}
                   </span>
                 </div>
@@ -515,12 +515,12 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.positives?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <ThumbsUp size={11} className="text-emerald-500" /> Positive trender
+                        <ThumbsUp size={11} className="text-[#D4AF37]" /> Positive trender
                       </h5>
                       <div className="space-y-1">
                         {summaryMutation.data.positives.map((p: string, i: number) => (
                           <div key={i} className="flex items-start gap-1.5 text-xs text-stone-600">
-                            <Trophy size={10} className="text-emerald-500 mt-0.5 shrink-0" />
+                            <Trophy size={10} className="text-[#D4AF37] mt-0.5 shrink-0" />
                             <span>{p}</span>
                           </div>
                         ))}
@@ -531,13 +531,13 @@ export function MonthlyReportSection() {
                   {summaryMutation.data.improvements?.length > 0 && (
                     <div>
                       <h5 className="text-xs font-medium text-stone-600 mb-1.5 flex items-center gap-1">
-                        <Wrench size={11} className="text-amber-500" /> Forbedringsområder
+                        <Wrench size={11} className="text-stone-400" /> Forbedringsområder
                       </h5>
                       <div className="space-y-1.5">
                         {summaryMutation.data.improvements.map((imp, i) => (
-                          <div key={i} className="bg-amber-50/50 border border-amber-100 rounded p-2">
-                            <p className="text-xs font-medium text-amber-800">{imp.area}</p>
-                            <p className="text-[11px] text-amber-700 mt-0.5">{imp.action}</p>
+                          <div key={i} className="bg-stone-50/50 border border-stone-100 rounded p-2">
+                            <p className="text-xs font-medium text-stone-700">{imp.area}</p>
+                            <p className="text-[11px] text-stone-600 mt-0.5">{imp.action}</p>
                           </div>
                         ))}
                       </div>
@@ -565,7 +565,7 @@ export function MonthlyReportSection() {
                   <button
                     onClick={() => summaryMutation.mutate()}
                     disabled={!report}
-                    className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
+                    className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-none px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
                     data-testid="button-ai-summary"
                   >
                     <Sparkles size={12} className="mr-1.5" />

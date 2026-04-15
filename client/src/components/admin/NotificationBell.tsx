@@ -14,12 +14,12 @@ interface AdminNotification {
 }
 
 const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: string; actionText: string }> = {
-  fraud_flag: { icon: ShieldAlert, color: "text-red-500", label: "Svindel", actionText: "Se ordre" },
-  woo_error: { icon: AlertTriangle, color: "text-orange-500", label: "WooCommerce", actionText: "Se detaljer" },
-  order_approval: { icon: AlertTriangle, color: "text-yellow-600", label: "Ordre", actionText: "Se ordre" },
+  fraud_flag: { icon: ShieldAlert, color: "text-stone-500", label: "Svindel", actionText: "Se ordre" },
+  woo_error: { icon: AlertTriangle, color: "text-stone-400", label: "WooCommerce", actionText: "Se detaljer" },
+  order_approval: { icon: AlertTriangle, color: "text-stone-500", label: "Ordre", actionText: "Se ordre" },
   article_review: { icon: FileText, color: "text-[#D4AF37]", label: "Artikkel", actionText: "Gjennomgå" },
-  goal_reached: { icon: Target, color: "text-green-500", label: "Mål", actionText: "Se detaljer" },
-  pipeline_stop: { icon: XCircle, color: "text-red-400", label: "Pipeline", actionText: "Se detaljer" },
+  goal_reached: { icon: Target, color: "text-[#D4AF37]", label: "Mål", actionText: "Se detaljer" },
+  pipeline_stop: { icon: XCircle, color: "text-stone-400", label: "Pipeline", actionText: "Se detaljer" },
 };
 
 function timeAgo(dateStr: string): string {
@@ -161,7 +161,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (tab: string, fil
         <Bell size={18} />
         {unreadCount > 0 && (
           <span
-            className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center text-[10px] font-bold bg-red-500 text-white px-1"
+            className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] flex items-center justify-center text-[10px] font-bold bg-[#D4AF37] text-[#1C1C1C] px-1"
             data-testid="text-unread-count"
           >
             {unreadCount > 99 ? "99+" : unreadCount}

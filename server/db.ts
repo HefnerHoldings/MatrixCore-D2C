@@ -594,6 +594,24 @@ export async function ensureGenerationEngineTables(): Promise<void> {
   }
 }
 
+export async function ensureAutopilotConfigColumns(): Promise<void> {
+  try {
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "texts_per_run" integer NOT NULL DEFAULT 5`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "images_per_run" integer NOT NULL DEFAULT 3`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "videos_per_run" integer NOT NULL DEFAULT 1`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "landing_pages_per_run" integer NOT NULL DEFAULT 1`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "quality_gate_threshold" integer NOT NULL DEFAULT 60`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "target_product_slugs" jsonb DEFAULT '[]'::jsonb`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "notify_on_complete" boolean NOT NULL DEFAULT true`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "last_run_at" timestamp`);
+    await pool.query(`ALTER TABLE "autopilot_config" ADD COLUMN IF NOT EXISTS "next_run_at" timestamp`);
+    console.log('[Database] Autopilot config columns ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure autopilot config columns:', message);
+  }
+}
+
 export async function ensureGoogleIndexingLogTable(): Promise<void> {
   try {
     await pool.query(`

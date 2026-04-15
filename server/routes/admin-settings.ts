@@ -1,9 +1,9 @@
 import type { Express } from "express";
 import { storage } from "../storage";
 import { requireAdmin, requireSection, requireEditPermission, requireDeletePermission } from "../auth";
-import { articles, orders, customers } from "@shared/schema";
+import { articles, orders, customers, users, auditLogs } from "@shared/schema";
 import { db } from "../db";
-import { or, ilike } from "drizzle-orm";
+import { or, ilike, eq, avg, gt, count, and, isNotNull, sql, desc, gte, lte } from "drizzle-orm";
 import { generateApiKey } from "../api-v1";
 import { z } from "zod";
 import { logger } from "../logger";
@@ -423,23 +423,70 @@ export function registerAdminSettingsRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/dashboard-kpi-extras", requireAdmin, async (_req, res) => {
+    try {
+      const [seoResult] = await db
+        .select({ avgScore: avg(articles.seoScore) })
+        .from(articles)
+        .where(and(eq(articles.status, "published"), isNotNull(articles.seoScore)));
+      const avgSeoScore = Math.round(Number(seoResult?.avgScore || 0));
+
+      const [totalResult] = await db.select({ total: count() }).from(customers);
+      const [repeatResult] = await db.select({ total: count() }).from(customers).where(gt(customers.totalOrders, 1));
+      const totalCustomers = Number(totalResult?.total || 0);
+      const repeatCustomers = Number(repeatResult?.total || 0);
+      const repeatRate = totalCustomers > 0 ? Math.round((repeatCustomers / totalCustomers) * 1000) / 10 : 0;
+
+      res.json({ avgSeoScore, repeatRate });
+    } catch (error: unknown) {
+      logger.error("Admin", "Kunne ikke hente KPI-extras", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente KPI-extras" });
+    }
+  });
+
   app.get("/api/admin/audit-logs", requireAdmin, async (req, res) => {
     try {
-      const { action, entityType, adminUser, startDate, endDate, limit, offset } = req.query;
-      const options: Record<string, unknown> = {};
-      if (action && typeof action === "string") options.action = action;
-      if (entityType && typeof entityType === "string") options.entityType = entityType;
-      if (adminUser && typeof adminUser === "string") options.adminUser = adminUser;
-      if (startDate && typeof startDate === "string") options.startDate = new Date(startDate);
-      if (endDate && typeof endDate === "string") options.endDate = new Date(endDate);
-      if (limit) options.limit = Math.min(parseInt(limit as string, 10) || 50, 200);
-      if (offset) options.offset = parseInt(offset as string, 10) || 0;
+      const { action, entityType, adminUser, startDate, endDate, limit: limitParam, offset: offsetParam } = req.query;
+      const conditions = [];
+      if (action && typeof action === "string") conditions.push(eq(auditLogs.action, action));
+      if (entityType && typeof entityType === "string") conditions.push(eq(auditLogs.entityType, entityType));
+      if (adminUser && typeof adminUser === "string") conditions.push(eq(auditLogs.adminUser, adminUser));
+      if (startDate && typeof startDate === "string") conditions.push(gte(auditLogs.createdAt, new Date(startDate)));
+      if (endDate && typeof endDate === "string") conditions.push(lte(auditLogs.createdAt, new Date(endDate)));
 
-      const [logs, total] = await Promise.all([
-        storage.getAuditLogs(options as Record<string, unknown>),
-        storage.getAuditLogCount(options as Record<string, unknown>),
+      const parsedLimit = Math.min(parseInt(limitParam as string, 10) || 50, 200);
+      const parsedOffset = parseInt(offsetParam as string, 10) || 0;
+
+      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+      const [logs, [countResult]] = await Promise.all([
+        db.select({
+          id: auditLogs.id,
+          adminUser: auditLogs.adminUser,
+          action: auditLogs.action,
+          entityType: auditLogs.entityType,
+          entityId: auditLogs.entityId,
+          details: auditLogs.details,
+          ipAddress: auditLogs.ipAddress,
+          createdAt: auditLogs.createdAt,
+          adminUsername: users.username,
+          adminDisplayName: users.displayName,
+        })
+          .from(auditLogs)
+          .leftJoin(users, eq(auditLogs.adminUser, users.id))
+          .where(whereClause)
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(parsedLimit)
+          .offset(parsedOffset),
+        db.select({ total: count() }).from(auditLogs).where(whereClause),
       ]);
-      res.json({ logs, total });
+
+      const enrichedLogs = logs.map(log => ({
+        ...log,
+        adminUsername: log.adminDisplayName || log.adminUsername || log.adminUser.substring(0, 8) + "...",
+      }));
+
+      res.json({ logs: enrichedLogs, total: Number(countResult?.total || 0) });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke hente audit-logg", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente audit-logg" });

@@ -259,7 +259,7 @@ export function AIGenerateTab() {
                 <Button
                   onClick={() => handleSaveGeneratedArticle("published")}
                   size="sm"
-                  className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white font-medium"
+                  className="flex items-center gap-1.5 bg-[#C4A030] hover:bg-stone-700 text-white font-medium"
                   data-testid="button-publish-now"
                 >
                   <CheckCircle size={14} />
@@ -292,7 +292,7 @@ export function AIGenerateTab() {
               <div>
                 <label className="text-xs text-stone-500 uppercase">Innhold (forhåndsvisning)</label>
                 <div
-                  className="prose prose-sm max-w-none mt-2 max-h-64 overflow-y-auto border border-stone-200 rounded-lg p-4"
+                  className="prose prose-sm max-w-none mt-2 max-h-64 overflow-y-auto border border-stone-200 rounded-none p-4"
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(generatedArticle.content.slice(0, 1500) + "...") }}
                 />
               </div>

@@ -180,15 +180,15 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
         {value && (
           <div className="relative shrink-0">
             <img src={value} className="h-10 w-16 object-cover border border-stone-200" alt="Forhåndsvisning" />
-            <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-red-500" title="Fjern bilde">
+            <button onClick={() => { onChange(""); setValidation({ status: "idle" }); }} className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-stone-500 text-white flex items-center justify-center hover:bg-stone-500" title="Fjern bilde">
               <X size={7} />
             </button>
           </div>
         )}
         <label
           className={`cursor-pointer flex items-center gap-1 ${compact ? "text-[10px] px-2 py-1" : "text-[10px] px-2.5 py-1.5"} border text-stone-600 hover:border-stone-400 bg-white transition-colors ${
-            validation.status === "valid" ? "border-emerald-400" :
-            validation.status === "invalid" ? "border-red-400" :
+            validation.status === "valid" ? "border-[#D4AF37]" :
+            validation.status === "invalid" ? "border-stone-400" :
             "border-stone-200"
           }`}
           data-testid="label-image-uploader"
@@ -199,13 +199,13 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
           <span>{uploading ? "Laster opp…" : value ? "Bytt bilde" : "Last opp bilde"}</span>
         </label>
         {validation.status === "valid" && (
-          <span className="text-[10px] text-emerald-600 flex items-center gap-0.5" data-testid="status-image-valid">
+          <span className="text-[10px] text-[#D4AF37] flex items-center gap-0.5" data-testid="status-image-valid">
             <Check size={10} /> Godkjent
           </span>
         )}
       </div>
       {validation.status === "invalid" && (
-        <div className="text-[10px] text-red-600 bg-red-50 border border-red-200 px-2 py-1 rounded-sm flex flex-col gap-0.5" data-testid="status-image-invalid">
+        <div className="text-[10px] text-stone-500 bg-stone-50 border border-stone-200 px-2 py-1 rounded-sm flex flex-col gap-0.5" data-testid="status-image-invalid">
           <span className="font-medium">Bildet oppfyller ikke kravene:</span>
           {validation.errors.map((e, i) => <span key={i}>• {e}</span>)}
         </div>
@@ -218,7 +218,7 @@ export function ImageUploader({ value, onChange, compact = false, schibstedValid
         className="text-[10px] border border-stone-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-stone-300 bg-white font-mono w-full"
         data-testid="input-image-url-manual"
       />
-      {uploadError && <p className="text-[10px] text-red-500">{uploadError}</p>}
+      {uploadError && <p className="text-[10px] text-stone-500">{uploadError}</p>}
     </div>
   );
 }
@@ -371,7 +371,7 @@ export function NewCampaignPanel(props: NewCampaignPanelProps) {
         </div>
       )}
 
-      {saveError && <p className="text-xs text-red-500 mb-3">{saveError}</p>}
+      {saveError && <p className="text-xs text-stone-500 mb-3">{saveError}</p>}
 
       <div className="flex items-center gap-3">
         <button
@@ -506,7 +506,7 @@ export function AddVariantInline({ campaignId, existingCount, onDone }: { campai
             {parsedUtm.utmContent && <span>ct:<b className="text-stone-700">{parsedUtm.utmContent}</b></span>}
           </div>
         )}
-        {error && <p className="text-[10px] text-red-500">{error}</p>}
+        {error && <p className="text-[10px] text-stone-500">{error}</p>}
         <div className="flex items-center gap-2">
           <button
             onClick={handleSave}

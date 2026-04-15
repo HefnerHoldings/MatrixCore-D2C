@@ -107,9 +107,9 @@ export const PHASE_INFO: Record<string, { name: string; description: string; col
   mofu: {
     name: "Fase 1: MOFU",
     description: "Konverteringsfokus — Bygg kommersielle artikler som fanger kjøpsklare søk",
-    color: "text-amber-800",
-    bgColor: "bg-amber-50",
-    borderColor: "border-amber-200",
+    color: "text-stone-700",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "🎯",
   },
   cold_start: {
@@ -139,17 +139,17 @@ export const PHASE_INFO: Record<string, { name: string; description: string; col
   data_driven: {
     name: "Fase 3: Datadrevet",
     description: "Auto-tuning — Systemet optimaliserer basert på ytelsesdata",
-    color: "text-emerald-800",
-    bgColor: "bg-emerald-50",
-    borderColor: "border-emerald-200",
+    color: "text-stone-800",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "⚡",
   },
   optimizing: {
     name: "Fase 3: Optimalisering",
     description: "Full auto-tuning basert på akkumulerte ytelsesdata",
-    color: "text-emerald-800",
-    bgColor: "bg-emerald-50",
-    borderColor: "border-emerald-200",
+    color: "text-stone-800",
+    bgColor: "bg-stone-50",
+    borderColor: "border-stone-200",
     icon: "⚡",
   },
 };
@@ -174,8 +174,8 @@ export const ARTICLE_TEMPLATES = [
     h2Count: "5–6 H2",
     elements: ["Obligatorisk sammenligningstabell", "Fordeler/ulemper", "Kjøpskriterier", "Tydelig anbefaling"],
     ctaStyle: "Direkte",
-    color: "bg-amber-50 border-amber-200",
-    iconColor: "text-amber-600",
+    color: "bg-stone-50 border-stone-200",
+    iconColor: "text-stone-500",
   },
   {
     id: "problem_solution",
@@ -185,8 +185,8 @@ export const ARTICLE_TEMPLATES = [
     h2Count: "5–7 H2",
     elements: ["Storytelling-åpning", "Konsekvenser", "Vitenskap", "Steg-for-steg"],
     ctaStyle: "Empatisk",
-    color: "bg-purple-50 border-purple-200",
-    iconColor: "text-purple-600",
+    color: "bg-stone-50 border-stone-200",
+    iconColor: "text-stone-600",
   },
   {
     id: "eeat_trust",
@@ -196,8 +196,8 @@ export const ARTICLE_TEMPLATES = [
     h2Count: "6–7 H2",
     elements: ["8+ kildehenvisninger", "Ekspertsitater", "Forfatterinfo", "Balansert fremstilling"],
     ctaStyle: "Tillitsbasert",
-    color: "bg-emerald-50 border-emerald-200",
-    iconColor: "text-emerald-600",
+    color: "bg-stone-50 border-stone-200",
+    iconColor: "text-[#D4AF37]",
   },
 ];
 
@@ -247,8 +247,8 @@ export const PRESETS: Record<string, { label: string; description: string; value
 };
 
 export const SEV_COLORS: Record<string, string> = {
-  critical: "bg-red-100 text-red-800 border-red-200",
-  high: "bg-orange-100 text-orange-800 border-orange-200",
-  medium: "bg-amber-100 text-amber-800 border-amber-200",
+  critical: "bg-stone-100 text-stone-700 border-stone-200",
+  high: "bg-stone-100 text-stone-700 border-stone-200",
+  medium: "bg-stone-100 text-stone-700 border-stone-200",
   low: "bg-stone-100 text-stone-600 border-stone-200",
 };

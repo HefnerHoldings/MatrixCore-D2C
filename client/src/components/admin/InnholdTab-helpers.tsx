@@ -105,10 +105,6 @@ export function getArticleWarnings(article: Article): ArticleWarning[] {
   return warnings;
 }
 
-export function formatCurrency(value: number): string {
-  if (value === 0) return "—";
-  return `${Math.round(value).toLocaleString("nb-NO")} kr`;
-}
 
 export function ActionMenu({
   article,
@@ -220,7 +216,7 @@ export function ActionMenu({
                     setOpen(false);
                   }
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors text-left"
+                className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-stone-500 hover:bg-stone-50 transition-colors text-left"
                 data-testid={`action-delete-${article.id}`}
               >
                 <Trash2 size={14} />
@@ -281,7 +277,7 @@ export function AiNewArticleDialog({
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
-            className="bg-white border border-stone-200 w-full max-w-xl shadow-xl"
+            className="bg-white border border-stone-200 w-full max-w-xl"
           >
             <div className="flex items-center justify-between p-5 border-b border-stone-100">
               <div className="flex items-center gap-2">
@@ -383,12 +379,12 @@ export function AiNewArticleDialog({
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="bg-green-50 border border-green-200 p-4 space-y-3"
+                  className="bg-stone-50 border border-stone-200 p-4 space-y-3"
                   data-testid="panel-ai-full-preview"
                 >
                   <div className="flex items-center gap-2 mb-1">
-                    <Sparkles size={14} className="text-green-600" />
-                    <p className="text-[10px] font-semibold text-green-700 uppercase tracking-wide">Generert utkast</p>
+                    <Sparkles size={14} className="text-[#D4AF37]" />
+                    <p className="text-[10px] font-semibold text-stone-700 uppercase tracking-wide">Generert utkast</p>
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide mb-1">Tittel</p>
@@ -399,14 +395,14 @@ export function AiNewArticleDialog({
                     <p className="text-sm text-stone-700 line-clamp-3" data-testid="text-ai-full-excerpt">{fullPreview.excerpt}</p>
                   </div>
                   {fullPreview.seoScore > 0 && (
-                    <div className="flex items-center gap-2 pt-1 border-t border-green-100">
-                      <div className={`w-2 h-2 rounded-full ${fullPreview.seoScore >= 70 ? "bg-green-500" : fullPreview.seoScore >= 40 ? "bg-amber-500" : "bg-red-500"}`} />
+                    <div className="flex items-center gap-2 pt-1 border-t border-stone-100">
+                      <div className={`w-2 h-2 rounded-full ${fullPreview.seoScore >= 70 ? "bg-[#D4AF37]" : fullPreview.seoScore >= 40 ? "bg-stone-400" : "bg-stone-500"}`} />
                       <span className="text-xs text-stone-600">
                         SEO-score: <span className="font-medium" data-testid="text-ai-seo-score">{fullPreview.seoScore}</span>/100
                       </span>
                     </div>
                   )}
-                  <p className="text-xs text-green-600">Utkastet er lagret og klart for redigering i ArticleStudio.</p>
+                  <p className="text-xs text-[#D4AF37]">Utkastet er lagret og klart for redigering i ArticleStudio.</p>
                 </motion.div>
               )}
             </div>

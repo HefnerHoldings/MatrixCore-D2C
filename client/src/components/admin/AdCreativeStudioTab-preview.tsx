@@ -21,7 +21,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
       className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-stone-200 bg-white hover:border-[#D4AF37] hover:text-[#D4AF37] transition-colors"
       data-testid={`button-copy-${label}`}
     >
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Download size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Download size={12} />}
       {copied ? "Kopiert!" : `Kopier for ${label}`}
     </button>
   );
@@ -103,10 +103,10 @@ export function Step4Preview({
               {saveStatus === "saving" ? "Lagrer…" : "Legg til i kampanje"}
             </button>
             {saveStatus === "saved" && (
-              <p className="text-xs text-emerald-600 mt-2 text-center">Lagret med UTM-tracking og sporingslenke!</p>
+              <p className="text-xs text-[#D4AF37] mt-2 text-center">Lagret med UTM-tracking og sporingslenke!</p>
             )}
             {saveStatus === "error" && (
-              <p className="text-xs text-red-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
+              <p className="text-xs text-stone-500 mt-2 text-center">Lagring feilet. Prøv igjen.</p>
             )}
           </div>
 

@@ -40,7 +40,7 @@ export function MiniKPIStripe({ items, delay = 0 }: MiniKPIStripeProps) {
               {item.value}
             </span>
             {item.trend !== undefined && item.trend !== 0 && (
-              <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${item.trend > 0 ? "text-emerald-600" : "text-red-500"}`}>
+              <span className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${item.trend > 0 ? "text-[#D4AF37]" : "text-stone-500"}`}>
                 {item.trend > 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}
                 {item.trend > 0 ? "+" : ""}{item.trend}%
               </span>

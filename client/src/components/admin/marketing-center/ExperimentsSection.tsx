@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   FlaskConical,
   CheckCircle2,
@@ -22,19 +22,19 @@ import {
   Trophy,
 } from "lucide-react";
 import type { ExperimentData, ExperimentDetailData, UtmLinksData } from "./types";
-import { fmt, fmtCurrency, crColor, goalMetricLabel } from "./utils";
+import { fmt, crColor, goalMetricLabel } from "./utils";
 
 function statusBadge(status: string) {
   const config: Record<string, { label: string; bg: string; text: string }> = {
     planned: { label: "Planlagt", bg: "bg-stone-100", text: "text-stone-600" },
-    active: { label: "Aktiv", bg: "bg-emerald-50", text: "text-emerald-700" },
+    active: { label: "Aktiv", bg: "bg-stone-50", text: "text-stone-700" },
     completed: { label: "Fullført", bg: "bg-stone-100", text: "text-stone-600" },
     archived: { label: "Arkivert", bg: "bg-stone-100", text: "text-stone-500" },
   };
   const c = config[status] || { label: status, bg: "bg-stone-100", text: "text-stone-600" };
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold ${c.bg} ${c.text}`} data-testid={`badge-status-${status}`}>
-      {status === "active" && <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />}
+      {status === "active" && <span className="w-1.5 h-1.5 bg-stone-500 rounded-full animate-pulse" />}
       {c.label}
     </span>
   );
@@ -42,11 +42,11 @@ function statusBadge(status: string) {
 
 function insightTypeBadge(type: string) {
   const config: Record<string, { label: string; bg: string; text: string; icon: any }> = {
-    winner: { label: "Vinner", bg: "bg-emerald-50", text: "text-emerald-700", icon: CheckCircle2 },
-    loser: { label: "Taper", bg: "bg-red-50", text: "text-red-600", icon: XCircle },
-    anomaly: { label: "Anomali", bg: "bg-amber-50", text: "text-amber-700", icon: AlertTriangle },
+    winner: { label: "Vinner", bg: "bg-stone-50", text: "text-stone-700", icon: CheckCircle2 },
+    loser: { label: "Taper", bg: "bg-stone-50", text: "text-stone-500", icon: XCircle },
+    anomaly: { label: "Anomali", bg: "bg-stone-50", text: "text-stone-600", icon: AlertTriangle },
     opportunity: { label: "Mulighet", bg: "bg-stone-100", text: "text-stone-600", icon: Lightbulb },
-    learning: { label: "Læring", bg: "bg-purple-50", text: "text-purple-700", icon: BookOpen },
+    learning: { label: "Læring", bg: "bg-stone-50", text: "text-stone-700", icon: BookOpen },
   };
   const c = config[type] || { label: type, bg: "bg-stone-100", text: "text-stone-600", icon: Zap };
   const Icon = c.icon;
@@ -147,9 +147,9 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
           { label: "Besøk", value: fmt(totalVisits) },
           { label: "Konv.", value: fmt(totalConversions) },
           { label: "CR", value: `${overallCR}%` },
-          { label: "Kostnad", value: `${fmtCurrency(totalSpend)} kr` },
-          { label: "Omsetning", value: `${fmtCurrency(totalRevenue)} kr` },
-          { label: "CPA", value: `${fmtCurrency(overallCPA)} kr` },
+          { label: "Kostnad", value: formatKr(totalSpend) },
+          { label: "Omsetning", value: formatKr(totalRevenue) },
+          { label: "CPA", value: formatKr(overallCPA) },
           { label: "ROAS", value: `${overallROAS}x` },
         ].map((kpi) => (
           <div key={kpi.label} className="bg-white p-3">
@@ -167,7 +167,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
           </div>
           <div className="w-full bg-stone-200 rounded-full h-2">
             <div
-              className={`h-2 rounded-full transition-all ${goalProgress >= 100 ? "bg-emerald-500" : goalProgress >= 50 ? "bg-amber-500" : "bg-red-400"}`}
+              className={`h-2 rounded-full transition-all ${goalProgress >= 100 ? "bg-stone-500" : goalProgress >= 50 ? "bg-stone-500" : "bg-stone-400"}`}
               style={{ width: `${Math.min(goalProgress, 100)}%` }}
               data-testid="progress-goal"
             />
@@ -184,9 +184,9 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
           <span key={lp} className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{lp}</span>
         ))}
         {exp.adTypes?.map((at) => (
-          <span key={at} className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded">{at}</span>
+          <span key={at} className="px-2 py-0.5 bg-stone-50 text-stone-600 rounded">{at}</span>
         ))}
-        {exp.weeklyBudget && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{fmtCurrency(exp.weeklyBudget)} kr/uke</span>}
+        {exp.weeklyBudget && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{formatKr(exp.weeklyBudget)}/uke</span>}
         {exp.plannedDurationWeeks && <span className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded">{exp.plannedDurationWeeks} uker</span>}
       </div>
 
@@ -224,8 +224,8 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
                         </span>
                       ) : "—"}
                     </td>
-                    <td className="py-2 px-2 text-right tabular-nums text-stone-600">{r.spend ? formatCurrency(r.spend) : "—"}</td>
-                    <td className="py-2 px-2 text-right tabular-nums text-stone-700 font-medium">{r.revenue ? formatCurrency(r.revenue) : "—"}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-stone-600">{r.spend ? formatKr(r.spend) : "—"}</td>
+                    <td className="py-2 px-2 text-right tabular-nums text-stone-700 font-medium">{r.revenue ? formatKr(r.revenue) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -253,7 +253,7 @@ function ExperimentDetail({ experimentId, onBack }: { experimentId: string; onBa
                   className="opacity-0 group-hover:opacity-100 p-1 hover:bg-stone-200 rounded transition-all"
                   data-testid={`button-copy-utm-${i}`}
                 >
-                  {copiedUrl === link.url ? <CheckCircle2 size={12} className="text-emerald-500" /> : <Copy size={12} className="text-stone-400" />}
+                  {copiedUrl === link.url ? <CheckCircle2 size={12} className="text-[#D4AF37]" /> : <Copy size={12} className="text-stone-400" />}
                 </button>
               </div>
             ))}
@@ -315,7 +315,7 @@ export function ExperimentsSection() {
   }
 
   if (error) {
-    return <p className="text-sm text-red-500 text-center py-8">Kunne ikke laste eksperimenter</p>;
+    return <p className="text-sm text-stone-500 text-center py-8">Kunne ikke laste eksperimenter</p>;
   }
 
   if (!experiments || experiments.length === 0) {
@@ -339,7 +339,7 @@ export function ExperimentsSection() {
   return (
     <div className="space-y-4" data-testid="mc-experiments">
       <div className="flex items-center gap-3 text-[11px] text-stone-500">
-        {countByStatus.active && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />{countByStatus.active} aktive</span>}
+        {countByStatus.active && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 bg-stone-500 rounded-full animate-pulse" />{countByStatus.active} aktive</span>}
         {countByStatus.planned && <span>{countByStatus.planned} planlagt</span>}
         {countByStatus.completed && <span>{countByStatus.completed} fullført</span>}
         {countByStatus.archived && <span>{countByStatus.archived} arkivert</span>}
@@ -360,19 +360,19 @@ export function ExperimentsSection() {
                 <span className="text-sm font-medium text-stone-900 truncate" data-testid={`text-exp-name-${exp.id}`}>{exp.name}</span>
                 {statusBadge(exp.status)}
                 {exp.createdBy === "ai" && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-50 text-purple-600">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-50 text-stone-600">
                     <Bot size={10} />
                     AI
                   </span>
                 )}
                 {exp.approvedBy && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-600">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-50 text-[#D4AF37]">
                     <CheckCircle2 size={10} />
                     {exp.approvedBy === "matrix" ? "Matrix" : exp.approvedBy}
                   </span>
                 )}
                 {!exp.approvedBy && exp.status === "planned" && (
-                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-600">
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-stone-50 text-stone-500">
                     <Clock size={10} />
                     Venter på Matrix
                   </span>

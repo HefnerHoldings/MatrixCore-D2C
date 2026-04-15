@@ -30,7 +30,7 @@ import {
 
 export function StatCard({ label, value, icon: Icon, testId }: StatCardProps) {
   return (
-    <div className="bg-stone-50 border border-stone-200 rounded-lg p-3" data-testid={testId}>
+    <div className="bg-stone-50 border border-stone-200 rounded-none p-3" data-testid={testId}>
       <div className="flex items-center gap-2 mb-1">
         <Icon size={13} className="text-stone-400" />
         <span className="text-[11px] text-stone-500">{label}</span>
@@ -52,7 +52,7 @@ export function MiniStat({ label, value }: MiniStatProps) {
 export function ConversionBadge({ rate }: ConversionBadgeProps) {
   if (!rate && rate !== 0) return <span className="text-stone-300">–</span>;
   const pct = (rate * 100).toFixed(1);
-  const color = rate >= 0.3 ? "bg-emerald-50 text-emerald-700" : rate >= 0.1 ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-500";
+  const color = rate >= 0.3 ? "bg-stone-50 text-stone-700" : rate >= 0.1 ? "bg-stone-50 text-stone-600" : "bg-stone-100 text-stone-500";
   return (
     <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold rounded tabular-nums ${color}`}>
       {pct}%
@@ -62,7 +62,7 @@ export function ConversionBadge({ rate }: ConversionBadgeProps) {
 
 export function EmptyState({ icon: Icon, text, subtext }: EmptyStateProps) {
   return (
-    <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
+    <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
       <Icon size={32} className="mx-auto text-stone-400 mb-3" />
       <p className="text-sm text-stone-500">{text}</p>
       {subtext && <p className="text-[11px] text-stone-400 mt-1">{subtext}</p>}
@@ -111,7 +111,7 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
         />
       </div>
 
-      <div className="border border-stone-200 rounded-lg p-4 bg-white">
+      <div className="border border-stone-200 rounded-none p-4 bg-white">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-stone-900">Feature Importance</h3>
           <Button
@@ -145,7 +145,7 @@ export function ModelStatusSection({ model, features, retrainMutation }: ModelSt
                       initial={{ width: 0 }}
                       animate={{ width: `${pct}%` }}
                       transition={{ duration: 0.6, ease: "easeOut" }}
-                      className="h-full bg-gradient-to-r from-amber-400 to-amber-600 rounded"
+                      className="h-full bg-gradient-to-r from-stone-400 to-[#D4AF37] rounded"
                     />
                   </div>
                   <span className="text-[11px] font-semibold text-stone-700 w-12 tabular-nums">
@@ -178,7 +178,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
   return (
     <div className="space-y-4" data-testid="section-clusters">
       {clusters.length === 0 ? (
-        <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
+        <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
           <Layers size={32} className="mx-auto text-stone-400 mb-3" />
           <p className="text-sm text-stone-500">Ingen klustere oppdaget ennå</p>
           <p className="text-[11px] text-stone-400 mt-1">Klustere oppdages automatisk ved modell-trening</p>
@@ -192,7 +192,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={`border p-4 bg-white cursor-pointer transition-all hover:bg-stone-50 ${
-                  selectedClusterId === c.clusterId ? "border-amber-400 ring-1 ring-amber-200" : "border-stone-200"
+                  selectedClusterId === c.clusterId ? "border-stone-300 ring-1 ring-stone-200" : "border-stone-200"
                 }`}
                 onClick={() => setSelectedClusterId(selectedClusterId === c.clusterId ? null : c.clusterId)}
                 data-testid={`card-cluster-${c.clusterId}`}
@@ -227,7 +227,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
-              className="border border-amber-200 rounded-lg p-4 bg-amber-50/30"
+              className="border border-stone-200 rounded-none p-4 bg-stone-50/30"
               data-testid="cluster-detail-panel"
             >
               <h4 className="text-sm font-semibold text-stone-900 mb-3">
@@ -253,7 +253,7 @@ export function ClusterSection({ clusters, selectedClusterId, setSelectedCluster
                           <td className="text-right py-2 tabular-nums text-stone-600">{d.total}</td>
                           <td className="text-right py-2 tabular-nums text-stone-600">{d.treated}</td>
                           <td className="text-right py-2 tabular-nums text-stone-600">{d.returned}</td>
-                          <td className="text-right py-2 tabular-nums text-emerald-600 font-semibold">{d.converted}</td>
+                          <td className="text-right py-2 tabular-nums text-[#D4AF37] font-semibold">{d.converted}</td>
                           <td className="text-right py-2 tabular-nums text-stone-600">{d.confirmed}</td>
                         </tr>
                       ))}
@@ -280,7 +280,7 @@ interface HypothesisSectionProps {
 export function HypothesisSection({ performance, matrix, timeline }: HypothesisSectionProps) {
   return (
     <div className="space-y-4" data-testid="section-hypotheses">
-      <div className="border border-stone-200 rounded-lg p-4 bg-white">
+      <div className="border border-stone-200 rounded-none p-4 bg-white">
         <h3 className="text-sm font-semibold text-stone-900 mb-3">Hypotese-resultater per kategori</h3>
         {performance && performance.length > 0 ? (
           <div className="overflow-x-auto">
@@ -306,7 +306,7 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
                     <td className="text-right py-2 tabular-nums text-stone-600">{p.totalHypotheses}</td>
                     <td className="text-right py-2 tabular-nums text-stone-600">{p.treatmentsDelivered}</td>
                     <td className="text-right py-2 tabular-nums text-stone-600">{p.returned}</td>
-                    <td className="text-right py-2 tabular-nums text-emerald-600 font-semibold">{p.converted}</td>
+                    <td className="text-right py-2 tabular-nums text-[#D4AF37] font-semibold">{p.converted}</td>
                     <td className="text-right py-2 tabular-nums">
                       <ConversionBadge rate={p.conversionRate} />
                     </td>
@@ -323,7 +323,7 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
       </div>
 
       {matrix && matrix.categories?.length > 0 && (
-        <div className="border border-stone-200 rounded-lg p-4 bg-white">
+        <div className="border border-stone-200 rounded-none p-4 bg-white">
           <h3 className="text-sm font-semibold text-stone-900 mb-3">Kryssmatrise: Kluster × Mangel-kategori</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-[11px]">
@@ -367,7 +367,7 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
       )}
 
       {timeline && timeline.length > 0 && (
-        <div className="border border-stone-200 rounded-lg p-4 bg-white">
+        <div className="border border-stone-200 rounded-none p-4 bg-white">
           <h3 className="text-sm font-semibold text-stone-900 mb-3">Trend siste 30 dager</h3>
           <div className="overflow-x-auto max-h-64">
             <table className="w-full text-[11px]">
@@ -388,7 +388,7 @@ export function HypothesisSection({ performance, matrix, timeline }: HypothesisS
                     <td className="py-1.5 text-stone-600">{hypothesisCategoryLabels[t.hypothesisCategory] || t.hypothesisCategory}</td>
                     <td className="text-right py-1.5 tabular-nums text-stone-600">{t.total}</td>
                     <td className="text-right py-1.5 tabular-nums text-stone-600">{t.treated}</td>
-                    <td className="text-right py-1.5 tabular-nums text-emerald-600">{t.converted}</td>
+                    <td className="text-right py-1.5 tabular-nums text-[#D4AF37]">{t.converted}</td>
                     <td className="text-right py-1.5">
                       <ConversionBadge rate={t.conversionRate} />
                     </td>

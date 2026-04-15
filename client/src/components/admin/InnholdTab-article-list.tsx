@@ -15,14 +15,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getStatusBadgeClass, getStatusLabel } from "@/lib/admin-utils";
+import { getStatusBadgeClass, getStatusLabel, formatKr } from "@/lib/admin-utils";
 import type { Article, ArticleStats, Category, SortKey } from "./InnholdTab-types";
 import {
   SeoScoreBar,
   getArticleOrigin,
   ImageThumbnail,
   getArticleWarnings,
-  formatCurrency,
   ActionMenu,
 } from "./InnholdTab-helpers";
 
@@ -342,7 +341,7 @@ export function ArticleListSection({
               <Button
                 size="sm"
                 variant="outline"
-                className="flex items-center gap-1.5 border-red-300 text-red-600 hover:text-red-700 hover:bg-red-50 font-medium text-xs"
+                className="flex items-center gap-1.5 border-stone-300 text-stone-500 hover:text-stone-600 hover:bg-stone-50 font-medium text-xs"
                 onClick={() => {
                   if (confirm(`Er du sikker på at du vil slette ${selectedArticleIds.size} artikkel(er)?`)) {
                     onBulkDelete(Array.from(selectedArticleIds));
@@ -512,7 +511,7 @@ export function ArticleListSection({
                   <td className="px-3 py-3 text-right align-top">
                     {stats && stats.revenue > 0 ? (
                       <div data-testid={`text-revenue-${article.id}`}>
-                        <span className="text-sm font-medium text-[#D4AF37]">{formatCurrency(stats.revenue)}</span>
+                        <span className="text-sm font-medium text-[#D4AF37]">{formatKr(stats.revenue)}</span>
                         <div className="flex items-center justify-end gap-1 mt-0.5">
                           <ShoppingCart size={10} className="text-stone-400" />
                           <span className="text-[10px] text-stone-500">{stats.conversions} salg</span>
@@ -531,7 +530,7 @@ export function ArticleListSection({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-xs h-7 px-2 text-green-700 border-green-300 hover:bg-green-50"
+                          className="text-xs h-7 px-2 text-stone-700 border-stone-300 hover:bg-stone-50"
                           onClick={() => onRestore(article.id)}
                           disabled={isRestorePending}
                           data-testid={`button-restore-article-${article.id}`}
@@ -542,7 +541,7 @@ export function ArticleListSection({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-xs h-7 px-2 text-red-600 border-red-300 hover:bg-red-50"
+                          className="text-xs h-7 px-2 text-stone-500 border-stone-300 hover:bg-stone-50"
                           onClick={() => onPermanentDelete({ id: article.id, title: article.title })}
                           data-testid={`button-permanent-delete-article-${article.id}`}
                         >

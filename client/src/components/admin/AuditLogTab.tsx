@@ -67,10 +67,10 @@ const ENTITY_ICONS: Record<string, typeof FileText> = {
 };
 
 function getActionColor(action: string): string {
-  if (action.includes("delete")) return "text-red-600 bg-red-50";
-  if (action.includes("create")) return "text-green-600 bg-green-50";
-  if (action.includes("publish")) return "text-blue-600 bg-blue-50";
-  return "text-amber-600 bg-amber-50";
+  if (action.includes("delete")) return "text-stone-500 bg-stone-50";
+  if (action.includes("create")) return "text-[#D4AF37] bg-stone-50";
+  if (action.includes("publish")) return "text-stone-600 bg-stone-50";
+  return "text-stone-500 bg-stone-50";
 }
 
 const PAGE_SIZE = 25;
@@ -153,7 +153,7 @@ export function AuditLogTab() {
 
               return (
                 <div key={log.id} className="flex items-start gap-3 px-4 py-3 hover:bg-stone-50 transition-colors" data-testid={`row-audit-${log.id}`}>
-                  <div className={`mt-0.5 p-1.5 rounded-md ${colorClass}`}>
+                  <div className={`mt-0.5 p-1.5 rounded-sm ${colorClass}`}>
                     <ActionIcon size={14} />
                   </div>
                   <div className="flex-1 min-w-0">
@@ -174,7 +174,7 @@ export function AuditLogTab() {
                     <div className="flex items-center gap-3 mt-1 text-xs text-stone-400">
                       <span className="flex items-center gap-1">
                         <User size={10} />
-                        {log.adminUser.substring(0, 8)}...
+                        {(log as any).adminUsername || log.adminUser.substring(0, 8) + "..."}
                       </span>
                       <span className="flex items-center gap-1">
                         <Clock size={10} />

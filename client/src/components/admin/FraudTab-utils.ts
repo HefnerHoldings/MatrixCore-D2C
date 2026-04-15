@@ -1,7 +1,7 @@
 export function getFraudScoreColor(score: number) {
-  if (score >= 31) return { bar: "bg-red-500", text: "text-red-600", bg: "bg-red-50" };
-  if (score >= 16) return { bar: "bg-amber-500", text: "text-amber-600", bg: "bg-amber-50" };
-  return { bar: "bg-green-500", text: "text-green-600", bg: "bg-green-50" };
+  if (score >= 31) return { bar: "bg-stone-500", text: "text-stone-500", bg: "bg-stone-50" };
+  if (score >= 16) return { bar: "bg-stone-400", text: "text-stone-500", bg: "bg-stone-50" };
+  return { bar: "bg-[#D4AF37]", text: "text-[#D4AF37]", bg: "bg-stone-50" };
 }
 
 export function parseFraudFlagBreakdown(flags: string | null): { rule: string; points: number | null }[] {
@@ -63,12 +63,12 @@ export function getTimeBetween(dateA: string, dateB: string): { hours: number; l
 
 export function getStatusLabel(status: string | null) {
   const map: Record<string, { label: string; color: string; bg: string }> = {
-    completed: { label: "Fullført", color: "text-green-700", bg: "bg-green-50" },
-    woo_created: { label: "WooCommerce", color: "text-blue-700", bg: "bg-blue-50" },
-    fraud_held: { label: "Holdt", color: "text-red-700", bg: "bg-red-50" },
-    cancelled: { label: "Avvist", color: "text-red-700", bg: "bg-red-50" },
-    pending: { label: "Venter", color: "text-amber-700", bg: "bg-amber-50" },
-    processing: { label: "Behandles", color: "text-blue-700", bg: "bg-blue-50" },
+    completed: { label: "Fullført", color: "text-stone-700", bg: "bg-stone-50" },
+    woo_created: { label: "WooCommerce", color: "text-stone-700", bg: "bg-stone-50" },
+    fraud_held: { label: "Holdt", color: "text-stone-600", bg: "bg-stone-50" },
+    cancelled: { label: "Avvist", color: "text-stone-600", bg: "bg-stone-50" },
+    pending: { label: "Venter", color: "text-stone-600", bg: "bg-stone-50" },
+    processing: { label: "Behandles", color: "text-stone-700", bg: "bg-stone-50" },
   };
   return map[status || "pending"] || { label: status || "Ukjent", color: "text-stone-600", bg: "bg-stone-50" };
 }

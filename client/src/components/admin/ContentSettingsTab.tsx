@@ -280,9 +280,9 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         <div
           className={`border p-4 mb-6 ${
             isReady
-              ? "bg-emerald-50 border-emerald-200"
+              ? "bg-stone-50 border-stone-200"
               : autopilotActive
-              ? "bg-amber-50 border-amber-200"
+              ? "bg-stone-50 border-stone-200"
               : "bg-stone-50 border-stone-200"
           }`}
           data-testid="panel-autopilot-status"
@@ -291,11 +291,11 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
             <div className="flex items-center gap-3">
               <div
                 className={`w-3 h-3 rounded-full ${
-                  isReady ? "bg-emerald-500 animate-pulse" : autopilotActive ? "bg-amber-500" : "bg-stone-400"
+                  isReady ? "bg-[#D4AF37] animate-pulse" : autopilotActive ? "bg-stone-400" : "bg-stone-400"
                 }`}
               />
               <div>
-                <p className={`font-medium text-sm ${isReady ? "text-emerald-800" : autopilotActive ? "text-amber-800" : "text-stone-700"}`}>
+                <p className={`font-medium text-sm ${isReady ? "text-stone-800" : autopilotActive ? "text-stone-700" : "text-stone-700"}`}>
                   {isReady
                     ? `Automatisk produksjon er aktiv`
                     : autopilotActive
@@ -328,7 +328,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
                 <button
                   onClick={() => runNowMutation.mutate()}
                   disabled={runNowMutation.isPending || criticalMissing.length > 0}
-                  className="px-3 py-1.5 text-xs font-medium bg-white border border-stone-200 rounded-lg hover:bg-stone-50 disabled:opacity-50 transition-colors"
+                  className="px-3 py-1.5 text-xs font-medium bg-white border border-stone-200 rounded-none hover:bg-stone-50 disabled:opacity-50 transition-colors"
                   data-testid="button-run-now"
                 >
                   {runNowMutation.isPending ? "Kjører..." : "Kjør nå"}
@@ -337,10 +337,10 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
               <button
                 onClick={() => toggleAutopilotMutation.mutate()}
                 disabled={toggleAutopilotMutation.isPending}
-                className={`px-4 py-1.5 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 ${
+                className={`px-4 py-1.5 text-xs font-medium rounded-none transition-colors disabled:opacity-50 ${
                   autopilotActive
-                    ? "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100"
-                    : "bg-emerald-600 text-white hover:bg-emerald-700"
+                    ? "bg-stone-50 text-stone-600 border border-stone-200 hover:bg-stone-100"
+                    : "bg-[#C4A030] text-white hover:bg-stone-700"
                 }`}
                 data-testid="button-toggle-autopilot"
               >
@@ -359,7 +359,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         <span className="text-stone-500">Relatert:</span>
         <button
           onClick={() => onNavigate?.("content-plans")}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-none bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
           data-testid="link-to-content-plans"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -367,7 +367,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         </button>
         <button
           onClick={() => onNavigate?.("pipeline")}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-none bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
           data-testid="link-to-pipeline"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"/></svg>
@@ -375,7 +375,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         </button>
         <button
           onClick={() => onNavigate?.("content-analytics")}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-none bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
           data-testid="link-to-content-analytics"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
@@ -391,7 +391,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         <button
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
+          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium disabled:opacity-50 transition-colors"
           data-testid="button-save-settings"
         >
           {saveMutation.isPending ? "Lagrer..." : "Lagre innstillinger"}
@@ -403,7 +403,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
           <button
             key={s.id}
             onClick={() => setActiveSection(s.id)}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+            className={`px-3 py-1.5 rounded-none text-sm font-medium transition-colors ${
               activeSection === s.id
                 ? "bg-[#D4AF37] text-[#1C1C1C]"
                 : "bg-stone-100 text-stone-600 hover:bg-stone-200"
@@ -526,7 +526,7 @@ export function ContentSettingsTab({ onNavigate, onOpenWizard }: { onNavigate?: 
         <button
           onClick={handleSave}
           disabled={saveMutation.isPending}
-          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-lg px-6 py-2.5 text-sm font-medium disabled:opacity-50 transition-colors"
+          className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-6 py-2.5 text-sm font-medium disabled:opacity-50 transition-colors"
           data-testid="button-save-settings-bottom"
         >
           {saveMutation.isPending ? "Lagrer..." : "Lagre alle innstillinger"}

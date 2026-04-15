@@ -40,9 +40,9 @@ function hypothesisStatusBadge(status: string | null) {
   const map: Record<string, string> = {
     untested: "bg-stone-100 text-stone-600",
     testing: "bg-stone-100 text-stone-600",
-    confirmed: "bg-emerald-50 text-emerald-700",
-    disproven: "bg-red-50 text-red-600",
-    inconclusive: "bg-amber-50 text-amber-700",
+    confirmed: "bg-stone-50 text-stone-700",
+    disproven: "bg-stone-50 text-stone-500",
+    inconclusive: "bg-stone-50 text-stone-600",
   };
   const labels: Record<string, string> = {
     untested: "Ikke testet",
@@ -212,7 +212,7 @@ export function KnowledgeBaseSection() {
                     <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-500">Deaktivert</span>
                   )}
                   {selectedEntry.supersededBy && (
-                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 flex items-center gap-0.5">
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-50 text-stone-600 flex items-center gap-0.5">
                       <History size={8} />
                       Erstattet
                     </span>
@@ -679,7 +679,7 @@ export function KnowledgeBaseSection() {
                     <div
                       key={entry.id}
                       onClick={() => setSelectedEntry(entry)}
-                      className={`group flex items-start gap-3 p-3 border cursor-pointer transition-all hover:border-[#D4AF37]/40 hover:bg-amber-50/20 ${
+                      className={`group flex items-start gap-3 p-3 border cursor-pointer transition-all hover:border-[#D4AF37]/40 hover:bg-stone-50/20 ${
                         entry.isActive ? "border-stone-200 bg-white" : "border-stone-150 bg-stone-50 opacity-60"
                       }`}
                       data-testid={`card-kb-entry-${entry.id}`}
@@ -691,7 +691,7 @@ export function KnowledgeBaseSection() {
                           </h4>
                           {entry.hypothesisStatus && hypothesisStatusBadge(entry.hypothesisStatus)}
                           {entry.supersededBy && (
-                            <span className="text-[9px] text-amber-600 flex items-center gap-0.5">
+                            <span className="text-[9px] text-stone-500 flex items-center gap-0.5">
                               <History size={8} />
                               Erstattet
                             </span>

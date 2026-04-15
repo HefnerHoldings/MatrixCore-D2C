@@ -123,14 +123,14 @@ export const PLATFORM_COLORS: Record<string, string> = {
 
 export function scoreColor(score: number | null): string {
   if (score === null) return "text-stone-500";
-  if (score >= 80) return "text-emerald-600";
-  if (score >= 50) return "text-amber-600";
-  return "text-red-500";
+  if (score >= 80) return "text-[#D4AF37]";
+  if (score >= 50) return "text-stone-500";
+  return "text-stone-500";
 }
 
 export function scoreBg(score: number | null): string {
   if (score === null) return "bg-stone-100";
-  if (score >= 80) return "bg-emerald-50";
-  if (score >= 50) return "bg-amber-50";
-  return "bg-red-50";
+  if (score >= 80) return "bg-stone-50";
+  if (score >= 50) return "bg-stone-50";
+  return "bg-stone-50";
 }

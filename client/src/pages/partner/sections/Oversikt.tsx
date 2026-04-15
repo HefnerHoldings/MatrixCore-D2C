@@ -25,8 +25,9 @@ interface CampaignSummary {
 
 type Period = "7" | "30" | "90" | "custom";
 
+import { formatKr } from "@/lib/admin-utils";
+
 function fmt(n: number): string { return n.toLocaleString("nb-NO"); }
-function fmtKr(n: number): string { return `${n.toLocaleString("nb-NO")} kr`; }
 
 function KpiCard({ label, value, icon, accent }: {
   label: string; value: string; icon: React.ReactNode; accent?: boolean;
@@ -126,7 +127,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
           <KpiCard label="Sidevisninger" value={fmt(overview.pageViews)} icon={<Eye size={14} className="text-[#D4AF37]" />} />
           <KpiCard label="Konverteringer" value={fmt(overview.conversions)} icon={<ShoppingCart size={14} className="text-emerald-400" />} />
           <KpiCard label="Konv.rate" value={`${overview.conversionRate}%`} icon={<MousePointerClick size={14} className="text-[#D4AF37]" />} />
-          <KpiCard label="Inntekt" value={fmtKr(overview.revenue)} icon={<DollarSign size={14} className="text-[#D4AF37]" />} accent />
+          <KpiCard label="Inntekt" value={formatKr(overview.revenue)} icon={<DollarSign size={14} className="text-[#D4AF37]" />} accent />
           <KpiCard label="CTR" value={overview.pagesPerSession > 0 ? `${overview.pagesPerSession}` : "0"} icon={<Target size={14} className="text-[#D4AF37]" />} />
           <KpiCard label="ROAS" value={overview.revenue > 0 ? `${(overview.revenue / Math.max(1, overview.visitors)).toFixed(1)}` : "-"} icon={<BarChart3 size={14} className="text-[#D4AF37]" />} />
         </div>
@@ -258,7 +259,7 @@ export function Oversikt({ partner }: { partner: PartnerInfo }) {
                       }`}>{c.status}</span>
                     </td>
                     <td className="py-2 pr-3 text-right text-white">{fmt(c.totalConversions || 0)}</td>
-                    <td className="py-2 text-right text-[#D4AF37] font-medium">{fmtKr(c.totalRevenue || 0)}</td>
+                    <td className="py-2 text-right text-[#D4AF37] font-medium">{formatKr(c.totalRevenue || 0)}</td>
                   </tr>
                 ))}
               </tbody>

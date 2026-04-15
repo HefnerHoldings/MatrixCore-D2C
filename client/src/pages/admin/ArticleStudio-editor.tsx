@@ -91,7 +91,7 @@ export function LeftPanel({
                       <button
                         key={i}
                         onClick={item.action}
-                        className="flex flex-col items-center gap-1 p-2.5 rounded-lg hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
+                        className="flex flex-col items-center gap-1 p-2.5 rounded-none hover:bg-stone-50 text-stone-600 hover:text-stone-900 transition-colors border border-transparent hover:border-stone-200"
                         title={item.label}
                         data-testid={`button-block-${item.label.toLowerCase().replace(/\s/g, '-')}`}
                       >
@@ -144,10 +144,10 @@ export function LeftPanel({
                         toast({ title: "Mønster satt inn", description: pattern.label });
                       }
                     }}
-                    className="w-full flex items-start gap-2.5 p-2.5 rounded-lg hover:bg-stone-50 text-left transition-colors border border-transparent hover:border-stone-200 group"
+                    className="w-full flex items-start gap-2.5 p-2.5 rounded-none hover:bg-stone-50 text-left transition-colors border border-transparent hover:border-stone-200 group"
                     data-testid={`button-pattern-${pattern.id}`}
                   >
-                    <div className="w-8 h-8 rounded-lg bg-stone-100 group-hover:bg-[#D4AF37]/10 flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-none bg-stone-100 group-hover:bg-[#D4AF37]/10 flex items-center justify-center shrink-0">
                       <LayoutTemplate size={14} className="text-stone-400 group-hover:text-[#D4AF37]" />
                     </div>
                     <div className="min-w-0">
@@ -235,7 +235,7 @@ export function CenterEditor({
                   />
                 ) : (
                   <h1 
-                    className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-tight"
+                    className="text-4xl font-serif font-bold text-[#1C1C1C] cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-tight"
                     onClick={() => setEditingField("title")}
                   >
                     {title || <span className="text-stone-500">Klikk for å skrive tittel...</span>}
@@ -267,7 +267,7 @@ export function CenterEditor({
                   />
                 ) : (
                   <p 
-                    className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-lg px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
+                    className="text-xl text-stone-600 cursor-text hover:bg-stone-50 rounded-none px-3 -mx-3 py-2 transition-colors leading-relaxed font-serif italic"
                     onClick={() => setEditingField("excerpt")}
                   >
                     {excerpt || <span className="text-stone-500 not-italic">Klikk for å skrive ingress...</span>}

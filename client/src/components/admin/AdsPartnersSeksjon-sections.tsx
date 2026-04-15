@@ -7,8 +7,9 @@ import {
   Layers, FileText, Globe, Loader2
 } from "lucide-react";
 import {
-  formatKr, CopyBtn, KPICard
+  CopyBtn, KPICard
 } from "./AdsPartnersSeksjon-types";
+import { formatKr } from "@/lib/admin-utils";
 
 interface PartnerData {
   id: string;
@@ -383,7 +384,7 @@ function PartnerFormPanel({ partner, onClose, onSaved }: {
         )}
       </div>
       {saveMutation.error && (
-        <p className="text-xs text-red-600">{(saveMutation.error as Error).message}</p>
+        <p className="text-xs text-stone-500">{(saveMutation.error as Error).message}</p>
       )}
       <div className="flex items-center gap-2 pt-1">
         <button

@@ -32,10 +32,10 @@ import {
   type SalesDashboardData,
   statusConfig,
   pipelineSteps,
-  formatCurrency,
   formatDate,
   getStatusBadge,
 } from "./OrdersTab-types";
+import { formatKr } from "@/lib/admin-utils";
 import { OrderDetailDialog } from "./OrdersTab-detail";
 import { ChannelQualityDashboard } from "./OrdersTab-channels";
 import { SalesKPISection, UserPatternsSection } from "./OrdersTab-sales";
@@ -189,20 +189,20 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} data-testid="panel-orders-tab">
-      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
 
       {pendingOrFailedOrders.length > 0 && (
         <div className="bg-white border border-stone-200 p-6 mb-8" data-testid="card-orders-followup">
           {strandedOrders.length > 0 && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200" data-testid="banner-stranded-orders">
-              <p className="text-sm font-medium text-red-700 flex items-center gap-2">
+            <div className="mb-4 p-3 bg-stone-50 border border-stone-200" data-testid="banner-stranded-orders">
+              <p className="text-sm font-medium text-stone-600 flex items-center gap-2">
                 <AlertTriangle size={16} />
                 {strandedOrders.length} bestilling(er) venter behandling i mer enn 5 minutter
               </p>
             </div>
           )}
           <h3 className="font-medium text-[#1C1C1C] mb-4 flex items-center gap-2 text-sm">
-            <AlertTriangle size={18} className="text-red-500" />
+            <AlertTriangle size={18} className="text-stone-500" />
             Ordre som trenger oppfølging
           </h3>
           <div className="space-y-2">
@@ -221,7 +221,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                     <p className="text-xs text-stone-500">
                       {formatDate(order.createdAt)}
                       {new Date(order.createdAt) < fiveMinutesAgo && (
-                        <span className="ml-2 text-red-500 font-medium">({getOrderAge(order.createdAt)})</span>
+                        <span className="ml-2 text-stone-500 font-medium">({getOrderAge(order.createdAt)})</span>
                       )}
                     </p>
                   </div>
@@ -247,7 +247,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                     </Button>
                   )}
                   <span className="text-sm font-medium text-stone-700">
-                    {order.orderValue ? formatCurrency(order.orderValue) : "-"}
+                    {order.orderValue ? formatKr(order.orderValue) : "-"}
                   </span>
                 </div>
               </div>
@@ -280,7 +280,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
               <ChevronDown size={12} className="text-stone-400" />
             </button>
             {statusDropdownOpen && (
-              <div className="absolute top-full left-0 mt-1 bg-white border border-stone-200 shadow-lg z-20 min-w-[180px]" data-testid="dropdown-status-filter">
+              <div className="absolute top-full left-0 mt-1 bg-white border border-stone-200 z-20 min-w-[180px]" data-testid="dropdown-status-filter">
                 <button
                   onClick={() => { setStatusFilter("all"); setStatusDropdownOpen(false); setCurrentPage(1); }}
                   className={`w-full text-left px-3 py-2 text-xs hover:bg-stone-50 transition-colors ${statusFilter === "all" ? "bg-stone-100 font-medium" : ""}`}
@@ -315,7 +315,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
         </div>
 
         {selectedOrderIds.size > 0 && (
-          <div className="sticky top-0 z-10 bg-[#1C1C1C] text-white px-6 py-3 flex items-center gap-4 shadow-lg" data-testid="panel-bulk-actions">
+          <div className="sticky top-0 z-10 bg-[#1C1C1C] text-white px-6 py-3 flex items-center gap-4" data-testid="panel-bulk-actions">
             <span className="text-sm font-medium" data-testid="text-selected-count">
               {selectedOrderIds.size} valgt
             </span>
@@ -329,7 +329,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                     {hasFraudHeld && (
                       <Button
                         size="sm"
-                        className="bg-green-600 hover:bg-green-700 text-white text-xs h-7"
+                        className="bg-[#C4A030] hover:bg-stone-700 text-white text-xs h-7"
                         disabled={bulkActionMutation.isPending}
                         onClick={() => {
                           const fraudHeldIds = selectedOrders.filter(o => o.status === "fraud_held").map(o => o.id);
@@ -345,7 +345,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                       <Button
                         size="sm"
                         variant="outline"
-                        className="border-red-400 text-red-400 hover:bg-red-900/20 text-xs h-7"
+                        className="border-stone-400 text-stone-400 hover:bg-stone-800/20 text-xs h-7"
                         disabled={bulkActionMutation.isPending}
                         onClick={() => {
                           const fraudHeldIds = selectedOrders.filter(o => o.status === "fraud_held").map(o => o.id);
@@ -361,7 +361,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                       <Button
                         size="sm"
                         variant="outline"
-                        className="border-amber-400 text-amber-400 hover:bg-amber-900/20 text-xs h-7"
+                        className="border-stone-300 text-stone-400 hover:bg-stone-800/20 text-xs h-7"
                         disabled={bulkActionMutation.isPending}
                         onClick={() => {
                           const wooFailedIds = selectedOrders.filter(o => o.status === "woo_failed" || o.status === "woo_failed_permanent").map(o => o.id);
@@ -477,7 +477,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                       </div>
                     </td>
                     <td className="px-6 py-3 text-sm text-stone-800 font-medium text-right" data-testid={`text-order-value-${idx}`}>
-                      {order.orderValue ? formatCurrency(order.orderValue) : "-"}
+                      {order.orderValue ? formatKr(order.orderValue) : "-"}
                     </td>
                   </tr>
                 ))
@@ -506,7 +506,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
           <DialogContent className="max-w-md" data-testid="dialog-bulk-confirm">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2" data-testid="text-bulk-confirm-title">
-                <AlertTriangle size={20} className="text-amber-500" />
+                <AlertTriangle size={20} className="text-stone-400" />
                 Bekreft handling
               </DialogTitle>
             </DialogHeader>
@@ -527,7 +527,7 @@ export function OrdersTab({ initialSearch, period }: { initialSearch?: string; p
                 </Button>
                 <Button
                   size="sm"
-                  className={showBulkConfirm.action === "reject" ? "bg-red-600 hover:bg-red-700 text-white" : "bg-[#D4AF37] hover:bg-[#b8942e] text-white"}
+                  className={showBulkConfirm.action === "reject" ? "bg-stone-600 hover:bg-stone-600 text-white" : "bg-[#D4AF37] hover:bg-[#b8942e] text-white"}
                   disabled={bulkActionMutation.isPending}
                   onClick={() => {
                     const selectedOrders = orders.filter(o => selectedOrderIds.has(o.id));

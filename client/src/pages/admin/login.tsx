@@ -68,7 +68,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md"
       >
-        <div className="bg-white rounded-2xl p-8 shadow-2xl">
+        <div className="bg-white rounded-none p-8 border border-stone-200">
           <div className="text-center mb-8">
             <Link href="/">
               <h1 className="text-2xl font-serif text-[#1C1C1C] mb-2">
@@ -80,7 +80,7 @@ export default function AdminLogin({ onLogin }: AdminLoginProps) {
 
           <form onSubmit={handleSubmit} action="/api/admin/login" method="POST" className="space-y-4">
             {error && (
-              <div className="flex items-center gap-2 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+              <div className="flex items-center gap-2 p-3 bg-stone-50 text-stone-600 rounded-none text-sm">
                 <AlertCircle size={16} />
                 {error}
               </div>

@@ -16,7 +16,8 @@ import {
   Unplug,
 } from "lucide-react";
 import type { OverviewData } from "./types";
-import { fmt, fmtCurrency } from "./utils";
+import { fmt } from "./utils";
+import { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
 function TrendBadge({ value, invert = false }: { value: number; invert?: boolean }) {
   if (value === 0) return null;
@@ -24,7 +25,7 @@ function TrendBadge({ value, invert = false }: { value: number; invert?: boolean
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-        positive ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
+        positive ? "bg-stone-50 text-stone-700" : "bg-stone-50 text-stone-500"
       }`}
       data-testid="badge-trend"
     >
@@ -50,7 +51,7 @@ export function OverviewSection({ days }: { days: number }) {
   }
 
   if (error || !data) {
-    return <p className="text-sm text-red-500 text-center py-8">Kunne ikke laste oversiktdata</p>;
+    return <p className="text-sm text-stone-500 text-center py-8">Kunne ikke laste oversiktdata</p>;
   }
 
   const kpis = data.kpis;
@@ -59,11 +60,10 @@ export function OverviewSection({ days }: { days: number }) {
   const kpiCards: { label: string; value: string; suffix?: string; trend: number; icon: any; iconBg: string; iconColor: string; invert?: boolean; disabled?: boolean }[] = [
     {
       label: "Omsetning",
-      value: fmtCurrency(kpis.revenue.current),
-      suffix: "kr",
+      value: formatKr(kpis.revenue.current),
       trend: kpis.revenue.trend,
       icon: DollarSign,
-      iconBg: "bg-amber-50",
+      iconBg: "bg-stone-50",
       iconColor: "text-[#D4AF37]",
     },
     {
@@ -71,8 +71,8 @@ export function OverviewSection({ days }: { days: number }) {
       value: fmt(kpis.conversions.current),
       trend: kpis.conversions.trend,
       icon: TrendingUp,
-      iconBg: "bg-emerald-50",
-      iconColor: "text-emerald-600",
+      iconBg: "bg-stone-50",
+      iconColor: "text-[#D4AF37]",
     },
     {
       label: "Besøkende",
@@ -93,23 +93,21 @@ export function OverviewSection({ days }: { days: number }) {
     },
     {
       label: "Annonsekost",
-      value: hasAdPlatform ? fmtCurrency(kpis.adSpend.current) : "—",
-      suffix: hasAdPlatform ? "kr" : undefined,
+      value: hasAdPlatform ? formatKr(kpis.adSpend.current) : "—",
       trend: hasAdPlatform ? kpis.adSpend.trend : 0,
       icon: Megaphone,
-      iconBg: "bg-red-50",
-      iconColor: "text-red-500",
+      iconBg: "bg-stone-50",
+      iconColor: "text-stone-500",
       invert: true,
       disabled: !hasAdPlatform,
     },
     {
       label: "CPA",
-      value: hasAdPlatform ? fmtCurrency(kpis.cpa.current) : "—",
-      suffix: hasAdPlatform ? "kr" : undefined,
+      value: hasAdPlatform ? formatKr(kpis.cpa.current) : "—",
       trend: hasAdPlatform ? kpis.cpa.trend : 0,
       icon: Target,
-      iconBg: "bg-orange-50",
-      iconColor: "text-orange-600",
+      iconBg: "bg-stone-50",
+      iconColor: "text-stone-500",
       invert: true,
       disabled: !hasAdPlatform,
     },
@@ -119,8 +117,8 @@ export function OverviewSection({ days }: { days: number }) {
       suffix: hasAdPlatform ? "x" : undefined,
       trend: hasAdPlatform ? kpis.roas.trend : 0,
       icon: TrendingUp,
-      iconBg: "bg-emerald-50",
-      iconColor: "text-emerald-700",
+      iconBg: "bg-stone-50",
+      iconColor: "text-stone-700",
       disabled: !hasAdPlatform,
     },
   ];
@@ -140,7 +138,7 @@ export function OverviewSection({ days }: { days: number }) {
             {data.activeExperiments} aktive eksperimenter
           </span>
           {data.anomalies.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded" data-testid="badge-anomaly">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-stone-600 bg-stone-50 px-2 py-0.5 rounded" data-testid="badge-anomaly">
               <AlertTriangle size={10} />
               {data.anomalies.length} anomali{data.anomalies.length > 1 ? "er" : ""}
             </span>
@@ -184,7 +182,7 @@ export function OverviewSection({ days }: { days: number }) {
           {data.anomalies.map((a, i) => (
             <div
               key={i}
-              className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded"
+              className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 text-stone-700 text-xs rounded"
               data-testid={`alert-anomaly-${i}`}
             >
               <AlertTriangle size={12} className="flex-shrink-0" />

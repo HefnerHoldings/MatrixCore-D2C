@@ -5,23 +5,23 @@ interface StatusBadgeProps {
 }
 
 const defaultColors: Record<string, string> = {
-  ok: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  active: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  completed: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  published: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  godkjent: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  warning: "bg-amber-50 text-amber-700 border-amber-200",
-  pending: "bg-amber-50 text-amber-700 border-amber-200",
-  venter: "bg-amber-50 text-amber-700 border-amber-200",
+  ok: "bg-stone-50 text-stone-700 border-stone-200",
+  active: "bg-stone-50 text-stone-700 border-stone-200",
+  completed: "bg-stone-50 text-stone-700 border-stone-200",
+  published: "bg-stone-50 text-stone-700 border-stone-200",
+  godkjent: "bg-stone-50 text-stone-700 border-stone-200",
+  warning: "bg-stone-50 text-stone-600 border-stone-200",
+  pending: "bg-stone-50 text-stone-600 border-stone-200",
+  venter: "bg-stone-50 text-stone-600 border-stone-200",
   draft: "bg-stone-50 text-stone-600 border-stone-200",
   utkast: "bg-stone-50 text-stone-600 border-stone-200",
   inactive: "bg-stone-50 text-stone-500 border-stone-200",
-  error: "bg-red-50 text-red-700 border-red-200",
-  failed: "bg-red-50 text-red-700 border-red-200",
-  avvist: "bg-red-50 text-red-700 border-red-200",
-  cancelled: "bg-red-50 text-red-700 border-red-200",
-  critical: "bg-red-50 text-red-700 border-red-200",
-  kritisk: "bg-red-50 text-red-700 border-red-200",
+  error: "bg-stone-50 text-stone-600 border-stone-200",
+  failed: "bg-stone-50 text-stone-600 border-stone-200",
+  avvist: "bg-stone-50 text-stone-600 border-stone-200",
+  cancelled: "bg-stone-50 text-stone-600 border-stone-200",
+  critical: "bg-stone-50 text-stone-600 border-stone-200",
+  kritisk: "bg-stone-50 text-stone-600 border-stone-200",
   info: "bg-stone-50 text-stone-700 border-stone-200",
   ny: "bg-stone-50 text-stone-700 border-stone-200",
 };
@@ -57,9 +57,9 @@ export function StatusBadge({ status, size = "sm", customColors }: StatusBadgePr
 
 export function StatusDot({ status }: { status: string }) {
   const color =
-    status === "ok" ? "bg-emerald-500" :
-    status === "warning" ? "bg-amber-500" :
-    status === "error" ? "bg-red-500" :
+    status === "ok" ? "bg-stone-500" :
+    status === "warning" ? "bg-stone-500" :
+    status === "error" ? "bg-stone-500" :
     "bg-stone-300";
   return <span className={`w-2 h-2 ${color} ${status === "ok" ? "animate-pulse" : ""}`} />;
 }

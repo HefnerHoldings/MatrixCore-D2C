@@ -215,7 +215,7 @@ function EngineSelectionPanel({ brief, setBrief }: { brief: BriefData; setBrief:
             onClick={() => setBrief(p => ({ ...p, qualityGateEnabled: !p.qualityGateEnabled }))}
             className={`flex items-center gap-2 w-full px-3 py-2 text-sm font-medium border transition-colors ${
               brief.qualityGateEnabled
-                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                ? "bg-stone-50 text-stone-700 border-stone-200"
                 : "bg-white text-stone-500 border-stone-200"
             }`}
             data-testid="toggle-quality-gate"
@@ -263,7 +263,7 @@ export function Step2Vinkler({
       )}
 
       {error && (
-        <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-600 mb-4">{error}</div>
+        <div className="p-3 bg-stone-50 border border-stone-200 text-xs text-stone-500 mb-4">{error}</div>
       )}
 
       {angles.length > 0 && !loading && (
@@ -292,7 +292,7 @@ export function Step2Vinkler({
                   disabled={isDisabled}
                   className={`text-left p-4 border transition-all ${
                     isSelected
-                      ? "border-[#D4AF37] bg-amber-50 ring-1 ring-[#D4AF37]/30"
+                      ? "border-[#D4AF37] bg-stone-50 ring-1 ring-[#D4AF37]/30"
                       : isDisabled
                         ? "border-stone-100 bg-stone-50 opacity-50 cursor-not-allowed"
                         : "border-stone-200 bg-white hover:border-stone-300"
@@ -417,9 +417,9 @@ export function Step3Innhold({
         ))}
       </div>
 
-      <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 mb-4">
-        <Sparkles size={14} className="text-amber-600 mt-0.5 shrink-0" />
-        <p className="text-xs text-amber-700">{currentVariant.angleName}</p>
+      <div className="flex items-start gap-2 p-3 bg-stone-50 border border-stone-200 mb-4">
+        <Sparkles size={14} className="text-stone-500 mt-0.5 shrink-0" />
+        <p className="text-xs text-stone-600">{currentVariant.angleName}</p>
       </div>
 
       <div className="flex items-center gap-1 mb-3">
@@ -448,8 +448,8 @@ export function Step3Innhold({
             <label className="text-[11px] font-medium text-stone-600 uppercase tracking-wide">Annonsetekst</label>
             <span className={`text-[10px] font-mono px-2 py-0.5 ${
               charStatus === "ok"
-                ? "bg-emerald-50 text-emerald-600 border border-emerald-200"
-                : "bg-red-50 text-red-600 border border-red-200"
+                ? "bg-stone-50 text-[#D4AF37] border border-stone-200"
+                : "bg-stone-50 text-stone-500 border border-stone-200"
             }`} data-testid="char-count-indicator">
               {charCount}/{charLimit}
             </span>
@@ -461,7 +461,7 @@ export function Step3Innhold({
             className={`w-full text-sm border px-3 py-2 resize-none focus:outline-none focus:ring-1 ${
               charStatus === "ok"
                 ? "border-stone-200 focus:ring-stone-300"
-                : "border-red-300 focus:ring-red-300 bg-red-50/30"
+                : "border-stone-300 focus:ring-stone-300 bg-stone-50/30"
             }`}
             data-testid="textarea-platform-text"
           />

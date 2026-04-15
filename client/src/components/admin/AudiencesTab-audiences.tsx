@@ -82,7 +82,7 @@ export function TriggerSection({ triggers }: TriggerSectionProps) {
       </div>
 
       {filtered.length > 0 ? (
-        <div className="border border-stone-200 rounded-lg bg-white overflow-hidden">
+        <div className="border border-stone-200 rounded-none bg-white overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -109,7 +109,7 @@ export function TriggerSection({ triggers }: TriggerSectionProps) {
                     <td className="py-2 px-3 text-stone-500 text-[11px] max-w-[120px] truncate">{t.exitPage || "–"}</td>
                     <td className="text-right py-2 px-3 tabular-nums text-stone-600">{t.total}</td>
                     <td className="text-right py-2 px-3 tabular-nums text-stone-600">{t.treated}</td>
-                    <td className="text-right py-2 px-3 tabular-nums text-emerald-600 font-semibold">{t.converted}</td>
+                    <td className="text-right py-2 px-3 tabular-nums text-[#D4AF37] font-semibold">{t.converted}</td>
                     <td className="text-right py-2 px-3">
                       <ConversionBadge rate={t.conversionRate} />
                     </td>
@@ -194,7 +194,7 @@ export function AudienceSegmentsSection({
           <button
             key={fb.key}
             onClick={() => setSegmentFilter(fb.key as "all" | "direct" | "lookalike" | "smart")}
-            className={`px-3 py-1 text-[11px] rounded-md transition-colors ${
+            className={`px-3 py-1 text-[11px] rounded-sm transition-colors ${
               segmentFilter === fb.key
                 ? "bg-stone-900 text-white"
                 : "bg-stone-50 text-stone-600 hover:bg-stone-100 border border-stone-200"
@@ -208,12 +208,12 @@ export function AudienceSegmentsSection({
 
       {isLoading ? (
         <div className="space-y-3">
-          {[1, 2, 3].map(i => <div key={i} className="h-20 bg-stone-50 animate-pulse rounded-lg border border-stone-200" />)}
+          {[1, 2, 3].map(i => <div key={i} className="h-20 bg-stone-50 animate-pulse rounded-none border border-stone-200" />)}
         </div>
       ) : segmentsError ? (
-        <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-lg">
-          <XCircle size={32} className="mx-auto text-red-300 mb-3" />
-          <p className="text-sm text-red-500">Kunne ikke laste segmenter. Prøv igjen senere.</p>
+        <div className="text-center py-12 bg-stone-50 border border-stone-200 rounded-none">
+          <XCircle size={32} className="mx-auto text-stone-400 mb-3" />
+          <p className="text-sm text-stone-500">Kunne ikke laste segmenter. Prøv igjen senere.</p>
         </div>
       ) : filteredSegments?.length === 0 ? (
         <EmptyState icon={UsersRound} text="Ingen segmenter opprettet ennå" subtext="Opprett et segment eller bruk standard-segmentene" />
@@ -224,25 +224,25 @@ export function AudienceSegmentsSection({
               key={seg.id}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              className="border border-stone-200 rounded-lg p-4 bg-white hover:bg-stone-50/50 transition-colors"
+              className="border border-stone-200 rounded-none p-4 bg-white hover:bg-stone-50/50 transition-colors"
               data-testid={`card-segment-${seg.id}`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold text-stone-900 truncate">{seg.name}</h3>
-                    <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded ${seg.isActive ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-500"}`}>
+                    <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded ${seg.isActive ? "bg-stone-50 text-stone-700" : "bg-stone-100 text-stone-500"}`}>
                       {seg.isActive ? "Aktiv" : "Inaktiv"}
                     </span>
                     <span className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium ${
                       seg.segmentType === "lookalike_seed"
-                        ? "bg-amber-50 text-amber-700 border border-amber-200"
+                        ? "bg-stone-50 text-stone-600 border border-stone-200"
                         : "bg-stone-100 text-stone-600 border border-stone-200"
                     }`} data-testid={`badge-type-${seg.id}`}>
                       {seg.segmentType === "lookalike_seed" ? `Lookalike ${seg.lookalikePercentage || 1}%` : "Direkte"}
                     </span>
                     {seg.includeCustomerValue && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium bg-blue-50 text-blue-700 border border-blue-200" data-testid={`badge-clv-${seg.id}`}>
+                      <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] rounded font-medium bg-stone-50 text-stone-700 border border-stone-200" data-testid={`badge-clv-${seg.id}`}>
                         LTV
                       </span>
                     )}
@@ -265,7 +265,7 @@ export function AudienceSegmentsSection({
                       const isFailed = latestRun.status === "failed";
                       const isPartial = latestRun.status === "partial";
                       const isRunning = latestRun.status === "running";
-                      const statusColor = isOk ? "text-emerald-600" : isFailed ? "text-red-500" : isPartial ? "text-amber-500" : "text-stone-400";
+                      const statusColor = isOk ? "text-[#D4AF37]" : isFailed ? "text-stone-500" : isPartial ? "text-stone-400" : "text-stone-400";
                       return (
                         <span className={`flex items-center gap-1 ${statusColor}`} data-testid={`text-sync-status-${seg.id}`} title={latestRun.errorMessage || undefined}>
                           {isOk ? <CheckCircle size={10} /> : isFailed ? <XCircle size={10} /> : isRunning ? <RefreshCw size={10} className="animate-spin" /> : <Clock size={10} />}
@@ -273,7 +273,7 @@ export function AudienceSegmentsSection({
                             ? `${latestRun.exportedUsers} eksportert${isPartial ? " (delvis)" : isFailed ? " (feilet)" : ""}`
                             : latestRun.status}
                           {isFailed && latestRun.errorMessage && (
-                            <span className="text-red-400 text-[9px] max-w-[120px] truncate" title={latestRun.errorMessage}> – {latestRun.errorMessage.slice(0, 40)}</span>
+                            <span className="text-stone-400 text-[9px] max-w-[120px] truncate" title={latestRun.errorMessage}> – {latestRun.errorMessage.slice(0, 40)}</span>
                           )}
                         </span>
                       );
@@ -318,12 +318,12 @@ export function AudienceSegmentsSection({
                     onClick={() => toggleMutation.mutate({ id: seg.id, isActive: !seg.isActive })}
                     data-testid={`button-toggle-${seg.id}`}
                   >
-                    <Settings2 size={13} className={seg.isActive ? "text-emerald-500" : "text-stone-500"} />
+                    <Settings2 size={13} className={seg.isActive ? "text-[#D4AF37]" : "text-stone-500"} />
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 w-7 p-0 text-stone-500 hover:text-red-500"
+                    className="h-7 w-7 p-0 text-stone-500 hover:text-stone-500"
                     onClick={() => setDeleteConfirmId(seg.id)}
                     data-testid={`button-delete-${seg.id}`}
                   >
@@ -337,13 +337,13 @@ export function AudienceSegmentsSection({
       )}
 
       {syncRunsError ? (
-        <div className="border border-red-200 rounded-lg p-4 bg-red-50">
-          <p className="text-sm text-red-500">Kunne ikke laste synkroniseringslogg.</p>
+        <div className="border border-stone-200 rounded-none p-4 bg-stone-50">
+          <p className="text-sm text-stone-500">Kunne ikke laste synkroniseringslogg.</p>
         </div>
       ) : null}
 
       {syncRuns && syncRuns.length > 0 && (
-        <div className="border border-stone-200 rounded-lg p-4 bg-white">
+        <div className="border border-stone-200 rounded-none p-4 bg-white">
           <h3 className="text-sm font-semibold text-stone-900 mb-3">Synkroniseringslogg</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -366,9 +366,9 @@ export function AudienceSegmentsSection({
                     <td className="text-right py-2 tabular-nums text-stone-600">{run.exportedUsers}</td>
                     <td className="text-right py-2">
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] rounded ${
-                        run.status === "completed" ? "bg-emerald-50 text-emerald-700" :
-                        run.status === "failed" ? "bg-red-50 text-red-700" :
-                        "bg-amber-50 text-amber-700"
+                        run.status === "completed" ? "bg-stone-50 text-stone-700" :
+                        run.status === "failed" ? "bg-stone-50 text-stone-600" :
+                        "bg-stone-50 text-stone-600"
                       }`}>
                         {run.status === "completed" ? <CheckCircle size={10} /> : run.status === "failed" ? <XCircle size={10} /> : <Clock size={10} />}
                         {run.status}
@@ -410,7 +410,7 @@ export function ExitChatSection({ stats }: ExitChatSectionProps) {
 
   return (
     <div className="space-y-4" data-testid="section-exitchat">
-      <div className="border border-stone-200 rounded-lg p-4 bg-white">
+      <div className="border border-stone-200 rounded-none p-4 bg-white">
         <h3 className="text-sm font-semibold text-stone-900 mb-3">Exit-intent chat-resultater</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <StatCard label="Totalt chatter" value={total.toString()} icon={MessageSquare} testId="stat-chat-total" />
@@ -419,15 +419,15 @@ export function ExitChatSection({ stats }: ExitChatSectionProps) {
           <StatCard label="Engasjerte (>2 msg)" value={engaged.toString()} icon={Activity} testId="stat-chat-engaged" />
         </div>
         <div className="grid grid-cols-3 gap-3 mt-3">
-          <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 text-center">
+          <div className="bg-stone-50 border border-stone-200 rounded-none p-3 text-center">
             <p className="text-[11px] text-stone-500">Fortsatt surfing</p>
             <p className="text-lg font-bold text-stone-900 tabular-nums" data-testid="stat-chat-continued">{continued}</p>
           </div>
-          <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 text-center">
+          <div className="bg-stone-50 border border-stone-200 rounded-none p-3 text-center">
             <p className="text-[11px] text-stone-500">Lukket</p>
             <p className="text-lg font-bold text-stone-900 tabular-nums" data-testid="stat-chat-closed">{closed}</p>
           </div>
-          <div className="bg-stone-50 border border-stone-200 rounded-lg p-3 text-center">
+          <div className="bg-stone-50 border border-stone-200 rounded-none p-3 text-center">
             <p className="text-[11px] text-stone-500">Gj.snitt meldinger</p>
             <p className="text-lg font-bold text-stone-900 tabular-nums" data-testid="stat-chat-avg-messages">{avgMessages.toFixed(1)}</p>
           </div>
@@ -439,7 +439,7 @@ export function ExitChatSection({ stats }: ExitChatSectionProps) {
               <div className="flex-1 h-6 bg-stone-100 rounded overflow-hidden flex">
                 {converted > 0 && (
                   <div
-                    className="h-full bg-emerald-500 flex items-center justify-center text-[10px] text-white font-semibold"
+                    className="h-full bg-[#D4AF37] flex items-center justify-center text-[10px] text-white font-semibold"
                     style={{ width: `${(converted / total) * 100}%` }}
                   >
                     {((converted / total) * 100).toFixed(1)}%
@@ -447,7 +447,7 @@ export function ExitChatSection({ stats }: ExitChatSectionProps) {
                 )}
                 {checkout > 0 && (
                   <div
-                    className="h-full bg-amber-400 flex items-center justify-center text-[10px] text-white font-semibold"
+                    className="h-full bg-stone-300 flex items-center justify-center text-[10px] text-white font-semibold"
                     style={{ width: `${(checkout / total) * 100}%` }}
                   >
                     {((checkout / total) * 100).toFixed(1)}%
@@ -455,22 +455,22 @@ export function ExitChatSection({ stats }: ExitChatSectionProps) {
                 )}
               </div>
               <div className="flex items-center gap-3 text-[10px] text-stone-500 shrink-0">
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-emerald-500" /> Konvertert</span>
-                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-amber-400" /> Til kasse</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-[#D4AF37]" /> Konvertert</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-stone-300" /> Til kasse</span>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      <div className="border border-stone-200 rounded-lg p-4 bg-white">
+      <div className="border border-stone-200 rounded-none p-4 bg-white">
         <h3 className="text-sm font-semibold text-stone-900 mb-3">Landingssider per mangel-variant</h3>
         <p className="text-[11px] text-stone-500 mb-3">6 retargeting-landingssider med variant-spesifikk konverteringssporing</p>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {landingVariants.map(v => (
             <div
               key={v.key}
-              className="border border-stone-200 rounded-lg p-3 bg-stone-50 hover:bg-stone-100/50 transition-colors"
+              className="border border-stone-200 rounded-none p-3 bg-stone-50 hover:bg-stone-100/50 transition-colors"
               data-testid={`card-landing-${v.key}`}
             >
               <div className="flex items-center justify-between mb-1">

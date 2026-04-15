@@ -2,7 +2,8 @@ import { useState, useCallback, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DOMPurify from "dompurify";
 import type { Campaign, Article } from "./PortalApp-types";
-import { fmtCurrency, fmtDate } from "./PortalApp-types";
+import { fmtDate } from "./PortalApp-types";
+import { formatKrCompact } from "@/lib/admin-utils";
 export { SalgView, SvindelView, VarslerView } from "./PortalApp-views2";
 
 export function KPICard({ label, value }: { label: string; value: string }) {
@@ -163,7 +164,7 @@ export function KampanjerView() {
       )}
 
       <div className="grid grid-cols-2 gap-3 mb-5">
-        <KPICard label="Totalt forbruk" value={fmtCurrency(campaigns.reduce((s, c) => s + c.totalSpend, 0))} />
+        <KPICard label="Totalt forbruk" value={formatKrCompact(campaigns.reduce((s, c) => s + c.totalSpend, 0))} />
         <KPICard label="Konverteringer" value={String(campaigns.reduce((s, c) => s + c.totalConversions, 0))} />
         <KPICard label="CTR snitt" value={`${(campaigns.reduce((s, c) => s + parseFloat(c.ctr), 0) / Math.max(campaigns.length, 1)).toFixed(2)}%`} />
         <KPICard label="ROAS snitt" value={`${(campaigns.reduce((s, c) => s + parseFloat(c.roas), 0) / Math.max(campaigns.length, 1)).toFixed(1)}x`} />
@@ -182,7 +183,7 @@ export function KampanjerView() {
               <div><span className="text-zinc-500">Visninger</span><br /><span className="text-white">{c.totalImpressions.toLocaleString()}</span></div>
               <div><span className="text-zinc-500">Klikk</span><br /><span className="text-white">{c.totalClicks.toLocaleString()}</span></div>
               <div><span className="text-zinc-500">CTR</span><br /><span className="text-[#D4AF37]">{c.ctr}%</span></div>
-              <div><span className="text-zinc-500">Forbruk</span><br /><span className="text-white">{fmtCurrency(c.totalSpend)}</span></div>
+              <div><span className="text-zinc-500">Forbruk</span><br /><span className="text-white">{formatKrCompact(c.totalSpend)}</span></div>
               <div><span className="text-zinc-500">Konv.</span><br /><span className="text-white">{c.totalConversions}</span></div>
               <div><span className="text-zinc-500">ROAS</span><br /><span className="text-[#D4AF37]">{c.roas}x</span></div>
             </div>
@@ -228,7 +229,7 @@ export function KampanjerView() {
                           <div><span className="text-zinc-500">Visn.</span> <span className="text-white">{(v.impressions || 0).toLocaleString()}</span></div>
                           <div><span className="text-zinc-500">Klikk</span> <span className="text-white">{(v.clicks || 0).toLocaleString()}</span></div>
                           <div><span className="text-zinc-500">Konv.</span> <span className="text-white">{v.conversions || 0}</span></div>
-                          <div><span className="text-zinc-500">Kost.</span> <span className="text-white">{fmtCurrency(v.spend || 0)}</span></div>
+                          <div><span className="text-zinc-500">Kost.</span> <span className="text-white">{formatKrCompact(v.spend || 0)}</span></div>
                         </div>
                       </div>
                     ))}

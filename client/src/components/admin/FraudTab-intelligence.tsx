@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   AlertTriangle,
   ShieldAlert,
@@ -26,7 +26,7 @@ export function DiffCell({ value, allValues, type = "text" }: { value: string | 
     ? new Set(allValues.filter(Boolean))
     : new Set(allValues.filter(Boolean).map(s => s!.toLowerCase()));
   if (normalized.size <= 1) return <span className="text-stone-700">{v}</span>;
-  const color = type === "ip" ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-red-50 text-red-800 border-red-200";
+  const color = type === "ip" ? "bg-stone-50 text-stone-700 border-stone-200" : "bg-stone-50 text-stone-700 border-stone-200";
   return <span className={`px-1.5 py-0.5 border text-xs font-medium ${color}`}>{v}</span>;
 }
 
@@ -81,25 +81,25 @@ export function WooCustomerHistoryCard({ phone, orderId }: { phone: string; orde
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Fullførte</p>
-          <p className="text-sm font-medium text-green-700">{history.completedOrders}</p>
+          <p className="text-sm font-medium text-stone-700">{history.completedOrders}</p>
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Kansellerte</p>
-          <p className={`text-sm font-medium ${history.cancelledOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{history.cancelledOrders}</p>
+          <p className={`text-sm font-medium ${history.cancelledOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{history.cancelledOrders}</p>
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Kanselleringsrate</p>
-          <p className={`text-sm font-medium ${history.cancellationRate >= 50 ? "text-red-600" : history.cancellationRate >= 25 ? "text-amber-600" : "text-stone-800"}`}>{history.cancellationRate}%</p>
+          <p className={`text-sm font-medium ${history.cancellationRate >= 50 ? "text-stone-500" : history.cancellationRate >= 25 ? "text-stone-500" : "text-stone-800"}`}>{history.cancellationRate}%</p>
         </div>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-2">
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Refundert</p>
-          <p className={`text-sm font-medium ${history.refundedOrders > 0 ? "text-amber-600" : "text-stone-800"}`}>{history.refundedOrders}</p>
+          <p className={`text-sm font-medium ${history.refundedOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{history.refundedOrders}</p>
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Mislykket</p>
-          <p className={`text-sm font-medium ${history.failedOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{history.failedOrders}</p>
+          <p className={`text-sm font-medium ${history.failedOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{history.failedOrders}</p>
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Abonnement</p>
@@ -107,14 +107,14 @@ export function WooCustomerHistoryCard({ phone, orderId }: { phone: string; orde
         </div>
         <div>
           <p className="text-[10px] text-stone-400 uppercase">Abb. kanselleringer</p>
-          <p className={`text-sm font-medium ${history.subscriptionCancelCount > 0 ? "text-red-600" : "text-stone-800"}`}>{history.subscriptionCancelCount}</p>
+          <p className={`text-sm font-medium ${history.subscriptionCancelCount > 0 ? "text-stone-500" : "text-stone-800"}`}>{history.subscriptionCancelCount}</p>
         </div>
       </div>
       {history.riskFlags.length > 0 && (
         <div className="space-y-1 mt-2" data-testid={`woo-risk-flags-${orderId}`}>
           {history.riskFlags.map((flag, i) => (
             <div key={i} className="flex items-center gap-1.5 text-xs">
-              <AlertTriangle size={10} className="text-amber-500 shrink-0" />
+              <AlertTriangle size={10} className="text-stone-400 shrink-0" />
               <span className="text-stone-600">{flag}</span>
             </div>
           ))}
@@ -162,10 +162,10 @@ export function CustomerIntelligencePanel() {
 
   const totalSynced = stats?.totalCustomers || 0;
   const riskDistribution = stats ? [
-    { label: "Lav", count: stats.lowRisk, pct: totalSynced > 0 ? Math.round((stats.lowRisk / totalSynced) * 100) : 0, color: "bg-green-500" },
-    { label: "Medium", count: stats.mediumRisk, pct: totalSynced > 0 ? Math.round((stats.mediumRisk / totalSynced) * 100) : 0, color: "bg-amber-500" },
-    { label: "Høy", count: stats.highRisk, pct: totalSynced > 0 ? Math.round((stats.highRisk / totalSynced) * 100) : 0, color: "bg-orange-500" },
-    { label: "Kritisk", count: stats.criticalRisk, pct: totalSynced > 0 ? Math.round((stats.criticalRisk / totalSynced) * 100) : 0, color: "bg-red-500" },
+    { label: "Lav", count: stats.lowRisk, pct: totalSynced > 0 ? Math.round((stats.lowRisk / totalSynced) * 100) : 0, color: "bg-[#D4AF37]" },
+    { label: "Medium", count: stats.mediumRisk, pct: totalSynced > 0 ? Math.round((stats.mediumRisk / totalSynced) * 100) : 0, color: "bg-stone-400" },
+    { label: "Høy", count: stats.highRisk, pct: totalSynced > 0 ? Math.round((stats.highRisk / totalSynced) * 100) : 0, color: "bg-stone-500" },
+    { label: "Kritisk", count: stats.criticalRisk, pct: totalSynced > 0 ? Math.round((stats.criticalRisk / totalSynced) * 100) : 0, color: "bg-stone-500" },
   ] : [];
 
   return (
@@ -200,7 +200,7 @@ export function CustomerIntelligencePanel() {
       </div>
 
       {syncMutation.isSuccess && (
-        <div className="px-5 py-2 bg-green-50 border-b border-green-200 text-xs text-green-700" data-testid="sync-success-message">
+        <div className="px-5 py-2 bg-stone-50 border-b border-stone-200 text-xs text-stone-700" data-testid="sync-success-message">
           {(syncMutation.data as { message?: string } | undefined)?.message || "Synkronisering fullført"}
         </div>
       )}
@@ -216,19 +216,19 @@ export function CustomerIntelligencePanel() {
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <AlertTriangle size={10} /> Høyrisiko
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${(stats?.highRisk || 0) > 0 ? "text-orange-600" : "text-stone-900"}`}>{stats?.highRisk || 0}</p>
+          <p className={`text-xl font-bold mt-0.5 ${(stats?.highRisk || 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.highRisk || 0}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <ShieldAlert size={10} /> Kritisk
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${(stats?.criticalRisk || 0) > 0 ? "text-red-600" : "text-stone-900"}`}>{stats?.criticalRisk || 0}</p>
+          <p className={`text-xl font-bold mt-0.5 ${(stats?.criticalRisk || 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.criticalRisk || 0}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <TrendingUp size={10} /> Gj.snitt kansellering
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${(stats?.avgCancellationRate || 0) >= 30 ? "text-amber-600" : "text-stone-900"}`}>{stats?.avgCancellationRate || 0}%</p>
+          <p className={`text-xl font-bold mt-0.5 ${(stats?.avgCancellationRate || 0) >= 30 ? "text-stone-500" : "text-stone-900"}`}>{stats?.avgCancellationRate || 0}%</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
@@ -310,10 +310,10 @@ export function CustomerIntelligencePanel() {
                       </div>
                     </td>
                     <td className="py-2.5 px-4 text-center font-medium text-stone-800">{c.totalWooOrders}</td>
-                    <td className="py-2.5 px-4 text-center text-green-700 font-medium">{c.completedOrders}</td>
-                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancelledOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.cancelledOrders}</td>
-                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancellationRate >= 50 ? "text-red-600" : c.cancellationRate >= 25 ? "text-amber-600" : "text-stone-800"}`}>{c.cancellationRate}%</td>
-                    <td className={`py-2.5 px-4 text-center font-medium ${c.refundedOrders > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.refundedOrders || 0}</td>
+                    <td className="py-2.5 px-4 text-center text-stone-700 font-medium">{c.completedOrders}</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancelledOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{c.cancelledOrders}</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.cancellationRate >= 50 ? "text-stone-500" : c.cancellationRate >= 25 ? "text-stone-500" : "text-stone-800"}`}>{c.cancellationRate}%</td>
+                    <td className={`py-2.5 px-4 text-center font-medium ${c.refundedOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{c.refundedOrders || 0}</td>
                     <td className="py-2.5 px-4 text-center">
                       <span className={`px-2 py-0.5 text-[10px] font-semibold ${rl.bg} ${rl.color}`} data-testid={`ci-risk-${c.phone}`}>
                         {rl.label} ({c.riskScore}p)
@@ -342,7 +342,7 @@ export function CustomerIntelligencePanel() {
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Total brukt</p>
-                              <p className="text-xs font-medium text-stone-800">{formatCurrency(c.totalSpent)}</p>
+                              <p className="text-xs font-medium text-stone-800">{formatKr(c.totalSpent)}</p>
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Første ordre</p>
@@ -354,28 +354,28 @@ export function CustomerIntelligencePanel() {
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abonnement</p>
-                              <p className={`text-xs font-medium ${c.subscriptionStatus === "active" ? "text-green-700" : c.subscriptionStatus === "cancelled" ? "text-red-600" : "text-stone-700"}`}>
+                              <p className={`text-xs font-medium ${c.subscriptionStatus === "active" ? "text-stone-700" : c.subscriptionStatus === "cancelled" ? "text-stone-500" : "text-stone-700"}`}>
                                 {c.subscriptionStatus || "—"}
                               </p>
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Feilede ordrer</p>
-                              <p className={`text-xs font-medium ${c.failedOrders > 0 ? "text-red-600" : "text-stone-800"}`}>{c.failedOrders}</p>
+                              <p className={`text-xs font-medium ${c.failedOrders > 0 ? "text-stone-500" : "text-stone-800"}`}>{c.failedOrders}</p>
                             </div>
                           </div>
 
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abb. kanselleringer</p>
-                              <p className={`text-xs font-medium ${c.subscriptionCancelCount > 0 ? "text-red-600" : "text-stone-800"}`}>{c.subscriptionCancelCount}</p>
+                              <p className={`text-xs font-medium ${c.subscriptionCancelCount > 0 ? "text-stone-500" : "text-stone-800"}`}>{c.subscriptionCancelCount}</p>
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Abb. omstart</p>
-                              <p className={`text-xs font-medium ${c.subscriptionRestartCount > 0 ? "text-amber-600" : "text-stone-800"}`}>{c.subscriptionRestartCount}</p>
+                              <p className={`text-xs font-medium ${c.subscriptionRestartCount > 0 ? "text-stone-500" : "text-stone-800"}`}>{c.subscriptionRestartCount}</p>
                             </div>
                             <div>
                               <p className="text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-0.5">Korteste abb. (dager)</p>
-                              <p className={`text-xs font-medium ${c.shortestSubscriptionDays !== null && c.shortestSubscriptionDays < 14 ? "text-red-600" : "text-stone-800"}`}>
+                              <p className={`text-xs font-medium ${c.shortestSubscriptionDays !== null && c.shortestSubscriptionDays < 14 ? "text-stone-500" : "text-stone-800"}`}>
                                 {c.shortestSubscriptionDays !== null ? c.shortestSubscriptionDays : "—"}
                               </p>
                             </div>
@@ -391,7 +391,7 @@ export function CustomerIntelligencePanel() {
                               <div className="flex flex-wrap gap-1.5">
                                 {c.riskFlags.map((flag, i) => (
                                   <span key={i} className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 bg-stone-100 text-stone-600 border border-stone-200">
-                                    <AlertTriangle size={9} className="text-amber-500" /> {flag}
+                                    <AlertTriangle size={9} className="text-stone-400" /> {flag}
                                   </span>
                                 ))}
                               </div>
@@ -404,7 +404,7 @@ export function CustomerIntelligencePanel() {
                             </div>
                             <div className="flex-1 h-2 bg-stone-200 overflow-hidden">
                               <div
-                                className={`h-full transition-all ${c.riskScore >= 60 ? "bg-red-500" : c.riskScore >= 30 ? "bg-orange-500" : c.riskScore >= 15 ? "bg-amber-500" : "bg-green-500"}`}
+                                className={`h-full transition-all ${c.riskScore >= 60 ? "bg-stone-500" : c.riskScore >= 30 ? "bg-stone-500" : c.riskScore >= 15 ? "bg-stone-400" : "bg-[#D4AF37]"}`}
                                 style={{ width: `${Math.min(c.riskScore, 100)}%` }}
                               />
                             </div>

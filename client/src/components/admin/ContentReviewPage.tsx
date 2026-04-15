@@ -144,7 +144,7 @@ function getLIXGrade(lix: number): string {
 
 function ScoreBar({ label, score, max, status }: { label: string; score: number; max: number; status: string }) {
   const pct = max > 0 ? (score / max) * 100 : 0;
-  const barColor = status === 'good' ? 'bg-green-500' : status === 'warning' ? 'bg-amber-500' : 'bg-red-500';
+  const barColor = status === 'good' ? 'bg-[#D4AF37]' : status === 'warning' ? 'bg-stone-400' : 'bg-stone-500';
   return (
     <div className="flex items-center gap-2" data-testid={`score-bar-${label}`}>
       <span className="text-[11px] text-stone-500 w-24 truncate" title={label}>{label}</span>
@@ -438,7 +438,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 />
               ) : (
                 <h1
-                  className="text-[2rem] md:text-[2.5rem] lg:text-[3rem] font-serif text-stone-900 leading-[1.1] mb-6 cursor-pointer hover:bg-amber-50/50 px-1 -mx-1 transition-colors"
+                  className="text-[2rem] md:text-[2.5rem] lg:text-[3rem] font-serif text-stone-900 leading-[1.1] mb-6 cursor-pointer hover:bg-stone-50/50 px-1 -mx-1 transition-colors"
                   onClick={() => {
                     setTitleValue(article.title);
                     setEditingTitle(true);
@@ -474,7 +474,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                   />
                 ) : (
                   <p
-                    className="text-xl text-stone-600 leading-relaxed mb-10 font-serif italic cursor-pointer hover:bg-amber-50/50 px-1 -mx-1 transition-colors"
+                    className="text-xl text-stone-600 leading-relaxed mb-10 font-serif italic cursor-pointer hover:bg-stone-50/50 px-1 -mx-1 transition-colors"
                     onClick={() => {
                       setExcerptValue(article.excerpt || "");
                       setEditingExcerpt(true);
@@ -511,9 +511,9 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                             onClick={() => toggleCommentSection(section.index)}
                             className={`relative p-1.5 transition-all ${
                               isOpen || existingComments.length > 0
-                                ? "text-[#D4AF37] bg-amber-50 border border-[#D4AF37]/20"
+                                ? "text-[#D4AF37] bg-stone-50 border border-[#D4AF37]/20"
                                 : isHovered
-                                  ? "text-stone-400 hover:text-[#D4AF37] hover:bg-amber-50 border border-transparent hover:border-[#D4AF37]/20"
+                                  ? "text-stone-400 hover:text-[#D4AF37] hover:bg-stone-50 border border-transparent hover:border-[#D4AF37]/20"
                                   : "text-transparent border border-transparent"
                             }`}
                             data-testid={`button-comment-${section.index}`}
@@ -533,14 +533,14 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                           {existingComments.map((c) => (
                             <div
                               key={c.id}
-                              className="bg-amber-50 border border-amber-200 px-4 py-3 text-sm"
+                              className="bg-stone-50 border border-stone-200 px-4 py-3 text-sm"
                               data-testid={`existing-comment-${c.id}`}
                             >
                               <p className="text-stone-700">{c.comment}</p>
                               <div className="flex items-center gap-3 mt-2 text-[11px] text-stone-500">
                                 <span>{formatDateShort(c.createdAt)}</span>
                                 {c.actionTaken && (
-                                  <span className="text-green-600 font-medium">✓ {c.actionTaken}</span>
+                                  <span className="text-[#D4AF37] font-medium">✓ {c.actionTaken}</span>
                                 )}
                               </div>
                             </div>
@@ -732,7 +732,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
             return (
               <div className="bg-white border border-stone-200 p-6" data-testid="panel-score-suggestions">
                 <h3 className="text-sm font-semibold text-stone-900 mb-3 flex items-center gap-2">
-                  <AlertTriangle size={14} className="text-amber-500" />
+                  <AlertTriangle size={14} className="text-stone-400" />
                   Forbedringsområder ({issues.length})
                 </h3>
                 <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -800,8 +800,8 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                           : 'bg-stone-50 text-stone-500'
                       }`}>{s.category}</span>
                       <span className={`text-[9px] px-1.5 py-0.5 font-medium ${
-                        s.priority === 'Høy' ? 'bg-red-50 text-red-600'
-                          : s.priority === 'Medium' ? 'bg-amber-50 text-amber-600'
+                        s.priority === 'Høy' ? 'bg-stone-50 text-stone-500'
+                          : s.priority === 'Medium' ? 'bg-stone-50 text-stone-500'
                           : 'bg-stone-50 text-stone-500'
                       }`}>{s.priority}</span>
                     </div>
@@ -877,7 +877,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={() => approveMutation.mutate()}
                 disabled={approveMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-green-600 text-white hover:bg-green-700 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-[#C4A030] text-white hover:bg-stone-700 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-approve"
               >
                 <Check size={16} />
@@ -897,7 +897,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <button
                 onClick={() => rejectMutation.mutate()}
                 disabled={rejectMutation.isPending}
-                className="w-full flex items-center justify-center gap-2 bg-red-500 text-white hover:bg-red-600 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 bg-stone-500 text-white hover:bg-stone-600 px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                 data-testid="button-reject"
               >
                 <X size={16} />
@@ -951,7 +951,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                 {comments.map((c) => {
                   const section = sections.find((s) => s.index === c.sectionIndex);
                   return (
-                    <div key={c.id} className="border-l-2 border-amber-300 pl-3 py-1" data-testid={`history-comment-${c.id}`}>
+                    <div key={c.id} className="border-l-2 border-stone-300 pl-3 py-1" data-testid={`history-comment-${c.id}`}>
                       {section && (
                         <p className="text-[10px] text-stone-500 mb-1 truncate">
                           Seksjon {c.sectionIndex + 1}: {section.preview.slice(0, 60)}...
@@ -961,7 +961,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
                       <div className="flex items-center gap-2 mt-1 text-[10px] text-stone-500">
                         <span>{formatDateShort(c.createdAt)}</span>
                         {c.actionTaken && (
-                          <span className="text-green-600">✓ {c.actionTaken}</span>
+                          <span className="text-[#D4AF37]">✓ {c.actionTaken}</span>
                         )}
                       </div>
                     </div>

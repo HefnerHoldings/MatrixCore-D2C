@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   ShieldAlert,
   AlertTriangle,
@@ -144,7 +144,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
   };
 
   if (error) {
-    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+    return <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>;
   }
 
   const filteredOrders = useMemo(() => {
@@ -190,19 +190,19 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <Eye size={10} /> Venter godkjenning <InfoTooltip text="Ordrer med svindelscore over terskelen som venter på manuell godkjenning." size={10} />
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${heldOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{heldOrders.length}</p>
+          <p className={`text-xl font-bold mt-0.5 ${heldOrders.length > 0 ? "text-stone-500" : "text-stone-900"}`}>{heldOrders.length}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <ShoppingCart size={10} /> Holdt verdi <InfoTooltip text="Samlet ordreverdi for ordrer som er holdt tilbake for svindelsjekk." size={10} />
           </div>
-          <p className="text-xl font-bold text-stone-900 mt-0.5">{formatCurrency(totalHeldValue)}</p>
+          <p className="text-xl font-bold text-stone-900 mt-0.5">{formatKr(totalHeldValue)}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
             <AlertTriangle size={10} /> Kritisk (≥31) <InfoTooltip text="Ordrer med svindelscore 31 eller høyere." size={10} />
           </div>
-          <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-red-600" : "text-stone-900"}`}>{criticalOrders.length}</p>
+          <p className={`text-xl font-bold mt-0.5 ${criticalOrders.length > 0 ? "text-stone-500" : "text-stone-900"}`}>{criticalOrders.length}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1">
@@ -237,10 +237,10 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
       </div>
 
       {aiAnalysis && (
-        <div className="border border-amber-200 bg-amber-50/50 mb-6 print:hidden" data-testid="panel-ai-fraud-insights">
-          <div className="flex items-center justify-between px-5 py-3 border-b border-amber-200">
+        <div className="border border-stone-200 bg-stone-50/50 mb-6 print:hidden" data-testid="panel-ai-fraud-insights">
+          <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
             <div className="flex items-center gap-2">
-              <Sparkles size={15} className="text-amber-600" />
+              <Sparkles size={15} className="text-stone-500" />
               <h3 className="text-sm font-medium text-stone-800">AI Svindelanalyse</h3>
             </div>
             <button onClick={() => setAiAnalysis(null)} className="text-stone-500 hover:text-stone-600" data-testid="button-close-ai-fraud">
@@ -256,7 +256,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
       <div className="border border-stone-200 bg-white mb-8" data-testid="panel-high-risk-orders">
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
           <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
-            <AlertTriangle size={15} className="text-red-500" />
+            <AlertTriangle size={15} className="text-stone-500" />
             Høyrisiko-ordrer ({filteredOrders.length})
           </h3>
           <div className="flex border border-stone-200 divide-x divide-stone-200 print:hidden">
@@ -288,7 +288,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
             return (
               <div key={order.id} className={`transition-colors ${isExpanded ? "bg-stone-50" : ""}`} data-testid={`row-high-risk-${order.id}`}>
                 <div className="px-5 py-3 flex items-center gap-4">
-                  <div className={`w-1.5 h-12 shrink-0 ${order.fraudScore >= 31 ? "bg-red-500" : order.fraudScore >= 16 ? "bg-amber-500" : "bg-green-500"}`} />
+                  <div className={`w-1.5 h-12 shrink-0 ${order.fraudScore >= 31 ? "bg-stone-500" : order.fraudScore >= 16 ? "bg-stone-400" : "bg-[#D4AF37]"}`} />
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -296,15 +296,15 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                       <span className="text-sm text-stone-600">{order.firstName} {order.lastName}</span>
                       {order.orderValue && (
                         <span className="text-xs font-semibold text-stone-800 bg-stone-100 px-1.5 py-0.5">
-                          {formatCurrency(order.orderValue)}
+                          {formatKr(order.orderValue)}
                         </span>
                       )}
                       {!order.fraudReviewed ? (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-yellow-100 text-yellow-700">VENTER</span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-600">VENTER</span>
                       ) : order.status === "cancelled" ? (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-red-100 text-red-700">AVVIST</span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-600">AVVIST</span>
                       ) : (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-green-100 text-green-700">GODKJENT</span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-700">GODKJENT</span>
                       )}
                       {hasBlockedFlag(order.fraudFlags) && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-900 text-white flex items-center gap-1" data-testid={`badge-blocked-${order.id}`}>
@@ -319,7 +319,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                         const samePhoneOrders = highRiskOrders.filter(o => o.phone === order.phone);
                         if (samePhoneOrders.length > 1) {
                           return (
-                            <span className="flex items-center gap-1 text-amber-600" data-testid={`order-history-${order.id}`}>
+                            <span className="flex items-center gap-1 text-stone-500" data-testid={`order-history-${order.id}`}>
                               <ShoppingCart size={10} /> {samePhoneOrders.length} ordrer fra dette nummeret
                             </span>
                           );
@@ -338,7 +338,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
 
                   <div className="flex items-center gap-2 shrink-0">
                     {flags.some(f => f.toLowerCase().includes("vpn")) && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 bg-purple-100 text-purple-700 flex items-center gap-1">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 bg-stone-100 text-stone-700 flex items-center gap-1">
                         <Wifi size={10} /> VPN
                       </span>
                     )}
@@ -416,7 +416,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
             )}
           </div>
           {csvImportResult && (
-            <div className="mt-3 p-3 bg-green-50 border border-green-200 text-xs text-green-700" data-testid="csv-import-result">
+            <div className="mt-3 p-3 bg-stone-50 border border-stone-200 text-xs text-stone-700" data-testid="csv-import-result">
               <p className="font-semibold mb-1">Import fullført</p>
               <p>Lagt til: {csvImportResult.added} profiler ({csvImportResult.phones} telefon, {csvImportResult.emails} e-post)</p>
               {csvImportResult.duplicates > 0 && <p>Duplikater ignorert: {csvImportResult.duplicates}</p>}
@@ -424,7 +424,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
             </div>
           )}
           {csvImportError && (
-            <div className="mt-3 p-3 bg-red-50 border border-red-200 text-xs text-red-700" data-testid="csv-import-error">
+            <div className="mt-3 p-3 bg-stone-50 border border-stone-200 text-xs text-stone-600" data-testid="csv-import-error">
               {csvImportError}
             </div>
           )}
@@ -448,7 +448,7 @@ export function FraudTab({ onNavigate, onBack, initialExpandOrder }: FraudTabPro
                     {profile.email && <span className="text-sm text-stone-700">{profile.email}</span>}
                     {profile.ipAddress && <span className="text-xs text-stone-500 flex items-center gap-1"><Globe size={10} /> {profile.ipAddress}</span>}
                     {profile.severity && (
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 ${(({ low: "bg-green-50 text-green-700", medium: "bg-amber-50 text-amber-700", high: "bg-orange-50 text-orange-700", critical: "bg-red-50 text-red-700" } as Record<string, string>)[profile.severity] || "bg-stone-50 text-stone-700")}`}>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 ${(({ low: "bg-stone-50 text-stone-700", medium: "bg-stone-50 text-stone-600", high: "bg-stone-50 text-stone-600", critical: "bg-stone-50 text-stone-600" } as Record<string, string>)[profile.severity] || "bg-stone-50 text-stone-700")}`}>
                         {profile.severity}
                       </span>
                     )}

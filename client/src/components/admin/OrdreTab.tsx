@@ -6,9 +6,8 @@ import { PeriodSelector, type PeriodSelection } from "@/components/admin/shared/
 import { SalesKPISection, DailySalesTrend, UserPatternsSection, OrdersTab as OrdersListTab, ChannelQualityDashboard, type SalesDashboardData } from "@/components/admin/OrdersTab";
 import { CustomersTab } from "@/components/admin/CustomersTab";
 import { FraudTab } from "@/components/admin/FraudTab";
-import { apiRequest } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
-import { fmtCurrency } from "@/components/admin/shared/formatters";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 const CHANNEL_COLORS: Record<string, string> = {
@@ -98,7 +97,7 @@ function ChannelAttributionChart({ period }: { period: PeriodSelection }) {
               />
               <YAxis type="category" dataKey="channel" tick={{ fontSize: 11, fill: "#44403C" }} width={110} />
               <Tooltip
-                formatter={(val: number) => [fmtCurrency(val), "Omsetning"]}
+                formatter={(val: number) => [formatKr(val), "Omsetning"]}
                 contentStyle={{ fontSize: 11, border: "1px solid #e7e5e4", borderRadius: 0 }}
               />
               <Bar dataKey="revenue" radius={0} maxBarSize={24} name="revenue">
@@ -126,7 +125,7 @@ function ChannelAttributionChart({ period }: { period: PeriodSelection }) {
                     <div className="h-full transition-all" style={{ width: `${revPct}%`, backgroundColor: CHANNEL_COLORS[c.channel] || "#D4AF37" }} />
                   </div>
                 </div>
-                <span className="text-xs text-stone-800 font-semibold w-20 text-right">{fmtCurrency(c.revenue)}</span>
+                <span className="text-xs text-stone-800 font-semibold w-20 text-right">{formatKr(c.revenue)}</span>
               </div>
             );
           })}
@@ -361,7 +360,7 @@ function UTMAttributionTab() {
                         <tr key={m.medium} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-medium-${i}`}>
                           <td className="px-3 py-2.5 text-xs font-medium text-stone-800">{m.medium}</td>
                           <td className="px-3 py-2.5 text-xs text-stone-600">{m.orders}</td>
-                          <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{fmtCurrency(m.revenue)}</td>
+                          <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{formatKr(m.revenue)}</td>
                           <td className="px-3 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <div className="w-12 h-1.5 bg-stone-100 overflow-hidden">
@@ -405,7 +404,7 @@ function UTMAttributionTab() {
                         <tr key={c.content} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-content-${i}`}>
                           <td className="px-3 py-2.5 text-xs font-medium text-stone-800 max-w-[200px] truncate">{c.content}</td>
                           <td className="px-3 py-2.5 text-xs text-stone-600">{c.orders}</td>
-                          <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{fmtCurrency(c.revenue)}</td>
+                          <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{formatKr(c.revenue)}</td>
                           <td className="px-3 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <div className="w-12 h-1.5 bg-stone-100 overflow-hidden">
@@ -475,7 +474,7 @@ function LandingPageBreakdown({ orders }: { orders: any[] }) {
               <tr key={item.page} className="border-b border-stone-50 hover:bg-stone-50 transition-colors" data-testid={`row-landing-${i}`}>
                 <td className="px-3 py-2.5 text-xs font-medium text-stone-800 max-w-[250px] truncate font-mono">{item.page}</td>
                 <td className="px-3 py-2.5 text-xs text-stone-600">{item.count}</td>
-                <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{fmtCurrency(item.revenue)}</td>
+                <td className="px-3 py-2.5 text-xs text-stone-800 font-medium text-right">{formatKr(item.revenue)}</td>
                 <td className="px-3 py-2.5 text-right">
                   <div className="inline-flex items-center gap-1.5">
                     <div className="w-12 h-1.5 bg-stone-100 overflow-hidden">

@@ -48,10 +48,10 @@ function scoreChip(score: number | null, label: string) {
   if (score === null) return null;
   const color =
     score >= 75
-      ? "bg-emerald-100 text-emerald-700"
+      ? "bg-stone-100 text-stone-700"
       : score >= 50
-      ? "bg-amber-100 text-amber-700"
-      : "bg-red-100 text-red-700";
+      ? "bg-stone-100 text-stone-600"
+      : "bg-stone-100 text-stone-600";
   return (
     <span
       className={`inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold ${color}`}
@@ -75,8 +75,8 @@ const FIX_TYPE_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-  SEO: "bg-blue-50 text-blue-700 border border-blue-200",
-  LLM: "bg-violet-50 text-violet-700 border border-violet-200",
+  SEO: "bg-stone-50 text-stone-700 border border-stone-200",
+  LLM: "bg-stone-50 text-stone-700 border border-stone-200",
 };
 
 function ArticleRow({
@@ -126,7 +126,7 @@ function ArticleRow({
         </div>
         <div className="flex items-center gap-1 flex-shrink-0 ml-2">
           {article.criticalCount > 0 && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs bg-red-50 text-red-600 border border-red-200">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs bg-stone-50 text-stone-500 border border-stone-200">
               <AlertCircle size={11} /> {article.criticalCount} krit.
             </span>
           )}
@@ -134,7 +134,7 @@ function ArticleRow({
             <span className="text-xs text-stone-500">{article.fixCount} fikser</span>
           )}
           {article.fixCount === 0 && (
-            <span className="text-xs text-emerald-600 flex items-center gap-1">
+            <span className="text-xs text-[#D4AF37] flex items-center gap-1">
               <CheckCircle2 size={12} /> OK
             </span>
           )}
@@ -145,7 +145,7 @@ function ArticleRow({
         <div className="border-t border-stone-100 bg-stone-50 px-4 py-3 space-y-2">
           {article.fixes.length === 0 ? (
             <p className="text-sm text-stone-500 flex items-center gap-2">
-              <CheckCircle2 size={16} className="text-emerald-500" />
+              <CheckCircle2 size={16} className="text-[#D4AF37]" />
               Ingen fikser nødvendig — artikkelen er i god stand!
             </p>
           ) : (
@@ -181,26 +181,26 @@ function ArticleRow({
                                 {FIX_TYPE_LABELS[fix.fixType] || fix.fixType}
                               </span>
                               {fix.severity === "critical" ? (
-                                <span className="text-xs text-red-500 flex items-center gap-0.5">
+                                <span className="text-xs text-stone-500 flex items-center gap-0.5">
                                   <AlertCircle size={11} /> Kritisk
                                 </span>
                               ) : (
-                                <span className="text-xs text-amber-500 flex items-center gap-0.5">
+                                <span className="text-xs text-stone-400 flex items-center gap-0.5">
                                   <AlertTriangle size={11} /> Advarsel
                                 </span>
                               )}
                               {status === "running" && (
-                                <span className="text-xs text-blue-500 flex items-center gap-1">
+                                <span className="text-xs text-stone-500 flex items-center gap-1">
                                   <Loader2 size={11} className="animate-spin" /> Kjører…
                                 </span>
                               )}
                               {status === "done" && (
-                                <span className="text-xs text-emerald-600 flex items-center gap-1">
+                                <span className="text-xs text-[#D4AF37] flex items-center gap-1">
                                   <CheckCircle2 size={11} /> Ferdig
                                 </span>
                               )}
                               {status === "failed" && (
-                                <span className="text-xs text-red-500 flex items-center gap-1">
+                                <span className="text-xs text-stone-500 flex items-center gap-1">
                                   <XCircle size={11} /> Feilet
                                 </span>
                               )}
@@ -347,7 +347,7 @@ export function ArticleFixTab() {
 
   if (error || !articles) {
     return (
-      <div className="text-center py-16 text-red-500 text-sm" data-testid="status-fix-error">
+      <div className="text-center py-16 text-stone-500 text-sm" data-testid="status-fix-error">
         Kunne ikke laste analyse. Prøv igjen.
       </div>
     );
@@ -366,11 +366,11 @@ export function ArticleFixTab() {
           <p className="text-xs text-stone-500 mt-0.5">Totalt artikler</p>
         </div>
         <div className="bg-white border border-stone-200 rounded p-3 text-center" data-testid="card-fix-stat-fixes">
-          <p className="text-2xl font-black text-amber-600">{totalFixes}</p>
+          <p className="text-2xl font-black text-stone-500">{totalFixes}</p>
           <p className="text-xs text-stone-500 mt-0.5">Mulige fikser</p>
         </div>
         <div className="bg-white border border-stone-200 rounded p-3 text-center" data-testid="card-fix-stat-critical">
-          <p className="text-2xl font-black text-red-600">{totalCritical}</p>
+          <p className="text-2xl font-black text-stone-500">{totalCritical}</p>
           <p className="text-xs text-stone-500 mt-0.5">Kritiske problemer</p>
         </div>
       </div>
@@ -416,12 +416,12 @@ export function ArticleFixTab() {
 
       {/* Confirmation Dialog */}
       {showConfirm && (
-        <div className="bg-amber-50 border border-amber-200 rounded px-4 py-3 flex items-center justify-between" data-testid="panel-confirm-fixes">
+        <div className="bg-stone-50 border border-stone-200 rounded px-4 py-3 flex items-center justify-between" data-testid="panel-confirm-fixes">
           <div className="flex items-start gap-2">
-            <AlertTriangle size={16} className="text-amber-600 mt-0.5 flex-shrink-0" />
+            <AlertTriangle size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-amber-800">Bekreft AI-utførelse</p>
-              <p className="text-xs text-amber-700 mt-0.5">
+              <p className="text-sm font-semibold text-stone-700">Bekreft AI-utførelse</p>
+              <p className="text-xs text-stone-600 mt-0.5">
                 AI vil utføre {selectedCount} fikser på {Object.keys(fixesByArticle()).length} artikler. Dette kan ikke angres automatisk.
               </p>
             </div>
@@ -435,7 +435,7 @@ export function ArticleFixTab() {
               Avbryt
             </button>
             <button
-              className="px-3 py-1.5 text-xs bg-amber-600 text-white rounded hover:bg-amber-700"
+              className="px-3 py-1.5 text-xs bg-stone-500 text-white rounded hover:bg-stone-600"
               onClick={executeFixes}
               data-testid="button-confirm-fixes"
             >
@@ -450,8 +450,8 @@ export function ArticleFixTab() {
         <div
           className={`flex items-center gap-2 px-4 py-3 rounded border ${
             summary.failed === 0
-              ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-              : "bg-amber-50 border-amber-200 text-amber-700"
+              ? "bg-stone-50 border-stone-200 text-stone-700"
+              : "bg-stone-50 border-stone-200 text-stone-600"
           }`}
           data-testid="panel-fix-summary"
         >
@@ -483,7 +483,7 @@ export function ArticleFixTab() {
       </div>
 
       {totalFixes === 0 && articles.length > 0 && (
-        <div className="text-center py-4 text-emerald-600 text-sm flex items-center justify-center gap-2" data-testid="status-all-good">
+        <div className="text-center py-4 text-[#D4AF37] text-sm flex items-center justify-center gap-2" data-testid="status-all-good">
           <CheckCircle2 size={16} />
           Alle artikler er i god stand — ingen fikser nødvendig!
         </div>

@@ -49,7 +49,7 @@ export function GoalsSection({
   isHighlighted: boolean;
 }) {
   return (
-    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
       <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }} className="pt-6 pb-6 border-b border-stone-200" data-testid="panel-goals">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-stone-900">Mål & progresjon</h3>
@@ -66,9 +66,9 @@ export function GoalsSection({
           </div>
         </div>
         {aiError && (
-          <div className="flex items-center justify-between px-3 py-2 mb-3 border border-red-200 bg-red-50 text-red-700 text-[11px]">
+          <div className="flex items-center justify-between px-3 py-2 mb-3 border border-stone-200 bg-stone-50 text-stone-600 text-[11px]">
             <span>{aiError}</span>
-            <button onClick={onClearAiError} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+            <button onClick={onClearAiError} className="text-stone-400 hover:text-stone-500"><X size={12} /></button>
           </div>
         )}
         {goals.length === 0 ? (
@@ -106,7 +106,7 @@ export function GoalsSection({
                       <div className="flex items-center gap-2 shrink-0">
                         {pace && <span className={`text-[10px] px-1.5 py-0.5 ${pace.bg} ${pace.color} font-medium`}>{pace.label}</span>}
                         {pace && <span className="text-[10px] text-stone-400 tabular-nums">{pace.daysLeft}d igjen</span>}
-                        <button onClick={(e) => { e.stopPropagation(); onDeleteGoal(goal.id); }} className="text-stone-300 hover:text-red-500 transition-colors" data-testid={`button-delete-goal-${goal.id}`}><Trash2 size={12} /></button>
+                        <button onClick={(e) => { e.stopPropagation(); onDeleteGoal(goal.id); }} className="text-stone-300 hover:text-stone-500 transition-colors" data-testid={`button-delete-goal-${goal.id}`}><Trash2 size={12} /></button>
                       </div>
                     </div>
                     <div className="flex items-center gap-3 mb-1.5">
@@ -115,7 +115,7 @@ export function GoalsSection({
                           const msPos = goal.targetValue > 0 ? (ms.value / goal.targetValue) * 100 : 0;
                           return <div key={i} className="absolute top-0 bottom-0 w-px bg-stone-300" style={{ left: `${msPos}%` }} title={ms.label} />;
                         })}
-                        <div className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-emerald-500" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`} style={{ width: `${progress}%` }} />
+                        <div className={`h-full transition-all duration-500 ${progress >= 100 ? "bg-[#D4AF37]" : progress >= 50 ? "bg-[#D4AF37]" : "bg-stone-300"}`} style={{ width: `${progress}%` }} />
                       </div>
                       <span className="text-[11px] text-stone-600 tabular-nums font-medium shrink-0 w-10 text-right">{Math.round(progress)}%</span>
                     </div>
@@ -136,7 +136,7 @@ export function GoalsSection({
                       {analysis && (
                         <div className="space-y-2.5">
                           <div className="flex items-center gap-2 mb-2">
-                            <span className={`text-[11px] font-medium px-2 py-0.5 ${analysis.status === "ahead" ? "bg-emerald-50 text-emerald-700" : analysis.status === "on_track" ? "bg-emerald-50 text-emerald-600" : analysis.status === "behind" ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"}`}>{analysis.statusLabel}</span>
+                            <span className={`text-[11px] font-medium px-2 py-0.5 ${analysis.status === "ahead" ? "bg-stone-50 text-stone-700" : analysis.status === "on_track" ? "bg-stone-50 text-[#D4AF37]" : analysis.status === "behind" ? "bg-stone-50 text-stone-600" : "bg-stone-50 text-stone-500"}`}>{analysis.statusLabel}</span>
                             {analysis.daysRemaining !== null && <span className="text-[10px] text-stone-400">{analysis.daysRemaining} dager igjen</span>}
                           </div>
                           <p className="text-[12px] text-stone-600 leading-relaxed">{analysis.summary}</p>
@@ -148,7 +148,7 @@ export function GoalsSection({
                               <div className="space-y-1.5">
                                 {analysis.tactics.map((tactic, i) => (
                                   <div key={i} className="flex items-start gap-2 text-[11px]">
-                                    <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                                    <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-stone-400" : tactic.priority === "medium" ? "bg-stone-300" : "bg-stone-300"}`} />
                                     <div className="min-w-0"><span className="font-medium text-stone-700">{tactic.title}</span><span className="text-stone-500 ml-1">{tactic.description}</span></div>
                                   </div>
                                 ))}
@@ -169,7 +169,7 @@ export function GoalsSection({
                           <div className="space-y-1">
                             {goal.tactics.map((tactic, i) => (
                               <div key={i} className="flex items-start gap-2 text-[11px]">
-                                <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-red-400" : tactic.priority === "medium" ? "bg-amber-400" : "bg-stone-300"}`} />
+                                <span className={`shrink-0 mt-0.5 w-1.5 h-1.5 rounded-full ${tactic.priority === "high" ? "bg-stone-400" : tactic.priority === "medium" ? "bg-stone-300" : "bg-stone-300"}`} />
                                 <div><span className="font-medium text-stone-700">{tactic.title}</span>{tactic.description && <span className="text-stone-500 ml-1">{tactic.description}</span>}</div>
                               </div>
                             ))}
@@ -182,7 +182,7 @@ export function GoalsSection({
                           <div className="flex items-center gap-3">
                             {goal.milestones.map((ms, i) => {
                               const reached = currentVal >= ms.value;
-                              return (<div key={i} className="flex items-center gap-1 text-[10px]">{reached ? <CheckCircle2 size={10} className="text-emerald-500" /> : <div className="w-2.5 h-2.5 border border-stone-300 rounded-full" />}<span className={reached ? "text-emerald-600" : "text-stone-400"}>{ms.label}</span></div>);
+                              return (<div key={i} className="flex items-center gap-1 text-[10px]">{reached ? <CheckCircle2 size={10} className="text-[#D4AF37]" /> : <div className="w-2.5 h-2.5 border border-stone-300 rounded-full" />}<span className={reached ? "text-[#D4AF37]" : "text-stone-400"}>{ms.label}</span></div>);
                             })}
                           </div>
                         </div>
@@ -213,12 +213,12 @@ export function AiRecommendationsSection({
   isHighlighted: boolean;
 }) {
   return (
-    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-emerald-300 ring-offset-2" : ""}`}>
+    <div className={`transition-all duration-500 ${isHighlighted ? "ring-2 ring-[#D4AF37] ring-offset-2" : ""}`}>
       {recommendations.length > 0 && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="pt-8 pb-6" data-testid="card-ai-recommendations">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 bg-amber-50 flex items-center justify-center">
+              <div className="w-6 h-6 bg-stone-50 flex items-center justify-center">
                 <Sparkles size={12} className="text-[#D4AF37]" />
               </div>
               <h3 className="text-sm font-semibold text-stone-900">AI-anbefalinger</h3>
@@ -239,13 +239,13 @@ export function AiRecommendationsSection({
             {recommendations.map((rec, idx) => (
               <div key={rec.id} className={`flex items-start gap-3 py-3 group ${idx < recommendations.length - 1 ? "border-b border-stone-100" : ""}`} data-testid={`card-recommendation-${rec.id}`}>
                 <div className={`w-2 h-2 mt-1.5 flex-shrink-0 ${
-                  rec.priority === "high" ? "bg-red-500" : rec.priority === "medium" ? "bg-amber-500" : "bg-emerald-500"
+                  rec.priority === "high" ? "bg-stone-500" : rec.priority === "medium" ? "bg-stone-400" : "bg-[#D4AF37]"
                 }`} />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">
                     <p className="text-[13px] text-stone-700 font-medium">{rec.title}</p>
                     <span className={`text-[9px] font-medium px-1.5 py-0.5 ${
-                      rec.priority === "high" ? "bg-red-50 text-red-600 border border-red-100" : rec.priority === "medium" ? "bg-amber-50 text-amber-600 border border-amber-100" : "bg-stone-50 text-stone-500 border border-stone-200"
+                      rec.priority === "high" ? "bg-stone-50 text-stone-500 border border-stone-100" : rec.priority === "medium" ? "bg-stone-50 text-stone-500 border border-stone-100" : "bg-stone-50 text-stone-500 border border-stone-200"
                     }`}>
                       {rec.priority === "high" ? "Kritisk" : rec.priority === "medium" ? "Viktig" : "Forbedring"}
                     </span>
@@ -269,7 +269,7 @@ export function AiRecommendationsSection({
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} className="pt-8 pb-6" data-testid="card-ai-recommendations">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
+              <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
                 <Sparkles size={14} className="text-[#D4AF37]" />
               </div>
               <div>

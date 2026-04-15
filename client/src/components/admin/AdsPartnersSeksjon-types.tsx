@@ -18,9 +18,6 @@ export interface AdsPartnersSeksjonProps {
   initialSection?: string;
 }
 
-export function formatKr(value: number): string {
-  return value.toLocaleString("nb-NO", { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + " kr";
-}
 
 export function CopyBtn({ text, label }: { text: string; label?: string }): React.JSX.Element {
   const [copied, setCopied] = useState(false);

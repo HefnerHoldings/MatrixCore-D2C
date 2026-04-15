@@ -94,9 +94,9 @@ const ASSET_TYPE_LABELS: Record<string, string> = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  pending: "bg-amber-100 text-amber-800",
-  approved: "bg-green-100 text-green-800",
-  rejected: "bg-red-100 text-red-800",
+  pending: "bg-stone-100 text-stone-700",
+  approved: "bg-stone-100 text-stone-800",
+  rejected: "bg-stone-100 text-stone-700",
 };
 
 const DAY_NAMES = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"];
@@ -211,7 +211,7 @@ export function AutopilotReviewQueue() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => setShowConfig(!showConfig)}
-            className="flex items-center gap-2 px-4 py-2 border border-stone-300 rounded-lg text-sm hover:bg-stone-50"
+            className="flex items-center gap-2 px-4 py-2 border border-stone-300 rounded-none text-sm hover:bg-stone-50"
             data-testid="button-toggle-config"
           >
             <Settings className="w-4 h-4" />
@@ -220,7 +220,7 @@ export function AutopilotReviewQueue() {
           <button
             onClick={() => triggerMutation.mutate()}
             disabled={triggerMutation.isPending}
-            className="flex items-center gap-2 px-4 py-2 bg-amber-600 text-white rounded-lg text-sm hover:bg-amber-700 disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 bg-stone-500 text-white rounded-none text-sm hover:bg-stone-600 disabled:opacity-50"
             data-testid="button-trigger-autopilot"
           >
             {triggerMutation.isPending ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
@@ -230,14 +230,14 @@ export function AutopilotReviewQueue() {
       </div>
 
       {showConfig && config && (
-        <div className="bg-white rounded-xl border border-stone-200 p-6 space-y-4" data-testid="panel-autopilot-config">
+        <div className="bg-white rounded-none border border-stone-200 p-6 space-y-4" data-testid="panel-autopilot-config">
           <h3 className="font-semibold text-stone-700">Autopilot-konfigurasjon</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
               <label className="text-xs text-stone-500 block mb-1">Status</label>
               <button
                 onClick={() => configMutation.mutate({ enabled: !config.enabled })}
-                className={`px-3 py-1.5 rounded-full text-sm font-medium ${config.enabled ? "bg-green-100 text-green-700" : "bg-stone-100 text-stone-500"}`}
+                className={`px-3 py-1.5 rounded-sm text-sm font-medium ${config.enabled ? "bg-stone-100 text-stone-700" : "bg-stone-100 text-stone-500"}`}
                 data-testid="button-toggle-enabled"
               >
                 {config.enabled ? "Aktiv" : "Pauset"}
@@ -248,7 +248,7 @@ export function AutopilotReviewQueue() {
               <select
                 value={config.scheduleDayOfWeek}
                 onChange={(e) => configMutation.mutate({ scheduleDayOfWeek: parseInt(e.target.value) })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 data-testid="select-schedule-day"
               >
                 {DAY_NAMES.map((name, i) => (
@@ -261,7 +261,7 @@ export function AutopilotReviewQueue() {
               <select
                 value={config.scheduleHour}
                 onChange={(e) => configMutation.mutate({ scheduleHour: parseInt(e.target.value) })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 data-testid="select-schedule-hour"
               >
                 {Array.from({ length: 24 }, (_, i) => (
@@ -275,7 +275,7 @@ export function AutopilotReviewQueue() {
                 type="number"
                 value={config.qualityGateThreshold}
                 onChange={(e) => configMutation.mutate({ qualityGateThreshold: parseInt(e.target.value) || 60 })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 min={0}
                 max={100}
                 data-testid="input-quality-threshold"
@@ -289,7 +289,7 @@ export function AutopilotReviewQueue() {
                 type="number"
                 value={config.textsPerRun}
                 onChange={(e) => configMutation.mutate({ textsPerRun: parseInt(e.target.value) || 5 })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 min={1}
                 max={20}
                 data-testid="input-texts-per-run"
@@ -301,7 +301,7 @@ export function AutopilotReviewQueue() {
                 type="number"
                 value={config.imagesPerRun}
                 onChange={(e) => configMutation.mutate({ imagesPerRun: parseInt(e.target.value) || 3 })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 min={0}
                 max={20}
                 data-testid="input-images-per-run"
@@ -313,7 +313,7 @@ export function AutopilotReviewQueue() {
                 type="number"
                 value={config.videosPerRun}
                 onChange={(e) => configMutation.mutate({ videosPerRun: parseInt(e.target.value) || 1 })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 min={0}
                 max={10}
                 data-testid="input-videos-per-run"
@@ -325,7 +325,7 @@ export function AutopilotReviewQueue() {
                 type="number"
                 value={config.landingPagesPerRun}
                 onChange={(e) => configMutation.mutate({ landingPagesPerRun: parseInt(e.target.value) || 1 })}
-                className="w-full px-3 py-1.5 border border-stone-300 rounded-lg text-sm"
+                className="w-full px-3 py-1.5 border border-stone-300 rounded-none text-sm"
                 min={0}
                 max={5}
                 data-testid="input-lp-per-run"
@@ -336,12 +336,12 @@ export function AutopilotReviewQueue() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="card-autopilot-status">
+        <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-autopilot-status">
           <div className="flex items-center gap-2 mb-2">
-            <Zap className="w-5 h-5 text-amber-500" />
+            <Zap className="w-5 h-5 text-stone-400" />
             <span className="text-sm font-medium text-stone-600">Status</span>
           </div>
-          <div className={`text-lg font-bold ${config?.enabled ? "text-green-600" : "text-stone-400"}`}>
+          <div className={`text-lg font-bold ${config?.enabled ? "text-[#D4AF37]" : "text-stone-400"}`}>
             {config?.enabled ? "Aktiv" : "Pauset"}
           </div>
           <div className="text-xs text-stone-400 mt-1">
@@ -349,18 +349,18 @@ export function AutopilotReviewQueue() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="card-pending-count">
+        <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-pending-count">
           <div className="flex items-center gap-2 mb-2">
-            <Clock className="w-5 h-5 text-amber-500" />
+            <Clock className="w-5 h-5 text-stone-400" />
             <span className="text-sm font-medium text-stone-600">Venter på review</span>
           </div>
-          <div className="text-2xl font-bold text-amber-600">{dashboard?.pendingReviewCount || 0}</div>
+          <div className="text-2xl font-bold text-stone-500">{dashboard?.pendingReviewCount || 0}</div>
           <div className="text-xs text-stone-400 mt-1">assets i kø</div>
         </div>
 
-        <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="card-last-run">
+        <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-last-run">
           <div className="flex items-center gap-2 mb-2">
-            <BarChart3 className="w-5 h-5 text-blue-500" />
+            <BarChart3 className="w-5 h-5 text-stone-500" />
             <span className="text-sm font-medium text-stone-600">Siste kjøring</span>
           </div>
           {lastRun ? (
@@ -377,9 +377,9 @@ export function AutopilotReviewQueue() {
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-stone-200 p-4" data-testid="card-total-runs">
+        <div className="bg-white rounded-none border border-stone-200 p-4" data-testid="card-total-runs">
           <div className="flex items-center gap-2 mb-2">
-            <RefreshCw className="w-5 h-5 text-purple-500" />
+            <RefreshCw className="w-5 h-5 text-stone-500" />
             <span className="text-sm font-medium text-stone-600">Totalt kjøringer</span>
           </div>
           <div className="text-2xl font-bold text-stone-700">{dashboard?.totalRunsCount || 0}</div>
@@ -388,17 +388,17 @@ export function AutopilotReviewQueue() {
       </div>
 
       {lastRun && lastRun.segmentInsights && (lastRun.segmentInsights as any[]).length > 0 && (
-        <div className="bg-white rounded-xl border border-stone-200 p-5" data-testid="panel-segment-insights">
+        <div className="bg-white rounded-none border border-stone-200 p-5" data-testid="panel-segment-insights">
           <h3 className="font-semibold text-stone-700 mb-3 flex items-center gap-2">
             <Users className="w-4 h-4" />
             Segment-innsikt fra siste kjøring
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {(lastRun.segmentInsights as any[]).slice(0, 6).map((ins: any, i: number) => (
-              <div key={i} className="p-3 bg-stone-50 rounded-lg border border-stone-100">
+              <div key={i} className="p-3 bg-stone-50 rounded-none border border-stone-100">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-sm font-medium text-stone-700">{ins.segment}</span>
-                  <span className="text-xs bg-stone-200 px-2 py-0.5 rounded-full">{ins.count} kunder</span>
+                  <span className="text-xs bg-stone-200 px-2 py-0.5 rounded-sm">{ins.count} kunder</span>
                 </div>
                 <p className="text-xs text-stone-500">{ins.recommendation}</p>
               </div>
@@ -407,16 +407,16 @@ export function AutopilotReviewQueue() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-stone-200">
+      <div className="bg-white rounded-none border border-stone-200">
         <div className="p-4 border-b border-stone-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <h3 className="font-semibold text-stone-700">Review-kø</h3>
-            <div className="flex items-center gap-1 bg-stone-100 rounded-lg p-0.5">
+            <div className="flex items-center gap-1 bg-stone-100 rounded-none p-0.5">
               {["pending", "approved", "rejected"].map((s) => (
                 <button
                   key={s}
                   onClick={() => { setStatusFilter(s); setSelectedItems(new Set()); }}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition ${statusFilter === s ? "bg-white shadow-sm text-stone-700" : "text-stone-500 hover:text-stone-700"}`}
+                  className={`px-3 py-1 rounded-sm text-xs font-medium transition ${statusFilter === s ? "bg-white text-stone-700" : "text-stone-500 hover:text-stone-700"}`}
                   data-testid={`button-filter-${s}`}
                 >
                   {s === "pending" ? "Ventende" : s === "approved" ? "Godkjent" : "Avvist"}
@@ -430,7 +430,7 @@ export function AutopilotReviewQueue() {
               <span className="text-xs text-stone-500">{selectedItems.size} valgt</span>
               <button
                 onClick={() => bulkMutation.mutate({ ids: [...selectedItems], reviewStatus: "approved" })}
-                className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs hover:bg-green-700"
+                className="flex items-center gap-1 px-3 py-1.5 bg-[#C4A030] text-white rounded-none text-xs hover:bg-stone-700"
                 data-testid="button-bulk-approve"
               >
                 <CheckCircle2 className="w-3 h-3" />
@@ -438,7 +438,7 @@ export function AutopilotReviewQueue() {
               </button>
               <button
                 onClick={() => bulkMutation.mutate({ ids: [...selectedItems], reviewStatus: "rejected" })}
-                className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs hover:bg-red-700"
+                className="flex items-center gap-1 px-3 py-1.5 bg-stone-600 text-white rounded-none text-xs hover:bg-stone-600"
                 data-testid="button-bulk-reject"
               >
                 <XCircle className="w-3 h-3" />
@@ -487,7 +487,7 @@ export function AutopilotReviewQueue() {
                       />
                     )}
 
-                    <div className="w-8 h-8 rounded-lg bg-stone-100 flex items-center justify-center flex-shrink-0">
+                    <div className="w-8 h-8 rounded-none bg-stone-100 flex items-center justify-center flex-shrink-0">
                       <AssetIcon className="w-4 h-4 text-stone-500" />
                     </div>
 
@@ -496,7 +496,7 @@ export function AutopilotReviewQueue() {
                         <span className="font-medium text-sm text-stone-700 truncate" data-testid={`text-item-title-${item.id}`}>
                           {item.title}
                         </span>
-                        <span className="text-xs bg-stone-100 text-stone-500 px-2 py-0.5 rounded-full">
+                        <span className="text-xs bg-stone-100 text-stone-500 px-2 py-0.5 rounded-sm">
                           {ASSET_TYPE_LABELS[item.assetType] || item.assetType}
                         </span>
                       </div>
@@ -513,7 +513,7 @@ export function AutopilotReviewQueue() {
 
                     <div className="flex items-center gap-3 flex-shrink-0">
                       <div className="text-right">
-                        <div className={`text-sm font-bold ${item.qualityGateScore >= 70 ? "text-green-600" : item.qualityGateScore >= 50 ? "text-amber-600" : "text-red-500"}`}>
+                        <div className={`text-sm font-bold ${item.qualityGateScore >= 70 ? "text-[#D4AF37]" : item.qualityGateScore >= 50 ? "text-stone-500" : "text-stone-500"}`}>
                           {item.qualityGateScore}
                         </div>
                         <div className="text-xs text-stone-400">QG Score</div>
@@ -526,7 +526,7 @@ export function AutopilotReviewQueue() {
                         </div>
                       )}
 
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS_COLORS[item.reviewStatus] || "bg-stone-100 text-stone-500"}`}>
+                      <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${STATUS_COLORS[item.reviewStatus] || "bg-stone-100 text-stone-500"}`}>
                         {item.reviewStatus === "pending" ? "Ventende" : item.reviewStatus === "approved" ? "Godkjent" : "Avvist"}
                       </span>
 
@@ -545,11 +545,11 @@ export function AutopilotReviewQueue() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <h4 className="text-xs font-semibold text-stone-500 uppercase mb-2">Forhåndsvisning</h4>
-                          <div className="bg-stone-50 rounded-lg p-3 text-sm text-stone-700 whitespace-pre-wrap">
+                          <div className="bg-stone-50 rounded-none p-3 text-sm text-stone-700 whitespace-pre-wrap">
                             {item.previewContent || "Ingen forhåndsvisning tilgjengelig"}
                           </div>
                           {item.landingPageHtml && (
-                            <div className="mt-2 bg-white rounded-lg border border-stone-200 p-3 text-xs" dangerouslySetInnerHTML={{ __html: item.landingPageHtml }} />
+                            <div className="mt-2 bg-white rounded-none border border-stone-200 p-3 text-xs" dangerouslySetInnerHTML={{ __html: item.landingPageHtml }} />
                           )}
                         </div>
 
@@ -559,7 +559,7 @@ export function AutopilotReviewQueue() {
                               <h4 className="text-xs font-semibold text-stone-500 uppercase mb-2">Quality Gate</h4>
                               {item.qualityGateFeedback.strengths.length > 0 && (
                                 <div className="mb-2">
-                                  <span className="text-xs text-green-600 font-medium">Styrker:</span>
+                                  <span className="text-xs text-[#D4AF37] font-medium">Styrker:</span>
                                   <ul className="list-disc list-inside text-xs text-stone-600 ml-1">
                                     {item.qualityGateFeedback.strengths.map((s, i) => <li key={i}>{s}</li>)}
                                   </ul>
@@ -567,7 +567,7 @@ export function AutopilotReviewQueue() {
                               )}
                               {item.qualityGateFeedback.weaknesses.length > 0 && (
                                 <div className="mb-2">
-                                  <span className="text-xs text-red-600 font-medium">Svakheter:</span>
+                                  <span className="text-xs text-stone-500 font-medium">Svakheter:</span>
                                   <ul className="list-disc list-inside text-xs text-stone-600 ml-1">
                                     {item.qualityGateFeedback.weaknesses.map((s, i) => <li key={i}>{s}</li>)}
                                   </ul>
@@ -575,7 +575,7 @@ export function AutopilotReviewQueue() {
                               )}
                               {item.qualityGateFeedback.suggestions.length > 0 && (
                                 <div>
-                                  <span className="text-xs text-blue-600 font-medium">Forslag:</span>
+                                  <span className="text-xs text-stone-600 font-medium">Forslag:</span>
                                   <ul className="list-disc list-inside text-xs text-stone-600 ml-1">
                                     {item.qualityGateFeedback.suggestions.map((s, i) => <li key={i}>{s}</li>)}
                                   </ul>
@@ -590,7 +590,7 @@ export function AutopilotReviewQueue() {
                                 <Target className="w-3 h-3" />
                                 Intelligent Targeting
                               </h4>
-                              <div className="bg-blue-50 rounded-lg p-3 space-y-1">
+                              <div className="bg-stone-50 rounded-none p-3 space-y-1">
                                 <div className="text-xs"><strong>Segment:</strong> {item.targetingRecommendation.targetSegment}</div>
                                 <div className="text-xs"><strong>Demografi:</strong> {item.targetingRecommendation.demographicProfile}</div>
                                 <div className="text-xs"><strong>Plassering:</strong> {item.targetingRecommendation.bestPlacement}</div>
@@ -609,7 +609,7 @@ export function AutopilotReviewQueue() {
                             placeholder="Valgfri feedback..."
                             value={feedbackText}
                             onChange={(e) => setFeedbackText(e.target.value)}
-                            className="flex-1 px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                            className="flex-1 px-3 py-2 border border-stone-300 rounded-none text-sm"
                             data-testid={`input-feedback-${item.id}`}
                           />
                           <button
@@ -617,7 +617,7 @@ export function AutopilotReviewQueue() {
                               reviewMutation.mutate({ id: item.id, reviewStatus: "approved", reviewFeedback: feedbackText });
                               setFeedbackText("");
                             }}
-                            className="flex items-center gap-1 px-4 py-2 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700"
+                            className="flex items-center gap-1 px-4 py-2 bg-[#C4A030] text-white rounded-none text-sm hover:bg-stone-700"
                             data-testid={`button-approve-${item.id}`}
                           >
                             <CheckCircle2 className="w-4 h-4" />
@@ -628,7 +628,7 @@ export function AutopilotReviewQueue() {
                               reviewMutation.mutate({ id: item.id, reviewStatus: "rejected", reviewFeedback: feedbackText });
                               setFeedbackText("");
                             }}
-                            className="flex items-center gap-1 px-4 py-2 bg-red-600 text-white rounded-lg text-sm hover:bg-red-700"
+                            className="flex items-center gap-1 px-4 py-2 bg-stone-600 text-white rounded-none text-sm hover:bg-stone-600"
                             data-testid={`button-reject-${item.id}`}
                           >
                             <XCircle className="w-4 h-4" />
@@ -646,7 +646,7 @@ export function AutopilotReviewQueue() {
       </div>
 
       {dashboard?.recentRuns && dashboard.recentRuns.length > 0 && (
-        <div className="bg-white rounded-xl border border-stone-200 p-5" data-testid="panel-production-log">
+        <div className="bg-white rounded-none border border-stone-200 p-5" data-testid="panel-production-log">
           <h3 className="font-semibold text-stone-700 mb-3">Produksjonslogg</h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -671,7 +671,7 @@ export function AutopilotReviewQueue() {
                       {new Date(run.startedAt).toLocaleDateString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                     </td>
                     <td className="py-2 px-3">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${run.status === "completed" ? "bg-green-100 text-green-700" : run.status === "failed" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                      <span className={`px-2 py-0.5 rounded-sm text-xs font-medium ${run.status === "completed" ? "bg-stone-100 text-stone-700" : run.status === "failed" ? "bg-stone-100 text-stone-600" : "bg-stone-100 text-stone-600"}`}>
                         {run.status === "completed" ? "Fullført" : run.status === "failed" ? "Feilet" : "Kjører"}
                       </span>
                     </td>

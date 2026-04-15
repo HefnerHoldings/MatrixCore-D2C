@@ -149,7 +149,7 @@ export function CategoriesTab() {
                     setNewCategoryParentId(value);
                   }
                 }}
-                className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+                className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
                 data-testid="select-category-parent"
               >
                 <option value="">Ingen (toppnivå)</option>
@@ -222,7 +222,7 @@ export function CategoriesTab() {
                     <select
                       value={editingCategory.template || "default"}
                       onChange={(e) => setEditingCategory({ ...editingCategory, template: e.target.value })}
-                      className="w-full border border-stone-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+                      className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
                       data-testid="select-category-template"
                     >
                       <option value="default">Standard (rutenett)</option>
@@ -312,7 +312,7 @@ export function CategoriesTab() {
                 const renderCategory = (category: Category, depth: number = 0) => (
                   <div key={category.id}>
                     <div 
-                      className={`flex items-center justify-between p-3 bg-stone-50 rounded-lg ${depth > 0 ? 'ml-6 border-l-2 border-[#D4AF37]/30' : ''}`}
+                      className={`flex items-center justify-between p-3 bg-stone-50 rounded-none ${depth > 0 ? 'ml-6 border-l-2 border-[#D4AF37]/30' : ''}`}
                     >
                       <div className="flex items-center gap-2">
                         {depth > 0 && <ChevronRight size={14} className="text-stone-500" />}
@@ -342,7 +342,7 @@ export function CategoriesTab() {
                               deleteCategoryMutation.mutate(category.id);
                             }
                           }}
-                          className="text-stone-500 hover:text-red-500 p-1"
+                          className="text-stone-500 hover:text-stone-500 p-1"
                           data-testid={`button-delete-category-${category.id}`}
                         >
                           <Trash2 size={14} />

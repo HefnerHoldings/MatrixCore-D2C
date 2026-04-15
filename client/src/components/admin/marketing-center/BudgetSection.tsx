@@ -23,7 +23,8 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { ProductEconomicsData, CpaScalingData, BudgetRecommendationData, HypothesesData } from "./types";
-import { fmt, fmtCurrency } from "./utils";
+import { fmt } from "./utils";
+import { formatKr } from "@/lib/admin-utils";
 
 export function BudgetSection({ days }: { days: number }) {
   const [insightSearch, setInsightSearch] = useState("");
@@ -88,9 +89,9 @@ export function BudgetSection({ days }: { days: number }) {
 
   const insightTypeIcon = (type: string) => {
     switch (type) {
-      case "winner": return <Trophy size={12} className="text-emerald-600" />;
-      case "loser": return <XCircle size={12} className="text-red-500" />;
-      case "anomaly": return <AlertTriangle size={12} className="text-amber-600" />;
+      case "winner": return <Trophy size={12} className="text-[#D4AF37]" />;
+      case "loser": return <XCircle size={12} className="text-stone-500" />;
+      case "anomaly": return <AlertTriangle size={12} className="text-stone-500" />;
       case "opportunity": return <Lightbulb size={12} className="text-[#D4AF37]" />;
       case "learning": return <BookOpen size={12} className="text-stone-500" />;
       default: return <Info size={12} className="text-stone-400" />;
@@ -99,9 +100,9 @@ export function BudgetSection({ days }: { days: number }) {
 
   const insightTypeBg = (type: string) => {
     switch (type) {
-      case "winner": return "bg-emerald-50 text-emerald-700 border-emerald-200";
-      case "loser": return "bg-red-50 text-red-600 border-red-200";
-      case "anomaly": return "bg-amber-50 text-amber-700 border-amber-200";
+      case "winner": return "bg-stone-50 text-stone-700 border-stone-200";
+      case "loser": return "bg-stone-50 text-stone-500 border-stone-200";
+      case "anomaly": return "bg-stone-50 text-stone-600 border-stone-200";
       case "opportunity": return "bg-stone-50 text-stone-600 border-stone-200";
       case "learning": return "bg-stone-50 text-stone-600 border-stone-200";
       default: return "bg-stone-50 text-stone-500 border-stone-200";
@@ -110,8 +111,8 @@ export function BudgetSection({ days }: { days: number }) {
 
   const hypothesisTypeIcon = (type: string) => {
     switch (type) {
-      case "confirmed": return <CheckCircle2 size={14} className="text-emerald-600" />;
-      case "disproven": return <XCircle size={14} className="text-red-500" />;
+      case "confirmed": return <CheckCircle2 size={14} className="text-[#D4AF37]" />;
+      case "disproven": return <XCircle size={14} className="text-stone-500" />;
       case "untested": return <Beaker size={14} className="text-stone-500" />;
       default: return <HelpCircle size={14} className="text-stone-400" />;
     }
@@ -148,7 +149,7 @@ export function BudgetSection({ days }: { days: number }) {
               { label: "LTV 12 mnd", value: `${ltv12m} kr`, highlight: true },
               { label: "Break-even CPA", value: `${cpaData?.breakEvenCpa || ltv6m} kr`, highlight: true },
             ].map((item, i) => (
-              <div key={i} className={`bg-white p-3 ${(item as any).highlight ? "bg-amber-50/30" : ""}`} data-testid={`text-pe-${item.label.toLowerCase().replace(/[^a-z0-9]/g, "")}`}>
+              <div key={i} className={`bg-white p-3 ${(item as any).highlight ? "bg-stone-50/30" : ""}`} data-testid={`text-pe-${item.label.toLowerCase().replace(/[^a-z0-9]/g, "")}`}>
                 <p className="text-[10px] text-stone-500 mb-0.5">{item.label}</p>
                 <p className={`text-sm font-bold tabular-nums ${(item as any).highlight ? "text-[#D4AF37]" : "text-stone-800"}`}>{item.value}</p>
               </div>
@@ -184,9 +185,9 @@ export function BudgetSection({ days }: { days: number }) {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
             {[
-              { label: "Daglig budsjett", value: `${fmtCurrency(budgetData.currentDailyBudget)} kr` },
-              { label: "Ukentlig budsjett", value: `${fmtCurrency(budgetData.currentWeeklyBudget)} kr` },
-              { label: "Nåværende CPA", value: `${fmtCurrency(budgetData.currentCpa)} kr` },
+              { label: "Daglig budsjett", value: formatKr(budgetData.currentDailyBudget) },
+              { label: "Ukentlig budsjett", value: formatKr(budgetData.currentWeeklyBudget) },
+              { label: "Nåværende CPA", value: formatKr(budgetData.currentCpa) },
               { label: "ROAS", value: `${budgetData.roas}x` },
             ].map((item, i) => (
               <div key={i} className="bg-white border border-stone-200 p-3 rounded" data-testid={`card-budget-${i}`}>
@@ -197,13 +198,13 @@ export function BudgetSection({ days }: { days: number }) {
           </div>
           <div className={`flex items-start gap-3 p-3 rounded border ${
             budgetData.recommendation.action === "increase"
-              ? "bg-emerald-50 border-emerald-200"
+              ? "bg-stone-50 border-stone-200"
               : budgetData.recommendation.action === "decrease"
-              ? "bg-red-50 border-red-200"
+              ? "bg-stone-50 border-stone-200"
               : "bg-stone-50 border-stone-200"
           }`} data-testid="panel-budget-action">
-            {budgetData.recommendation.action === "increase" && <TrendingUp size={16} className="text-emerald-600 mt-0.5 flex-shrink-0" />}
-            {budgetData.recommendation.action === "decrease" && <ArrowDownRight size={16} className="text-red-500 mt-0.5 flex-shrink-0" />}
+            {budgetData.recommendation.action === "increase" && <TrendingUp size={16} className="text-[#D4AF37] mt-0.5 flex-shrink-0" />}
+            {budgetData.recommendation.action === "decrease" && <ArrowDownRight size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />}
             {budgetData.recommendation.action === "hold" && <Scale size={16} className="text-stone-500 mt-0.5 flex-shrink-0" />}
             <div>
               <p className="text-xs font-semibold text-stone-700 mb-0.5">
@@ -215,9 +216,9 @@ export function BudgetSection({ days }: { days: number }) {
             </div>
           </div>
           <div className="flex items-center gap-4 mt-3 text-[10px] text-stone-500">
-            <span>Target CPA: <strong className="text-stone-700">{fmtCurrency(budgetData.targetCpa)} kr</strong></span>
-            <span>Break-even CPA: <strong className="text-stone-700">{fmtCurrency(budgetData.breakEvenCpa)} kr</strong></span>
-            <span>Totalt spend: <strong className="text-stone-700">{fmtCurrency(budgetData.totalSpend)} kr</strong></span>
+            <span>Target CPA: <strong className="text-stone-700">{formatKr(budgetData.targetCpa)}</strong></span>
+            <span>Break-even CPA: <strong className="text-stone-700">{formatKr(budgetData.breakEvenCpa)}</strong></span>
+            <span>Totalt spend: <strong className="text-stone-700">{formatKr(budgetData.totalSpend)}</strong></span>
             <span>Konv.: <strong className="text-stone-700">{fmt(budgetData.totalConversions)}</strong></span>
           </div>
         </div>
@@ -242,7 +243,7 @@ export function BudgetSection({ days }: { days: number }) {
                       <div
                         className="flex-1 bg-stone-200 rounded-t transition-all group-hover:bg-stone-300"
                         style={{ height: `${spendH}%`, minHeight: 2 }}
-                        title={`Spend: ${fmtCurrency(point.spend)} kr`}
+                        title={`Spend: ${formatKr(point.spend)}`}
                       />
                       <div
                         className="flex-1 bg-[#D4AF37] rounded-t transition-all group-hover:bg-[#c9a432]"
@@ -257,7 +258,7 @@ export function BudgetSection({ days }: { days: number }) {
                     </div>
                     <span className="text-[9px] text-stone-400 tabular-nums">{weekLabel}</span>
                     <div className="absolute bottom-full mb-2 bg-stone-900 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-10">
-                      <div>Spend: {fmtCurrency(point.spend)} kr</div>
+                      <div>Spend: {formatKr(point.spend)}</div>
                       <div>CPA: {point.cpa} kr</div>
                       <div>Marginal CPA: {point.marginalCpa} kr</div>
                       <div>Konv.: {point.conversions}</div>
@@ -271,10 +272,10 @@ export function BudgetSection({ days }: { days: number }) {
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-[#D4AF37] rounded" /> CPA</span>
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-[#D4AF37]/60 rounded" /> Marginal CPA</span>
               {cpaData.breakEvenCpa > 0 && (
-                <span className="ml-auto">Break-even CPA: <strong className="text-red-500">{cpaData.breakEvenCpa} kr</strong></span>
+                <span className="ml-auto">Break-even CPA: <strong className="text-stone-500">{cpaData.breakEvenCpa} kr</strong></span>
               )}
               {cpaData.targetCpa > 0 && (
-                <span>Target CPA: <strong className="text-emerald-600">{cpaData.targetCpa} kr</strong></span>
+                <span>Target CPA: <strong className="text-[#D4AF37]">{cpaData.targetCpa} kr</strong></span>
               )}
             </div>
           </div>
@@ -398,8 +399,8 @@ export function BudgetSection({ days }: { days: number }) {
                   </div>
                 </div>
                 <span className={`text-[9px] px-1.5 py-0.5 rounded font-medium flex-shrink-0 ${
-                  hyp.type === "confirmed" ? "bg-emerald-50 text-emerald-700" :
-                  hyp.type === "disproven" ? "bg-red-50 text-red-600" :
+                  hyp.type === "confirmed" ? "bg-stone-50 text-stone-700" :
+                  hyp.type === "disproven" ? "bg-stone-50 text-stone-500" :
                   "bg-stone-100 text-stone-600"
                 }`} data-testid={`badge-hypothesis-type-${i}`}>
                   {hyp.type === "confirmed" ? "Bekreftet" : hyp.type === "disproven" ? "Avkreftet" : "Utestet"}

@@ -6,8 +6,9 @@ import {
   RefreshCw, Filter, Loader2, FileText, Globe, Layers
 } from "lucide-react";
 import {
-  formatKr, KPICard
+  KPICard
 } from "./AdsPartnersSeksjon-types";
+import { formatKr } from "@/lib/admin-utils";
 
 interface PartnerData {
   id: string;

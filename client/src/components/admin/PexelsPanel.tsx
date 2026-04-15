@@ -274,7 +274,7 @@ export function PexelsPanel({ onSelectImage, onSelectVideo, mode = "both" }: Pex
       </form>
 
       {error && (
-        <div className="text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2" data-testid="pexels-error">
+        <div className="text-sm text-stone-500 bg-stone-50 border border-stone-200 px-3 py-2" data-testid="pexels-error">
           {error}
         </div>
       )}

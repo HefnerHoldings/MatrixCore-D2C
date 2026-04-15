@@ -251,7 +251,7 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
   });
 
   if (error) {
-    return <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>;
+    return <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>;
   }
 
   const visitors = data?.visitors ?? [];
@@ -332,14 +332,14 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
         </div>
         <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><ShieldAlert size={10} /> Annonseblokkerer</div>
-          <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-amber-600" : "text-stone-900"}`} data-testid="text-visitors-adblocker">
+          <p className={`text-xl font-bold mt-0.5 ${(adBlockerStats?.percentage ?? 0) > 30 ? "text-stone-500" : "text-stone-900"}`} data-testid="text-visitors-adblocker">
             {adBlockerStats?.percentage ?? 0}%
           </p>
           <p className="text-[10px] text-stone-400 mt-0.5">{adBlockerStats?.withAdBlocker ?? 0} av {adBlockerStats?.total ?? 0}</p>
         </div>
         <div className="px-4 py-3 bg-white">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Wifi size={10} /> VPN mistenkt</div>
-          <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-amber-600" : "text-stone-900"}`} data-testid="text-visitors-vpn">
+          <p className={`text-xl font-bold mt-0.5 ${(vpnStats?.vpnSuspected ?? 0) > 0 ? "text-stone-500" : "text-stone-900"}`} data-testid="text-visitors-vpn">
             {vpnStats?.vpnSuspected ?? 0}
           </p>
           <p className="text-[10px] text-stone-400 mt-0.5">{vpnStats?.percentage ?? 0}% av besøkende</p>
@@ -453,10 +453,10 @@ export function VisitorsTab({ initialSearch, onBack }: VisitorsTabProps = {}) {
                           <td className="py-2.5 px-4 text-center whitespace-nowrap">
                             <span className="flex items-center gap-1.5 justify-center">
                               {visitor.vpnSuspected && (
-                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-700" title={visitor.vpnReason || ""}>VPN</span>
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-stone-100 text-stone-600" title={visitor.vpnReason || ""}>VPN</span>
                               )}
                               {visitor.adBlocker && (
-                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-100 text-red-600">AdBlock</span>
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-stone-100 text-stone-500">AdBlock</span>
                               )}
                               {!visitor.vpnSuspected && !visitor.adBlocker && (
                                 <span className="text-[10px] text-stone-500">—</span>

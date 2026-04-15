@@ -36,14 +36,12 @@ interface ExtendedRoiData {
   };
 }
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("nb-NO", { style: "decimal" }).format(amount) + " kr";
-}
+import { formatKr } from "@/lib/admin-utils";
 
 function getLtvCacColor(ratio: number): string {
-  if (ratio >= 3) return "text-emerald-600";
-  if (ratio >= 1.5) return "text-amber-600";
-  return "text-red-600";
+  if (ratio >= 3) return "text-[#D4AF37]";
+  if (ratio >= 1.5) return "text-stone-500";
+  return "text-stone-500";
 }
 
 export function ExtendedRoiPanel() {
@@ -75,13 +73,13 @@ export function ExtendedRoiPanel() {
               <div className="border border-stone-100 p-3">
                 <p className="text-xs text-stone-500">Total inntekt</p>
                 <p className="text-lg font-semibold text-[#1C1C1C]" data-testid="text-total-revenue">
-                  {formatCurrency(data.summary.totalRevenue)}
+                  {formatKr(data.summary.totalRevenue)}
                 </p>
               </div>
               <div className="border border-stone-100 p-3">
                 <p className="text-xs text-stone-500">Total kostnad</p>
                 <p className="text-lg font-semibold text-[#1C1C1C]" data-testid="text-total-cost">
-                  {formatCurrency(data.summary.totalCost)}
+                  {formatKr(data.summary.totalCost)}
                 </p>
               </div>
               <div className="border border-stone-100 p-3">
@@ -105,13 +103,13 @@ export function ExtendedRoiPanel() {
                     </div>
                     <div className="flex items-center gap-3 text-[10px] text-stone-500">
                       <span>{cat.articles} artikler</span>
-                      <span>LTV: {formatCurrency(cat.ltv)}</span>
-                      <span>CAC: {formatCurrency(cat.cac)}</span>
+                      <span>LTV: {formatKr(cat.ltv)}</span>
+                      <span>CAC: {formatKr(cat.cac)}</span>
                       <span>Konv: {cat.totalConversions}</span>
                     </div>
                     <div className="mt-1.5 h-1 bg-stone-100 overflow-hidden">
                       <div
-                        className={`h-full ${cat.ltvCacRatio >= 3 ? 'bg-emerald-500' : cat.ltvCacRatio >= 1.5 ? 'bg-amber-500' : 'bg-red-400'}`}
+                        className={`h-full ${cat.ltvCacRatio >= 3 ? 'bg-[#D4AF37]' : cat.ltvCacRatio >= 1.5 ? 'bg-stone-400' : 'bg-stone-400'}`}
                         style={{ width: `${Math.min(cat.ltvCacRatio * 20, 100)}%` }}
                       />
                     </div>
@@ -129,7 +127,7 @@ export function ExtendedRoiPanel() {
                       <span className="text-stone-600 truncate mr-2 max-w-[50%]">{art.title}</span>
                       <div className="flex items-center gap-3 text-[10px] text-stone-500 shrink-0">
                         <span>{art.conversions} konv</span>
-                        <span className="font-medium text-emerald-600">{formatCurrency(art.revenue)}</span>
+                        <span className="font-medium text-[#D4AF37]">{formatKr(art.revenue)}</span>
                       </div>
                     </div>
                   ))}

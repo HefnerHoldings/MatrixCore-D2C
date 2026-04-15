@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr } from "@/lib/admin-utils";
 import {
   Users,
   Search,
@@ -113,12 +113,12 @@ interface CustomerDetail {
 }
 
 const rfmSegments: { value: string; label: string; color: string; bg: string; description: string }[] = [
-  { value: "champion", label: "Champion", color: "text-amber-700", bg: "bg-amber-100", description: "Høyverdi, hyppige kjøp" },
-  { value: "loyal", label: "Lojal", color: "text-blue-700", bg: "bg-blue-100", description: "Jevnlige gjenkjøp" },
-  { value: "at_risk", label: "At Risk", color: "text-red-700", bg: "bg-red-100", description: "Tidligere aktive, faller bort" },
+  { value: "champion", label: "Champion", color: "text-stone-600", bg: "bg-stone-100", description: "Høyverdi, hyppige kjøp" },
+  { value: "loyal", label: "Lojal", color: "text-stone-700", bg: "bg-stone-100", description: "Jevnlige gjenkjøp" },
+  { value: "at_risk", label: "At Risk", color: "text-stone-600", bg: "bg-stone-100", description: "Tidligere aktive, faller bort" },
   { value: "hibernating", label: "Sovende", color: "text-stone-700", bg: "bg-stone-100", description: "Har ikke handlet lenge" },
-  { value: "new", label: "Ny", color: "text-green-700", bg: "bg-green-100", description: "Ny kunde, første kjøp" },
-  { value: "lost", label: "Tapt", color: "text-purple-700", bg: "bg-purple-100", description: "Trolig tapt for godt" },
+  { value: "new", label: "Ny", color: "text-stone-700", bg: "bg-stone-100", description: "Ny kunde, første kjøp" },
+  { value: "lost", label: "Tapt", color: "text-stone-700", bg: "bg-stone-100", description: "Trolig tapt for godt" },
 ];
 
 function getRfmBadge(segment: string | null) {
@@ -130,10 +130,10 @@ function getRfmBadge(segment: string | null) {
 function getSubscriptionBadge(status: string | null) {
   if (!status || status === "none") return <span className="text-xs text-stone-400">—</span>;
   const map: Record<string, { label: string; bg: string; color: string }> = {
-    active: { label: "Aktiv", bg: "bg-green-100", color: "text-green-700" },
-    "on-hold": { label: "Pauset", bg: "bg-yellow-100", color: "text-yellow-700" },
-    "pending-cancel": { label: "Avslutter", bg: "bg-orange-100", color: "text-orange-700" },
-    cancelled: { label: "Kansellert", bg: "bg-red-100", color: "text-red-700" },
+    active: { label: "Aktiv", bg: "bg-stone-100", color: "text-stone-700" },
+    "on-hold": { label: "Pauset", bg: "bg-stone-100", color: "text-stone-600" },
+    "pending-cancel": { label: "Avslutter", bg: "bg-stone-100", color: "text-stone-600" },
+    cancelled: { label: "Kansellert", bg: "bg-stone-100", color: "text-stone-600" },
     expired: { label: "Utløpt", bg: "bg-stone-100", color: "text-stone-600" },
   };
   const s = map[status] || { label: status, bg: "bg-stone-100", color: "text-stone-600" };
@@ -141,9 +141,9 @@ function getSubscriptionBadge(status: string | null) {
 }
 
 function getFraudColor(score: number) {
-  if (score > 60) return "text-red-600";
-  if (score >= 30) return "text-amber-600";
-  return "text-green-600";
+  if (score > 60) return "text-stone-500";
+  if (score >= 30) return "text-stone-500";
+  return "text-[#D4AF37]";
 }
 
 function formatDate(dateStr: string | null) {
@@ -151,8 +151,8 @@ function formatDate(dateStr: string | null) {
   return new Date(dateStr).toLocaleDateString("nb-NO", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-function formatRevenue(cents: number) {
-  return formatCurrency(cents);
+function formatRevenue(amount: number) {
+  return formatKr(amount);
 }
 
 function daysSince(dateStr: string | null): number | null {
@@ -297,9 +297,9 @@ function CustomerDetailDialog({
                   <div className="flex justify-between items-center">
                     <span className="text-stone-500">Status:</span>
                     {customer.isBlocked ? (
-                      <span className="text-xs px-2 py-0.5 bg-red-100 text-red-700 font-medium">Blokkert</span>
+                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 font-medium">Blokkert</span>
                     ) : (
-                      <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 font-medium">Aktiv</span>
+                      <span className="text-xs px-2 py-0.5 bg-stone-100 text-stone-700 font-medium">Aktiv</span>
                     )}
                   </div>
                   <div className="pt-2">
@@ -368,9 +368,9 @@ function CustomerDetailDialog({
                           <td className="py-2.5 px-4 text-right text-stone-600">{order.orderValue ? formatRevenue(order.orderValue) : "—"}</td>
                           <td className="py-2.5 px-4 text-center">
                             <span className={`px-2 py-0.5 text-xs font-medium ${
-                              order.status === "completed" ? "bg-green-100 text-green-700" :
-                              order.status === "failed" || order.status === "cancelled" ? "bg-red-100 text-red-700" :
-                              "bg-yellow-100 text-yellow-700"
+                              order.status === "completed" ? "bg-stone-100 text-stone-700" :
+                              order.status === "failed" || order.status === "cancelled" ? "bg-stone-100 text-stone-600" :
+                              "bg-stone-100 text-stone-600"
                             }`}>{order.status || "pending"}</span>
                           </td>
                           <td className="py-2.5 px-4 text-right text-stone-500 text-xs">{formatDate(order.createdAt)}</td>
@@ -450,7 +450,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
 
   return (
     <div data-testid="panel-customers-tab">
-      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h2 className="text-2xl font-bold text-stone-900">Kundeintelligens</h2>
@@ -486,15 +486,15 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Crown size={10} /> Champions <InfoTooltip text="Høyverdi-kunder med hyppige kjøp og høy omsetning. Dine mest verdifulle kunder." size={10} /></div>
-          <p className="text-xl font-bold text-amber-600 mt-0.5">{stats?.champions ?? 0}</p>
+          <p className="text-xl font-bold text-stone-500 mt-0.5">{stats?.champions ?? 0}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><Heart size={10} /> Lojale <InfoTooltip text="Kunder som handler jevnlig og har vist lojalitet over tid." size={10} /></div>
-          <p className="text-xl font-bold text-blue-600 mt-0.5">{stats?.loyal ?? 0}</p>
+          <p className="text-xl font-bold text-stone-600 mt-0.5">{stats?.loyal ?? 0}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><AlertTriangle size={10} /> At Risk <InfoTooltip text="Tidligere aktive kunder som viser tegn til å falle bort. Vurder re-engasjement." size={10} /></div>
-          <p className={`text-xl font-bold mt-0.5 ${(stats?.atRisk ?? 0) > 0 ? "text-red-600" : "text-stone-900"}`}>{stats?.atRisk ?? 0}</p>
+          <p className={`text-xl font-bold mt-0.5 ${(stats?.atRisk ?? 0) > 0 ? "text-stone-500" : "text-stone-900"}`}>{stats?.atRisk ?? 0}</p>
         </div>
         <div className="px-4 py-3">
           <div className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider flex items-center gap-1"><DollarSign size={10} /> Gj.snitt CLV <InfoTooltip text="Gjennomsnittlig kundelivstidsverdi (Customer Lifetime Value). Estimert totalverdi per kunde." size={10} /></div>
@@ -503,10 +503,10 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
       </div>
 
       {aiAnalysis && (
-        <div className="border border-amber-200 bg-amber-50/50 p-4 mb-6" data-testid="panel-ai-customer-insights">
+        <div className="border border-stone-200 bg-stone-50/50 p-4 mb-6" data-testid="panel-ai-customer-insights">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <Sparkles size={15} className="text-amber-600" />
+              <Sparkles size={15} className="text-stone-500" />
               <h3 className="text-sm font-medium text-stone-800">AI Kundeinnsikt</h3>
             </div>
             <button onClick={() => setAiAnalysis(null)} className="text-stone-500 hover:text-stone-600"><X size={14} /></button>
@@ -524,7 +524,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
           data-testid="button-toggle-action-center"
         >
           <h3 className="text-sm font-medium text-stone-800 flex items-center gap-2">
-            <Zap size={15} className="text-amber-500" />
+            <Zap size={15} className="text-stone-400" />
             Handlingssenter
           </h3>
           {showActionCenter ? <ChevronUp size={15} className="text-stone-500" /> : <ChevronDown size={15} className="text-stone-500" />}
@@ -603,15 +603,15 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
 
               <div className="space-y-4">
                 {intelligence.atRiskCustomers.length > 0 && (
-                  <div className="border border-red-200 bg-red-50/30 p-4">
-                    <p className="text-[10px] font-semibold text-red-600 uppercase tracking-wider mb-2 flex items-center gap-1">
+                  <div className="border border-stone-200 bg-stone-50/30 p-4">
+                    <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-2 flex items-center gap-1">
                       <AlertTriangle size={10} /> Kunder i faresonen ({intelligence.atRiskCustomers.length})
                     </p>
                     <div className="space-y-1">
                       {intelligence.atRiskCustomers.slice(0, 3).map(c => (
                         <button
                           key={c.id}
-                          className="w-full flex items-center justify-between p-2 bg-white border border-red-100 hover:bg-red-50 transition-colors text-left"
+                          className="w-full flex items-center justify-between p-2 bg-white border border-stone-100 hover:bg-stone-50 transition-colors text-left"
                           onClick={() => setSelectedCustomerId(c.id)}
                         >
                           <div className="min-w-0">
@@ -624,7 +624,7 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                       {intelligence.atRiskCustomers.length > 3 && (
                         <button
                           onClick={() => { setRfmFilter("at_risk"); setShowActionCenter(false); }}
-                          className="text-xs text-red-600 hover:text-red-800 font-medium flex items-center gap-1 mt-1"
+                          className="text-xs text-stone-500 hover:text-stone-700 font-medium flex items-center gap-1 mt-1"
                         >
                           Vis alle {intelligence.atRiskCustomers.length} <ArrowRight size={10} />
                         </button>
@@ -640,10 +640,10 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                   <div className="flex items-center gap-3">
                     <div className="flex-1">
                       <div className="h-3 bg-stone-100 overflow-hidden">
-                        <div className="h-full bg-green-500" style={{ width: `${intelligence.attributionRate}%` }} />
+                        <div className="h-full bg-[#D4AF37]" style={{ width: `${intelligence.attributionRate}%` }} />
                       </div>
                     </div>
-                    <span className={`text-sm font-bold ${intelligence.attributionRate >= 70 ? "text-green-600" : intelligence.attributionRate >= 40 ? "text-amber-600" : "text-red-600"}`}>
+                    <span className={`text-sm font-bold ${intelligence.attributionRate >= 70 ? "text-[#D4AF37]" : intelligence.attributionRate >= 40 ? "text-stone-500" : "text-stone-500"}`}>
                       {intelligence.attributionRate}%
                     </span>
                   </div>
@@ -651,15 +651,15 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                     {intelligence.withAttribution.length} av {customers.length} kunder har UTM-attribusjon
                   </p>
                   {intelligence.withoutAttribution.length > 0 && (
-                    <p className="text-[10px] text-amber-600 mt-1">
+                    <p className="text-[10px] text-stone-500 mt-1">
                       {intelligence.withoutAttribution.length} betalende kunder uten attribusjon
                     </p>
                   )}
                 </div>
 
                 {intelligence.highFraud.length > 0 && (
-                  <div className="border border-amber-200 bg-amber-50/30 p-4">
-                    <p className="text-[10px] font-semibold text-amber-600 uppercase tracking-wider mb-1 flex items-center gap-1">
+                  <div className="border border-stone-200 bg-stone-50/30 p-4">
+                    <p className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider mb-1 flex items-center gap-1">
                       <Shield size={10} /> Høy svindelscore ({intelligence.highFraud.length})
                     </p>
                     <p className="text-xs text-stone-500">{intelligence.highFraud.length} aktive kunder med svindelscore &gt;30</p>
@@ -724,14 +724,14 @@ export function CustomersTab({ initialSearch, onNavigate }: { initialSearch?: st
                     {getSubscriptionBadge(c.subscriptionStatus)}
                   </td>
                   <td className="py-2.5 px-4 text-center">
-                    <span className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold tabular-nums ${c.fraudScore > 60 ? "bg-red-100 text-red-600" : c.fraudScore >= 30 ? "bg-amber-100 text-amber-600" : "bg-green-100 text-green-600"}`}>
+                    <span className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold tabular-nums ${c.fraudScore > 60 ? "bg-stone-100 text-stone-500" : c.fraudScore >= 30 ? "bg-stone-100 text-stone-500" : "bg-stone-100 text-[#D4AF37]"}`}>
                       {c.fraudScore}
                     </span>
                   </td>
                   <td className="py-2.5 px-4 text-center">{getRfmBadge(c.rfmSegment)}</td>
                   <td className="py-2.5 px-4 text-center">
                     {c.firstUtmSource ? (
-                      <span className="text-[10px] px-1.5 py-0.5 bg-green-50 text-green-700 font-medium">{c.firstUtmSource}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-stone-50 text-stone-700 font-medium">{c.firstUtmSource}</span>
                     ) : (
                       <span className="text-[10px] text-stone-500">—</span>
                     )}

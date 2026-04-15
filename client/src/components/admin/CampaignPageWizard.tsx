@@ -94,8 +94,8 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
 
   const statusColors: Record<string, string> = {
     draft: "bg-stone-100 text-stone-700",
-    review: "bg-yellow-100 text-yellow-800",
-    published: "bg-green-100 text-green-800",
+    review: "bg-stone-100 text-stone-700",
+    published: "bg-stone-100 text-stone-800",
     archived: "bg-stone-200 text-stone-500",
   };
 
@@ -134,7 +134,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
       </div>
 
       {pages.length === 0 ? (
-        <div className="text-center py-16 bg-stone-50 rounded-lg border border-dashed border-stone-300">
+        <div className="text-center py-16 bg-stone-50 rounded-none border border-dashed border-stone-300">
           <FileText className="w-10 h-10 text-stone-300 mx-auto mb-3" />
           <p className="text-stone-500 mb-4">Ingen kampanjesider ennå</p>
           <Button onClick={onCreateNew} variant="outline" data-testid="button-create-first-page">Opprett din første kampanjeside</Button>
@@ -142,16 +142,16 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
       ) : (
         <div className="space-y-3">
           {pages.map((page) => (
-            <div key={page.id} className="bg-white border border-stone-200 rounded-lg p-4 hover:shadow-sm transition-shadow" data-testid={`card-campaign-page-${page.id}`}>
+            <div key={page.id} className="bg-white border border-stone-200 rounded-none p-4 transition-colors" data-testid={`card-campaign-page-${page.id}`}>
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     <h3 className="font-bold text-stone-800 truncate">{page.title}</h3>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${statusColors[page.status] || ''}`}>
+                    <span className={`text-xs px-2 py-0.5 rounded-sm ${statusColors[page.status] || ''}`}>
                       {statusLabels[page.status] || page.status}
                     </span>
                     {page.abVariantOf && (
-                      <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                      <span className="text-xs bg-stone-100 text-stone-700 px-2 py-0.5 rounded-sm">
                         Variant {page.abVariantLabel || 'B'}
                       </span>
                     )}
@@ -160,7 +160,7 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                     <span>{typeLabels[page.pageType] || page.pageType}</span>
                     <span>/lp/{page.slug}</span>
                     {page.messageMatchScore != null && (
-                      <span className={`font-medium ${page.messageMatchScore >= 80 ? 'text-green-600' : page.messageMatchScore >= 60 ? 'text-yellow-600' : 'text-red-600'}`}>
+                      <span className={`font-medium ${page.messageMatchScore >= 80 ? 'text-[#D4AF37]' : page.messageMatchScore >= 60 ? 'text-stone-500' : 'text-stone-500'}`}>
                         Match: {page.messageMatchScore}%
                       </span>
                     )}
@@ -179,8 +179,8 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                           key={key}
                           className={`text-[10px] px-1.5 py-0.5 rounded ${
                             (page.conversionChecks as Record<string, boolean>)?.[key]
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-red-100 text-red-600'
+                              ? 'bg-stone-100 text-stone-700'
+                              : 'bg-stone-100 text-stone-500'
                           }`}
                         >
                           {label}
@@ -206,11 +206,11 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                   {page.status === "draft" && (
                     <button
                       onClick={() => publishMutation.mutate({ id: page.id, status: "published" })}
-                      className="p-1.5 rounded hover:bg-green-50"
+                      className="p-1.5 rounded hover:bg-stone-50"
                       title="Publiser"
                       data-testid={`button-publish-${page.id}`}
                     >
-                      <Globe className="w-4 h-4 text-green-600" />
+                      <Globe className="w-4 h-4 text-[#D4AF37]" />
                     </button>
                   )}
                   {page.status === "published" && (
@@ -225,10 +225,10 @@ function CampaignPageList({ onCreateNew }: { onCreateNew: () => void }) {
                   )}
                   <button
                     onClick={() => { if (confirm("Slett denne kampanjesiden?")) deleteMutation.mutate(page.id); }}
-                    className="p-1.5 rounded hover:bg-red-50"
+                    className="p-1.5 rounded hover:bg-stone-50"
                     data-testid={`button-delete-${page.id}`}
                   >
-                    <Trash2 className="w-4 h-4 text-red-400" />
+                    <Trash2 className="w-4 h-4 text-stone-400" />
                   </button>
                 </div>
               </div>
@@ -261,7 +261,7 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
   });
 
   return (
-    <div className="bg-stone-50 rounded-lg p-4 mt-4" data-testid="panel-message-match">
+    <div className="bg-stone-50 rounded-none p-4 mt-4" data-testid="panel-message-match">
       <h4 className="font-bold text-sm text-stone-700 mb-2 flex items-center gap-2">
         <BarChart3 className="w-4 h-4" /> Message Match
       </h4>
@@ -285,14 +285,14 @@ function MessageMatchPanel({ pageId }: { pageId: string }) {
       </Button>
       {matchMutation.data && (
         <div className="mt-3 text-sm">
-          <div className={`font-bold ${matchMutation.data.score >= 80 ? 'text-green-600' : matchMutation.data.score >= 60 ? 'text-yellow-600' : 'text-red-600'}`}>
+          <div className={`font-bold ${matchMutation.data.score >= 80 ? 'text-[#D4AF37]' : matchMutation.data.score >= 60 ? 'text-stone-500' : 'text-stone-500'}`}>
             Score: {matchMutation.data.score}%
           </div>
           {matchMutation.data.suggestions?.length > 0 && (
             <ul className="mt-2 space-y-1">
               {matchMutation.data.suggestions.map((s: string, i: number) => (
                 <li key={i} className="text-stone-600 flex items-start gap-1">
-                  <AlertCircle className="w-3 h-3 mt-0.5 text-yellow-500 shrink-0" />{s}
+                  <AlertCircle className="w-3 h-3 mt-0.5 text-stone-400 shrink-0" />{s}
                 </li>
               ))}
             </ul>
@@ -389,7 +389,7 @@ export function CampaignPageWizard() {
             <MessageMatchPanel pageId={generatedPage.id} />
           </div>
         </div>
-        <div className="border border-stone-200 rounded-lg overflow-hidden">
+        <div className="border border-stone-200 rounded-none overflow-hidden">
           <CampaignPagePreview page={generatedPage} />
         </div>
       </div>
@@ -423,7 +423,7 @@ export function CampaignPageWizard() {
                 <button
                   key={t.value}
                   onClick={() => updateField("pageType", t.value)}
-                  className={`p-4 rounded-lg border-2 text-left transition-all ${
+                  className={`p-4 rounded-none border-2 text-left transition-all ${
                     wizard.pageType === t.value
                       ? 'border-[#D4AF37] bg-[#D4AF37]/5'
                       : 'border-stone-200 hover:border-stone-300'
@@ -443,7 +443,7 @@ export function CampaignPageWizard() {
             <select
               value={wizard.campaignId}
               onChange={(e) => updateField("campaignId", e.target.value)}
-              className="w-full border border-stone-300 rounded-md px-3 py-2 text-sm"
+              className="w-full border border-stone-300 rounded-sm px-3 py-2 text-sm"
               data-testid="select-campaign"
             >
               <option value="">Ingen kampanje</option>
@@ -481,7 +481,7 @@ export function CampaignPageWizard() {
                 <button
                   key={t}
                   onClick={() => updateField("tone", t)}
-                  className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
+                  className={`text-xs px-3 py-1.5 rounded-sm border transition-all ${
                     wizard.tone === t
                       ? 'border-[#D4AF37] bg-[#D4AF37]/10 text-[#D4AF37]'
                       : 'border-stone-300 text-stone-600 hover:border-stone-400'
@@ -534,7 +534,7 @@ export function CampaignPageWizard() {
 
       {wizard.step === 3 && (
         <div className="space-y-6" data-testid="wizard-step-3">
-          <div className="bg-stone-50 rounded-lg p-4 space-y-3">
+          <div className="bg-stone-50 rounded-none p-4 space-y-3">
             <h3 className="font-bold text-sm text-stone-700">Produktprofil</h3>
             <Input
               value={wizard.productProfile.name}
@@ -557,7 +557,7 @@ export function CampaignPageWizard() {
             />
           </div>
 
-          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-lg p-4">
+          <div className="bg-[#D4AF37]/5 border border-[#D4AF37]/20 rounded-none p-4">
             <h3 className="font-bold text-sm text-stone-700 mb-2">Oppsummering</h3>
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div><span className="text-stone-500">Type:</span> <span className="font-medium">{PAGE_TYPES.find(t => t.value === wizard.pageType)?.label}</span></div>
@@ -589,16 +589,16 @@ export function CampaignPageWizard() {
 
       {wizard.step === 4 && generatedPage && (
         <div className="space-y-6" data-testid="wizard-step-4">
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex items-start gap-3">
-            <Check className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
+          <div className="bg-stone-50 border border-stone-200 rounded-none p-4 flex items-start gap-3">
+            <Check className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-green-800">Kampanjeside generert!</p>
-              <p className="text-sm text-green-700">Forhåndsvis siden og publiser når du er klar.</p>
+              <p className="font-bold text-stone-800">Kampanjeside generert!</p>
+              <p className="text-sm text-stone-700">Forhåndsvis siden og publiser når du er klar.</p>
             </div>
           </div>
 
           {generatedPage.conversionChecks && (
-            <div className="bg-white border border-stone-200 rounded-lg p-4">
+            <div className="bg-white border border-stone-200 rounded-none p-4">
               <h4 className="font-bold text-sm text-stone-700 mb-3">Konverteringselement-sjekk</h4>
               <div className="grid grid-cols-5 gap-2">
                 {[
@@ -612,8 +612,8 @@ export function CampaignPageWizard() {
                     key={key}
                     className={`text-center p-2 rounded ${
                       (generatedPage.conversionChecks as Record<string, boolean>)?.[key]
-                        ? 'bg-green-50 text-green-700'
-                        : 'bg-red-50 text-red-600'
+                        ? 'bg-stone-50 text-stone-700'
+                        : 'bg-stone-50 text-stone-500'
                     }`}
                   >
                     <Check className={`w-4 h-4 mx-auto mb-1 ${(generatedPage.conversionChecks as Record<string, boolean>)?.[key] ? '' : 'opacity-30'}`} />
@@ -651,7 +651,7 @@ export function CampaignPageWizard() {
                   setWizard(prev => ({ ...prev, step: 1 }));
                   setGeneratedPage(null);
                 }}
-                className="bg-green-600 hover:bg-green-700 text-white"
+                className="bg-[#C4A030] hover:bg-stone-700 text-white"
                 data-testid="button-publish-page"
               >
                 <Globe className="w-4 h-4 mr-2" /> Publiser

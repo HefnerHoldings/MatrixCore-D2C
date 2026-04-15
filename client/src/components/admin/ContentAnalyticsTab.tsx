@@ -151,7 +151,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               <button
                 key={opt.value}
                 onClick={() => setDays(opt.value)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-none transition-all ${
                   days === opt.value
                     ? "bg-[#D4AF37] text-[#1C1C1C]"
                     : "text-stone-500 hover:text-stone-700"
@@ -345,7 +345,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
               Artikkeloversikt
             </h3>
             {scores?.needsScoring && scores.needsScoring.length > 0 && (
-              <span className="text-[10px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded">
+              <span className="text-[10px] text-stone-500 bg-stone-50 px-2 py-0.5 rounded">
                 {scores.needsScoring.length} ikke scoret
               </span>
             )}
@@ -480,7 +480,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
             <button
               onClick={() => scoreAllMutation.mutate()}
               disabled={scoreAllMutation.isPending}
-              className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-lg px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
+              className="border border-stone-200 text-stone-700 hover:bg-stone-50 rounded-none px-4 py-2 text-sm font-medium inline-flex items-center disabled:opacity-50"
               data-testid="button-score-all"
             >
               {scoreAllMutation.isPending ? (
@@ -490,7 +490,7 @@ export default function ContentAnalyticsTab({ onBack }: ContentAnalyticsTabProps
                 </>
               ) : scoreAllMutation.isSuccess ? (
                 <>
-                  <CheckCircle2 size={14} className="mr-1.5 text-emerald-600" />
+                  <CheckCircle2 size={14} className="mr-1.5 text-[#D4AF37]" />
                   {scoreAllMutation.data?.scored}/{scoreAllMutation.data?.total} scoret
                 </>
               ) : (

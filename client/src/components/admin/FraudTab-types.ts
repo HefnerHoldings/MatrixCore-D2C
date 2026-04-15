@@ -83,16 +83,16 @@ export interface FraudTabProps {
 }
 
 export const severityConfig: Record<string, { label: string; color: string; bg: string }> = {
-  low: { label: "Lav", color: "text-green-700", bg: "bg-green-50" },
-  medium: { label: "Medium", color: "text-amber-700", bg: "bg-amber-50" },
-  high: { label: "Høy", color: "text-orange-700", bg: "bg-orange-50" },
-  critical: { label: "Kritisk", color: "text-red-700", bg: "bg-red-50" },
+  low: { label: "Lav", color: "text-stone-700", bg: "bg-stone-50" },
+  medium: { label: "Medium", color: "text-stone-600", bg: "bg-stone-50" },
+  high: { label: "Høy", color: "text-stone-600", bg: "bg-stone-50" },
+  critical: { label: "Kritisk", color: "text-stone-600", bg: "bg-stone-50" },
 };
 
-const _rlLow = { label: "Lav risiko", color: "text-green-700", bg: "bg-green-50", border: "border-green-200" };
-const _rlMed = { label: "Medium risiko", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" };
-const _rlHigh = { label: "Høy risiko", color: "text-orange-700", bg: "bg-orange-50", border: "border-orange-200" };
-const _rlCrit = { label: "Kritisk risiko", color: "text-red-700", bg: "bg-red-50", border: "border-red-200" };
+const _rlLow = { label: "Lav risiko", color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" };
+const _rlMed = { label: "Medium risiko", color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" };
+const _rlHigh = { label: "Høy risiko", color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" };
+const _rlCrit = { label: "Kritisk risiko", color: "text-stone-600", bg: "bg-stone-50", border: "border-stone-200" };
 export const riskLevelConfig: Record<string, { label: string; color: string; bg: string; border: string }> = {
   lav: _rlLow, low: _rlLow,
   medium: _rlMed,
@@ -100,9 +100,9 @@ export const riskLevelConfig: Record<string, { label: string; color: string; bg:
   kritisk: _rlCrit, critical: _rlCrit,
 };
 
-const _rcApprove = { label: "Anbefaler: Godkjenn", color: "text-green-700", bg: "bg-green-50" };
-const _rcReject = { label: "Anbefaler: Avvis", color: "text-red-700", bg: "bg-red-50" };
-const _rcReview = { label: "Anbefaler: Undersøk nærmere", color: "text-amber-700", bg: "bg-amber-50" };
+const _rcApprove = { label: "Anbefaler: Godkjenn", color: "text-stone-700", bg: "bg-stone-50" };
+const _rcReject = { label: "Anbefaler: Avvis", color: "text-stone-600", bg: "bg-stone-50" };
+const _rcReview = { label: "Anbefaler: Undersøk nærmere", color: "text-stone-600", bg: "bg-stone-50" };
 export const recConfig: Record<string, { label: string; color: string; bg: string }> = {
   godkjenn: _rcApprove, approve: _rcApprove,
   avvis: _rcReject, reject: _rcReject,
@@ -110,8 +110,8 @@ export const recConfig: Record<string, { label: string; color: string; bg: strin
 };
 
 export const statusFlow = [
-  { key: "fraud_held", label: "Holdt", color: "bg-red-500" },
-  { key: "approved", label: "Godkjent", color: "bg-green-500" },
-  { key: "woo_created", label: "WooCommerce", color: "bg-blue-500" },
-  { key: "fb_purchase", label: "FB Purchase", color: "bg-purple-500" },
+  { key: "fraud_held", label: "Holdt", color: "bg-stone-500" },
+  { key: "approved", label: "Godkjent", color: "bg-[#D4AF37]" },
+  { key: "woo_created", label: "WooCommerce", color: "bg-stone-500" },
+  { key: "fb_purchase", label: "FB Purchase", color: "bg-stone-600" },
 ];

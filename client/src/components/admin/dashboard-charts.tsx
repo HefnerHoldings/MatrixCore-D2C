@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
-import { formatCurrency } from "@/lib/admin-utils";
+import { formatKr } from "@/lib/admin-utils";
 import {
   Eye,
   ShoppingBag,
@@ -99,8 +99,9 @@ export interface PurchaseJourneys {
   };
 }
 
-import { fmt, fmtCurrency, fmtTime, pageName } from "./shared/formatters";
-export { fmt, fmtCurrency, fmtTime, pageName };
+import { fmt, fmtTime, pageName } from "./shared/formatters";
+export { fmt, fmtTime, pageName };
+export { formatKr, formatKrCompact } from "@/lib/admin-utils";
 
 export function SectionSkeleton() {
   return (
@@ -355,7 +356,7 @@ export function TrendsChart({ data }: { data: DailyTrend[] }) {
 
       {hd && hoverIdx !== null && (
         <div
-          className="absolute pointer-events-none bg-stone-900 text-white px-3 py-2 text-xs shadow-xl z-10 border border-stone-700"
+          className="absolute pointer-events-none bg-stone-900 text-white px-3 py-2 text-xs z-10 border border-stone-700"
           style={{
             left: `${(xScale(hoverIdx) / w) * 100}%`,
             top: "4px",
@@ -411,7 +412,7 @@ export function FunnelVisual({ funnel }: { funnel: FunnelStats }) {
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-stone-800 tabular-nums">{fmt(step.value)}</span>
                 {dropRate !== null && (
-                  <span className={`text-[10px] font-semibold tabular-nums ${dropRate > 70 ? "text-red-500" : dropRate > 40 ? "text-amber-500" : "text-emerald-500"}`}>
+                  <span className={`text-[10px] font-semibold tabular-nums ${dropRate > 70 ? "text-stone-500" : dropRate > 40 ? "text-stone-400" : "text-[#D4AF37]"}`}>
                     -{dropRate}%
                   </span>
                 )}
@@ -512,7 +513,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                     <span>{src.conversions}</span>
                     {src.conversionBreakdown && Object.keys(src.conversionBreakdown).length > 0 && (
                       <div className="absolute bottom-full right-0 mb-2 hidden group-hover:block z-50">
-                        <div className="bg-stone-900 text-white text-[11px] rounded px-3 py-2 whitespace-nowrap shadow-lg">
+                        <div className="bg-stone-900 text-white text-[11px] rounded px-3 py-2 whitespace-nowrap">
                           {Object.entries(src.conversionBreakdown).map(([step, cnt]) => (
                             <div key={step} className="flex items-center justify-between gap-4 py-0.5">
                               <span className="text-stone-500 capitalize">{stepLabel(step)}</span>
@@ -526,7 +527,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                 </td>
                 <td className="text-right py-3 px-3">
                   <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                    src.conversionRate > 5 ? "bg-emerald-50 text-emerald-700" :
+                    src.conversionRate > 5 ? "bg-stone-50 text-stone-700" :
                     src.conversionRate > 1 ? "bg-stone-100 text-stone-700" :
                     "text-stone-500"
                   }`}>
@@ -536,7 +537,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
                 <td className="text-right py-3 px-3 tabular-nums text-stone-700">{src.orders}</td>
                 <td className="text-right py-3 tabular-nums">
                   {src.revenue > 0 ? (
-                    <span className="font-semibold text-stone-900">{formatCurrency(src.revenue)}</span>
+                    <span className="font-semibold text-stone-900">{formatKr(src.revenue)}</span>
                   ) : (
                     <span className="text-stone-500">-</span>
                   )}
@@ -555,7 +556,7 @@ export function SourceAttributionTable({ data }: { data: SourceAttribution }) {
               {totalSessions > 0 ? ((sources.reduce((s, r) => s + r.conversions, 0) / totalSessions) * 100).toFixed(1) : "0"}%
             </td>
             <td className="text-right py-3 px-3 tabular-nums font-bold text-stone-800">{sources.reduce((s, r) => s + r.orders, 0)}</td>
-            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{formatCurrency(sources.reduce((s, r) => s + r.revenue, 0))}</td>
+            <td className="text-right py-3 tabular-nums font-bold text-stone-900">{formatKr(sources.reduce((s, r) => s + r.revenue, 0))}</td>
           </tr>
         </tfoot>
       </table>
@@ -695,7 +696,7 @@ export function JourneyFlow({ journeys }: { journeys: PurchaseJourneys }) {
                   <span key={pi} className="flex items-center gap-0.5">
                     <span className={`text-[10px] px-1.5 py-0.5 ${
                       p === "/bestill" ? "bg-[#D4AF37]/15 text-[#a68a25] font-semibold border border-[#D4AF37]/20" :
-                      p === "/takk" ? "bg-emerald-50 text-emerald-600 font-semibold border border-emerald-100" :
+                      p === "/takk" ? "bg-stone-50 text-[#D4AF37] font-semibold border border-stone-100" :
                       p === "/" ? "bg-stone-100 text-stone-500" :
                       "bg-stone-50 text-stone-500"
                     }`}>
@@ -743,7 +744,7 @@ export function PagePerformanceTable({ data }: { data: PagePerformance }) {
         ].map((m, i) => (
           <div key={i} className="bg-stone-50 px-3 py-2">
             <span className="text-[10px] font-semibold text-stone-500 uppercase tracking-wider block">{m.label}</span>
-            <span className={`text-base font-bold tabular-nums ${m.warn ? "text-amber-600" : "text-stone-800"}`}>{m.value}</span>
+            <span className={`text-base font-bold tabular-nums ${m.warn ? "text-stone-500" : "text-stone-800"}`}>{m.value}</span>
           </div>
         ))}
       </div>

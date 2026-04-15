@@ -146,13 +146,13 @@ export function RightPanelContent(props: RightPanelContentProps) {
             <div className="pb-3">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-medium text-stone-600">SEO Score</span>
-                <span className={`text-lg font-bold ${seoScore >= 70 ? "text-green-600" : seoScore >= 40 ? "text-yellow-600" : "text-red-600"}`}>
+                <span className={`text-lg font-bold ${seoScore >= 70 ? "text-[#D4AF37]" : seoScore >= 40 ? "text-stone-500" : "text-stone-500"}`}>
                   {seoScore}
                 </span>
               </div>
               <div className="h-1.5 bg-stone-100 rounded-full overflow-hidden">
                 <div 
-                  className={`h-full transition-all rounded-full ${seoScore >= 70 ? "bg-green-500" : seoScore >= 40 ? "bg-yellow-500" : "bg-red-500"}`}
+                  className={`h-full transition-all rounded-full ${seoScore >= 70 ? "bg-[#D4AF37]" : seoScore >= 40 ? "bg-stone-400" : "bg-stone-500"}`}
                   style={{ width: `${seoScore}%` }}
                 />
               </div>
@@ -160,11 +160,11 @@ export function RightPanelContent(props: RightPanelContentProps) {
                 {seoChecks.map((check, i) => (
                   <div key={i} className="flex items-start gap-1.5 text-xs py-0.5">
                     {check.passed ? (
-                      <Check size={12} className="text-green-500 mt-0.5 shrink-0" />
+                      <Check size={12} className="text-[#D4AF37] mt-0.5 shrink-0" />
                     ) : check.warning ? (
-                      <AlertCircle size={12} className="text-yellow-500 mt-0.5 shrink-0" />
+                      <AlertCircle size={12} className="text-stone-400 mt-0.5 shrink-0" />
                     ) : (
-                      <X size={12} className="text-red-500 mt-0.5 shrink-0" />
+                      <X size={12} className="text-stone-500 mt-0.5 shrink-0" />
                     )}
                     <span className="text-stone-600">{check.label}</span>
                   </div>
@@ -187,8 +187,8 @@ export function RightPanelContent(props: RightPanelContentProps) {
                     <div key={i} className="flex items-center justify-between text-xs py-1">
                       <span className="text-stone-700">{kw}</span>
                       <div className="flex items-center gap-2">
-                        <span className={passed ? "text-green-600" : "text-stone-500"}>{count}x</span>
-                        <span className={`${idealDensity ? "text-green-600" : "text-yellow-600"}`}>
+                        <span className={passed ? "text-[#D4AF37]" : "text-stone-500"}>{count}x</span>
+                        <span className={`${idealDensity ? "text-[#D4AF37]" : "text-stone-500"}`}>
                           {density.toFixed(1)}%
                         </span>
                       </div>
@@ -479,7 +479,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
                   </label>
                 </div>
                 {(noIndex || noFollow) && (
-                  <div className="p-1.5 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-800">
+                  <div className="p-1.5 bg-stone-50 border border-stone-200 rounded text-[10px] text-stone-700">
                     <AlertCircle size={10} className="inline mr-0.5" />
                     {noIndex && noFollow 
                       ? "Ikke indeksert, lenker ikke fulgt."
@@ -529,7 +529,7 @@ export function RightPanelContent(props: RightPanelContentProps) {
               </div>
 
               <h4 className="text-xs font-medium text-stone-600 mb-2 mt-3">Forhåndsvisning</h4>
-              <div className="border rounded-lg overflow-hidden">
+              <div className="border rounded-none overflow-hidden">
                 {(ogImage || featuredImageUrl) && (
                   <img src={ogImage || featuredImageUrl || ""} alt="Preview" className="w-full h-28 object-cover" />
                 )}

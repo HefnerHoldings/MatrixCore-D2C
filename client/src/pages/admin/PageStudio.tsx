@@ -323,7 +323,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
         </div>
 
         <div className="flex items-center gap-2 text-xs text-stone-500">
-          {hasUnsavedChanges && <span className="text-yellow-400 text-xs" data-testid="text-unsaved-indicator">Ulagret</span>}
+          {hasUnsavedChanges && <span className="text-stone-400 text-xs" data-testid="text-unsaved-indicator">Ulagret</span>}
           {lastSaved && (
             <span className="text-xs">Lagret {lastSaved.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
           )}
@@ -453,7 +453,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
         <main className="flex-1 bg-stone-100 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-3xl mx-auto py-8 px-6">
-              <article className="bg-white shadow-sm border border-stone-200 overflow-hidden">
+              <article className="bg-white border border-stone-200 overflow-hidden">
                 <div className="p-8 sm:p-12 text-[#1C1C1C]" style={{ color: '#1C1C1C' }}>
                   <h1
                     className="text-4xl font-serif font-bold text-[#1C1C1C] mb-2 leading-tight"
@@ -522,13 +522,13 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                         <div className="pb-3">
                           <div className="flex items-center justify-between mb-2">
                             <span className="text-xs font-medium text-stone-600">SEO Score</span>
-                            <span className={`text-lg font-bold ${seoScore >= 70 ? "text-green-600" : seoScore >= 40 ? "text-yellow-600" : "text-red-600"}`} data-testid="text-seo-score">
+                            <span className={`text-lg font-bold ${seoScore >= 70 ? "text-[#D4AF37]" : seoScore >= 40 ? "text-stone-500" : "text-stone-500"}`} data-testid="text-seo-score">
                               {seoScore}
                             </span>
                           </div>
                           <div className="h-1.5 bg-stone-100 overflow-hidden">
                             <div
-                              className={`h-full transition-all ${seoScore >= 70 ? "bg-green-500" : seoScore >= 40 ? "bg-yellow-500" : "bg-red-500"}`}
+                              className={`h-full transition-all ${seoScore >= 70 ? "bg-[#D4AF37]" : seoScore >= 40 ? "bg-stone-400" : "bg-stone-500"}`}
                               style={{ width: `${seoScore}%` }}
                             />
                           </div>
@@ -536,11 +536,11 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                             {seoChecks.map((check, i) => (
                               <div key={i} className="flex items-start gap-1.5 text-xs py-0.5" data-testid={`seo-check-${i}`}>
                                 {check.passed ? (
-                                  <Check size={12} className="text-green-500 mt-0.5 shrink-0" />
+                                  <Check size={12} className="text-[#D4AF37] mt-0.5 shrink-0" />
                                 ) : check.warning ? (
-                                  <AlertCircle size={12} className="text-yellow-500 mt-0.5 shrink-0" />
+                                  <AlertCircle size={12} className="text-stone-400 mt-0.5 shrink-0" />
                                 ) : (
-                                  <X size={12} className="text-red-500 mt-0.5 shrink-0" />
+                                  <X size={12} className="text-stone-500 mt-0.5 shrink-0" />
                                 )}
                                 <span className="text-stone-600">{check.label}</span>
                               </div>
@@ -563,8 +563,8 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                                 <div key={i} className="flex items-center justify-between text-xs py-1" data-testid={`keyword-density-${i}`}>
                                   <span className="text-stone-700">{kw}</span>
                                   <div className="flex items-center gap-2">
-                                    <span className={passed ? "text-green-600" : "text-stone-500"}>{count}x</span>
-                                    <span className={`${idealDensity ? "text-green-600" : "text-yellow-600"}`}>
+                                    <span className={passed ? "text-[#D4AF37]" : "text-stone-500"}>{count}x</span>
+                                    <span className={`${idealDensity ? "text-[#D4AF37]" : "text-stone-500"}`}>
                                       {density.toFixed(1)}%
                                     </span>
                                   </div>
@@ -651,7 +651,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <Label className="text-xs text-stone-500">Meta-tittel</Label>
-                              <span className={`text-[10px] ${metaTitle.length > 60 ? "text-red-500" : "text-stone-500"}`} data-testid="counter-meta-title">
+                              <span className={`text-[10px] ${metaTitle.length > 60 ? "text-stone-500" : "text-stone-500"}`} data-testid="counter-meta-title">
                                 {metaTitle.length}/60
                               </span>
                             </div>
@@ -666,7 +666,7 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <Label className="text-xs text-stone-500">Meta-beskrivelse</Label>
-                              <span className={`text-[10px] ${metaDescription.length > 160 ? "text-red-500" : "text-stone-500"}`} data-testid="counter-meta-description">
+                              <span className={`text-[10px] ${metaDescription.length > 160 ? "text-stone-500" : "text-stone-500"}`} data-testid="counter-meta-description">
                                 {metaDescription.length}/160
                               </span>
                             </div>
@@ -753,10 +753,10 @@ export function PageStudio({ page, seoData, onClose, onSave }: PageStudioProps) 
                       {!(collapsedSections["google-preview"]) && (
                         <div className="pb-3">
                           <div className="bg-white border border-stone-200 p-3">
-                            <p className="text-sm text-blue-700 hover:underline cursor-pointer leading-snug truncate" data-testid="preview-google-title">
+                            <p className="text-sm text-stone-700 hover:underline cursor-pointer leading-snug truncate" data-testid="preview-google-title">
                               {metaTitle || page.name + " – Royal Tan"}
                             </p>
-                            <p className="text-xs text-green-700 mt-0.5 truncate" data-testid="preview-google-url">
+                            <p className="text-xs text-stone-700 mt-0.5 truncate" data-testid="preview-google-url">
                               https://royaltan.no{page.path}
                             </p>
                             <p className="text-xs text-stone-600 mt-1 line-clamp-2" data-testid="preview-google-description">

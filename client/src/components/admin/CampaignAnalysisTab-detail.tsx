@@ -26,7 +26,7 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
       className="inline-flex items-center gap-1 text-xs text-stone-500 hover:text-[#D4AF37] transition-colors"
       data-testid={`button-copy-${label || "text"}`}
     >
-      {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-[#D4AF37]" /> : <Copy size={12} />}
       {copied ? "Kopiert!" : (label || "Kopier")}
     </button>
   );
@@ -192,12 +192,12 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                 {syncVgMutation.isPending ? "Henter..." : "Hent VG-data"}
               </button>
               {syncVgMutation.isSuccess && (
-                <span className="flex items-center gap-1 text-[10px] text-emerald-600">
+                <span className="flex items-center gap-1 text-[10px] text-[#D4AF37]">
                   <CheckCircle2 size={10} /> OK
                 </span>
               )}
               {syncVgMutation.isError && (
-                <span className="flex items-center gap-1 text-[10px] text-red-500">
+                <span className="flex items-center gap-1 text-[10px] text-stone-500">
                   <AlertCircle size={10} /> Feilet
                 </span>
               )}
@@ -208,7 +208,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
               Siste synk: {new Date(vgSyncStatus.latest.createdAt).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
               {vgSyncStatus.latest.status === "completed" && ` — ${vgSyncStatus.latest.campaignsMatched} kampanje(r) matchet`}
               {vgSyncStatus.latest.status === "failed" && (
-                <span className="text-red-400"> — {vgSyncStatus.latest.errorMessage || "ukjent feil"}</span>
+                <span className="text-stone-400"> — {vgSyncStatus.latest.errorMessage || "ukjent feil"}</span>
               )}
             </p>
           )}
@@ -267,10 +267,10 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
         const hasData = best > 0;
         const GOAL_LABELS: Record<string, string> = { konverteringer: "konv.", omsetning: "omsetning", klikk: "klikk", cpa: "CPA", rekkevidde: "rekkevidde" };
         const STATUS_VARIANT_COLORS: Record<string, string> = {
-          active: "bg-green-50 text-green-700 border border-green-200",
+          active: "bg-stone-50 text-stone-700 border border-stone-200",
           paused: "bg-stone-100 text-stone-500 border border-stone-200",
           scaling: "bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/30",
-          draft: "bg-yellow-50 text-yellow-700 border border-yellow-200",
+          draft: "bg-stone-50 text-stone-600 border border-stone-200",
         };
         const STATUS_VARIANT_LABELS: Record<string, string> = {
           active: "Aktiv", paused: "Pauset", scaling: "Eskaleres", draft: "Utkast",
@@ -299,19 +299,19 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                     key={v.id}
                     className={`flex items-center gap-3 p-3 border-l-2 transition-colors ${
                       isFirst && hasData ? "border-l-[#D4AF37] bg-[#D4AF37]/5"
-                      : isLast && hasData ? "border-l-red-300 bg-red-50/50"
+                      : isLast && hasData ? "border-l-red-300 bg-stone-50/50"
                       : "border-l-stone-200 bg-stone-50"
                     }`}
                     data-testid={`opt-variant-${v.id}`}
                   >
-                    <span className={`text-sm font-bold w-5 shrink-0 ${isFirst && hasData ? "text-[#D4AF37]" : isLast && hasData ? "text-red-400" : "text-stone-300"}`}>
+                    <span className={`text-sm font-bold w-5 shrink-0 ${isFirst && hasData ? "text-[#D4AF37]" : isLast && hasData ? "text-stone-400" : "text-stone-300"}`}>
                       #{i + 1}
                     </span>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap mb-1">
                         <span className="text-xs font-medium text-stone-800">Variant {v.variantLabel}</span>
                         {isFirst && hasData && <span className="text-[10px] text-[#D4AF37] font-semibold">★ Vinner</span>}
-                        {isLast && hasData && ranked.length > 1 && <span className="text-[10px] text-red-500 font-medium">Svakest</span>}
+                        {isLast && hasData && ranked.length > 1 && <span className="text-[10px] text-stone-500 font-medium">Svakest</span>}
                         <span className={`text-[9px] px-1.5 py-0.5 ${STATUS_VARIANT_COLORS[v.status] || "bg-stone-100 text-stone-600"}`}>
                           {STATUS_VARIANT_LABELS[v.status] || v.status}
                         </span>
@@ -319,7 +319,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                       <div className="flex items-center gap-2">
                         <div className="flex-1 h-1.5 bg-stone-200 overflow-hidden">
                           <div
-                            className={`h-full transition-all ${isFirst && hasData ? "bg-[#D4AF37]" : isLast && hasData ? "bg-red-300" : "bg-stone-400"}`}
+                            className={`h-full transition-all ${isFirst && hasData ? "bg-[#D4AF37]" : isLast && hasData ? "bg-stone-300" : "bg-stone-400"}`}
                             style={{ width: `${bar}%` }}
                           />
                         </div>
@@ -352,7 +352,7 @@ export function CampaignDetail({ campaignId, campaigns, onBack }: {
                           <button
                             onClick={() => updateVariantStatus(v.id, "paused")}
                             disabled={isLoading}
-                            className="text-[10px] px-2 py-1 border border-red-200 text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40"
+                            className="text-[10px] px-2 py-1 border border-stone-200 text-stone-500 hover:bg-stone-50 transition-colors disabled:opacity-40"
                             data-testid={`button-pause-${v.id}`}
                           >
                             {isLoading ? "…" : "⏸ Pause"}

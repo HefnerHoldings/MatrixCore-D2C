@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { apiRequest, formatCurrency } from "@/lib/admin-utils";
+import { apiRequest, formatKr, formatKrCompact } from "@/lib/admin-utils";
 import { format } from "date-fns";
 import { nb } from "date-fns/locale";
 import {
@@ -18,7 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { fmt, fmtCurrency } from "./dashboard-charts";
+import { fmt } from "./dashboard-charts";
 import { PlatformConnectionsSection, SearchTermsSection, AdPerformanceSection, ConversionTrackingSection, TrackingHealthSection } from "./AdPlatformSection";
 import { AdSpendData, ComparisonStats, platformColor, platformLabel } from "./MarketingTab-types";
 import { WebhookIntegrationPanel, AddSpendForm, DailySpendChart } from "./MarketingTab-sections";
@@ -167,25 +167,25 @@ export function MarketingTab() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-marketing-kpis">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-roas">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-emerald-50 flex items-center justify-center">
-              <TrendingUp size={15} className="text-emerald-600" />
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
+              <TrendingUp size={15} className="text-[#D4AF37]" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
             {roas}<span className="text-sm font-medium text-stone-500">x</span>
           </p>
           <p className="text-[11px] text-stone-500 mt-2">ROAS</p>
-          <p className="text-[10px] text-stone-500">{fmtCurrency(revenue)} omsetning / {fmtCurrency(totalSpend)} kostnad</p>
+          <p className="text-[10px] text-stone-500">{formatKrCompact(revenue)} omsetning / {formatKrCompact(totalSpend)} kostnad</p>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="bg-white p-5" data-testid="card-kpi-cpa">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-amber-50 flex items-center justify-center">
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
               <Target size={15} className="text-[#D4AF37]" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
-            {fmtCurrency(cpa)} <span className="text-sm font-medium text-stone-500">kr</span>
+            {formatKrCompact(cpa)}
           </p>
           <p className="text-[11px] text-stone-500 mt-2">CPA (kostnad per konvertering)</p>
           <p className="text-[10px] text-stone-500">{totalAdConversions} konverteringer</p>
@@ -193,12 +193,12 @@ export function MarketingTab() {
 
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="bg-white p-5" data-testid="card-kpi-total-spend">
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 bg-red-50 flex items-center justify-center">
-              <DollarSign size={15} className="text-red-500" />
+            <div className="w-8 h-8 bg-stone-50 flex items-center justify-center">
+              <DollarSign size={15} className="text-stone-500" />
             </div>
           </div>
           <p className="text-2xl font-bold text-stone-900 tabular-nums leading-none">
-            {fmtCurrency(totalSpend)} <span className="text-sm font-medium text-stone-500">kr</span>
+            {formatKrCompact(totalSpend)}
           </p>
           <p className="text-[11px] text-stone-500 mt-2">Total annonsekostnad</p>
           <p className="text-[10px] text-stone-500">{fmt(totalImpressions)} visninger</p>
@@ -214,11 +214,11 @@ export function MarketingTab() {
             {fmt(totalClicks)}
           </p>
           <p className="text-[11px] text-stone-500 mt-2">Klikk &middot; {avgCtr}% CTR</p>
-          <p className="text-[10px] text-stone-500">Snitt {formatCurrency(avgCpc)} per klikk</p>
+          <p className="text-[10px] text-stone-500">Snitt {formatKr(avgCpc)} per klikk</p>
         </motion.div>
       </div>
 
-      {error && <p className="text-sm text-red-500 text-center py-4">Kunne ikke laste data</p>}
+      {error && <p className="text-sm text-stone-500 text-center py-4">Kunne ikke laste data</p>}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-20">
@@ -243,7 +243,7 @@ export function MarketingTab() {
                         <div className="flex-1 h-6 bg-stone-100 overflow-hidden relative">
                           <div className={`h-full ${platformColor(p.platform)} opacity-20`} style={{ width: `${pctOfTotal}%` }} />
                           <span className="absolute inset-0 flex items-center px-2 text-[11px] text-stone-600 font-medium">
-                            {fmtCurrency(p.spend)} kr &middot; {fmt(p.clicks)} klikk &middot; {p.ctr}% CTR &middot; ROAS {pRoas}x
+                            {formatKrCompact(p.spend)} &middot; {fmt(p.clicks)} klikk &middot; {p.ctr}% CTR &middot; ROAS {pRoas}x
                           </span>
                         </div>
                         <span className="text-[11px] text-stone-500 w-12 text-right tabular-nums">{Math.round(pctOfTotal)}%</span>
@@ -279,10 +279,10 @@ export function MarketingTab() {
                                 <span className="text-stone-500">{platformLabel(c.platform)}</span>
                               </span>
                             </td>
-                            <td className="py-2.5 text-right text-stone-700 tabular-nums">{fmtCurrency(c.spend)} kr</td>
+                            <td className="py-2.5 text-right text-stone-700 tabular-nums">{formatKrCompact(c.spend)}</td>
                             <td className="py-2.5 text-right text-stone-500 tabular-nums">{fmt(c.clicks)}</td>
                             <td className="py-2.5 text-right text-stone-500 tabular-nums">{c.ctr}%</td>
-                            <td className="py-2.5 text-right text-stone-500 tabular-nums">{formatCurrency(c.cpc)}</td>
+                            <td className="py-2.5 text-right text-stone-500 tabular-nums">{formatKr(c.cpc)}</td>
                             <td className="py-2.5 text-right text-stone-700 tabular-nums font-medium">{c.conversions}</td>
                           </tr>
                         ))}
