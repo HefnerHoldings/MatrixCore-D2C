@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { db } from "../db";
 import { exitIntentChats } from "@shared/schema";
 import { eq, sql } from "drizzle-orm";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import { requireAdmin } from "../auth";
 
 const SYSTEM_PROMPT = `Du er en hyggelig og kunnskapsrik kundeservice-assistent for Royal Tan, et premium selvbruningsprodukt. Du snakker norsk.
@@ -75,20 +75,19 @@ export function registerChatRoutes(app: Express) {
         }
       }
 
-      const anthropic = new Anthropic();
       const anthropicMessages = newMessages.map((m: any) => ({
         role: m.role as "user" | "assistant",
         content: m.content,
       }));
 
-      const response = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 200,
+        maxTokens: 200,
         system: SYSTEM_PROMPT + contextHint,
         messages: anthropicMessages,
       });
 
-      const reply = response.content[0].type === "text" ? response.content[0].text : "";
+      const reply = aiResult.text;
 
       const updatedMessages = [
         ...newMessages,

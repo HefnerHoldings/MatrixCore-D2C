@@ -1,15 +1,11 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { storage } from "../storage";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import { z } from "zod";
 import { db } from "../db";
 import { articles } from "@shared/schema";
 import { logger } from "../logger";
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
 
 const DEFAULT_MODEL = "claude-sonnet-4-20250514";
 
@@ -281,14 +277,13 @@ Returner KUN JSON (ingen markdown):
 
 Gi 1-3 forslag per kategori. Prioriter de viktigste forbedringene. Vær konkret og handlingsbar.`;
 
-      const message = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: DEFAULT_MODEL,
-        max_tokens: 4096,
+        maxTokens: 4096,
         messages: [{ role: "user", content: prompt }],
       });
 
-      const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-      const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+      const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
         return res.status(500).json({ error: "Could not parse AI response" });
       }
@@ -365,13 +360,13 @@ ${article.content}
 Returner den OPPDATERTE artikkelen med HTML-formatering. Behold alt eksisterende innhold, men utfør forbedringen.
 Returner KUN HTML-innholdet, ingen ekstra tekst eller markdown.`;
 
-      const message = await anthropic.messages.create({
+      const aiResult2 = await callAI({
         model: DEFAULT_MODEL,
-        max_tokens: 8192,
+        maxTokens: 8192,
         messages: [{ role: "user", content: prompt }],
       });
 
-      let updatedContent = message.content[0].type === "text" ? message.content[0].text : "";
+      let updatedContent = aiResult2.text;
 
       updatedContent = updatedContent.replace(/^```html?\n?/i, "").replace(/\n?```$/i, "").trim();
 
@@ -383,22 +378,22 @@ Returner KUN HTML-innholdet, ingen ekstra tekst eller markdown.`;
         const field = payload.field as string;
         if (field === "title" || field === "metaTitle") {
           const metaPrompt = `Generer en forbedret meta-tittel (maks 60 tegn) for artikkelen "${article.title}". Forslag: ${payload.suggestion || description}. Returner KUN tittelen, ingen ekstra tekst.`;
-          const metaMsg = await anthropic.messages.create({
+          const metaResult = await callAI({
             model: DEFAULT_MODEL,
-            max_tokens: 100,
+            maxTokens: 100,
             messages: [{ role: "user", content: metaPrompt }],
           });
-          const newMeta = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim() : "";
+          const newMeta = metaResult.text.trim();
           if (newMeta) updatedMetaTitle = newMeta;
           updatedContent = article.content;
         } else if (field === "metaDescription") {
           const metaPrompt = `Generer en forbedret meta-beskrivelse (120-160 tegn) for artikkelen "${article.title}". Forslag: ${payload.suggestion || description}. Returner KUN beskrivelsen, ingen ekstra tekst.`;
-          const metaMsg = await anthropic.messages.create({
+          const metaResult2 = await callAI({
             model: DEFAULT_MODEL,
-            max_tokens: 200,
+            maxTokens: 200,
             messages: [{ role: "user", content: metaPrompt }],
           });
-          const newMeta = metaMsg.content[0].type === "text" ? metaMsg.content[0].text.trim() : "";
+          const newMeta = metaResult2.text.trim();
           if (newMeta) updatedMetaDescription = newMeta;
           updatedContent = article.content;
         }

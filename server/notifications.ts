@@ -7,9 +7,11 @@ export type NotificationType =
   | "order_approval"
   | "article_review"
   | "goal_reached"
-  | "pipeline_stop";
+  | "pipeline_stop"
+  | "ai_credit_exhausted"
+  | "ai_service_error";
 
-const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop"];
+const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error"];
 
 export async function createAdminNotification(
   type: NotificationType,

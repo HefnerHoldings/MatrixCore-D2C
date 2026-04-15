@@ -1,4 +1,4 @@
-import { anthropic, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
+import { callAI, DEFAULT_MODEL_STR, getAiMemoryContext, getStyleGuide } from './client';
 import type { ArticleOutline, FullArticleGeneration, ArticleCompleteResult } from './client';
 import { logger } from '../logger';
 
@@ -180,14 +180,13 @@ Returner kun JSON (ingen markdown):
   "citations": [{"title": "Kildetittel", "url": "https://...", "publisher": "Utgiver"}]
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 16000,
+    maxTokens: 16000,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : '';
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse generert artikkel fra AI");
   }
@@ -235,8 +234,8 @@ Returner kun JSON (ingen markdown):
   }
 
   parsed.usage = {
-    inputTokens: message.usage?.input_tokens || 0,
-    outputTokens: message.usage?.output_tokens || 0,
+    inputTokens: aiResult.inputTokens,
+    outputTokens: aiResult.outputTokens,
   };
   return parsed;
 }
@@ -394,14 +393,13 @@ Returner kun JSON (ingen markdown):
   "internalLinkSlugs": ["/slug-1", "/slug-2", "/slug-3"]
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 16000,
+    maxTokens: 16000,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse kombinert artikkel-respons fra AI");
   }
@@ -458,8 +456,8 @@ Returner kun JSON (ingen markdown):
   parsed.internalLinkSlugs = parsed.internalLinkSlugs || [];
 
   parsed.usage = {
-    inputTokens: message.usage?.input_tokens || 0,
-    outputTokens: message.usage?.output_tokens || 0,
+    inputTokens: aiResult.inputTokens,
+    outputTokens: aiResult.outputTokens,
   };
   return parsed;
 }

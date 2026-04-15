@@ -1,13 +1,11 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { db } from '../db';
 import { aiFeedbackRules, pipelineSettings } from '@shared/schema';
 import { eq, and } from 'drizzle-orm';
+import { callAI, type CallAIOptions, type CallAIResult } from '../ai-provider';
 
 export const DEFAULT_MODEL_STR = "claude-sonnet-4-20250514";
 
-export const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+export { callAI, type CallAIOptions, type CallAIResult };
 
 export const WRITING_STYLES = [
   {

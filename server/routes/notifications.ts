@@ -1,8 +1,18 @@
 import type { Express } from "express";
 import { requireAdmin } from "../auth";
 import { storage } from "../storage";
+import { getAIProviderStatus } from "../ai-provider";
 
 export function registerNotificationRoutes(app: Express) {
+  app.get("/api/admin/ai-provider-status", requireAdmin, async (_req, res) => {
+    try {
+      const status = getAIProviderStatus();
+      res.json(status);
+    } catch (error) {
+      res.status(500).json({ error: "Kunne ikke hente AI-status" });
+    }
+  });
+
   app.get("/api/admin/notifications", requireAdmin, async (_req, res) => {
     try {
       const notifications = await storage.getAdminNotifications(50);

@@ -8,7 +8,7 @@ import { generateArticle, generateKeywordSuggestions, improveArticle, generateAr
 import { generateArticleFeaturedImage, processArticleImages, getRecentImageLog } from "../image-pipeline";
 import { invalidateSitemapCache } from "../sitemap";
 import { pushArticleUrl, notifyContentChange } from "../indexnow";
-import Anthropic from "@anthropic-ai/sdk";
+import { callAI } from "../anthropic/client";
 import { jobQueue } from "../job-queue";
 import { logger } from "../logger";
 import { autoCategorize, registerImageGenerationHandler } from "./content-categories";
@@ -36,13 +36,9 @@ export function registerContentArticleRoutes(app: Express) {
         keywords: a.keywords || '',
       }));
 
-      const anthropic = new Anthropic({
-        apiKey: process.env.ANTHROPIC_API_KEY,
-      });
-
-      const response = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 1000,
+        maxTokens: 1000,
         messages: [
           {
             role: "user",
@@ -66,13 +62,12 @@ Svar KUN med valid JSON, ingen annen tekst.`
         ],
       });
 
-      const textContent = response.content.find((c: { type: string }) => c.type === 'text');
-      if (!textContent || textContent.type !== 'text') {
+      if (!aiResult.text) {
         return res.json({ suggestions: [] });
       }
 
       try {
-        const raw = JSON.parse(textContent.text);
+        const raw = JSON.parse(aiResult.text);
         const suggestions = (Array.isArray(raw) ? raw : []).map((s: Record<string, unknown>) => ({
           title: String(s.title || ''),
           slug: String(s.slug || ''),
@@ -651,9 +646,6 @@ Svar KUN med valid JSON, ingen annen tekst.`
         .orderBy(desc(imagePromptFeedback.createdAt))
         .limit(10);
 
-      const Anthropic = (await import("@anthropic-ai/sdk")).default;
-      const anthropic = new Anthropic();
-      
       let styleDirective = "";
       try {
         const { pipelineSettings } = await import("@shared/schema");
@@ -697,9 +689,9 @@ Brukerens feedback: "${userFeedback}"
 Du SKAL ta hensyn til denne feedbacken og justere forslaget ditt.`;
       }
 
-      const response = await anthropic.messages.create({
+      const aiResult = await callAI({
         model: "claude-sonnet-4-20250514",
-        max_tokens: 800,
+        maxTokens: 800,
         messages: [{
           role: "user",
           content: `Du er en kreativ art director for betakaroten.plus — en luksuriøs helse/skjønnhets-blogg.
@@ -720,7 +712,7 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
         }],
       });
 
-      const text = response.content[0].type === "text" ? response.content[0].text.trim() : "";
+      const text = aiResult.text.trim();
       
       let parsed;
       try {

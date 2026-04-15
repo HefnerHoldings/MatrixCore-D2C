@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import Anthropic from "@anthropic-ai/sdk";
+import { anthropicClient, safeAnthropicCall } from "../ai-provider";
 import { db } from "../db";
 import { sql, eq, desc } from "drizzle-orm";
 import { reports } from "@shared/schema";
@@ -559,8 +560,6 @@ export function registerReportRoutes(app: Express) {
 
       sendEvent("report_start", { reportId: currentReportId, prompt });
 
-      const anthropic = new Anthropic({ apiKey });
-
       const messages: Anthropic.MessageParam[] = [
         { role: "user", content: prompt },
       ];
@@ -573,13 +572,15 @@ export function registerReportRoutes(app: Express) {
       while (iterations < MAX_ITERATIONS) {
         iterations++;
 
-        const response = await anthropic.messages.create({
-          model: MODEL,
-          max_tokens: 8192,
-          system: REPORT_SYSTEM_PROMPT,
-          messages,
-          tools: REPORT_TOOLS,
-        });
+        const response = await safeAnthropicCall("report_generation", () =>
+          anthropicClient.messages.create({
+            model: MODEL,
+            max_tokens: 8192,
+            system: REPORT_SYSTEM_PROMPT,
+            messages,
+            tools: REPORT_TOOLS,
+          })
+        );
 
         const hasToolUse = response.content.some(b => b.type === "tool_use");
 

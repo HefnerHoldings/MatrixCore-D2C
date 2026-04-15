@@ -1,4 +1,4 @@
-import { anthropic, DEFAULT_MODEL_STR } from './client';
+import { callAI, DEFAULT_MODEL_STR } from './client';
 import type {
   AdAngle,
   GenerateAdAnglesParams,
@@ -44,14 +44,13 @@ Returner kun JSON-array (ingen markdown):
   "recommendedCTA": "Kjøp nå|Les mer|Bestill nå|Prøv gratis|Se mer"
 }]`;
 
-  const msg = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 2048,
+    maxTokens: 2048,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
-  const json = text.match(/\[[\s\S]*\]/);
+  const json = aiResult.text.match(/\[[\s\S]*\]/);
   if (!json) throw new Error("Kunne ikke parse vinklinger fra AI");
   return JSON.parse(json[0]) as AdAngle[];
 }
@@ -132,14 +131,13 @@ Returner kun JSON-array (ingen markdown):
   "callToAction": "SHOP_NOW|LEARN_MORE|SIGN_UP|ORDER_NOW"
 }]`;
 
-  const adCopyMessage = await anthropic.messages.create({
+  const adCopyResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: adCopyPrompt }],
   });
 
-  const adCopyText = adCopyMessage.content[0].type === 'text' ? adCopyMessage.content[0].text : '';
-  const adCopyJson = adCopyText.match(/\[[\s\S]*\]/);
+  const adCopyJson = adCopyResult.text.match(/\[[\s\S]*\]/);
   if (!adCopyJson) {
     throw new Error("Kunne ikke parse genererte annonsetekster fra AI");
   }
@@ -176,14 +174,13 @@ Returner kun JSON-array (ingen markdown):
   "lookalikeSeed": "Kilde for lookalike (om relevant)"
 }]`;
 
-  const targetingMessage = await anthropic.messages.create({
+  const targetingResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: targetingPrompt }],
   });
 
-  const targetingText = targetingMessage.content[0].type === 'text' ? targetingMessage.content[0].text : '';
-  const targetingJson = targetingText.match(/\[[\s\S]*\]/);
+  const targetingJson = targetingResult.text.match(/\[[\s\S]*\]/);
   if (!targetingJson) {
     throw new Error("Kunne ikke parse målgruppeforslag fra AI");
   }
@@ -257,14 +254,14 @@ Vær hjelpsom, konkret og effektiv. Snakk norsk.`;
     content: m.content,
   }));
 
-  const response = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     system: systemPrompt,
     messages: apiMessages,
   });
 
-  const responseText = response.content[0].type === 'text' ? response.content[0].text : '';
+  const responseText = aiResult.text;
 
   try {
     const jsonMatch = responseText.match(/\{[\s\S]*\}/);
@@ -317,14 +314,13 @@ Returner kun JSON (ingen markdown):
   "angle": "Kort beskrivelse av vinklingen (f.eks. Vitenskapelig, Sosial bevis, Emosjonell)"
 }]`;
 
-  const msg = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 1500,
+    maxTokens: 1500,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
-  const json = text.match(/\[[\s\S]*\]/);
+  const json = aiResult.text.match(/\[[\s\S]*\]/);
   if (!json) throw new Error("Kunne ikke generere hurtigtest-varianter");
   return JSON.parse(json[0]) as QuickLaunchVariant[];
 }
@@ -364,14 +360,13 @@ Returner kun JSON (ingen markdown):
   "patternInsights": ["Mønster 1: ...", "Mønster 2: ..."]
 }`;
 
-  const analysisMessage = await anthropic.messages.create({
+  const analysisResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 2048,
+    maxTokens: 2048,
     messages: [{ role: 'user', content: analysisPrompt }],
   });
 
-  const analysisText = analysisMessage.content[0].type === 'text' ? analysisMessage.content[0].text : '';
-  const analysisJson = analysisText.match(/\{[\s\S]*\}/);
+  const analysisJson = analysisResult.text.match(/\{[\s\S]*\}/);
   if (!analysisJson) {
     throw new Error("Kunne ikke parse ytelsesanalyse fra AI");
   }
@@ -400,14 +395,13 @@ Svar i JSON-format:
   "actionItems": ["Konkrete tiltak..."]
 }`;
 
-  const message = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: "claude-sonnet-4-20250514",
-    max_tokens: 2000,
+    maxTokens: 2000,
     messages: [{ role: "user", content: prompt }],
   });
 
-  const responseText = message.content[0].type === "text" ? message.content[0].text : "";
-  const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+  const jsonMatch = aiResult.text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     throw new Error("Kunne ikke parse AI-optimeringsrapport");
   }
@@ -446,14 +440,13 @@ Returner kun JSON-array (ingen markdown):
   "emotionalTrigger": "Den primære emosjonelle triggeren (f.eks. FOMO, tilhørighet, selvtillit, nysgjerrighet)"
 }]`;
 
-  const msg = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
-  const json = text.match(/\[[\s\S]*\]/);
+  const json = aiResult.text.match(/\[[\s\S]*\]/);
   if (!json) throw new Error("Kunne ikke parse vinklinger fra AI");
   const parsed = JSON.parse(json[0]) as unknown[];
   return parsed.map((item: unknown) => {
@@ -536,14 +529,13 @@ Returner kun JSON-array (ingen markdown):
   }
 }]`;
 
-  const msg = await anthropic.messages.create({
+  const aiResult = await callAI({
     model: DEFAULT_MODEL_STR,
-    max_tokens: 4096,
+    maxTokens: 4096,
     messages: [{ role: 'user', content: prompt }],
   });
 
-  const text = msg.content[0].type === 'text' ? msg.content[0].text : '';
-  const json = text.match(/\[[\s\S]*\]/);
+  const json = aiResult.text.match(/\[[\s\S]*\]/);
   if (!json) throw new Error("Kunne ikke parse plattformtekster fra AI");
   const parsed = JSON.parse(json[0]) as unknown[];
   return parsed.map((item: unknown) => {
