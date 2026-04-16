@@ -5,7 +5,7 @@ import { setupAuth, adminLogin, adminLogout, checkAdminSession, seedSuperAdmin, 
 import { registerObjectStorageRoutes } from "./replit_integrations/object_storage";
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
-import { loginLimiter } from "./routes/shared";
+import { loginLimiter, asyncHandler } from "./routes/shared";
 import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable, ensurePartnerCreativePortalTables, ensureCampaignPacksTable } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
@@ -198,44 +198,34 @@ export async function registerRoutes(
   };
 
   for (const [filename, generator] of Object.entries(sitemapGenerators)) {
-    app.get(`/${filename}`, async (_req, res) => {
-      try {
-        const cached = getCachedSitemap(filename);
-        if (cached) {
-          res.set('Content-Type', 'application/xml; charset=utf-8');
-          res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
-          return res.send(cached);
-        }
-        const xml = await generator(CANONICAL_BASE_URL);
-        setCachedSitemap(filename, xml);
+    app.get(`/${filename}`, asyncHandler(async (_req, res) => {
+      const cached = getCachedSitemap(filename);
+      if (cached) {
         res.set('Content-Type', 'application/xml; charset=utf-8');
         res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
-        res.send(xml);
-      } catch (error) {
-        logger.error("Sitemap", `Error generating ${filename}`, { error: String(error) });
-        res.status(500).send('Sitemap generation failed');
-      }
-    });
-  }
-
-  app.get("/robots.txt", async (_req, res) => {
-    try {
-      const cached = getCachedSitemap('robots.txt');
-      if (cached) {
-        res.set('Content-Type', 'text/plain; charset=utf-8');
-        res.set('Cache-Control', 'public, max-age=3600');
         return res.send(cached);
       }
-      const txt = await generateRobotsTxt(CANONICAL_BASE_URL);
-      setCachedSitemap('robots.txt', txt);
+      const xml = await generator(CANONICAL_BASE_URL);
+      setCachedSitemap(filename, xml);
+      res.set('Content-Type', 'application/xml; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
+      res.send(xml);
+    }));
+  }
+
+  app.get("/robots.txt", asyncHandler(async (_req, res) => {
+    const cached = getCachedSitemap('robots.txt');
+    if (cached) {
       res.set('Content-Type', 'text/plain; charset=utf-8');
       res.set('Cache-Control', 'public, max-age=3600');
-      res.send(txt);
-    } catch (error) {
-      logger.error("Robots", "Generation error", { error: String(error) });
-      res.status(500).send('Robots.txt generation failed');
+      return res.send(cached);
     }
-  });
+    const txt = await generateRobotsTxt(CANONICAL_BASE_URL);
+    setCachedSitemap('robots.txt', txt);
+    res.set('Content-Type', 'text/plain; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(txt);
+  }));
 
   const indexNowKey = getIndexNowKey();
   if (indexNowKey) {
@@ -246,279 +236,217 @@ export async function registerRoutes(
     });
   }
 
-  app.get("/llms.txt", async (_req, res) => {
-    try {
-      const cached = getCachedSitemap('llms.txt');
-      if (cached) {
-        res.set('Content-Type', 'text/markdown; charset=utf-8');
-        res.set('Cache-Control', 'public, max-age=3600');
-        return res.send(cached);
-      }
-      const txt = await generateLlmsTxt(CANONICAL_BASE_URL);
-      setCachedSitemap('llms.txt', txt);
+  app.get("/llms.txt", asyncHandler(async (_req, res) => {
+    const cached = getCachedSitemap('llms.txt');
+    if (cached) {
       res.set('Content-Type', 'text/markdown; charset=utf-8');
       res.set('Cache-Control', 'public, max-age=3600');
-      res.send(txt);
-    } catch (error) {
-      logger.error("LlmsTxt", "Generation error", { error: String(error) });
-      res.status(500).send('llms.txt generation failed');
+      return res.send(cached);
     }
-  });
+    const txt = await generateLlmsTxt(CANONICAL_BASE_URL);
+    setCachedSitemap('llms.txt', txt);
+    res.set('Content-Type', 'text/markdown; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.send(txt);
+  }));
 
-  app.get("/api/admin/seo-audit", requireAdmin, async (_req, res) => {
-    try {
-      const result = await runFullAudit();
-      res.json(result);
-    } catch (error) {
-      logger.error("SeoAudit", "Audit error", { error: String(error) });
-      res.status(500).json({ error: "SEO-revisjon feilet" });
-    }
-  });
+  app.get("/api/admin/seo-audit", requireAdmin, asyncHandler(async (_req, res) => {
+    const result = await runFullAudit();
+    res.json(result);
+  }));
 
-  app.post("/api/admin/seo-audit/fix/:checkId", requireAdmin, async (req, res) => {
-    try {
-      const result = await fixCheck(req.params.checkId);
-      res.json(result);
-    } catch (error) {
-      logger.error("SeoAudit", "Fix error", { error: String(error) });
-      res.status(500).json({ error: "Fiks feilet" });
-    }
-  });
+  app.post("/api/admin/seo-audit/fix/:checkId", requireAdmin, asyncHandler(async (req, res) => {
+    const result = await fixCheck(req.params.checkId);
+    res.json(result);
+  }));
 
-  app.post("/api/admin/indexnow/push-all", requireAdmin, async (_req, res) => {
-    try {
-      const result = await pushAllSitemapUrls();
-      res.json(result);
-    } catch (error) {
-      logger.error("IndexNow", "Push all error", { error: String(error) });
-      res.status(500).json({ error: "IndexNow push feilet" });
-    }
-  });
+  app.post("/api/admin/indexnow/push-all", requireAdmin, asyncHandler(async (_req, res) => {
+    const result = await pushAllSitemapUrls();
+    res.json(result);
+  }));
 
-  app.get("/api/admin/indexnow/history", requireAdmin, async (_req, res) => {
-    try {
-      res.json(getPushHistory());
-    } catch (error) {
-      res.status(500).json({ error: "Kunne ikke hente historikk" });
-    }
-  });
+  app.get("/api/admin/indexnow/history", requireAdmin, asyncHandler(async (_req, res) => {
+    res.json(getPushHistory());
+  }));
 
-  app.get("/api/admin/google-indexing/history", requireAdmin, async (_req, res) => {
-    try {
-      const history = await getGoogleIndexingHistory(10);
-      res.json(history);
-    } catch (error) {
-      res.status(500).json({ error: "Kunne ikke hente Google Indexing-historikk" });
-    }
-  });
+  app.get("/api/admin/google-indexing/history", requireAdmin, asyncHandler(async (_req, res) => {
+    const history = await getGoogleIndexingHistory(10);
+    res.json(history);
+  }));
 
-  app.post("/api/admin/google-indexing/push-all", requireAdmin, async (_req, res) => {
-    try {
-      const results = await pushAllArticlesToGoogleIndexing();
-      const succeeded = results.filter(r => r.success).length;
-      const failed = results.filter(r => !r.success).length;
-      res.json({ total: results.length, succeeded, failed, results });
-    } catch (error) {
-      logger.error("GoogleIndexing", "Bulk push error", { error: String(error) });
-      res.status(500).json({ error: "Google Indexing bulk push feilet" });
-    }
-  });
+  app.post("/api/admin/google-indexing/push-all", requireAdmin, asyncHandler(async (_req, res) => {
+    const results = await pushAllArticlesToGoogleIndexing();
+    const succeeded = results.filter(r => r.success).length;
+    const failed = results.filter(r => !r.success).length;
+    res.json({ total: results.length, succeeded, failed, results });
+  }));
 
-  app.get("/api/admin/ai-citations", requireAdmin, async (_req, res) => {
-    try {
-      const { getAiCitationSummary } = await import("./ai-citation-monitor");
-      const summary = await getAiCitationSummary();
-      res.json(summary);
-    } catch (error) {
-      logger.error("AiCitation", "Error fetching citation data", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke hente AI-siteringsdata" });
-    }
-  });
+  app.get("/api/admin/ai-citations", requireAdmin, asyncHandler(async (_req, res) => {
+    const { getAiCitationSummary } = await import("./ai-citation-monitor");
+    const summary = await getAiCitationSummary();
+    res.json(summary);
+  }));
 
-  app.post("/api/admin/ai-citations/run", requireAdmin, async (_req, res) => {
-    try {
-      const { runAiCitationCheck } = await import("./ai-citation-monitor");
-      const result = await runAiCitationCheck();
-      res.json(result);
-    } catch (error) {
-      logger.error("AiCitation", "Run error", { error: String(error) });
-      res.status(500).json({ error: "AI-siteringssjekk feilet" });
-    }
-  });
+  app.post("/api/admin/ai-citations/run", requireAdmin, asyncHandler(async (_req, res) => {
+    const { runAiCitationCheck } = await import("./ai-citation-monitor");
+    const result = await runAiCitationCheck();
+    res.json(result);
+  }));
 
-  app.get("/api/admin/cannibalization", requireAdmin, async (_req, res) => {
-    try {
-      const { getCannibalizationSummary } = await import("./cannibalization-analyzer");
-      const summary = await getCannibalizationSummary();
-      res.json(summary);
-    } catch (error) {
-      logger.error("Cannibalization", "Error fetching data", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke hente kannibaliseringsdata" });
-    }
-  });
+  app.get("/api/admin/cannibalization", requireAdmin, asyncHandler(async (_req, res) => {
+    const { getCannibalizationSummary } = await import("./cannibalization-analyzer");
+    const summary = await getCannibalizationSummary();
+    res.json(summary);
+  }));
 
-  app.post("/api/admin/cannibalization/run", requireAdmin, async (_req, res) => {
-    try {
-      const { runCannibalizationAnalysis } = await import("./cannibalization-analyzer");
-      const result = await runCannibalizationAnalysis();
-      res.json(result);
-    } catch (error) {
-      logger.error("Cannibalization", "Run error", { error: String(error) });
-      res.status(500).json({ error: "Kannibaliseringsanalyse feilet" });
-    }
-  });
+  app.post("/api/admin/cannibalization/run", requireAdmin, asyncHandler(async (_req, res) => {
+    const { runCannibalizationAnalysis } = await import("./cannibalization-analyzer");
+    const result = await runCannibalizationAnalysis();
+    res.json(result);
+  }));
 
-  app.post("/api/admin/cannibalization/:id/dismiss", requireAdmin, async (req, res) => {
-    try {
-      const { dismissCannibalizationReport } = await import("./cannibalization-analyzer");
-      await dismissCannibalizationReport(req.params.id);
-      res.json({ success: true });
-    } catch (error) {
-      res.status(500).json({ error: "Kunne ikke avvise rapport" });
-    }
-  });
+  app.post("/api/admin/cannibalization/:id/dismiss", requireAdmin, asyncHandler(async (req, res) => {
+    const { dismissCannibalizationReport } = await import("./cannibalization-analyzer");
+    await dismissCannibalizationReport(req.params.id);
+    res.json({ success: true });
+  }));
 
-  app.get("/api/admin/content-roi-extended", requireAdmin, async (req, res) => {
-    try {
-      const days = parseInt(req.query?.days as string) || 90;
-      const { articles, orders, categories, contentCosts, pageViews } = await import("@shared/schema");
-      const { eq, gte, sql, desc } = await import("drizzle-orm");
-      const { db } = await import("./db");
+  app.get("/api/admin/content-roi-extended", requireAdmin, asyncHandler(async (req, res) => {
+    const days = parseInt(req.query?.days as string) || 90;
+    const { articles, orders, categories, contentCosts, pageViews } = await import("@shared/schema");
+    const { eq, gte, sql, desc } = await import("drizzle-orm");
+    const { db } = await import("./db");
 
-      const since = new Date();
-      since.setDate(since.getDate() - days);
+    const since = new Date();
+    since.setDate(since.getDate() - days);
 
-      const publishedArticles = await db.select({
-        id: articles.id,
-        title: articles.title,
-        slug: articles.slug,
-        categoryId: articles.categoryId,
-        publishedAt: articles.publishedAt,
-        views: articles.views,
-      }).from(articles).where(eq(articles.status, "published"));
+    const publishedArticles = await db.select({
+      id: articles.id,
+      title: articles.title,
+      slug: articles.slug,
+      categoryId: articles.categoryId,
+      publishedAt: articles.publishedAt,
+      views: articles.views,
+    }).from(articles).where(eq(articles.status, "published"));
 
-      const completedOrders = await db.select({
-        landingPage: orders.landingPage,
-        orderValue: orders.orderValue,
-        customerId: orders.customerId,
-      }).from(orders).where(
-        sql`${orders.status} = 'completed' AND ${orders.createdAt} >= ${since}`
-      );
+    const completedOrders = await db.select({
+      landingPage: orders.landingPage,
+      orderValue: orders.orderValue,
+      customerId: orders.customerId,
+    }).from(orders).where(
+      sql`${orders.status} = 'completed' AND ${orders.createdAt} >= ${since}`
+    );
 
-      const allCosts = await db.select({
-        articleId: contentCosts.articleId,
-        amountNok: contentCosts.amountNok,
-      }).from(contentCosts);
+    const allCosts = await db.select({
+      articleId: contentCosts.articleId,
+      amountNok: contentCosts.amountNok,
+    }).from(contentCosts);
 
-      const allCategories = await db.select({
-        id: categories.id,
-        name: categories.name,
-        slug: categories.slug,
-      }).from(categories);
+    const allCategories = await db.select({
+      id: categories.id,
+      name: categories.name,
+      slug: categories.slug,
+    }).from(categories);
 
-      const categoryMap = new Map(allCategories.map(c => [c.id, c]));
+    const categoryMap = new Map(allCategories.map(c => [c.id, c]));
 
-      const categoryStats: Record<string, {
-        name: string;
-        articles: number;
-        totalCost: number;
-        totalRevenue: number;
-        totalConversions: number;
-        uniqueCustomers: Set<string>;
-      }> = {};
+    const categoryStats: Record<string, {
+      name: string;
+      articles: number;
+      totalCost: number;
+      totalRevenue: number;
+      totalConversions: number;
+      uniqueCustomers: Set<string>;
+    }> = {};
 
-      for (const art of publishedArticles) {
-        const catId = art.categoryId || "uncategorized";
-        const cat = categoryMap.get(catId);
-        if (!categoryStats[catId]) {
-          categoryStats[catId] = {
-            name: cat?.name || "Ukategorisert",
-            articles: 0,
-            totalCost: 0,
-            totalRevenue: 0,
-            totalConversions: 0,
-            uniqueCustomers: new Set(),
-          };
-        }
-        categoryStats[catId].articles++;
-
-        const artCosts = allCosts.filter(c => c.articleId === art.id);
-        categoryStats[catId].totalCost += artCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
-
-        const artOrders = completedOrders.filter(o =>
-          o.landingPage && (
-            o.landingPage.includes(art.slug) ||
-            o.landingPage === `/${art.slug}`
-          )
-        );
-        categoryStats[catId].totalConversions += artOrders.length;
-        categoryStats[catId].totalRevenue += artOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
-        for (const o of artOrders) {
-          if (o.customerId) categoryStats[catId].uniqueCustomers.add(o.customerId);
-        }
+    for (const art of publishedArticles) {
+      const catId = art.categoryId || "uncategorized";
+      const cat = categoryMap.get(catId);
+      if (!categoryStats[catId]) {
+        categoryStats[catId] = {
+          name: cat?.name || "Ukategorisert",
+          articles: 0,
+          totalCost: 0,
+          totalRevenue: 0,
+          totalConversions: 0,
+          uniqueCustomers: new Set(),
+        };
       }
+      categoryStats[catId].articles++;
 
-      const categoryRoi = Object.entries(categoryStats).map(([catId, stats]) => {
-        const avgRevenuePerCustomer = stats.uniqueCustomers.size > 0
-          ? Math.round(stats.totalRevenue / stats.uniqueCustomers.size)
-          : 0;
-        const ltv = Math.round(avgRevenuePerCustomer * 3);
-        const cac = stats.totalConversions > 0
-          ? Math.round(stats.totalCost / stats.totalConversions)
-          : 0;
-        const ltvCacRatio = cac > 0 ? Math.round((ltv / cac) * 10) / 10 : 0;
+      const artCosts = allCosts.filter(c => c.articleId === art.id);
+      categoryStats[catId].totalCost += artCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
 
-        return {
-          categoryId: catId,
-          categoryName: stats.name,
-          articles: stats.articles,
-          totalCost: stats.totalCost,
-          totalRevenue: stats.totalRevenue,
-          totalConversions: stats.totalConversions,
-          uniqueCustomers: stats.uniqueCustomers.size,
-          ltv,
-          cac,
-          ltvCacRatio,
-          roi: stats.totalCost > 0
-            ? Math.round(((stats.totalRevenue - stats.totalCost) / stats.totalCost) * 100)
-            : 0,
-        };
-      }).sort((a, b) => b.ltvCacRatio - a.ltvCacRatio);
-
-      const topArticlesByRevenue = publishedArticles.map(art => {
-        const artOrders = completedOrders.filter(o =>
-          o.landingPage && o.landingPage.includes(art.slug)
-        );
-        return {
-          id: art.id,
-          title: art.title,
-          slug: art.slug,
-          views: art.views || 0,
-          conversions: artOrders.length,
-          revenue: artOrders.reduce((s, o) => s + (o.orderValue || 0), 0),
-        };
-      }).filter(a => a.conversions > 0).sort((a, b) => b.revenue - a.revenue).slice(0, 15);
-
-      const totalOrgRevenue = completedOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
-      const totalCostAll = allCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
-
-      res.json({
-        categoryRoi,
-        topArticlesByRevenue,
-        summary: {
-          totalArticles: publishedArticles.length,
-          totalRevenue: totalOrgRevenue,
-          totalCost: totalCostAll,
-          overallRoi: totalCostAll > 0 ? Math.round(((totalOrgRevenue - totalCostAll) / totalCostAll) * 100) : 0,
-        },
-      });
-    } catch (error) {
-      logger.error("ContentROI", "Extended ROI error", { error: String(error) });
-      res.status(500).json({ error: "Kunne ikke hente utvidet ROI-data" });
+      const artOrders = completedOrders.filter(o =>
+        o.landingPage && (
+          o.landingPage.includes(art.slug) ||
+          o.landingPage === `/${art.slug}`
+        )
+      );
+      categoryStats[catId].totalConversions += artOrders.length;
+      categoryStats[catId].totalRevenue += artOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
+      for (const o of artOrders) {
+        if (o.customerId) categoryStats[catId].uniqueCustomers.add(o.customerId);
+      }
     }
-  });
 
-  app.get("/api/health", async (_req, res) => {
+    const categoryRoi = Object.entries(categoryStats).map(([catId, stats]) => {
+      const avgRevenuePerCustomer = stats.uniqueCustomers.size > 0
+        ? Math.round(stats.totalRevenue / stats.uniqueCustomers.size)
+        : 0;
+      const ltv = Math.round(avgRevenuePerCustomer * 3);
+      const cac = stats.totalConversions > 0
+        ? Math.round(stats.totalCost / stats.totalConversions)
+        : 0;
+      const ltvCacRatio = cac > 0 ? Math.round((ltv / cac) * 10) / 10 : 0;
+
+      return {
+        categoryId: catId,
+        categoryName: stats.name,
+        articles: stats.articles,
+        totalCost: stats.totalCost,
+        totalRevenue: stats.totalRevenue,
+        totalConversions: stats.totalConversions,
+        uniqueCustomers: stats.uniqueCustomers.size,
+        ltv,
+        cac,
+        ltvCacRatio,
+        roi: stats.totalCost > 0
+          ? Math.round(((stats.totalRevenue - stats.totalCost) / stats.totalCost) * 100)
+          : 0,
+      };
+    }).sort((a, b) => b.ltvCacRatio - a.ltvCacRatio);
+
+    const topArticlesByRevenue = publishedArticles.map(art => {
+      const artOrders = completedOrders.filter(o =>
+        o.landingPage && o.landingPage.includes(art.slug)
+      );
+      return {
+        id: art.id,
+        title: art.title,
+        slug: art.slug,
+        views: art.views || 0,
+        conversions: artOrders.length,
+        revenue: artOrders.reduce((s, o) => s + (o.orderValue || 0), 0),
+      };
+    }).filter(a => a.conversions > 0).sort((a, b) => b.revenue - a.revenue).slice(0, 15);
+
+    const totalOrgRevenue = completedOrders.reduce((s, o) => s + (o.orderValue || 0), 0);
+    const totalCostAll = allCosts.reduce((s, c) => s + (c.amountNok || 0), 0);
+
+    res.json({
+      categoryRoi,
+      topArticlesByRevenue,
+      summary: {
+        totalArticles: publishedArticles.length,
+        totalRevenue: totalOrgRevenue,
+        totalCost: totalCostAll,
+        overallRoi: totalCostAll > 0 ? Math.round(((totalOrgRevenue - totalCostAll) / totalCostAll) * 100) : 0,
+      },
+    });
+  }));
+
+  app.get("/api/health", asyncHandler(async (_req, res) => {
     try {
       await pool.query('SELECT 1');
       res.json({
@@ -535,7 +463,7 @@ export async function registerRoutes(
         timestamp: new Date().toISOString(),
       });
     }
-  });
+  }));
 
   registerObjectStorageRoutes(app);
   registerApiV1Routes(app);
@@ -599,7 +527,9 @@ export async function registerRoutes(
   try {
     const { ensureOrbTables } = await import("./orb-memory");
     await ensureOrbTables();
-  } catch {}
+  } catch (err) {
+    logger.warn("Routes", "Failed to ensure Orb tables", { error: err instanceof Error ? err.message : String(err) });
+  }
 
   const { startScheduler } = await import("./scheduler/index");
   startScheduler(180);

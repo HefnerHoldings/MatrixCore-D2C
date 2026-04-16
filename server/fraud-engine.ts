@@ -3,6 +3,7 @@ import { storage } from './storage';
 import { db } from './db';
 import { orders, customers, customerAddresses, fraudProfiles } from '@shared/schema';
 import { eq, and, gte, ne, sql, desc } from 'drizzle-orm';
+import { logger } from './logger';
 
 export interface FraudCheckInput {
   phone: string;
@@ -117,7 +118,9 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
       emailProfilesNorm = allActiveProfiles.filter(p =>
         p.email && normalizeEmail(p.email) === normalizedInputEmail
       );
-    } catch {}
+    } catch (err) {
+      logger.warn("FraudEngine", "Failed to query normalized email profiles", { error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   if (phoneProfiles.length > 0) {
@@ -209,7 +212,9 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
         details['ip_shared_blocked'] = pts;
         flags.push(`IP delt med blokkert kunde (${blockedOnIp[0].phone || 'ukjent'})`);
       }
-    } catch {}
+    } catch (err) {
+      logger.warn("FraudEngine", "Failed IP velocity/identity check", { ip: input.ipAddress, error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   const [orders30d, orders60d, orders90d] = await Promise.all([
@@ -257,7 +262,9 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
             flags.push(`Samme adresse, forskjellig navn: ${differentNames[0]}`);
             break;
           }
-        } catch {}
+        } catch (err) {
+          logger.warn("FraudEngine", "Failed to parse address names JSON", { error: err instanceof Error ? err.message : String(err) });
+        }
       }
     }
   }
@@ -296,7 +303,9 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
       details['addr_matches_fraud_profile'] = pts;
       flags.push(`Adresse matcher blokkert svindelprofil (${addrProfileMatches[0].phone || 'ukjent'})`);
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("FraudEngine", "Failed address/blocked-customer cross-check", { error: err instanceof Error ? err.message : String(err) });
+  }
 
   const cancelledOrders = recentOrders.filter(o => o.status === 'cancelled' || o.wooStatus === 'cancelled');
   if (cancelledOrders.length >= 2) {
@@ -370,6 +379,7 @@ export async function runFraudCheck(input: FraudCheckInput): Promise<FraudCheckR
       }
     }
   } catch (err) {
+    logger.warn("FraudEngine", "Failed WooCommerce customer history check", { error: err instanceof Error ? err.message : String(err) });
   }
 
   score = Math.min(score, 100);
@@ -403,10 +413,10 @@ export async function backfillNormalizedAddressHashes(): Promise<number> {
       }
     }
 
-    console.log(`[address-backfill] Updated ${updated}/${allAddresses.length} address hashes`);
+    logger.info("AddressBackfill", `Updated ${updated}/${allAddresses.length} address hashes`);
     return updated;
   } catch (err) {
-    console.error('[address-backfill] Error:', err);
+    logger.error("AddressBackfill", "Backfill failed", { error: err instanceof Error ? err.message : String(err) });
     return 0;
   }
 }

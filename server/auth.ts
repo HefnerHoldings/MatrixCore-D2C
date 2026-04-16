@@ -6,6 +6,7 @@ import { db } from "./db";
 import { users } from "@shared/schema";
 import { eq, and } from "drizzle-orm";
 import { type UserRole, type Section, hasSection, canDelete as canDeleteRole } from "@shared/permissions";
+import { logger } from "./logger";
 
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync("timing_safe_dummy_value", 12);
@@ -24,7 +25,7 @@ declare module "express-session" {
 
 export function setupAuth(app: any) {
   if (!SESSION_SECRET) {
-    console.warn("WARNING: SESSION_SECRET not set. Using a random secret. Sessions will be invalidated on restart.");
+    logger.warn("Auth", "SESSION_SECRET not set. Using a random secret. Sessions will be invalidated on restart.");
   }
   
   app.set("trust proxy", 1);
@@ -57,7 +58,7 @@ export async function seedSuperAdmin() {
   const adminPassword = process.env.ADMIN_PASSWORD;
   
   if (!adminEmail || !adminPassword) {
-    console.warn('[Auth] ADMIN_USERNAME or ADMIN_PASSWORD not set, skipping superadmin seed');
+    logger.warn("Auth", "ADMIN_USERNAME or ADMIN_PASSWORD not set, skipping superadmin seed");
     return;
   }
   
@@ -74,16 +75,16 @@ export async function seedSuperAdmin() {
         displayName: "Super Admin",
         active: true,
       });
-      console.log(`[Auth] Superadmin created: ${adminEmail}`);
+      logger.info("Auth", `Superadmin created: ${adminEmail}`);
     } else {
       const hashedPassword = await bcrypt.hash(adminPassword, 12);
       const updates: Record<string, any> = { password: hashedPassword };
       if (existing[0].role !== "superadmin") updates.role = "superadmin";
       await db.update(users).set(updates).where(eq(users.id, existing[0].id));
-      console.log(`[Auth] Superadmin synced: ${adminEmail}`);
+      logger.info("Auth", `Superadmin synced: ${adminEmail}`);
     }
   } catch (error) {
-    console.error("[Auth] Error seeding superadmin:", error);
+    logger.error("Auth", "Error seeding superadmin", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -92,7 +93,7 @@ export async function seedAdminKaisa() {
   const kaisaPassword = process.env.KAISA_ADMIN_PASSWORD;
 
   if (!kaisaPassword) {
-    console.warn('[Auth] KAISA_ADMIN_PASSWORD not set, skipping Kaisa admin seed');
+    logger.warn("Auth", "KAISA_ADMIN_PASSWORD not set, skipping Kaisa admin seed");
     return;
   }
 
@@ -109,16 +110,16 @@ export async function seedAdminKaisa() {
         displayName: "Kaisa",
         active: true,
       });
-      console.log(`[Auth] Admin created: ${kaisaEmail}`);
+      logger.info("Auth", `Admin created: ${kaisaEmail}`);
     } else {
       const hashedPassword = await bcrypt.hash(kaisaPassword, 12);
       const updates: Record<string, any> = { password: hashedPassword };
       if (existing[0].role !== "admin" && existing[0].role !== "superadmin") updates.role = "admin";
       await db.update(users).set(updates).where(eq(users.id, existing[0].id));
-      console.log(`[Auth] Admin Kaisa synced: ${kaisaEmail}`);
+      logger.info("Auth", `Admin Kaisa synced: ${kaisaEmail}`);
     }
   } catch (error) {
-    console.error("[Auth] Error seeding admin Kaisa:", error);
+    logger.error("Auth", "Error seeding admin Kaisa", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -151,14 +152,16 @@ export async function adminLogin(req: Request, res: Response) {
     const oldSession = req.session;
     req.session.regenerate((err) => {
       if (err) {
-        console.error("[Auth] Session regeneration error:", err);
+        logger.error("Auth", "Session regeneration error", { error: err instanceof Error ? err.message : String(err) });
         return res.status(500).json({ error: "Innloggingsfeil" });
       }
       req.session.userId = user.id;
       req.session.isAdmin = true;
       req.session.role = user.role;
       
-      db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch(() => {});
+      db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id)).catch((err) => {
+        logger.warn("Auth", "Failed to update lastLoginAt", { userId: user.id, error: err instanceof Error ? err.message : String(err) });
+      });
       
       return res.json({ 
         success: true, 
@@ -167,7 +170,7 @@ export async function adminLogin(req: Request, res: Response) {
       });
     });
   } catch (error) {
-    console.error("[Auth] Login error:", error);
+    logger.error("Auth", "Login error", { error: error instanceof Error ? error.message : String(error) });
     return res.status(500).json({ error: "Innloggingsfeil" });
   }
 }
@@ -195,7 +198,9 @@ export async function checkAdminSession(req: Request, res: Response) {
           req.session.role = admin.role;
         }
       }
-    } catch {}
+    } catch (err) {
+      logger.warn("Auth", "Dev auto-login failed in checkAdminSession", { error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   const isAdmin = req.session.isAdmin === true;
@@ -204,7 +209,9 @@ export async function checkAdminSession(req: Request, res: Response) {
     try {
       const [user] = await db.select({ displayName: users.displayName, email: users.email }).from(users).where(eq(users.id, req.session.userId)).limit(1);
       displayName = user?.displayName || user?.email || null;
-    } catch {}
+    } catch (err) {
+      logger.warn("Auth", "Failed to fetch user display name", { userId: req.session.userId, error: err instanceof Error ? err.message : String(err) });
+    }
   }
   res.json({ 
     isAdmin, 
@@ -232,7 +239,9 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
           return next();
         }
       }
-    } catch {}
+    } catch (err) {
+      logger.warn("Auth", "Dev auto-login failed in requireAdmin", { error: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   return res.status(401).json({ error: "Ikke autorisert" });
