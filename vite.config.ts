@@ -39,6 +39,25 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/recharts") || id.includes("node_modules/d3-")) {
+            return "vendor-recharts";
+          }
+          if (
+            id.includes("node_modules/@tiptap") ||
+            id.includes("node_modules/prosemirror-") ||
+            id.includes("node_modules/@prosemirror")
+          ) {
+            return "vendor-tiptap";
+          }
+          if (id.includes("node_modules/framer-motion")) {
+            return "vendor-framer-motion";
+          }
+        },
+      },
+    },
   },
   server: {
     host: "0.0.0.0",

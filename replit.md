@@ -14,11 +14,12 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **State Management**: TanStack React Query.
 - **Routing**: wouter.
 - **Admin Module Loading**: Eager import (not lazy) due to Vite 7 dynamic import incompatibility with the admin module's dependency graph. Other pages use `lazy()` for code splitting.
-- **Rich Text Editor**: Tiptap.
-- **Data Visualization**: Recharts.
-- **Animations**: Framer Motion.
-- **Drag & Drop**: @dnd-kit.
-- **Video Processing**: Remotion.
+- **Bundle Splitting**: Vite `manualChunks` isolates heavy libraries into named vendor chunks (`vendor-recharts`, `vendor-tiptap`, `vendor-framer-motion`) for better caching and build visibility. @dnd-kit is not used client-side. Remotion is not imported client-side. TensorFlow.js is server-only.
+- **Rich Text Editor**: Tiptap (isolated in `vendor-tiptap` chunk).
+- **Data Visualization**: Recharts + D3 (isolated in `vendor-recharts` chunk).
+- **Animations**: Framer Motion (isolated in `vendor-framer-motion` chunk).
+- **Drag & Drop**: @dnd-kit (in package.json but not imported in client code).
+- **Video Processing**: Remotion (server-side only, not in client bundle).
 
 ### Backend
 - **Runtime**: Node.js with Express and TypeScript.
