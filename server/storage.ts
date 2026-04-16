@@ -358,6 +358,7 @@ export class DatabaseStorage implements IStorage {
   getEmailTemplateByType = system.getEmailTemplateByType;
   upsertEmailTemplate = system.upsertEmailTemplate;
   deleteEmailTemplate = system.deleteEmailTemplate;
+  setEmailTemplateActive = system.setEmailTemplateActive;
 }
 
 export const storage = new DatabaseStorage();

@@ -102,17 +102,22 @@ async function getResendClient() {
   return { client: new Resend(apiKey), fromEmail };
 }
 
-async function loadTemplate(type: string): Promise<{ subject: string; htmlContent: string } | null> {
+async function loadTemplateState(type: string): Promise<{ exists: boolean; isActive: boolean; subject?: string; htmlContent?: string }> {
   try {
     const { storage } = await import('./storage');
     const dbTemplate = await storage.getEmailTemplateByType(type);
-    if (dbTemplate && dbTemplate.isActive) {
-      return { subject: dbTemplate.subject, htmlContent: dbTemplate.htmlContent };
+    if (dbTemplate) {
+      return {
+        exists: true,
+        isActive: dbTemplate.isActive !== false,
+        subject: dbTemplate.subject,
+        htmlContent: dbTemplate.htmlContent,
+      };
     }
   } catch (err) {
     console.error('[Email] Failed to load template from DB, using default:', err);
   }
-  return null;
+  return { exists: false, isActive: true };
 }
 
 function resolveTemplate(type: string, variables: Record<string, string>): { subject: string; html: string } {
@@ -124,12 +129,16 @@ function resolveTemplate(type: string, variables: Record<string, string>): { sub
   };
 }
 
-async function resolveTemplateWithDb(type: string, variables: Record<string, string>): Promise<{ subject: string; html: string }> {
-  const dbTpl = await loadTemplate(type);
-  if (dbTpl) {
+async function resolveTemplateWithDb(type: string, variables: Record<string, string>): Promise<{ subject: string; html: string } | null> {
+  const state = await loadTemplateState(type);
+  if (state.exists && !state.isActive) {
+    console.log(`[Email] Skipping ${type} — template deactivated by admin`);
+    return null;
+  }
+  if (state.exists && state.subject && state.htmlContent) {
     return {
-      subject: interpolateTemplate(dbTpl.subject, variables),
-      html: interpolateTemplate(dbTpl.htmlContent, variables),
+      subject: interpolateTemplate(state.subject, variables),
+      html: interpolateTemplate(state.htmlContent, variables),
     };
   }
   return resolveTemplate(type, variables);
@@ -152,7 +161,7 @@ export async function sendFraudAlert(order: {
     const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${escapeHtml(f)}</li>`).join('');
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("fraud_alert", {
+    const __tpl = await resolveTemplateWithDb("fraud_alert", {
       orderId: order.id,
       firstName: escapeHtml(order.firstName),
       lastName: escapeHtml(order.lastName),
@@ -162,6 +171,8 @@ export async function sendFraudAlert(order: {
       fraudScore: String(order.fraudScore),
       fraudFlags: flagsList,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "fraud_alert", to: adminEmail, from, subject, html, relatedEntityType: "order", relatedEntityId: order.id });
     console.log(`[Email] Fraud alert sent for order ${order.id}`);
@@ -177,9 +188,11 @@ export async function sendOrderPendingEmail(customerEmail: string, firstName: st
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("order_pending", {
+    const __tpl = await resolveTemplateWithDb("order_pending", {
       firstName: escapeHtml(firstName),
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "order_pending", to: customerEmail, recipientName: firstName, from, subject, html });
     console.log(`[Email] Order pending email sent to ${customerEmail}`);
@@ -202,13 +215,15 @@ export async function sendReviewEmail(params: {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("article_review", {
+    const __tpl = await resolveTemplateWithDb("article_review", {
       articleTitle: escapeHtml(params.articleTitle),
       articleExcerpt: escapeHtml(params.articleExcerpt),
       publishDate: escapeHtml(params.publishDate),
       sectionCount: String(params.sectionCount),
       magicLinkUrl: params.magicLinkUrl,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "article_review", to: params.adminEmail, from, subject, html, relatedEntityType: "article" });
     console.log(`[Email] Review email sent for article: ${params.articleTitle}`);
@@ -232,7 +247,7 @@ export async function sendContentPlanReadyEmail(params: {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("content_plan", {
+    const __tpl = await resolveTemplateWithDb("content_plan", {
       monthName: escapeHtml(params.monthName),
       year: String(params.year),
       itemCount: String(params.itemCount),
@@ -240,6 +255,8 @@ export async function sendContentPlanReadyEmail(params: {
       researchCount: String(params.researchCount),
       adminUrl: params.adminUrl,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "content_plan", to: params.adminEmail, from, subject, html });
     console.log(`[Email] Content plan ready email sent for ${params.monthName} ${params.year}`);
@@ -261,10 +278,12 @@ export async function sendAbandonedCartEmail(cart: {
     const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("abandoned_cart", {
+    const __tpl = await resolveTemplateWithDb("abandoned_cart", {
       firstName: escapeHtml(cart.firstName),
       recoveryLink,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "abandoned_cart", to: cart.email, recipientName: cart.firstName, from, subject, html, relatedEntityType: "abandoned_cart" });
     console.log(`[Email] Abandoned cart email sent to ${cart.email}`);
@@ -281,11 +300,13 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
     const adminEmail = process.env.ADMIN_EMAIL || 'andre@hefnerholdings.com';
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("ad_sync_error", {
+    const __tpl = await resolveTemplateWithDb("ad_sync_error", {
       platform: escapeHtml(platform),
       errorMsg: escapeHtml(errorMsg),
       consecutiveErrors: String(consecutiveErrors),
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "ad_sync_error", to: adminEmail, from, subject, html, metadata: { platform, consecutiveErrors } });
     console.log(`[Email] Ad sync error alert sent for ${platform}`);
@@ -324,7 +345,7 @@ export async function sendPortalAlertEmail(params: {
     const operatorLabel = params.operator === "over" ? "over" : "under";
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("portal_alert", {
+    const __tpl = await resolveTemplateWithDb("portal_alert", {
       campaignName: escapeHtml(params.campaignName),
       kpiType: params.kpiType.toUpperCase(),
       actualValue: String(params.actualValue),
@@ -333,6 +354,8 @@ export async function sendPortalAlertEmail(params: {
       alertLabel: label,
       alertColor: color,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "portal_alert", to: params.recipientEmail, recipientName: params.recipientName, from, subject, html, relatedEntityType: "campaign", metadata: { campaignName: params.campaignName, alertLevel: params.alertLevel } });
     console.log(`[Email] Portal alert sent to ${params.recipientEmail}`);
@@ -352,10 +375,12 @@ export async function sendReviewRequestEmail(params: {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("review_request", {
+    const __tpl = await resolveTemplateWithDb("review_request", {
       firstName: escapeHtml(params.firstName),
       reviewUrl: params.reviewUrl,
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "review_request", to: params.customerEmail, recipientName: params.firstName, from, subject: subject, html: html });
     console.log(`[Email] Review request email sent to ${params.customerEmail}`);
@@ -381,7 +406,7 @@ export async function sendOrderConfirmationEmail(params: {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("order_confirmation", {
+    const __tpl = await resolveTemplateWithDb("order_confirmation", {
       firstName: escapeHtml(params.firstName),
       orderNumber: escapeHtml(params.orderNumber),
       productName: escapeHtml(params.productName),
@@ -391,6 +416,8 @@ export async function sendOrderConfirmationEmail(params: {
       totalPrice: String(params.totalPrice),
       subscriptionInfo: params.subscriptionInfo ? escapeHtml(params.subscriptionInfo) : "",
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "order_confirmation", to: params.customerEmail, recipientName: params.firstName, from, subject, html, relatedEntityType: "order", relatedEntityId: params.orderNumber });
     console.log(`[Email] Order confirmation email sent to ${params.customerEmail}`);
@@ -410,10 +437,12 @@ export async function sendVideoApprovedEmail(params: {
     const { client, fromEmail } = await getResendClient();
     const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
 
-    const { subject, html } = await resolveTemplateWithDb("video_approved", {
+    const __tpl = await resolveTemplateWithDb("video_approved", {
       firstName: escapeHtml(params.firstName),
       giftCardCode: escapeHtml(params.giftCardCode),
     });
+    if (!__tpl) return false;
+    const { subject, html } = __tpl;
 
     await logAndSend(client, { type: "video_approved", to: params.customerEmail, recipientName: params.firstName, from, subject, html });
     console.log(`[Email] Video approved email sent to ${params.customerEmail}`);

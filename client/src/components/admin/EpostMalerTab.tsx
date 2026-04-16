@@ -1,12 +1,15 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Mail, Save, RotateCcw, Send, Eye, Code, ChevronRight, Check, AlertCircle, Info } from "lucide-react";
+import { Mail, Save, RotateCcw, Send, Eye, Code, Layout, ChevronRight, Check, AlertCircle, Info, Power, PowerOff } from "lucide-react";
+
+const EmailEditor = lazy(() => import("react-email-editor"));
 
 interface TemplateListItem {
   type: string;
   name: string;
   subject: string;
   htmlContent: string;
+  designJson: any | null;
   variables: string[];
   isActive: boolean;
   isCustomized: boolean;
@@ -18,6 +21,7 @@ interface TemplateDetail {
   name: string;
   subject: string;
   htmlContent: string;
+  designJson: any | null;
   defaultSubject: string;
   defaultHtmlContent: string;
   variables: string[];
@@ -40,17 +44,23 @@ const TYPE_ICONS: Record<string, string> = {
   abandoned_cart_sms: "📱",
 };
 
+type ViewMode = "visual" | "code" | "preview";
+
 export function EpostMalerTab() {
   const queryClient = useQueryClient();
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [editSubject, setEditSubject] = useState("");
   const [editHtml, setEditHtml] = useState("");
-  const [viewMode, setViewMode] = useState<"code" | "preview">("code");
+  const [editDesign, setEditDesign] = useState<any | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>("visual");
   const [testEmail, setTestEmail] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [testStatus, setTestStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasChanges, setHasChanges] = useState(false);
+  const [editorReady, setEditorReady] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const editorRef = useRef<any>(null);
+  const loadedDesignKey = useRef<string | null>(null);
 
   const templatesQuery = useQuery<TemplateListItem[]>({
     queryKey: ["/api/admin/email-templates"],
@@ -84,8 +94,10 @@ export function EpostMalerTab() {
     if (detailQuery.data) {
       setEditSubject(detailQuery.data.subject);
       setEditHtml(detailQuery.data.htmlContent);
+      setEditDesign(detailQuery.data.designJson);
       setHasChanges(false);
       setSaveStatus("idle");
+      loadedDesignKey.current = null;
     }
   }, [detailQuery.data]);
 
@@ -108,12 +120,71 @@ export function EpostMalerTab() {
     }
   }, [previewQuery.data, viewMode]);
 
+  // Load design into Unlayer when ready and template changes
+  useEffect(() => {
+    if (viewMode !== "visual") return;
+    if (!editorReady || !editorRef.current || !selectedType) return;
+    const key = `${selectedType}:${detailQuery.data?.updatedAt ?? "none"}`;
+    if (loadedDesignKey.current === key) return;
+
+    try {
+      if (editDesign) {
+        editorRef.current.loadDesign(editDesign);
+      } else if (editHtml) {
+        // Unlayer can import existing HTML so users can edit hardcoded defaults visually
+        if (typeof editorRef.current.loadBlank === "function") {
+          editorRef.current.loadBlank();
+        }
+      }
+      loadedDesignKey.current = key;
+    } catch (e) {
+      console.warn("[EpostMaler] loadDesign failed", e);
+    }
+  }, [editorReady, selectedType, editDesign, editHtml, viewMode, detailQuery.data?.updatedAt]);
+
+  const onEditorReady = () => {
+    setEditorReady(true);
+  };
+
+  const captureFromEditor = (): Promise<{ html: string; design: any } | null> => {
+    return new Promise((resolve) => {
+      if (!editorRef.current) return resolve(null);
+      try {
+        editorRef.current.exportHtml((data: any) => {
+          resolve({ html: data.html, design: data.design });
+        });
+      } catch (e) {
+        console.error("[EpostMaler] exportHtml failed", e);
+        resolve(null);
+      }
+    });
+  };
+
+  const handleEditorDesignUpdate = async () => {
+    const out = await captureFromEditor();
+    if (out) {
+      setEditHtml(out.html);
+      setEditDesign(out.design);
+    }
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
+      let html = editHtml;
+      let design = editDesign;
+      if (viewMode === "visual") {
+        const out = await captureFromEditor();
+        if (out) {
+          html = out.html;
+          design = out.design;
+          setEditHtml(html);
+          setEditDesign(design);
+        }
+      }
       const res = await fetch(`/api/admin/email-templates/${selectedType}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject: editSubject, htmlContent: editHtml }),
+        body: JSON.stringify({ subject: editSubject, htmlContent: html, designJson: design }),
       });
       if (!res.ok) throw new Error("Failed to save");
       return res.json();
@@ -140,6 +211,8 @@ export function EpostMalerTab() {
     onSuccess: (data: any) => {
       setEditSubject(data.subject);
       setEditHtml(data.htmlContent);
+      setEditDesign(null);
+      loadedDesignKey.current = null;
       setHasChanges(false);
       queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates", selectedType] });
@@ -148,10 +221,15 @@ export function EpostMalerTab() {
 
   const sendTestMutation = useMutation({
     mutationFn: async () => {
+      let html = editHtml;
+      if (viewMode === "visual") {
+        const out = await captureFromEditor();
+        if (out) html = out.html;
+      }
       const res = await fetch(`/api/admin/email-templates/${selectedType}/test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: testEmail }),
+        body: JSON.stringify({ email: testEmail, subject: editSubject, htmlContent: html }),
       });
       if (!res.ok) throw new Error("Failed to send test");
       return res.json();
@@ -167,12 +245,45 @@ export function EpostMalerTab() {
     },
   });
 
+  const toggleActiveMutation = useMutation({
+    mutationFn: async ({ type, isActive }: { type: string; isActive: boolean }) => {
+      const res = await fetch(`/api/admin/email-templates/${type}/active`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive }),
+      });
+      if (!res.ok) throw new Error("Failed to toggle");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates"] });
+      if (selectedType) {
+        queryClient.invalidateQueries({ queryKey: ["/api/admin/email-templates", selectedType] });
+      }
+    },
+  });
+
+  const insertVariable = (v: string) => {
+    const tag = `{{${v}}}`;
+    if (viewMode === "code") {
+      setEditHtml(editHtml + tag);
+    } else if (viewMode === "visual" && editorRef.current) {
+      // Best UX: copy to clipboard so user can paste in any text block
+      try {
+        navigator.clipboard?.writeText(tag);
+      } catch {}
+    } else {
+      setEditSubject(editSubject + tag);
+    }
+  };
+
   const templates = templatesQuery.data || [];
   const detail = detailQuery.data;
 
   return (
     <div data-testid="panel-epost-maler" className="flex h-[calc(100vh-140px)] gap-0">
-      <div className="w-64 border-r border-stone-200 bg-stone-50 overflow-y-auto flex-shrink-0">
+      {/* Sidebar */}
+      <div className="w-72 border-r border-stone-200 bg-stone-50 overflow-y-auto flex-shrink-0">
         <div className="p-3 border-b border-stone-200">
           <h3 className="text-sm font-semibold text-stone-700 flex items-center gap-2">
             <Mail className="w-4 h-4" />
@@ -182,32 +293,62 @@ export function EpostMalerTab() {
         </div>
         <div className="py-1">
           {templates.map((tpl) => (
-            <button
+            <div
               key={tpl.type}
-              data-testid={`template-item-${tpl.type}`}
-              onClick={() => {
-                setSelectedType(tpl.type);
-                setViewMode("code");
-              }}
-              className={`w-full text-left px-3 py-2.5 flex items-center gap-2 text-sm transition-colors ${
+              className={`group w-full text-left px-3 py-2.5 flex items-center gap-2 text-sm transition-colors ${
                 selectedType === tpl.type
                   ? "bg-stone-200 text-stone-900"
                   : "text-stone-600 hover:bg-stone-100"
-              }`}
+              } ${!tpl.isActive ? "opacity-60" : ""}`}
             >
-              <span className="text-base flex-shrink-0">{TYPE_ICONS[tpl.type] || "📧"}</span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{tpl.name}</div>
-                {tpl.isCustomized && (
-                  <div className="text-[10px] text-amber-600 mt-0.5">Tilpasset</div>
-                )}
-              </div>
-              <ChevronRight className="w-3 h-3 text-stone-400 flex-shrink-0" />
-            </button>
+              <button
+                data-testid={`template-item-${tpl.type}`}
+                onClick={() => {
+                  setSelectedType(tpl.type);
+                  setViewMode("visual");
+                  setEditorReady(false);
+                  loadedDesignKey.current = null;
+                }}
+                className="flex items-center gap-2 flex-1 min-w-0"
+              >
+                <span className="text-base flex-shrink-0">{TYPE_ICONS[tpl.type] || "📧"}</span>
+                <div className="min-w-0 flex-1 text-left">
+                  <div className="truncate font-medium flex items-center gap-1.5">
+                    {tpl.name}
+                    {!tpl.isActive && (
+                      <span className="text-[9px] uppercase tracking-wider px-1 py-0.5 bg-stone-200 text-stone-500 font-semibold">Av</span>
+                    )}
+                  </div>
+                  {tpl.isCustomized && (
+                    <div className="text-[10px] text-amber-600 mt-0.5">Tilpasset</div>
+                  )}
+                </div>
+              </button>
+              <button
+                data-testid={`toggle-active-${tpl.type}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleActiveMutation.mutate({ type: tpl.type, isActive: !tpl.isActive });
+                }}
+                title={tpl.isActive ? "Deaktiver mal — ingen e-poster vil sendes" : "Aktiver mal"}
+                className={`relative inline-flex h-5 w-9 items-center transition-colors flex-shrink-0 ${
+                  tpl.isActive ? "bg-emerald-500" : "bg-stone-300"
+                }`}
+                style={{ borderRadius: 999 }}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform bg-white transition-transform ${
+                    tpl.isActive ? "translate-x-5" : "translate-x-1"
+                  }`}
+                  style={{ borderRadius: 999 }}
+                />
+              </button>
+            </div>
           ))}
         </div>
       </div>
 
+      {/* Main */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {!selectedType ? (
           <div className="flex-1 flex items-center justify-center text-stone-400">
@@ -222,27 +363,75 @@ export function EpostMalerTab() {
           </div>
         ) : (
           <>
+            {/* Header */}
             <div className="border-b border-stone-200 bg-white p-4 flex items-center justify-between flex-shrink-0">
-              <div>
-                <h2 className="text-base font-semibold text-stone-800 flex items-center gap-2">
-                  <span>{TYPE_ICONS[detail.type] || "📧"}</span>
-                  {detail.name}
-                </h2>
-                {detail.isCustomized && detail.updatedAt && (
-                  <p className="text-xs text-stone-500 mt-0.5">
-                    Sist endret: {new Date(detail.updatedAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                  </p>
-                )}
+              <div className="flex items-center gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-stone-800 flex items-center gap-2">
+                    <span>{TYPE_ICONS[detail.type] || "📧"}</span>
+                    {detail.name}
+                    {!detail.isActive && (
+                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 bg-stone-200 text-stone-500 font-semibold">Deaktivert</span>
+                    )}
+                  </h2>
+                  {detail.isCustomized && detail.updatedAt && (
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Sist endret: {new Date(detail.updatedAt).toLocaleDateString("nb-NO", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                  )}
+                </div>
+                <button
+                  data-testid="btn-toggle-active-header"
+                  onClick={() => toggleActiveMutation.mutate({ type: detail.type, isActive: !detail.isActive })}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 text-xs border transition-colors ${
+                    detail.isActive
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                      : "border-stone-300 bg-stone-50 text-stone-500 hover:bg-stone-100"
+                  }`}
+                  title={detail.isActive ? "Deaktiver" : "Aktiver"}
+                >
+                  {detail.isActive ? <Power className="w-3.5 h-3.5" /> : <PowerOff className="w-3.5 h-3.5" />}
+                  {detail.isActive ? "Aktiv" : "Deaktivert"}
+                </button>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  data-testid="btn-toggle-view"
-                  onClick={() => setViewMode(viewMode === "code" ? "preview" : "code")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-stone-300 bg-white text-stone-600 hover:bg-stone-50 transition-colors"
-                >
-                  {viewMode === "code" ? <Eye className="w-3.5 h-3.5" /> : <Code className="w-3.5 h-3.5" />}
-                  {viewMode === "code" ? "Forhåndsvisning" : "Rediger kode"}
-                </button>
+                {/* View toggle */}
+                <div className="flex border border-stone-300">
+                  <button
+                    data-testid="btn-view-visual"
+                    onClick={() => setViewMode("visual")}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors ${
+                      viewMode === "visual" ? "bg-stone-800 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+                    }`}
+                  >
+                    <Layout className="w-3.5 h-3.5" />
+                    Visuell
+                  </button>
+                  <button
+                    data-testid="btn-view-code"
+                    onClick={() => setViewMode("code")}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs border-l border-stone-300 transition-colors ${
+                      viewMode === "code" ? "bg-stone-800 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+                    }`}
+                  >
+                    <Code className="w-3.5 h-3.5" />
+                    HTML
+                  </button>
+                  <button
+                    data-testid="btn-view-preview"
+                    onClick={async () => {
+                      if (viewMode === "visual") await handleEditorDesignUpdate();
+                      setViewMode("preview");
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs border-l border-stone-300 transition-colors ${
+                      viewMode === "preview" ? "bg-stone-800 text-white" : "bg-white text-stone-600 hover:bg-stone-50"
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Forhåndsvis
+                  </button>
+                </div>
+
                 <button
                   data-testid="btn-reset-template"
                   onClick={() => resetMutation.mutate()}
@@ -255,12 +444,8 @@ export function EpostMalerTab() {
                 <button
                   data-testid="btn-save-template"
                   onClick={() => saveMutation.mutate()}
-                  disabled={!hasChanges || saveMutation.isPending}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs border transition-colors ${
-                    hasChanges
-                      ? "bg-stone-800 text-white border-stone-800 hover:bg-stone-700"
-                      : "bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed"
-                  }`}
+                  disabled={saveMutation.isPending}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs border bg-stone-800 text-white border-stone-800 hover:bg-stone-700 disabled:opacity-40 transition-colors"
                 >
                   {saveStatus === "saving" ? (
                     <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white animate-spin" style={{ borderRadius: "50%" }} />
@@ -274,100 +459,123 @@ export function EpostMalerTab() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
-              {viewMode === "code" ? (
-                <div className="p-4 space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-stone-600 mb-1.5">Emnelinje</label>
-                    <input
-                      data-testid="input-subject"
-                      type="text"
-                      value={editSubject}
-                      onChange={(e) => setEditSubject(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-300 bg-white text-stone-800 text-sm focus:outline-none focus:ring-1 focus:ring-stone-400"
+            {/* Subject + variable bar (always visible) */}
+            <div className="border-b border-stone-200 bg-white px-4 py-3 flex-shrink-0 space-y-2">
+              <div className="flex items-center gap-3">
+                <label className="text-xs font-medium text-stone-600 w-20 flex-shrink-0">Emnelinje</label>
+                <input
+                  data-testid="input-subject"
+                  type="text"
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  className="flex-1 px-3 py-1.5 border border-stone-300 bg-white text-stone-800 text-sm focus:outline-none focus:ring-1 focus:ring-stone-400"
+                />
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] text-stone-500 w-20 flex-shrink-0">Variabler:</span>
+                {detail.variables.map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => insertVariable(v)}
+                    title={viewMode === "visual" ? "Klikk for å kopiere — lim inn i tekstblokk" : "Sett inn variabel"}
+                    className="px-2 py-0.5 text-[11px] bg-stone-100 border border-stone-200 text-stone-600 hover:bg-stone-200 transition-colors font-mono"
+                  >
+                    {`{{${v}}}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Send test bar */}
+            <div className="border-b border-stone-200 bg-stone-50 px-4 py-2 flex items-center gap-2 flex-shrink-0">
+              <Send className="w-3.5 h-3.5 text-stone-500" />
+              <span className="text-xs text-stone-600 font-medium">Test-epost:</span>
+              <input
+                data-testid="input-test-email"
+                type="email"
+                value={testEmail}
+                onChange={(e) => setTestEmail(e.target.value)}
+                placeholder="din@epost.no"
+                className="flex-1 max-w-xs px-2.5 py-1 border border-stone-300 bg-white text-stone-800 text-xs focus:outline-none focus:ring-1 focus:ring-stone-400"
+              />
+              <button
+                data-testid="btn-send-test"
+                onClick={() => sendTestMutation.mutate()}
+                disabled={!testEmail || sendTestMutation.isPending}
+                className="flex items-center gap-1.5 px-3 py-1 text-xs bg-stone-700 text-white hover:bg-stone-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {testStatus === "sending" ? (
+                  <span className="w-3 h-3 border-2 border-white/30 border-t-white animate-spin" style={{ borderRadius: "50%" }} />
+                ) : testStatus === "sent" ? (
+                  <Check className="w-3 h-3" />
+                ) : testStatus === "error" ? (
+                  <AlertCircle className="w-3 h-3" />
+                ) : (
+                  <Send className="w-3 h-3" />
+                )}
+                {testStatus === "sent" ? "Sendt!" : testStatus === "error" ? "Feilet" : "Send"}
+              </button>
+            </div>
+
+            {/* Editor area */}
+            <div className="flex-1 overflow-hidden bg-stone-100">
+              {viewMode === "visual" && (
+                <div className="w-full h-full">
+                  <Suspense fallback={<div className="flex items-center justify-center h-full text-stone-400 text-sm">Laster visuell editor...</div>}>
+                    <EmailEditor
+                      ref={editorRef}
+                      onReady={onEditorReady}
+                      minHeight="100%"
+                      options={{
+                        appearance: {
+                          theme: "modern_light",
+                          panels: { tools: { dock: "left" } },
+                        },
+                        features: {
+                          textEditor: { tables: true, emojis: true },
+                        },
+                        mergeTags: detail.variables.reduce((acc, v) => {
+                          acc[v] = { name: v, value: `{{${v}}}` };
+                          return acc;
+                        }, {} as Record<string, { name: string; value: string }>),
+                      }}
                     />
-                    <p className="text-[11px] text-stone-400 mt-1">Bruk {"{{variabel}}"} for dynamiske verdier</p>
-                  </div>
+                  </Suspense>
+                </div>
+              )}
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs text-stone-500">Tilgjengelige variabler:</span>
-                    {detail.variables.map((v) => (
-                      <button
-                        key={v}
-                        onClick={() => {
-                          const tag = `{{${v}}}`;
-                          setEditHtml(editHtml + tag);
-                        }}
-                        className="px-2 py-0.5 text-[11px] bg-stone-100 border border-stone-200 text-stone-600 hover:bg-stone-200 transition-colors font-mono"
-                      >
-                        {`{{${v}}}`}
-                      </button>
-                    ))}
-                  </div>
-
+              {viewMode === "code" && (
+                <div className="p-4 h-full overflow-y-auto">
                   <div>
                     <label className="block text-xs font-medium text-stone-600 mb-1.5">HTML-innhold</label>
                     <textarea
                       data-testid="textarea-html"
                       value={editHtml}
                       onChange={(e) => setEditHtml(e.target.value)}
-                      className="w-full h-[420px] px-3 py-2 border border-stone-300 bg-stone-50 text-stone-800 text-xs font-mono leading-relaxed focus:outline-none focus:ring-1 focus:ring-stone-400 resize-none"
+                      className="w-full h-[calc(100vh-380px)] px-3 py-2 border border-stone-300 bg-white text-stone-800 text-xs font-mono leading-relaxed focus:outline-none focus:ring-1 focus:ring-stone-400 resize-none"
                       spellCheck={false}
                     />
                   </div>
-
-                  <div className="border-t border-stone-200 pt-4">
-                    <h4 className="text-xs font-medium text-stone-600 mb-2 flex items-center gap-1.5">
-                      <Send className="w-3.5 h-3.5" />
-                      Send test-epost
-                    </h4>
-                    <div className="flex gap-2">
-                      <input
-                        data-testid="input-test-email"
-                        type="email"
-                        value={testEmail}
-                        onChange={(e) => setTestEmail(e.target.value)}
-                        placeholder="din@epost.no"
-                        className="flex-1 px-3 py-2 border border-stone-300 bg-white text-stone-800 text-sm focus:outline-none focus:ring-1 focus:ring-stone-400"
-                      />
-                      <button
-                        data-testid="btn-send-test"
-                        onClick={() => sendTestMutation.mutate()}
-                        disabled={!testEmail || sendTestMutation.isPending}
-                        className="flex items-center gap-1.5 px-4 py-2 text-xs bg-stone-800 text-white hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        {testStatus === "sending" ? (
-                          <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white animate-spin" style={{ borderRadius: "50%" }} />
-                        ) : testStatus === "sent" ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : testStatus === "error" ? (
-                          <AlertCircle className="w-3.5 h-3.5" />
-                        ) : (
-                          <Send className="w-3.5 h-3.5" />
-                        )}
-                        {testStatus === "sent" ? "Sendt!" : testStatus === "error" ? "Feilet" : "Send test"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="bg-stone-50 border border-stone-200 p-3">
+                  <div className="bg-stone-50 border border-stone-200 p-3 mt-3">
                     <div className="flex items-start gap-2">
                       <Info className="w-4 h-4 text-stone-400 mt-0.5 flex-shrink-0" />
                       <div className="text-xs text-stone-500 leading-relaxed">
-                        <p className="font-medium text-stone-600 mb-1">Tips for e-postredigering</p>
+                        <p className="font-medium text-stone-600 mb-1">Tips for HTML-redigering</p>
                         <ul className="space-y-0.5">
                           <li>Bruk inline CSS — eksterne stilark fungerer ikke i e-postklienter</li>
-                          <li>Test alltid med "Send test" før du lagrer endringer</li>
-                          <li>"Tilbakestill" gjenoppretter standardmalen</li>
+                          <li>Test alltid før du lagrer — bruk "Send" øverst</li>
                           <li>Variabler som {"{{firstName}}"} fylles inn automatisk ved sending</li>
+                          <li>Bytt til "Visuell" for drag-and-drop redigering</li>
                         </ul>
                       </div>
                     </div>
                   </div>
                 </div>
-              ) : (
-                <div className="p-4">
-                  <div className="mb-3 bg-stone-100 border border-stone-200 px-3 py-2">
+              )}
+
+              {viewMode === "preview" && (
+                <div className="p-4 h-full overflow-y-auto">
+                  <div className="mb-3 bg-white border border-stone-200 px-3 py-2">
                     <span className="text-xs text-stone-500">Emnelinje: </span>
                     <span className="text-sm text-stone-800 font-medium">{previewQuery.data?.subject || editSubject}</span>
                   </div>
@@ -377,7 +585,7 @@ export function EpostMalerTab() {
                       data-testid="preview-iframe"
                       title="E-postforhåndsvisning"
                       className="w-full border-0"
-                      style={{ minHeight: 500 }}
+                      style={{ minHeight: 600 }}
                       sandbox="allow-same-origin"
                     />
                   </div>
