@@ -13,6 +13,7 @@ import { jobQueue } from "../job-queue";
 import { logger } from "../logger";
 import { autoCategorize, registerImageGenerationHandler } from "./content-categories";
 import { invalidateArticleCaches } from "../cache";
+import { autoTrackArticleKeywords } from "./seo-tools";
 
 export function registerContentArticleRoutes(app: Express) {
   app.post("/api/ai/suggest-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
@@ -214,6 +215,9 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
 
       if (article) {
+        autoTrackArticleKeywords(article.id, article.searchPhrase || null, article.keywords || null)
+          .catch(e => logger.error("SEOTools", "Auto-track keywords failed", { error: String(e) }));
+
         import("../services/campaign-draft-service").then(({ generateCampaignDraftFromArticle }) => {
           generateCampaignDraftFromArticle({
             id: article.id,

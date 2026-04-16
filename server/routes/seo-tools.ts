@@ -287,6 +287,56 @@ export function registerSeoToolsRoutes(app: Express) {
   });
 }
 
+export async function autoTrackArticleKeywords(articleId: string, searchPhrase: string | null, keywords: string | null): Promise<number> {
+  let added = 0;
+  const keywordsToTrack: string[] = [];
+
+  if (searchPhrase) {
+    keywordsToTrack.push(searchPhrase.trim().toLowerCase());
+  }
+  if (keywords) {
+    for (const kw of keywords.split(",")) {
+      const trimmed = kw.trim().toLowerCase();
+      if (trimmed && trimmed.length > 2 && !keywordsToTrack.includes(trimmed)) {
+        keywordsToTrack.push(trimmed);
+      }
+    }
+  }
+
+  for (const kw of keywordsToTrack) {
+    try {
+      const existing = await db.select().from(trackedKeywords)
+        .where(eq(trackedKeywords.keyword, kw))
+        .limit(1);
+      if (existing.length === 0) {
+        await db.insert(trackedKeywords).values({
+          keyword: kw,
+          source: "article",
+          articleId,
+          country: "NOR",
+        });
+        added++;
+      } else if (!existing[0].isActive) {
+        await db.update(trackedKeywords)
+          .set({ isActive: true, articleId })
+          .where(eq(trackedKeywords.id, existing[0].id));
+        added++;
+      } else if (!existing[0].articleId) {
+        await db.update(trackedKeywords)
+          .set({ articleId })
+          .where(eq(trackedKeywords.id, existing[0].id));
+      }
+    } catch (err) {
+      console.error(`[SEO Tools] Auto-track keyword "${kw}" failed:`, err);
+    }
+  }
+
+  if (added > 0) {
+    console.log(`[SEO Tools] Auto-tracked ${added} keywords for article ${articleId}`);
+  }
+  return added;
+}
+
 export async function syncTrackedKeywords(): Promise<{
   collected: number;
   updated: number;
