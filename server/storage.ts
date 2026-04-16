@@ -256,6 +256,10 @@ export class DatabaseStorage implements IStorage {
   getVideoRenderJob = marketing.getVideoRenderJob;
   updateVideoRenderJob = marketing.updateVideoRenderJob;
   getVideoRenderJobs = marketing.getVideoRenderJobs;
+  createCampaignPack = marketing.createCampaignPack;
+  getCampaignPack = marketing.getCampaignPack;
+  updateCampaignPack = marketing.updateCampaignPack;
+  cleanupStuckCampaignPacks = marketing.cleanupStuckCampaignPacks;
   getSites = system.getSites;
   getSiteById = system.getSiteById;
   getSiteByName = system.getSiteByName;

@@ -6,7 +6,10 @@ import { generateAdAngles, generateAdCopy } from "../anthropic/ad-generation";
 import { generateAdImage, exportAllFormats, fetchImageBuffer, saveToStorage } from "./ads-creative-service";
 import { buildUtmUrl, generateUtmContent } from "./ads-service";
 import { renderKenBurnsVideo } from "../video/renderer";
+import { enqueueRender } from "../video/render-queue";
 import { uploadBufferToStorage } from "../creative-studio";
+import { storage } from "../storage";
+import type { InsertCampaignPack } from "@shared/schema";
 
 export interface PackBrief {
   productFocus: string;
@@ -48,7 +51,7 @@ export interface PackVideo {
   durationSec: number;
 }
 
-export interface CampaignPack {
+export interface CampaignPackData {
   id: string;
   brief: PackBrief;
   status: "pending" | "generating_angles" | "generating_copy" | "generating_image" | "exporting_formats" | "generating_videos" | "completed" | "failed";
@@ -62,12 +65,6 @@ export interface CampaignPack {
   error: string | null;
   createdAt: string;
   completedAt: string | null;
-}
-
-const packStore = new Map<string, CampaignPack>();
-
-export function getPack(jobId: string): CampaignPack | undefined {
-  return packStore.get(jobId);
 }
 
 const PLATFORM_MAP: Record<string, string> = {
@@ -86,16 +83,33 @@ const IMAGE_FORMATS: Array<{ name: string; width: number; height: number }> = [
   { name: "google-display-1200x628", width: 1200, height: 628 },
 ];
 
-function updatePack(jobId: string, updates: Partial<CampaignPack>) {
-  const pack = packStore.get(jobId);
-  if (pack) {
-    Object.assign(pack, updates);
-  }
+async function updatePack(jobId: string, updates: Partial<InsertCampaignPack>) {
+  await storage.updateCampaignPack(jobId, updates);
+}
+
+export async function getPack(jobId: string): Promise<CampaignPackData | undefined> {
+  const row = await storage.getCampaignPack(jobId);
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    brief: row.brief as PackBrief,
+    status: row.status as CampaignPackData["status"],
+    progress: row.progress,
+    statusMessage: row.statusMessage,
+    angles: (row.angles as PackAngle[]) || [],
+    platformCopy: (row.platformCopy as PackPlatformCopy[]) || [],
+    mainImageUrl: row.mainImageUrl,
+    imageExports: (row.imageExports as PackImageExport[]) || [],
+    videos: (row.videos as PackVideo[]) || [],
+    error: row.error,
+    createdAt: row.createdAt.toISOString(),
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+  };
 }
 
 export async function generateCampaignPack(brief: PackBrief): Promise<string> {
   const jobId = crypto.randomBytes(12).toString("hex");
-  const pack: CampaignPack = {
+  await storage.createCampaignPack({
     id: jobId,
     brief,
     status: "pending",
@@ -107,14 +121,12 @@ export async function generateCampaignPack(brief: PackBrief): Promise<string> {
     imageExports: [],
     videos: [],
     error: null,
-    createdAt: new Date().toISOString(),
     completedAt: null,
-  };
-  packStore.set(jobId, pack);
+  });
 
-  runPackGeneration(jobId, brief).catch((err) => {
+  runPackGeneration(jobId, brief).catch(async (err) => {
     console.error(`[CampaignPack] Job ${jobId} failed:`, err);
-    updatePack(jobId, {
+    await updatePack(jobId, {
       status: "failed",
       error: err.message || "Ukjent feil under pakkegenerering",
     });
@@ -126,7 +138,7 @@ export async function generateCampaignPack(brief: PackBrief): Promise<string> {
 async function runPackGeneration(jobId: string, brief: PackBrief) {
   const campaignSlug = brief.campaignGoal.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 30);
 
-  updatePack(jobId, { status: "generating_angles", progress: 5, statusMessage: "Genererer AI-vinklinger..." });
+  await updatePack(jobId, { status: "generating_angles", progress: 5, statusMessage: "Genererer AI-vinklinger..." });
 
   const rawAngles = await generateAdAngles({
     productContext: brief.productFocus,
@@ -142,9 +154,9 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     recommendedCTA: a.recommendedCTA,
   }));
 
-  updatePack(jobId, { angles, progress: 15, statusMessage: `${angles.length} vinklinger generert. Genererer kopitekst...` });
+  await updatePack(jobId, { angles, progress: 15, statusMessage: `${angles.length} vinklinger generert. Genererer kopitekst...` });
 
-  updatePack(jobId, { status: "generating_copy", progress: 20 });
+  await updatePack(jobId, { status: "generating_copy", progress: 20 });
 
   const platforms = brief.platforms.length > 0 ? brief.platforms : ["facebook", "vg", "google", "tiktok"];
   const allCopy: PackPlatformCopy[] = [];
@@ -154,7 +166,7 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     const platform = platforms[i];
     const apiPlatform = PLATFORM_MAP[platform] || "facebook";
     const progressPct = 20 + Math.round((i / platforms.length) * 25);
-    updatePack(jobId, { progress: progressPct, statusMessage: `Genererer kopi for ${platform}...` });
+    await updatePack(jobId, { progress: progressPct, statusMessage: `Genererer kopi for ${platform}...` });
 
     try {
       const variants = await generateAdCopy({
@@ -221,9 +233,9 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     }
   }
 
-  updatePack(jobId, { platformCopy: allCopy, progress: 45, statusMessage: `${allCopy.length} tekstvarianter generert. Genererer hovedbilde...` });
+  await updatePack(jobId, { platformCopy: allCopy, progress: 45, statusMessage: `${allCopy.length} tekstvarianter generert. Genererer hovedbilde...` });
 
-  updatePack(jobId, { status: "generating_image", progress: 50 });
+  await updatePack(jobId, { status: "generating_image", progress: 50 });
 
   let mainImageBuffer: Buffer | null = null;
   let mainImageUrl: string | null = null;
@@ -242,9 +254,9 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     console.error("[CampaignPack] Main image generation failed:", err);
   }
 
-  updatePack(jobId, { mainImageUrl, progress: 60, statusMessage: "Eksporterer bildeformater..." });
+  await updatePack(jobId, { mainImageUrl, progress: 60, statusMessage: "Eksporterer bildeformater..." });
 
-  updatePack(jobId, { status: "exporting_formats", progress: 65 });
+  await updatePack(jobId, { status: "exporting_formats", progress: 65 });
 
   const imageExports: PackImageExport[] = [];
   if (mainImageBuffer) {
@@ -264,9 +276,9 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     }
   }
 
-  updatePack(jobId, { imageExports, progress: 75, statusMessage: `${imageExports.length} bildeformater eksportert. Genererer videoer...` });
+  await updatePack(jobId, { imageExports, progress: 75, statusMessage: `${imageExports.length} bildeformater eksportert. Genererer videoer...` });
 
-  updatePack(jobId, { status: "generating_videos", progress: 78 });
+  await updatePack(jobId, { status: "generating_videos", progress: 78 });
 
   const videos: PackVideo[] = [];
   if (mainImageBuffer) {
@@ -282,16 +294,18 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
         fs.writeFileSync(imgPath, mainImageBuffer);
         const outputPath = path.join(tmpDir, `pack-${vf.format.replace(":", "x")}.mp4`);
 
-        await renderKenBurnsVideo({
-          imagePath: imgPath,
-          outputPath,
-          durationSec: 15,
-          format: vf.format,
-          headline: allCopy[0]?.headline || "",
-          hookText: bestAngle.hook,
-          ctaText: allCopy[0]?.callToAction || "Bestill nå",
-          zoomDirection: "in",
-        });
+        await enqueueRender(`pack-${jobId}-${vf.format}`, () =>
+          renderKenBurnsVideo({
+            imagePath: imgPath,
+            outputPath,
+            durationSec: 15,
+            format: vf.format,
+            headline: allCopy[0]?.headline || "",
+            hookText: bestAngle.hook,
+            ctaText: allCopy[0]?.callToAction || "Bestill nå",
+            zoomDirection: "in",
+          })
+        );
 
         const videoBuffer = fs.readFileSync(outputPath);
         const filename = `pack-video-${vf.format.replace(":", "x")}-${Date.now()}.mp4`;
@@ -314,12 +328,12 @@ async function runPackGeneration(jobId: string, brief: PackBrief) {
     }
   }
 
-  updatePack(jobId, {
+  await updatePack(jobId, {
     videos,
     status: "completed",
     progress: 100,
     statusMessage: "Kampanjepakke er klar!",
-    completedAt: new Date().toISOString(),
+    completedAt: new Date(),
   });
 
   console.log(`[CampaignPack] Job ${jobId} completed: ${angles.length} angles, ${allCopy.length} copy variants, ${imageExports.length} image formats, ${videos.length} videos`);
@@ -352,7 +366,7 @@ async function downloadAssetBuffer(url: string): Promise<Buffer | null> {
   return null;
 }
 
-export async function generatePackZip(pack: CampaignPack): Promise<Buffer> {
+export async function generatePackZip(pack: CampaignPackData): Promise<Buffer> {
   const archiver = (await import("archiver")).default;
 
   return new Promise(async (resolve, reject) => {

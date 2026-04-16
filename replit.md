@@ -76,7 +76,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **UI Components**: `@radix-ui/*`, `lucide-react`, `recharts`, `react-filerobot-image-editor`, `framer-motion`, `@dnd-kit/*`, `cmdk`.
 - **Editor**: `@tiptap/*`.
 - **Database**: `drizzle-orm`, `drizzle-zod`, `pg`, `connect-pg-simple`.
-- **Image/Video Processing**: `sharp`, `remotion`, `@remotion/renderer`, `fluent-ffmpeg`.
+- **Image/Video Processing**: `sharp`, `remotion`, `@remotion/renderer`, `fluent-ffmpeg`. FFmpeg render jobs use a concurrency-limited queue (max 2 parallel, `server/video/render-queue.ts`).
 - **AI/ML**: `@anthropic-ai/sdk`, `openai`, `@tensorflow/tfjs`, `ml-kmeans`.
 - **Security**: `bcryptjs`, `express-rate-limit`, `dompurify`.
 - **PDF Generation**: `pdfkit`.

@@ -59,6 +59,7 @@ import type {
   CreativeAsset, InsertCreativeAsset,
   ProductReferenceImage, InsertProductReferenceImage,
   VideoRenderJob, InsertVideoRenderJob,
+  CampaignPack, InsertCampaignPack,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -483,4 +484,9 @@ export interface IStorage {
   getVideoRenderJob(id: string): Promise<VideoRenderJob | undefined>;
   updateVideoRenderJob(id: string, data: Partial<InsertVideoRenderJob>): Promise<VideoRenderJob | undefined>;
   getVideoRenderJobs(limit?: number): Promise<VideoRenderJob[]>;
+
+  createCampaignPack(data: InsertCampaignPack): Promise<CampaignPack>;
+  getCampaignPack(id: string): Promise<CampaignPack | undefined>;
+  updateCampaignPack(id: string, data: Partial<InsertCampaignPack>): Promise<CampaignPack | undefined>;
+  cleanupStuckCampaignPacks(): Promise<number>;
 }

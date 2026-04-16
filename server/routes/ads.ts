@@ -1042,7 +1042,7 @@ export function registerAdsRoutes(app: Express) {
 
   app.get("/api/admin/ads/campaign-pack/status/:jobId", requireAdmin, async (req, res) => {
     try {
-      const pack = getPack(req.params.jobId);
+      const pack = await getPack(req.params.jobId);
       if (!pack) return res.status(404).json({ error: "Pakke-jobb ikke funnet" });
       res.json({
         id: pack.id,
@@ -1059,7 +1059,7 @@ export function registerAdsRoutes(app: Express) {
 
   app.get("/api/admin/ads/campaign-pack/:jobId", requireAdmin, async (req, res) => {
     try {
-      const pack = getPack(req.params.jobId);
+      const pack = await getPack(req.params.jobId);
       if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
       res.json(pack);
     } catch (error) {
@@ -1070,7 +1070,7 @@ export function registerAdsRoutes(app: Express) {
 
   app.get("/api/admin/ads/campaign-pack/:jobId/download", requireAdmin, async (req, res) => {
     try {
-      const pack = getPack(req.params.jobId);
+      const pack = await getPack(req.params.jobId);
       if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
       if (pack.status !== "completed") return res.status(400).json({ error: "Pakken er ikke ferdig generert" });
       const zipBuffer = await generatePackZip(pack);
@@ -1089,7 +1089,7 @@ export function registerAdsRoutes(app: Express) {
 
   app.post("/api/admin/ads/campaign-pack/:jobId/save", requireAdmin, async (req, res) => {
     try {
-      const pack = getPack(req.params.jobId);
+      const pack = await getPack(req.params.jobId);
       if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
       if (pack.status !== "completed") return res.status(400).json({ error: "Pakken er ikke ferdig" });
 
