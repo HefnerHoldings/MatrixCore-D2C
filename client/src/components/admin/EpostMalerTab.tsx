@@ -351,10 +351,30 @@ export function EpostMalerTab() {
       {/* Main */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {!selectedType ? (
-          <div className="flex-1 flex items-center justify-center text-stone-400">
-            <div className="text-center">
-              <Mail className="w-12 h-12 mx-auto mb-3 opacity-30" />
-              <p className="text-sm">Velg en e-postmal fra listen</p>
+          <div className="flex-1 overflow-y-auto bg-stone-100 p-6">
+            <div className="max-w-[1400px] mx-auto">
+              <div className="mb-6">
+                <h2 className="text-xl font-serif text-stone-900 mb-1" style={{ fontFamily: "'Playfair Display', serif" }}>
+                  E-postmaler
+                </h2>
+                <p className="text-sm text-stone-500">
+                  {templates.length} ferdige e-poster i Royal Tan-stil. Klikk for å redigere.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                {templates.map((tpl) => (
+                  <TemplateCard
+                    key={tpl.type}
+                    template={tpl}
+                    onClick={() => {
+                      setSelectedType(tpl.type);
+                      setViewMode("visual");
+                      setEditorReady(false);
+                      loadedDesignKey.current = null;
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         ) : !detail ? (
@@ -596,5 +616,121 @@ export function EpostMalerTab() {
         )}
       </div>
     </div>
+  );
+}
+
+const SAMPLE_VARS: Record<string, string> = {
+  firstName: "Anne",
+  lastName: "Hansen",
+  customerName: "Anne Hansen",
+  customerEmail: "anne@example.no",
+  orderId: "RT-23124",
+  orderNumber: "23124",
+  orderTotal: "538",
+  productName: "Royal Tan – Beta-karoten",
+  productImage: "",
+  cartUrl: "https://betakaroten.plus/handlekurv",
+  reviewUrl: "https://betakaroten.plus/anmeldelse/abc",
+  articleTitle: "Betakaroten Dosering for Huden",
+  articleUrl: "https://betakaroten.plus/artikkel",
+  reviewerName: "Kaisa",
+  reason: "Mistenkelig adresse",
+  riskScore: "85",
+  weekRange: "12. – 18. april",
+  partnerName: "VG",
+  campaignName: "Royal Tan Native Ads",
+  platform: "Google Ads",
+  errorMessage: "OAuth2 token expired",
+  videoTitle: "Royal Tan kundereise",
+  videoUrl: "https://betakaroten.plus/video",
+  smsCode: "4928",
+  shortLink: "rtan.no/k/abc",
+};
+
+function interpolateSample(html: string): string {
+  return html.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key) => SAMPLE_VARS[key] ?? `{{${key}}}`);
+}
+
+interface TemplateCardProps {
+  template: TemplateListItem;
+  onClick: () => void;
+}
+
+function TemplateCard({ template, onClick }: TemplateCardProps) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    const f = iframeRef.current;
+    if (!f) return;
+    const doc = f.contentDocument;
+    if (!doc) return;
+    doc.open();
+    doc.write(interpolateSample(template.htmlContent || "<p style='font-family:sans-serif;color:#999;padding:40px;text-align:center'>Ingen forhåndsvisning</p>"));
+    doc.close();
+  }, [template.htmlContent]);
+
+  const interpolatedSubject = interpolateSample(template.subject || "");
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-testid={`card-template-${template.type}`}
+      className="group text-left bg-white border border-stone-200 hover:border-[#D4AF37] transition-all overflow-hidden flex flex-col"
+    >
+      {/* Email "client" header bar */}
+      <div className="bg-[#1C1C1C] px-4 py-3 border-b border-black/40">
+        <div className="flex items-center gap-2 mb-2">
+          <span className="text-base">{TYPE_ICONS[template.type] || "📧"}</span>
+          <span
+            className="text-sm font-medium text-white truncate flex-1"
+            style={{ fontFamily: "'Playfair Display', serif" }}
+          >
+            {template.name}
+          </span>
+          {!template.isActive && (
+            <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 bg-stone-700 text-stone-300 font-semibold flex-shrink-0">
+              Av
+            </span>
+          )}
+        </div>
+        <div className="flex items-baseline gap-2 text-[10px]">
+          <span className="text-stone-500 uppercase tracking-wider">Emne</span>
+          <span className="text-[#D4AF37] truncate font-medium">{interpolatedSubject || "—"}</span>
+        </div>
+      </div>
+
+      {/* Mini preview iframe */}
+      <div className="relative bg-stone-50" style={{ height: 280 }}>
+        <iframe
+          ref={iframeRef}
+          title={`Preview of ${template.name}`}
+          className="absolute top-0 left-0 origin-top-left pointer-events-none border-0"
+          style={{
+            width: "200%",
+            height: "560px",
+            transform: "scale(0.5)",
+            background: "#ffffff",
+          }}
+          sandbox=""
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-white/0 via-transparent to-transparent group-hover:from-[#D4AF37]/5 transition-colors pointer-events-none" />
+      </div>
+
+      {/* Footer */}
+      <div className="px-4 py-2.5 border-t border-stone-200 bg-white flex items-center justify-between text-[11px]">
+        <span className="text-stone-500">
+          {template.isCustomized ? (
+            <span className="text-amber-600 font-medium">● Tilpasset</span>
+          ) : (
+            <span>Standard mal</span>
+          )}
+        </span>
+        <span className="text-stone-700 font-medium group-hover:text-[#D4AF37] transition-colors flex items-center gap-1">
+          Rediger
+          <ChevronRight size={12} />
+        </span>
+      </div>
+    </button>
   );
 }
