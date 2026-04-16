@@ -656,20 +656,29 @@ interface TemplateCardProps {
   onClick: () => void;
 }
 
+function buildPreviewDoc(html: string): string {
+  const body = interpolateSample(
+    html ||
+      "<p style='font-family:sans-serif;color:#999;padding:40px;text-align:center'>Ingen forhåndsvisning</p>",
+  );
+  return `<!doctype html>
+<html><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=640"/>
+<style>
+  html,body{margin:0;padding:0;background:#f5f5f4;}
+  body{padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+</style>
+</head><body>${body}</body></html>`;
+}
+
 function TemplateCard({ template, onClick }: TemplateCardProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
-
-  useEffect(() => {
-    const f = iframeRef.current;
-    if (!f) return;
-    const doc = f.contentDocument;
-    if (!doc) return;
-    doc.open();
-    doc.write(interpolateSample(template.htmlContent || "<p style='font-family:sans-serif;color:#999;padding:40px;text-align:center'>Ingen forhåndsvisning</p>"));
-    doc.close();
-  }, [template.htmlContent]);
-
   const interpolatedSubject = interpolateSample(template.subject || "");
+  const srcDoc = buildPreviewDoc(template.htmlContent);
+
+  // Render full ~700px email at half-scale to fit the card.
+  const SCALE = 0.5;
+  const RENDER_W = 660;
+  const RENDER_H = 720;
 
   return (
     <button
@@ -700,21 +709,24 @@ function TemplateCard({ template, onClick }: TemplateCardProps) {
         </div>
       </div>
 
-      {/* Mini preview iframe */}
-      <div className="relative bg-stone-50" style={{ height: 280 }}>
+      {/* Mini preview — actual rendered email */}
+      <div
+        className="relative overflow-hidden bg-stone-100"
+        style={{ height: RENDER_H * SCALE, width: "100%" }}
+      >
         <iframe
-          ref={iframeRef}
           title={`Preview of ${template.name}`}
-          className="absolute top-0 left-0 origin-top-left pointer-events-none border-0"
+          srcDoc={srcDoc}
+          className="absolute top-0 left-0 border-0 pointer-events-none"
           style={{
-            width: "200%",
-            height: "560px",
-            transform: "scale(0.5)",
-            background: "#ffffff",
+            width: RENDER_W,
+            height: RENDER_H,
+            transform: `scale(${SCALE})`,
+            transformOrigin: "top left",
           }}
-          sandbox=""
+          sandbox="allow-same-origin"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-white/0 via-transparent to-transparent group-hover:from-[#D4AF37]/5 transition-colors pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/0 via-transparent to-transparent group-hover:from-[#D4AF37]/10 transition-colors pointer-events-none" />
       </div>
 
       {/* Footer */}
