@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter } from "./routes/shared";
-import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable, ensurePartnerCreativePortalTables } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -151,6 +151,7 @@ export async function registerRoutes(
   await ensurePartnersTable();
   await ensureCreativeStudioTables();
   await ensureAdminNotificationsTable();
+  await ensurePartnerCreativePortalTables();
   await ensureGoogleIndexingLogTable();
   await ensureContentPlanItemsUpdatedAt();
   await ensureJobQueueTable();

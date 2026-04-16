@@ -3,7 +3,7 @@ import {
   ArrowUpRight, ArrowDownRight, Minus, Check, Copy
 } from "lucide-react";
 
-export type AdsPartnersSection = "oversikt" | "partnere-kampanjer" | "url-builder" | "sporingsrapporter" | "ai-analyse";
+export type AdsPartnersSection = "oversikt" | "partnere-kampanjer" | "url-builder" | "sporingsrapporter" | "ai-analyse" | "variant-requests";
 
 export const sectionMap: Record<string, AdsPartnersSection> = {
   oversikt: "oversikt",
@@ -12,6 +12,7 @@ export const sectionMap: Record<string, AdsPartnersSection> = {
   "url-builder": "url-builder",
   sporingsrapporter: "sporingsrapporter",
   "ai-analyse": "ai-analyse",
+  "variant-requests": "variant-requests",
 };
 
 export interface AdsPartnersSeksjonProps {

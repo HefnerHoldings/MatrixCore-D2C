@@ -8,6 +8,7 @@ export interface AdPreviewData {
   primaryText?: string;
   description?: string;
   imageUrl?: string;
+  videoUrl?: string;
   callToAction?: string;
 }
 

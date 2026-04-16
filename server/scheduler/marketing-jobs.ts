@@ -1,6 +1,6 @@
 import { db } from "../db";
-import { eq, gte, and } from "drizzle-orm";
-import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants } from "@shared/schema";
+import { eq, gte, and, sql } from "drizzle-orm";
+import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants, adSpend } from "@shared/schema";
 
 let lastAdSyncHour: number | null = null;
 const AD_SYNC_HOURS = [7, 12, 19];
@@ -106,6 +106,61 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
   }
 
   return { synced, errors };
+}
+
+let lastAdDataReminderDate: string | null = null;
+
+export async function processAdDataReminders(): Promise<void> {
+  try {
+    const now = new Date();
+    const todayStr = now.toISOString().split("T")[0];
+    if (lastAdDataReminderDate === todayStr) return;
+
+    const norwayHour = parseInt(now.toLocaleString("en-US", { timeZone: "Europe/Oslo", hour: "numeric", hour12: false }));
+    if (norwayHour < 9 || norwayHour > 11) return;
+
+    const platforms = ["meta", "google", "tiktok", "snapchat"];
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+    const stalePlatforms: string[] = [];
+
+    for (const platform of platforms) {
+      const latest = await db.select({
+        maxDate: sql<string>`MAX(DATE(${adSpend.date}))`,
+      }).from(adSpend)
+        .where(eq(adSpend.platform, platform));
+
+      const maxDate = latest[0]?.maxDate;
+      if (!maxDate) continue;
+
+      const lastDate = new Date(maxDate);
+      if (lastDate < sevenDaysAgo) {
+        const platformLabels: Record<string, string> = {
+          meta: "Facebook/Meta Ads",
+          google: "Google Ads",
+          tiktok: "TikTok Ads",
+          snapchat: "Snapchat Ads",
+        };
+        stalePlatforms.push(platformLabels[platform] || platform);
+      }
+    }
+
+    if (stalePlatforms.length > 0) {
+      const { createAdminNotification } = await import("../notifications");
+      await createAdminNotification(
+        "ad_data_reminder",
+        "Manglende annonsedata",
+        `Følgende plattformer har ikke hatt oppdatering på 7+ dager: ${stalePlatforms.join(", ")}. Rapportér ukesdata via Smart rapportering.`,
+        "/admin?tab=marketing",
+      );
+      console.log(`[AdDataReminder] Sent reminder for: ${stalePlatforms.join(", ")}`);
+    }
+
+    lastAdDataReminderDate = todayStr;
+  } catch (error) {
+    console.error("[AdDataReminder] Error:", error);
+  }
 }
 
 let lastAdOptimizationRun: string | null = null;

@@ -29,11 +29,13 @@ import {
   Upload,
   FileSpreadsheet,
   Download,
+  Package,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { fmtCompact } from "@/components/admin/shared/formatters";
 import { formatKr, apiRequest } from "@/lib/admin-utils";
+import { CampaignPackGenerator } from "./CampaignPackGenerator";
 
 type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | "kampanjeanalyse" | null;
 
@@ -49,6 +51,10 @@ interface Campaign {
   totalSpend: number;
   totalConversions: number;
   totalRevenue: number;
+  source?: string;
+  articleId?: string;
+  suggestedAngles?: Array<{ type: string; hook: string; platform: string }>;
+  notes?: string;
 }
 
 interface AbTest {
@@ -182,6 +188,7 @@ interface VgPerformance {
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
   const queryClient = useQueryClient();
   const [showQuickLaunch, setShowQuickLaunch] = useState(false);
+  const [showPackGenerator, setShowPackGenerator] = useState(false);
   const [qlDescription, setQlDescription] = useState("");
   const [qlPlatform, setQlPlatform] = useState("facebook");
   const [qlResult, setQlResult] = useState<QuickLaunchResult | null>(null);
@@ -245,6 +252,31 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/admarket-sync-status"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/vg-performance"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+    },
+  });
+
+  const { data: suggestedCampaigns = [] } = useQuery<Campaign[]>({
+    queryKey: ["/api/admin/ads/suggested-campaigns"],
+    refetchInterval: 60000,
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return apiRequest(`/api/admin/ads/campaigns/${id}/approve`, { method: "POST" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/suggested-campaigns"] });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return apiRequest(`/api/admin/ads/campaigns/${id}/reject`, { method: "POST" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/ads/suggested-campaigns"] });
     },
   });
 
@@ -321,8 +353,16 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
             Eksporter PDF
           </button>
           <button
-            onClick={() => setShowQuickLaunch(true)}
+            onClick={() => setShowPackGenerator(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#1C1C1C] bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
+            data-testid="button-campaign-pack"
+          >
+            <Package size={12} />
+            Kampanjepakke
+          </button>
+          <button
+            onClick={() => setShowQuickLaunch(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
             data-testid="button-quick-launch"
           >
             <Zap size={12} />
@@ -407,6 +447,67 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
         </div>
       )}
 
+      {suggestedCampaigns.length > 0 && (
+        <div className="mb-4 space-y-2" data-testid="suggested-campaigns-panel">
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles size={14} className="text-[#D4AF37]" />
+            <h3 className="text-xs font-bold text-stone-700">Foreslåtte kampanjeutkast</h3>
+            <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20" data-testid="badge-suggested-count">
+              {suggestedCampaigns.length} forslag
+            </span>
+          </div>
+          {suggestedCampaigns.map(sc => (
+            <div key={sc.id} className="border border-[#D4AF37]/30 bg-[#D4AF37]/5 p-3" data-testid={`suggested-campaign-${sc.id}`}>
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#D4AF37]/20 text-[#C4A030]" data-testid={`badge-suggested-${sc.id}`}>
+                    Foreslått
+                  </span>
+                  <span className="text-xs font-medium text-stone-800 truncate" data-testid={`text-suggested-name-${sc.id}`}>{sc.name}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => approveMutation.mutate(sc.id)}
+                    disabled={approveMutation.isPending}
+                    className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
+                    data-testid={`button-approve-campaign-${sc.id}`}
+                  >
+                    <Check size={10} /> Godkjenn
+                  </button>
+                  <button
+                    onClick={() => onExpand("kampanjebygger")}
+                    className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-stone-600 border border-stone-200 hover:border-stone-300 transition-colors"
+                    data-testid={`button-edit-campaign-${sc.id}`}
+                  >
+                    Rediger
+                  </button>
+                  <button
+                    onClick={() => rejectMutation.mutate(sc.id)}
+                    disabled={rejectMutation.isPending}
+                    className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-stone-400 hover:text-stone-600 transition-colors disabled:opacity-50"
+                    data-testid={`button-reject-campaign-${sc.id}`}
+                  >
+                    <X size={10} /> Forkast
+                  </button>
+                </div>
+              </div>
+              {sc.notes && (
+                <p className="text-[11px] text-stone-500 mb-2" data-testid={`text-suggested-notes-${sc.id}`}>{sc.notes}</p>
+              )}
+              {sc.suggestedAngles && sc.suggestedAngles.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {sc.suggestedAngles.map((angle, i) => (
+                    <span key={i} className="text-[9px] px-1.5 py-0.5 bg-white border border-stone-200 text-stone-500">
+                      {angle.type} · {angle.platform}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       <MiniKPIStripe
         items={[
           { label: "Forbruk", value: formatKr(totalSpend), icon: <DollarSign size={12} /> },
@@ -438,6 +539,11 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
                     <span className={`text-[10px] font-medium px-1.5 py-0.5 ${STATUS_COLORS[c.status] || "bg-stone-100 text-stone-600"}`}>
                       {STATUS_LABELS[c.status] || c.status}
                     </span>
+                    {c.source === "auto_article" && c.status === "draft" && (
+                      <span className="text-[9px] font-medium px-1 py-0.5 bg-[#D4AF37]/10 text-[#C4A030] border border-[#D4AF37]/20" data-testid={`badge-auto-${c.id}`}>
+                        Foreslått
+                      </span>
+                    )}
                     <span className="text-xs font-medium text-stone-800 truncate">{c.name}</span>
                   </div>
                   <div className="flex items-center gap-4 text-[11px] text-stone-500 shrink-0">
@@ -596,6 +702,10 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           Strategireviews, landingssider, eksperimenter og kunnskapsbase samlet i MarkedsføringsSenter.
         </p>
       </DashboardSection>
+
+      {showPackGenerator && (
+        <CampaignPackGenerator onClose={() => setShowPackGenerator(false)} />
+      )}
 
       {showQuickLaunch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="quick-launch-overlay">

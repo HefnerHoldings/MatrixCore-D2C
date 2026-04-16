@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiRequest, formatKr, formatKrCompact } from "@/lib/admin-utils";
 import { format } from "date-fns";
@@ -14,6 +14,7 @@ import {
   Megaphone,
   Loader2,
   Webhook,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -22,6 +23,7 @@ import { fmt } from "./dashboard-charts";
 import { PlatformConnectionsSection, SearchTermsSection, AdPerformanceSection, ConversionTrackingSection, TrackingHealthSection } from "./AdPlatformSection";
 import { AdSpendData, ComparisonStats, platformColor, platformLabel } from "./MarketingTab-types";
 import { WebhookIntegrationPanel, AddSpendForm, DailySpendChart } from "./MarketingTab-sections";
+import { SmartReportingPanel, PlatformFreshnessBar } from "./SmartReportingPanel";
 
 export function MarketingTab() {
   const [days, setDays] = useState(30);
@@ -29,8 +31,6 @@ export function MarketingTab() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [showAddSpend, setShowAddSpend] = useState(false);
   const [showIntegration, setShowIntegration] = useState(false);
-  const queryClient = useQueryClient();
-
   const queryParams = useMemo(() => {
     if (dateRange.from && dateRange.to) {
       return `from=${format(dateRange.from, "yyyy-MM-dd")}&to=${format(dateRange.to, "yyyy-MM-dd")}`;
@@ -69,17 +69,6 @@ export function MarketingTab() {
     queryFn: () => apiRequest<ComparisonStats>(`/api/analytics/comparison?${queryParams}`),
   });
 
-  const addSpendMutation = useMutation({
-    mutationFn: (data: { platform: string; campaignName?: string; date: string; spend: number; impressions: number; clicks: number; conversions: number }) => apiRequest("/api/marketing/ad-spend", {
-      method: "POST",
-      body: JSON.stringify(data),
-    }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["marketing-ad-spend"] });
-      setShowAddSpend(false);
-    },
-  });
-
   const totalSpend = adSpend?.byPlatform.reduce((s, p) => s + p.spend, 0) || 0;
   const totalClicks = adSpend?.byPlatform.reduce((s, p) => s + p.clicks, 0) || 0;
   const totalImpressions = adSpend?.byPlatform.reduce((s, p) => s + p.impressions, 0) || 0;
@@ -97,6 +86,9 @@ export function MarketingTab() {
         <div>
           <h2 className="text-xl font-bold text-stone-900 tracking-tight">Markedsføring</h2>
           <p className="text-xs text-stone-500 mt-0.5">{periodLabel}</p>
+          <div className="mt-2">
+            <PlatformFreshnessBar />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setShowIntegration(!showIntegration)} className="border-stone-300 text-stone-700 hover:bg-stone-100 h-9 px-4" data-testid="button-toggle-integration">
@@ -104,8 +96,8 @@ export function MarketingTab() {
             Automatisk import
           </Button>
           <Button variant="outline" size="sm" onClick={() => setShowAddSpend(!showAddSpend)} className="border-stone-300 text-stone-700 hover:bg-stone-100 h-9 px-4" data-testid="button-add-spend">
-            <Plus className="w-4 h-4 mr-1.5" />
-            Legg til kostnad
+            <Sparkles className="w-4 h-4 mr-1.5" />
+            Smart rapportering
           </Button>
           <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
             <PopoverTrigger asChild>
@@ -162,7 +154,11 @@ export function MarketingTab() {
         )}
       </AnimatePresence>
 
-      {showAddSpend && <AddSpendForm onSubmit={(data) => addSpendMutation.mutate(data)} onCancel={() => setShowAddSpend(false)} isPending={addSpendMutation.isPending} />}
+      <AnimatePresence>
+        {showAddSpend && (
+          <SmartReportingPanel onClose={() => setShowAddSpend(false)} />
+        )}
+      </AnimatePresence>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200 border-y border-stone-200" data-testid="panel-marketing-kpis">
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="bg-white p-5" data-testid="card-kpi-roas">
@@ -330,8 +326,8 @@ export function MarketingTab() {
               </p>
               <div className="flex items-center justify-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => setShowAddSpend(true)} data-testid="button-add-spend-empty">
-                  <Plus className="w-3.5 h-3.5 mr-1" />
-                  Legg til kostnad
+                  <Sparkles className="w-3.5 h-3.5 mr-1" />
+                  Smart rapportering
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => setShowIntegration(true)} data-testid="button-integration-empty">
                   <Webhook className="w-3.5 h-3.5 mr-1" />

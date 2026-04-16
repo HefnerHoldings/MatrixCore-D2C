@@ -3,7 +3,7 @@ import { logger } from "../logger";
 import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItems } from "./content-pipeline";
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
-import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts } from "./marketing-jobs";
+import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-pipeline";
@@ -182,6 +182,7 @@ async function runQuickTasks(): Promise<void> {
     await processScheduledPublishing();
     await processAbandonedCartsJob();
     await processAdSync();
+    await processAdDataReminders();
     await processDropoutAnalysis();
     await processAutomatedAudienceSync();
     await processCustomerMatchJobPolling();

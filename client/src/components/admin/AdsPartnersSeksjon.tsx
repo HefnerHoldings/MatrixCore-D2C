@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { AdsPartnersSection, sectionMap, AdsPartnersSeksjonProps } from "./AdsPartnersSeksjon-types";
-import { OversiktDashboard, PartnereKampanjer, URLBuilder, Sporingsrapporter, AIAnalyse } from "./AdsPartnersSeksjon-sections";
+import { OversiktDashboard, PartnereKampanjer, URLBuilder, Sporingsrapporter, AIAnalyse, VariantRequestsAdmin } from "./AdsPartnersSeksjon-sections";
 
 export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) {
   const resolveSection = (s?: string): AdsPartnersSection => {
@@ -21,6 +21,7 @@ export function AdsPartnersSeksjon({ initialSection }: AdsPartnersSeksjonProps) 
       {activeSection === "url-builder" && <URLBuilder />}
       {activeSection === "sporingsrapporter" && <Sporingsrapporter />}
       {activeSection === "ai-analyse" && <AIAnalyse />}
+      {activeSection === "variant-requests" && <VariantRequestsAdmin />}
     </div>
   );
 }

@@ -10,7 +10,9 @@ export type NotificationType =
   | "pipeline_stop"
   | "ai_credit_exhausted"
   | "ai_service_error"
-  | "ai_visibility_alert";
+  | "ai_visibility_alert"
+  | "campaign_draft_ready"
+  | "ad_data_reminder";
 
 const CRITICAL_TYPES: NotificationType[] = ["fraud_flag", "woo_error", "pipeline_stop", "ai_credit_exhausted", "ai_service_error"];
 

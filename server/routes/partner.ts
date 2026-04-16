@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { db } from "../db";
 import { requireAdmin } from "../auth";
-import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages, brandGalleryAssets } from "@shared/schema";
+import { partners, sessions, pageViews, conversions, orders, funnelEvents, adCampaigns, adSets, adCreativeVariants, adCreatives, campaignLandingPages, brandGalleryAssets, partnerVariantRequests } from "@shared/schema";
 import { eq, and, desc, gte, sql, count, inArray } from "drizzle-orm";
 import * as brandResearch from "../engines/brand-research-engine";
 import bcrypt from "bcryptjs";
@@ -967,6 +967,287 @@ export function registerPartnerRoutes(app: Express) {
     } catch (error) {
       console.error("[Partner] Reports error:", error);
       res.status(500).json({ error: "Kunne ikke hente rapporter" });
+    }
+  });
+
+  app.get("/api/partner/portal/creative-assets", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (campaignIds.length === 0) return res.json({ variants: [], campaigns: [] });
+
+      const campaignFilter = req.query.campaignId as string | undefined;
+      const targetCampaignIds = campaignFilter && campaignIds.includes(campaignFilter) ? [campaignFilter] : campaignIds;
+
+      const [variants, campaigns] = await Promise.all([
+        db.select().from(adCreativeVariants)
+          .where(and(
+            inArray(adCreativeVariants.campaignId, targetCampaignIds),
+            eq(adCreativeVariants.partnerVisible, true)
+          ))
+          .orderBy(desc(adCreativeVariants.createdAt)),
+        db.select({
+          id: adCampaigns.id,
+          name: adCampaigns.name,
+          platform: adCampaigns.platform,
+          utmSource: adCampaigns.utmSource,
+          utmMedium: adCampaigns.utmMedium,
+        }).from(adCampaigns)
+          .where(inArray(adCampaigns.id, targetCampaignIds)),
+      ]);
+
+      res.json({ variants, campaigns });
+    } catch (error) {
+      console.error("[Partner] Creative assets error:", error);
+      res.status(500).json({ error: "Kunne ikke hente kreative assets" });
+    }
+  });
+
+  app.get("/api/partner/portal/creative-assets/download-all", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const campaignId = req.query.campaignId as string;
+      if (!campaignId) return res.status(400).json({ error: "campaignId er påkrevd" });
+
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (!campaignIds.includes(campaignId)) return res.status(403).json({ error: "Ingen tilgang" });
+
+      const [campaign] = await db.select().from(adCampaigns).where(eq(adCampaigns.id, campaignId)).limit(1);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+
+      const variants = await db.select().from(adCreativeVariants)
+        .where(and(
+          eq(adCreativeVariants.campaignId, campaignId),
+          eq(adCreativeVariants.partnerVisible, true)
+        ))
+        .orderBy(adCreativeVariants.variantLabel);
+
+      if (variants.length === 0) return res.status(404).json({ error: "Ingen godkjente assets" });
+
+      const archiver = (await import("archiver")).default;
+      const archive = archiver("zip", { zlib: { level: 5 } });
+
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", `attachment; filename="${campaign.name.replace(/[^a-zA-Z0-9æøåÆØÅ_-]/g, "_")}-assets.zip"`);
+      archive.pipe(res);
+
+      let copySheet = `Kampanje: ${campaign.name}\nPlattform: ${campaign.platform || "custom"}\nDato: ${new Date().toLocaleDateString("nb-NO")}\n\n`;
+      copySheet += "=== UTM & Tracking ===\n";
+      copySheet += `UTM Source: ${campaign.utmSource || "partner"}\n`;
+      copySheet += `UTM Medium: ${campaign.utmMedium || "cpc"}\n\n`;
+      copySheet += "=== Kopitekst per variant ===\n\n";
+
+      const sanitizeName = (s: string) => s.replace(/[^a-zA-Z0-9æøåÆØÅ_-]/g, "_").substring(0, 64);
+
+      for (const v of variants) {
+        const folder = sanitizeName(v.adFormat || v.placementType || "general");
+        const label = sanitizeName(v.variantLabel);
+        copySheet += `--- Variant ${v.variantLabel} (${folder}) ---\n`;
+        if (v.headline) copySheet += `Overskrift: ${v.headline}\n`;
+        if (v.primaryText) copySheet += `Primærtekst: ${v.primaryText}\n`;
+        if (v.description) copySheet += `Beskrivelse: ${v.description}\n`;
+        if (v.callToAction) copySheet += `CTA: ${v.callToAction}\n`;
+        if (v.trackingUrl) copySheet += `Tracking URL: ${v.trackingUrl}\n`;
+        copySheet += "\n";
+
+        if (v.imageUrl) {
+          try {
+            const url = new URL(v.imageUrl);
+            if (!["https:", "http:"].includes(url.protocol)) throw new Error("Invalid protocol");
+            const { fetchImageBuffer } = await import("../services/ads-creative-service");
+            const buffer = await fetchImageBuffer(v.imageUrl, req);
+            const ext = sanitizeName(v.imageUrl.split(".").pop()?.split("?")[0] || "png").substring(0, 5);
+            archive.append(buffer, { name: `${folder}/variant-${label}.${ext}` });
+          } catch (e) {
+            console.warn(`[Partner] Could not fetch image for variant ${v.id}:`, e);
+          }
+        }
+      }
+
+      archive.append(Buffer.from(copySheet, "utf-8"), { name: "copy-sheet.txt" });
+      await archive.finalize();
+    } catch (error) {
+      console.error("[Partner] Download all error:", error);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Kunne ikke generere zip" });
+      }
+    }
+  });
+
+  app.get("/api/partner/portal/variant-requests", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const requests = await db.select().from(partnerVariantRequests)
+        .where(eq(partnerVariantRequests.partnerId, partnerId))
+        .orderBy(desc(partnerVariantRequests.createdAt));
+
+      const campaignIds = [...new Set(requests.map(r => r.campaignId))];
+      const campaigns = campaignIds.length > 0
+        ? await db.select({ id: adCampaigns.id, name: adCampaigns.name }).from(adCampaigns).where(inArray(adCampaigns.id, campaignIds))
+        : [];
+
+      const campaignMap = new Map(campaigns.map(c => [c.id, c.name]));
+      const result = requests.map(r => ({
+        ...r,
+        campaignName: campaignMap.get(r.campaignId) || "Ukjent kampanje",
+      }));
+
+      res.json(result);
+    } catch (error) {
+      console.error("[Partner] Variant requests error:", error);
+      res.status(500).json({ error: "Kunne ikke hente forespørsler" });
+    }
+  });
+
+  app.post("/api/partner/portal/variant-requests", requirePartnerAuth, async (req, res) => {
+    try {
+      const partnerId = req.session.partnerId!;
+      const schema = z.object({
+        campaignId: z.string().min(1),
+        description: z.string().min(3, "Beskrivelse må være minst 3 tegn"),
+      });
+      const parsed = schema.parse(req.body);
+
+      const [partner] = await db.select().from(partners).where(eq(partners.id, partnerId)).limit(1);
+      if (!partner) return res.status(404).json({ error: "Partner ikke funnet" });
+
+      const campaignIds = partner.campaignIds || [];
+      if (!campaignIds.includes(parsed.campaignId)) return res.status(403).json({ error: "Ingen tilgang til kampanjen" });
+
+      const [request] = await db.insert(partnerVariantRequests).values({
+        partnerId,
+        campaignId: parsed.campaignId,
+        description: parsed.description,
+        status: "requested",
+      }).returning();
+
+      const [campaign] = await db.select({ name: adCampaigns.name }).from(adCampaigns).where(eq(adCampaigns.id, parsed.campaignId)).limit(1);
+
+      try {
+        const { createAdminNotification } = await import("../notifications");
+        await createAdminNotification(
+          "variant_request",
+          `Ny variant-forespørsel fra ${partner.name}`,
+          `Partner ${partner.name} ber om nye varianter for kampanje "${campaign?.name || parsed.campaignId}": ${parsed.description}`,
+          "/admin/ads-partners"
+        );
+      } catch (e) {
+        console.warn("[Partner] Failed to create admin notification:", e);
+      }
+
+      res.status(201).json(request);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Partner] Create variant request error:", error);
+      res.status(500).json({ error: "Kunne ikke opprette forespørsel" });
+    }
+  });
+
+  app.get("/api/admin/ads/campaigns/:campaignId/variants", requireAdmin, async (req, res) => {
+    try {
+      const { campaignId } = req.params;
+      const variants = await db.select({
+        id: adCreativeVariants.id,
+        variantLabel: adCreativeVariants.variantLabel,
+        headline: adCreativeVariants.headline,
+        adFormat: adCreativeVariants.adFormat,
+        partnerVisible: adCreativeVariants.partnerVisible,
+        imageUrl: adCreativeVariants.imageUrl,
+      }).from(adCreativeVariants)
+        .where(eq(adCreativeVariants.campaignId, campaignId))
+        .orderBy(adCreativeVariants.variantLabel);
+
+      res.json(variants);
+    } catch (error) {
+      console.error("[Admin] Campaign variants error:", error);
+      res.status(500).json({ error: "Kunne ikke hente varianter" });
+    }
+  });
+
+  app.patch("/api/admin/variants/:id/partner-visible", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { partnerVisible } = req.body;
+      if (typeof partnerVisible !== "boolean") {
+        return res.status(400).json({ error: "partnerVisible må være true eller false" });
+      }
+
+      const [updated] = await db.update(adCreativeVariants)
+        .set({ partnerVisible, updatedAt: new Date() })
+        .where(eq(adCreativeVariants.id, id))
+        .returning();
+
+      if (!updated) return res.status(404).json({ error: "Variant ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      console.error("[Admin] Toggle partner visible error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere synlighet" });
+    }
+  });
+
+  app.get("/api/admin/variant-requests", requireAdmin, async (req, res) => {
+    try {
+      const requests = await db.select().from(partnerVariantRequests)
+        .orderBy(desc(partnerVariantRequests.createdAt));
+
+      const partnerIds = [...new Set(requests.map(r => r.partnerId))];
+      const campaignIds = [...new Set(requests.map(r => r.campaignId))];
+
+      const [partnerList, campaignList] = await Promise.all([
+        partnerIds.length > 0
+          ? db.select({ id: partners.id, name: partners.name }).from(partners).where(inArray(partners.id, partnerIds))
+          : [],
+        campaignIds.length > 0
+          ? db.select({ id: adCampaigns.id, name: adCampaigns.name }).from(adCampaigns).where(inArray(adCampaigns.id, campaignIds))
+          : [],
+      ]);
+
+      const partnerMap = new Map(partnerList.map(p => [p.id, p.name]));
+      const campaignMap = new Map(campaignList.map(c => [c.id, c.name]));
+
+      const result = requests.map(r => ({
+        ...r,
+        partnerName: partnerMap.get(r.partnerId) || "Ukjent partner",
+        campaignName: campaignMap.get(r.campaignId) || "Ukjent kampanje",
+      }));
+
+      res.json(result);
+    } catch (error) {
+      console.error("[Admin] Variant requests error:", error);
+      res.status(500).json({ error: "Kunne ikke hente forespørsler" });
+    }
+  });
+
+  app.patch("/api/admin/variant-requests/:id", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const schema = z.object({
+        status: z.enum(["requested", "in_progress", "completed", "rejected"]),
+        adminNotes: z.string().optional(),
+      });
+      const parsed = schema.parse(req.body);
+
+      const [updated] = await db.update(partnerVariantRequests)
+        .set({ ...parsed, updatedAt: new Date() })
+        .where(eq(partnerVariantRequests.id, id))
+        .returning();
+
+      if (!updated) return res.status(404).json({ error: "Forespørsel ikke funnet" });
+      res.json(updated);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0]?.message || "Ugyldig data" });
+      }
+      console.error("[Admin] Update variant request error:", error);
+      res.status(500).json({ error: "Kunne ikke oppdatere forespørsel" });
     }
   });
 }

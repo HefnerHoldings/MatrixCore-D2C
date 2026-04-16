@@ -489,6 +489,54 @@ export function SiteSettingsTab() {
         </div>
       </section>
 
+      <section className="space-y-4" data-testid="section-campaign-settings">
+        <div className="flex items-center gap-2 pb-2 border-b border-stone-200">
+          <Globe size={16} className="text-[#D4AF37]" />
+          <h3 className="font-medium text-stone-900">Kampanjeautomatisering</h3>
+        </div>
+        <p className="text-xs text-stone-500">
+          Når en artikkel publiseres, kan systemet automatisk foreslå et kampanjeutkast med annonservinklinger og kopitekst.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="campaignAutoSuggest" className="text-xs font-medium text-stone-700">
+              Automatiske kampanjeforslag
+            </Label>
+            <select
+              id="campaignAutoSuggest"
+              value={form.campaignAutoSuggest || "true"}
+              onChange={e => {
+                setForm(prev => ({ ...prev, campaignAutoSuggest: e.target.value }));
+                setHasChanges(true);
+              }}
+              className="mt-1 w-full border border-stone-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[#D4AF37] bg-white"
+              data-testid="select-campaign-auto-suggest"
+            >
+              <option value="true">Aktivert</option>
+              <option value="false">Deaktivert</option>
+            </select>
+            <p className="text-[10px] text-stone-400 mt-1">Generer kampanjeutkast automatisk ved publisering av artikler.</p>
+          </div>
+          <div>
+            <Label htmlFor="campaignDefaultPlatforms" className="text-xs font-medium text-stone-700">
+              Standardplattformer
+            </Label>
+            <Input
+              id="campaignDefaultPlatforms"
+              value={form.campaignDefaultPlatforms || "facebook,vg_native"}
+              onChange={e => {
+                setForm(prev => ({ ...prev, campaignDefaultPlatforms: e.target.value }));
+                setHasChanges(true);
+              }}
+              placeholder="facebook,vg_native"
+              className="mt-1"
+              data-testid="input-campaign-default-platforms"
+            />
+            <p className="text-[10px] text-stone-400 mt-1">Kommaseparerte plattformer: facebook, vg_native, google_display, tiktok, instagram</p>
+          </div>
+        </div>
+      </section>
+
       {hasChanges && (
         <div className="sticky bottom-4 flex justify-end">
           <Button
