@@ -4,6 +4,40 @@ import { storage } from "./storage";
 import { logger } from "./logger";
 import type OpenAI from "openai";
 
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  opts: { maxAttempts?: number; toolName?: string } = {}
+): Promise<T> {
+  const maxAttempts = opts.maxAttempts ?? 2;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      const isTransient =
+        err instanceof Error &&
+        (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EPIPE|ECONNRESET|503|502|429|timeout/i.test(err.message));
+      if (!isTransient || attempt >= maxAttempts) {
+        break;
+      }
+      const delay = Math.min(1000 * Math.pow(2, attempt - 1), 4000);
+      logger.warn("CommandTools", `Retry ${attempt}/${maxAttempts} for ${opts.toolName || 'tool'} after transient error: ${(err as Error).message}. Waiting ${delay}ms`);
+      await new Promise(r => setTimeout(r, delay));
+    }
+  }
+  throw lastError;
+}
+
+function buildToolErrorResponse(toolName: string, error: unknown, suggestions: string[]): Record<string, unknown> {
+  const msg = error instanceof Error ? error.message : String(error);
+  logger.error("CommandTools", `Tool "${toolName}" failed: ${msg}`);
+  return {
+    error: `Verktøyet "${toolName}" feilet: ${msg}`,
+    suggestions,
+  };
+}
+
 export const COMMAND_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
@@ -735,7 +769,8 @@ async function getCalendarGaps(): Promise<string[]> {
       }
     }
     return gaps.slice(0, 5);
-  } catch {
+  } catch (err) {
+    logger.warn("CommandTools", `Failed to get calendar gaps: ${err instanceof Error ? err.message : String(err)}`);
     return [];
   }
 }
@@ -750,7 +785,9 @@ export async function gatherProactiveBrief(): Promise<string> {
       FROM orders WHERE created_at > NOW() - INTERVAL '7 days'
     `)).rows as any[];
     parts.push(`Siste 7 dager: ${orderStats?.total || 0} ordrer, ${Math.round(Number(orderStats?.revenue || 0))} kr omsetning.`);
-  } catch {}
+  } catch (err) {
+    logger.warn("ProactiveBrief", `Failed to fetch order stats: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   try {
     const [content] = (await db.execute(sql`
@@ -761,7 +798,9 @@ export async function gatherProactiveBrief(): Promise<string> {
       FROM articles
     `)).rows as any[];
     parts.push(`Innhold: ${content?.published || 0} publisert, ${content?.drafts || 0} utkast, ${content?.scheduled || 0} planlagt.`);
-  } catch {}
+  } catch (err) {
+    logger.warn("ProactiveBrief", `Failed to fetch content stats: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   const gaps = await getCalendarGaps();
   if (gaps.length > 0) {
@@ -777,7 +816,9 @@ export async function gatherProactiveBrief(): Promise<string> {
     if (lowScores.length > 0) {
       parts.push(`Artikler med lav SEO-score: ${lowScores.map((a: any) => `"${a.title}" (${a.seo_score})`).join(", ")}.`);
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("ProactiveBrief", `Failed to fetch low SEO scores: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   try {
     const [visitors] = (await db.execute(sql`
@@ -787,14 +828,18 @@ export async function gatherProactiveBrief(): Promise<string> {
     if (visitors?.visitors) {
       parts.push(`Besøkende siste 7 dager: ${visitors.visitors}.`);
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("ProactiveBrief", `Failed to fetch visitor stats: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   try {
     const reminders = await storage.getAiReminders("pending");
     if (reminders.length > 0) {
       parts.push(`${reminders.length} aktive påminnelse(r).`);
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("ProactiveBrief", `Failed to fetch reminders: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   return parts.join("\n");
 }

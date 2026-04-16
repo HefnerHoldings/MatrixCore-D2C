@@ -4,7 +4,44 @@ import { storage } from "./storage";
 import { logger } from "./logger";
 import { COMMAND_TOOLS, executeCommandTool } from "./command-tools";
 import { upsertOrbMemory, searchOrbMemory, getOrbMemory, createOrbNotification } from "./orb-memory";
+import os from "os";
 import type OpenAI from "openai";
+
+const processStartTime = Date.now();
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  opts: { maxAttempts?: number; toolName?: string } = {}
+): Promise<T> {
+  const maxAttempts = opts.maxAttempts ?? 2;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      const isTransient =
+        err instanceof Error &&
+        (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EPIPE|ECONNRESET|503|502|429|timeout/i.test(err.message));
+      if (!isTransient || attempt >= maxAttempts) {
+        break;
+      }
+      const delay = Math.min(1000 * Math.pow(2, attempt - 1), 4000);
+      logger.warn("OrbTools", `Retry ${attempt}/${maxAttempts} for ${opts.toolName || 'tool'} after transient error: ${err.message}. Waiting ${delay}ms`);
+      await new Promise(r => setTimeout(r, delay));
+    }
+  }
+  throw lastError;
+}
+
+function buildToolErrorResponse(toolName: string, error: unknown, suggestions: string[]): Record<string, unknown> {
+  const msg = error instanceof Error ? error.message : String(error);
+  logger.error("OrbTools", `Tool "${toolName}" failed: ${msg}`);
+  return {
+    error: `Verktøyet "${toolName}" feilet: ${msg}`,
+    suggestions,
+  };
+}
 
 interface JobQueueRow { pending: number; processing: number; failed: number; completed_last_hour: number }
 interface PipelineStatsRow { generating: number; errors: number; last_activity: Date | null }
@@ -405,7 +442,7 @@ const ORB_EXTRA_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "check_system_health",
-      description: "Sjekk systemhelse: jobbkø-status, scheduler, feil siste time, pipeline-status",
+      description: "Sjekk systemhelse: server-oppetid, minnebruk, jobbkø-status, siste scheduler-kjøring, pipeline-status og feil siste time",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -558,8 +595,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         }
         const campaigns = (query.rows || []) as unknown as CampaignRow[];
         return { count: campaigns.length, campaigns };
-      } catch {
-        return { count: 0, campaigns: [], error: "Kunne ikke hente kampanjer" };
+      } catch (err) {
+        return buildToolErrorResponse("list_campaigns", err, [
+          "Prøv igjen om noen sekunder",
+          "Sjekk systemhelse med check_system_health",
+          "Naviger til kampanjesiden for å se kampanjer manuelt",
+        ]);
       }
     }
 
@@ -583,8 +624,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           ORDER BY v.conversions DESC NULLS LAST LIMIT 20
         `)).rows as unknown as VariantRow[] || [];
         return { campaign, variants, variantCount: variants.length };
-      } catch {
-        return { error: "Kunne ikke hente kampanjedetaljer" };
+      } catch (err) {
+        return buildToolErrorResponse("get_campaign_details", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk list_campaigns for å verifisere kampanje-ID",
+          "Naviger til kampanjesiden for detaljer",
+        ]);
       }
     }
 
@@ -639,8 +684,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         }
         const projects = (query.rows || []) as unknown as StudioProjectRow[];
         return { count: projects.length, projects };
-      } catch {
-        return { count: 0, projects: [], error: "Kunne ikke hente prosjekter" };
+      } catch (err) {
+        return buildToolErrorResponse("list_studio_projects", err, [
+          "Prøv igjen om noen sekunder",
+          "Naviger til kreativt verksted for å se prosjekter manuelt",
+        ]);
       }
     }
 
@@ -703,8 +751,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           `)).rows as unknown as OrderSearchRow[] || [];
         }
         return { count: rows.length, orders: rows };
-      } catch {
-        return { count: 0, orders: [], error: "Kunne ikke søke i ordrer" };
+      } catch (err) {
+        return buildToolErrorResponse("search_orders", err, [
+          "Prøv igjen med et enklere søk",
+          "Naviger til ordrelisten for manuelt søk",
+          "Sjekk systemhelse med check_system_health",
+        ]);
       }
     }
 
@@ -736,8 +788,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             isBlocked: customer.is_blocked,
           } : null,
         };
-      } catch {
-        return { error: "Kunne ikke hente ordredetaljer" };
+      } catch (err) {
+        return buildToolErrorResponse("get_order_details", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk search_orders for å verifisere ordre-ID",
+          "Naviger til ordrevisningen for detaljer",
+        ]);
       }
     }
 
@@ -782,8 +838,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           fraudFlags: summary?.fraud_flags || 0,
           recentOrders,
         };
-      } catch {
-        return { error: "Kunne ikke hente dagens ordrer" };
+      } catch (err) {
+        return buildToolErrorResponse("get_todays_orders", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk get_kpis for en generell oversikt",
+          "Naviger til dashboardet for salgsdata",
+        ]);
       }
     }
 
@@ -809,8 +869,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           FROM partners ORDER BY created_at DESC
         `)).rows as unknown as PartnerRow[] || [];
         return { count: rows.length, partners: rows };
-      } catch {
-        return { count: 0, partners: [], error: "Kunne ikke hente partnere" };
+      } catch (err) {
+        return buildToolErrorResponse("list_partners", err, [
+          "Prøv igjen om noen sekunder",
+          "Naviger til partnersiden for å se partnere manuelt",
+        ]);
       }
     }
 
@@ -865,8 +928,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             revenue: revenueData?.revenue || 0,
           },
         };
-      } catch {
-        return { error: "Kunne ikke hente partner-KPIer" };
+      } catch (err) {
+        return buildToolErrorResponse("get_partner_performance", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk list_partners for å verifisere partner-ID",
+          "Naviger til partnersiden for KPI-data",
+        ]);
       }
     }
 
@@ -936,8 +1003,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           recentSubscribers: (recentQuery.rows || []) as unknown as NewsletterSubscriberRow[],
           note: "For å planlegge og sende nyhetsbrev, navigér til nyhetsbrev-fanen i admin-panelet.",
         };
-      } catch {
-        return { error: "Kunne ikke hente nyhetsbrev-data" };
+      } catch (err) {
+        return buildToolErrorResponse("list_newsletters", err, [
+          "Prøv igjen om noen sekunder",
+          "Naviger til nyhetsbrev-fanen for abonnentdata",
+        ]);
       }
     }
 
@@ -990,8 +1060,12 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           dailyTrend,
           topSources: sources,
         };
-      } catch {
-        return { error: "Kunne ikke hente trafikkrapport" };
+      } catch (err) {
+        return buildToolErrorResponse("get_traffic_report", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk get_kpis for en enklere oversikt",
+          "Naviger til trafikksiden for detaljer",
+        ]);
       }
     }
 
@@ -1030,8 +1104,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           },
           overallConversion: landing > 0 ? Math.round((checkoutComplete / landing) * 10000) / 100 : 0,
         };
-      } catch {
-        return { error: "Kunne ikke hente konverteringstrakt" };
+      } catch (err) {
+        return buildToolErrorResponse("get_conversion_funnel", err, [
+          "Prøv igjen om noen sekunder",
+          "Naviger til analysesiden for konverteringsdata",
+        ]);
       }
     }
 
@@ -1063,8 +1140,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         }
 
         return { period: `${days}d`, topPages };
-      } catch {
-        return { error: "Kunne ikke hente toppsider" };
+      } catch (err) {
+        return buildToolErrorResponse("get_top_pages", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk get_traffic_report for en generell trafikkrapport",
+        ]);
       }
     }
 
@@ -1099,8 +1179,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
         }
         const results = (query.rows || []) as unknown as MediaRow[];
         return { count: results.length, query: q, assets: results };
-      } catch {
-        return { count: 0, assets: [], error: "Kunne ikke søke i mediebiblioteket" };
+      } catch (err) {
+        return buildToolErrorResponse("search_media_library", err, [
+          "Prøv igjen med et enklere søkeord",
+          "Naviger til mediebiblioteket for manuelt søk",
+        ]);
       }
     }
 
@@ -1150,6 +1233,17 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           FROM articles
         `)).rows as unknown as ArticleStatsRow[];
 
+        interface SchedulerRow { last_run: Date | null }
+        let lastSchedulerRun: Date | null = null;
+        try {
+          const [schedulerRow] = (await db.execute(sql`
+            SELECT MAX(updated_at) as last_run FROM job_queue WHERE status = 'completed'
+          `)).rows as unknown as SchedulerRow[];
+          lastSchedulerRun = schedulerRow?.last_run || null;
+        } catch {
+          // job_queue may not track scheduler; use pipeline last activity as fallback
+        }
+
         const lastActivity = pipelineStats?.last_activity;
         const hoursSinceActivity = lastActivity
           ? Math.round((Date.now() - new Date(lastActivity).getTime()) / 3600000)
@@ -1173,7 +1267,22 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
           );
         }
 
+        const uptimeMs = Date.now() - processStartTime;
+        const uptimeHours = Math.round(uptimeMs / 3600000 * 10) / 10;
+        const totalMem = os.totalmem();
+        const freeMem = os.freemem();
+        const usedMem = totalMem - freeMem;
+        const memUsagePercent = Math.round((usedMem / totalMem) * 100);
+        const processMemMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
+
         return {
+          server: {
+            uptimeHours,
+            memoryUsagePercent: memUsagePercent,
+            processMemoryMb: processMemMb,
+            totalMemoryMb: Math.round(totalMem / 1024 / 1024),
+            lastSchedulerRun: lastSchedulerRun ? lastSchedulerRun.toISOString() : "ukjent",
+          },
           jobQueue: {
             pending: jobStats?.pending || 0,
             processing: jobStats?.processing || 0,
@@ -1192,11 +1301,14 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             drafts: articleStats?.drafts || 0,
             publishedToday: articleStats?.published_today || 0,
           },
-          overallHealth: (jobStats?.failed || 0) > 5 || (hoursSinceActivity && hoursSinceActivity > 12)
+          overallHealth: (jobStats?.failed || 0) > 5 || (hoursSinceActivity && hoursSinceActivity > 12) || memUsagePercent > 90
             ? "degraded" : "healthy",
         };
-      } catch {
-        return { error: "Kunne ikke hente systemhelse", overallHealth: "unknown" };
+      } catch (err) {
+        return buildToolErrorResponse("check_system_health", err, [
+          "Prøv igjen om noen sekunder",
+          "Kontakt support hvis problemet vedvarer",
+        ]);
       }
     }
 
@@ -1239,13 +1351,19 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
 
     case "restart_pipeline_job": {
       try {
-        await db.execute(sql`
-          UPDATE content_plan_items SET status = 'approved', updated_at = NOW()
-          WHERE id = ${String(args.itemId)} AND status = 'error'
-        `);
+        await withRetry(async () => {
+          await db.execute(sql`
+            UPDATE content_plan_items SET status = 'approved', updated_at = NOW()
+            WHERE id = ${String(args.itemId)} AND status = 'error'
+          `);
+        }, { toolName: "restart_pipeline_job" });
         return { success: true, message: `Jobb ${args.itemId} re-startet` };
-      } catch {
-        return { success: false, message: "Kunne ikke re-starte jobb" };
+      } catch (err) {
+        return buildToolErrorResponse("restart_pipeline_job", err, [
+          "Prøv igjen om noen sekunder",
+          "Sjekk systemhelse med check_system_health",
+          "Naviger til innholdspipeline for manuell re-start",
+        ]);
       }
     }
 
@@ -1289,8 +1407,11 @@ export async function executeOrbTool(name: string, args: Record<string, unknown>
             pageviews: visitors?.pageviews || 0,
           },
         };
-      } catch {
-        return { error: "Kunne ikke generere daglig oppsummering" };
+      } catch (err) {
+        return buildToolErrorResponse("summarize_day", err, [
+          "Prøv igjen om noen sekunder",
+          "Bruk get_kpis og get_content_status for delvis oversikt",
+        ]);
       }
     }
 
