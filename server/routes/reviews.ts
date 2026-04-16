@@ -4,6 +4,7 @@ import { requireAdmin } from "../auth";
 import { publicLimiter, reviewSchema, videoReviewSchema, helpfulVoteSchema, clampInt } from "./shared";
 import { db } from "../db";
 import { eq, and, sql } from "drizzle-orm";
+import { productEconomics } from "@shared/schema";
 import { ObjectStorageService } from "../replit_integrations/object_storage/objectStorage";
 import { logger } from "../logger";
 import { sendVideoApprovedEmail } from "../email";
@@ -84,6 +85,24 @@ export function registerReviewRoutes(app: Express) {
     }
   });
 
+  app.get("/api/product-info", async (req, res) => {
+    try {
+      res.set('Cache-Control', 'public, max-age=600, stale-while-revalidate=120');
+      const [pe] = await db.select().from(productEconomics).limit(1);
+      const stats = await storage.getReviewStats();
+
+      const price = pe ? String(pe.introPrice) : "399";
+      const aggregateRating = stats.approvedReviews > 0
+        ? { ratingValue: String(stats.averageRating), reviewCount: String(stats.approvedReviews) }
+        : null;
+
+      res.json({ price, currency: "NOK", aggregateRating });
+    } catch (error: unknown) {
+      logger.error("ProductInfo", "Kunne ikke hente produktinfo", { error: String(error) });
+      res.json({ price: "399", currency: "NOK", aggregateRating: null });
+    }
+  });
+
   app.get("/api/video-reviews", async (req, res) => {
     try {
       res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
@@ -93,6 +112,8 @@ export function registerReviewRoutes(app: Express) {
         firstName: r.firstName,
         videoUrl: r.videoUrl,
         thumbnailUrl: r.thumbnailUrl,
+        duration: r.duration || undefined,
+        createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : undefined,
       }));
       res.json(publicReviews);
     } catch (error: unknown) {

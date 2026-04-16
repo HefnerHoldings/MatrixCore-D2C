@@ -11,6 +11,16 @@ import poolsideHeroImage from "@assets/generated_images/medium_shot_poolside_tan
 import marianneImage from "@assets/generated_images/nordic_woman_50s_radiant_tan.webp";
 import leneImage from "@assets/generated_images/nordic_woman_30s_healthy_glow.webp";
 import { PageContentSection } from "@/components/PageContentSection";
+import { useMemo } from "react";
+
+interface VideoReview {
+  id: string;
+  firstName: string;
+  videoUrl: string;
+  thumbnailUrl: string | null;
+  duration?: number;
+  createdAt?: string;
+}
 
 export default function Historier() {
   const [, setLocation] = useLocation();
@@ -21,6 +31,10 @@ export default function Historier() {
 
   const { data: categories = [] } = useQuery<Category[]>({
     queryKey: ["/api/categories"],
+  });
+
+  const { data: videoReviews = [] } = useQuery<VideoReview[]>({
+    queryKey: ["/api/video-reviews"],
   });
 
   const formatDate = (date: string | Date | null) => {
@@ -38,6 +52,26 @@ export default function Historier() {
     return category?.name;
   };
 
+  const videoObjectSchemas = useMemo(() => {
+    if (videoReviews.length === 0) return [];
+    return videoReviews.map((video) => ({
+      "@context": "https://schema.org",
+      "@type": "VideoObject",
+      "name": `${video.firstName} — Kundehistorie Royal Tan`,
+      "description": `${video.firstName} deler sin erfaring med Royal Tan betakaroten-tilskudd.`,
+      "thumbnailUrl": video.thumbnailUrl || "https://betakaroten.plus/og-image.png",
+      "contentUrl": video.videoUrl,
+      "uploadDate": video.createdAt || new Date().toISOString(),
+      ...(video.duration ? { "duration": `PT${video.duration}S` } : {}),
+      "publisher": {
+        "@type": "Organization",
+        "name": "Royal Tan by Vita Pura",
+        "logo": { "@type": "ImageObject", "url": "https://betakaroten.plus/og-image.png" },
+      },
+      "inLanguage": "nb-NO",
+    }));
+  }, [videoReviews]);
+
   return (
     <div className="min-h-screen bg-background">
       <SEOHead
@@ -46,6 +80,14 @@ export default function Historier() {
         keywords="betakaroten blogg, royal tan historier, hudpleie tips, naturlig brunfarge, brukerhistorier"
         canonicalPath="/historier"
       />
+
+      {videoObjectSchemas.map((schema, i) => (
+        <script
+          key={`video-schema-${i}`}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+        />
+      ))}
 
       <Header />
 

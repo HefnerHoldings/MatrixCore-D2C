@@ -1,7 +1,7 @@
 import { storage } from "./storage";
 import { db } from "./db";
-import { mediaAssets, mediaUsage, articles, videoReviews } from "@shared/schema";
-import { eq, desc, sql, and } from "drizzle-orm";
+import { mediaAssets, mediaUsage, articles, videoReviews, pageSeo } from "@shared/schema";
+import { eq, desc, sql, and, inArray } from "drizzle-orm";
 
 const sitemapCacheStore = new Map<string, { xml: string; ts: number }>();
 const SITEMAP_CACHE_TTL = 10 * 60 * 1000;
@@ -60,11 +60,15 @@ function xmlHeader(extra?: string): string {
 interface UrlEntry {
   loc: string;
   lastmod?: string;
+  changefreq?: string;
+  priority?: string;
 }
 
 function renderUrl(u: UrlEntry): string {
   let xml = `  <url>\n    <loc>${escapeXml(u.loc)}</loc>`;
   if (u.lastmod) xml += `\n    <lastmod>${u.lastmod}</lastmod>`;
+  if (u.changefreq) xml += `\n    <changefreq>${u.changefreq}</changefreq>`;
+  if (u.priority) xml += `\n    <priority>${u.priority}</priority>`;
   xml += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(u.loc)}" />`;
   xml += `\n  </url>`;
   return xml;
@@ -90,24 +94,53 @@ ${sitemaps.map(s => `  <sitemap>
 }
 
 export async function generatePagesSitemap(baseUrl: string): Promise<string> {
-  const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/` },
-    { loc: `${baseUrl}/bestill` },
-    { loc: `${baseUrl}/slik-fungerer-det` },
-    { loc: `${baseUrl}/virkestoffer` },
-    { loc: `${baseUrl}/teknologi` },
-    { loc: `${baseUrl}/maksimal-opptak` },
-    { loc: `${baseUrl}/historier` },
-    { loc: `${baseUrl}/historier/marianne` },
-    { loc: `${baseUrl}/historier/lene` },
-    { loc: `${baseUrl}/erfaringer` },
-    { loc: `${baseUrl}/videoomtale` },
-    { loc: `${baseUrl}/vilkar-produktomtaler` },
-    { loc: `${baseUrl}/support` },
-    { loc: `${baseUrl}/vilkar` },
-    { loc: `${baseUrl}/integritetspolicy` },
-    { loc: `${baseUrl}/angrerett-retur` },
+  const pagePaths = [
+    '/', '/bestill', '/slik-fungerer-det', '/virkestoffer', '/teknologi',
+    '/maksimal-opptak', '/historier', '/historier/marianne', '/historier/lene',
+    '/erfaringer', '/videoomtale', '/vilkar-produktomtaler', '/support',
+    '/vilkar', '/integritetspolicy', '/angrerett-retur',
   ];
+
+  const pageConfig: Record<string, { changefreq: string; priority: string }> = {
+    '/': { changefreq: 'daily', priority: '1.0' },
+    '/bestill': { changefreq: 'weekly', priority: '0.9' },
+    '/historier': { changefreq: 'weekly', priority: '0.8' },
+    '/erfaringer': { changefreq: 'weekly', priority: '0.7' },
+    '/slik-fungerer-det': { changefreq: 'monthly', priority: '0.7' },
+    '/virkestoffer': { changefreq: 'monthly', priority: '0.7' },
+    '/teknologi': { changefreq: 'monthly', priority: '0.7' },
+    '/maksimal-opptak': { changefreq: 'monthly', priority: '0.7' },
+    '/historier/marianne': { changefreq: 'monthly', priority: '0.6' },
+    '/historier/lene': { changefreq: 'monthly', priority: '0.6' },
+    '/videoomtale': { changefreq: 'monthly', priority: '0.5' },
+    '/support': { changefreq: 'monthly', priority: '0.5' },
+    '/vilkar-produktomtaler': { changefreq: 'monthly', priority: '0.3' },
+    '/vilkar': { changefreq: 'monthly', priority: '0.3' },
+    '/integritetspolicy': { changefreq: 'monthly', priority: '0.3' },
+    '/angrerett-retur': { changefreq: 'monthly', priority: '0.3' },
+  };
+
+  let seoLastMods: Record<string, string> = {};
+  try {
+    const seoRows = await db.select({ path: pageSeo.path, updatedAt: pageSeo.updatedAt })
+      .from(pageSeo)
+      .where(inArray(pageSeo.path, pagePaths));
+    for (const row of seoRows) {
+      seoLastMods[row.path] = formatDate(new Date(row.updatedAt));
+    }
+  } catch {}
+
+  const pages: UrlEntry[] = pagePaths.map(path => {
+    const cfg = pageConfig[path] || { changefreq: 'monthly', priority: '0.5' };
+    return {
+      loc: `${baseUrl}${path === '/' ? '/' : path}`,
+      changefreq: cfg.changefreq,
+      priority: cfg.priority,
+      lastmod: seoLastMods[path],
+    };
+  });
+
+  updateSitemapLastModified('pages');
 
   return `${xmlHeader()}
 ${pages.map(renderUrl).join('\n')}
@@ -135,6 +168,8 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
     urls.push(renderUrl({
       loc: `${baseUrl}/blogg`,
       lastmod: latestArticleDate,
+      changefreq: 'daily',
+      priority: '0.9',
     }));
 
     for (const article of sorted) {
@@ -142,6 +177,8 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
 
       let entry = `  <url>\n    <loc>${escapeXml(`${baseUrl}/${article.slug}`)}</loc>`;
       entry += `\n    <lastmod>${lastmod}</lastmod>`;
+      entry += `\n    <changefreq>weekly</changefreq>`;
+      entry += `\n    <priority>0.8</priority>`;
 
       if (isValidImageUrl(article.featuredImageUrl)) {
         const imgUrl = article.featuredImageUrl!.startsWith('http')
@@ -149,6 +186,12 @@ export async function generateBlogSitemap(baseUrl: string): Promise<string> {
           : `${baseUrl}${article.featuredImageUrl}`;
         entry += `\n    <image:image>`;
         entry += `\n      <image:loc>${escapeXml(imgUrl)}</image:loc>`;
+        if (article.featuredImageAlt) {
+          entry += `\n      <image:caption>${escapeXml(article.featuredImageAlt)}</image:caption>`;
+        }
+        if (article.title) {
+          entry += `\n      <image:title>${escapeXml(article.title)}</image:title>`;
+        }
         entry += `\n    </image:image>`;
       }
 
@@ -192,6 +235,8 @@ export async function generateCategoriesSitemap(baseUrl: string): Promise<string
       urls.push({
         loc: `${baseUrl}/kategori/${category.slug}`,
         lastmod: latestDate ? formatDate(latestDate) : formatDate(category.createdAt),
+        changefreq: 'weekly',
+        priority: '0.6',
       });
     }
 
@@ -262,9 +307,17 @@ export async function generateImagesSitemap(baseUrl: string): Promise<string> {
 
     for (const [pageUrl, imgs] of Array.from(pageImageMap.entries())) {
       let entry = `  <url>\n    <loc>${escapeXml(pageUrl)}</loc>`;
+      entry += `\n    <changefreq>monthly</changefreq>`;
+      entry += `\n    <priority>0.5</priority>`;
       for (const img of imgs) {
         entry += `\n    <image:image>`;
         entry += `\n      <image:loc>${escapeXml(img.imgUrl)}</image:loc>`;
+        if (img.title) {
+          entry += `\n      <image:title>${escapeXml(img.title)}</image:title>`;
+        }
+        if (img.caption) {
+          entry += `\n      <image:caption>${escapeXml(img.caption)}</image:caption>`;
+        }
         entry += `\n    </image:image>`;
       }
       entry += `\n    <xhtml:link rel="alternate" hreflang="nb" href="${escapeXml(pageUrl)}" />`;
@@ -287,12 +340,12 @@ ${entries.join('\n')}
 
 export async function generateLandingSitemap(baseUrl: string): Promise<string> {
   const pages: UrlEntry[] = [
-    { loc: `${baseUrl}/lp/solklar` },
-    { loc: `${baseUrl}/lp/naturlig-glod` },
-    { loc: `${baseUrl}/lp/tilbud` },
-    { loc: `${baseUrl}/lp/vitenskap` },
-    { loc: `${baseUrl}/lp/vg-artikel` },
-    { loc: `${baseUrl}/lp/vg-video` },
+    { loc: `${baseUrl}/lp/solklar`, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/lp/naturlig-glod`, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/lp/tilbud`, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/lp/vitenskap`, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/lp/vg-artikel`, changefreq: 'monthly', priority: '0.7' },
+    { loc: `${baseUrl}/lp/vg-video`, changefreq: 'monthly', priority: '0.7' },
   ];
 
   return `${xmlHeader()}
@@ -313,7 +366,12 @@ export async function generateVideoSitemap(baseUrl: string): Promise<string> {
     for (const video of videos) {
       if (!video.videoUrl) continue;
 
+      const lastmod = formatDate(video.approvedAt || video.createdAt);
+
       let entry = `  <url>\n    <loc>${escapeXml(`${baseUrl}/historier`)}</loc>`;
+      entry += `\n    <lastmod>${lastmod}</lastmod>`;
+      entry += `\n    <changefreq>monthly</changefreq>`;
+      entry += `\n    <priority>0.6</priority>`;
       entry += `\n    <video:video>`;
       entry += `\n      <video:content_loc>${escapeXml(video.videoUrl)}</video:content_loc>`;
       if (video.thumbnailUrl) {
@@ -331,6 +389,8 @@ export async function generateVideoSitemap(baseUrl: string): Promise<string> {
       entry += `\n  </url>`;
       entries.push(entry);
     }
+
+    updateSitemapLastModified('video');
   } catch (error) {
     console.error('[Sitemap] Error fetching videos:', error);
   }
@@ -416,19 +476,22 @@ Sitemap: ${baseUrl}/sitemap.xml
 }
 
 export async function generateLlmsTxt(baseUrl: string): Promise<string> {
-  let topArticles: { title: string; slug: string; excerpt: string | null }[] = [];
-  let categoryList: { name: string; slug: string }[] = [];
+  let allArticles: { title: string; slug: string; excerpt: string | null; categoryId: string | null; faqSchema: any }[] = [];
+  let categoryList: { id: string; name: string; slug: string }[] = [];
 
   try {
-    const allArticles = await storage.getArticles({ status: 'published' });
-    topArticles = allArticles
-      .sort((a, b) => (b.views || 0) - (a.views || 0))
-      .slice(0, 15)
-      .map(a => ({ title: a.title, slug: a.slug, excerpt: a.excerpt }));
+    const fetched = await storage.getArticles({ status: 'published' });
+    allArticles = fetched.map(a => ({
+      title: a.title,
+      slug: a.slug,
+      excerpt: a.excerpt,
+      categoryId: a.categoryId,
+      faqSchema: a.faqSchema,
+    }));
   } catch {}
 
   try {
-    categoryList = (await storage.getCategories()).map(c => ({ name: c.name, slug: c.slug }));
+    categoryList = (await storage.getCategories()).map(c => ({ id: c.id, name: c.name, slug: c.slug }));
   } catch {}
 
   const lines = [
@@ -437,6 +500,25 @@ export async function generateLlmsTxt(baseUrl: string): Promise<string> {
     ``,
     `## Om oss`,
     `Royal Tan tilbyr forskningsbaserte betakarotentilskudd med patentert absorpsjonsformel. Produktet gir naturlig gyllen hudtone uten sol, og støtter hudkvalitet, hår og negler fra innsiden.`,
+    ``,
+    `## Produktinformasjon`,
+    `Royal Tan Betakaroten+ er et premium kosttilskudd med 21 aktive ingredienser:`,
+    `- **Betakaroten (naturlig)**: Hovedingrediens for naturlig gyllen hudtone`,
+    `- **Black Carrot-ekstrakt**: Antioksidantrik sort gulrot for hudstøtte`,
+    `- **Astaxanthin**: Kraftig karotenoid for hudbeskyttelse`,
+    `- **Lykopin**: Naturlig pigment fra tomat for hudfarge`,
+    `- **Lutein & Zeaxanthin**: Støtter hudkvalitet og beskyttelse`,
+    `- **Vitamin A, C, E**: Essensielle vitaminer for hud, hår og negler`,
+    `- **Sink & Selen**: Mineraler for sunn hud og immunforsvar`,
+    `- **Biotin**: B-vitamin for hår og negler`,
+    `- **Koenzym Q10**: Antioksidant for cellefornying`,
+    ``,
+    `### Bruksområder`,
+    `- Naturlig gyllen brunfarge uten soleksponering`,
+    `- Forbedret hudkvalitet og elastisitet`,
+    `- Styrket hår og negler`,
+    `- Antioksidantbeskyttelse for huden`,
+    `- Forberedelse av hud før solsesong`,
     ``,
     `## Nøkkelsider`,
     `- [Forsiden](${baseUrl}/): Produktoversikt, fordeler og bestilling`,
@@ -460,12 +542,59 @@ export async function generateLlmsTxt(baseUrl: string): Promise<string> {
     }
   }
 
-  if (topArticles.length > 0) {
+  if (categoryList.length > 0 && allArticles.length > 0) {
     lines.push(``);
-    lines.push(`## Populære artikler`);
-    for (const a of topArticles) {
-      const desc = a.excerpt ? `: ${a.excerpt.substring(0, 100).trim()}` : '';
+    lines.push(`## Alle artikler etter kategori`);
+    for (const cat of categoryList) {
+      const catArticles = allArticles.filter(a => a.categoryId === cat.id);
+      if (catArticles.length === 0) continue;
+      lines.push(``);
+      lines.push(`### ${cat.name}`);
+      for (const a of catArticles) {
+        const desc = a.excerpt ? `: ${a.excerpt.substring(0, 120).trim()}` : '';
+        lines.push(`- [${a.title}](${baseUrl}/${a.slug})${desc}`);
+      }
+    }
+
+    const uncategorized = allArticles.filter(a => !a.categoryId || !categoryList.some(c => c.id === a.categoryId));
+    if (uncategorized.length > 0) {
+      lines.push(``);
+      lines.push(`### Øvrige artikler`);
+      for (const a of uncategorized) {
+        const desc = a.excerpt ? `: ${a.excerpt.substring(0, 120).trim()}` : '';
+        lines.push(`- [${a.title}](${baseUrl}/${a.slug})${desc}`);
+      }
+    }
+  } else if (allArticles.length > 0) {
+    lines.push(``);
+    lines.push(`## Alle artikler`);
+    for (const a of allArticles) {
+      const desc = a.excerpt ? `: ${a.excerpt.substring(0, 120).trim()}` : '';
       lines.push(`- [${a.title}](${baseUrl}/${a.slug})${desc}`);
+    }
+  }
+
+  const faqItems: { q: string; a: string }[] = [];
+  for (const article of allArticles) {
+    if (article.faqSchema) {
+      try {
+        const faq = typeof article.faqSchema === 'string' ? JSON.parse(article.faqSchema) : article.faqSchema;
+        if (Array.isArray(faq)) {
+          for (const item of faq) {
+            if (item.question && item.answer && faqItems.length < 20) {
+              faqItems.push({ q: item.question, a: item.answer.substring(0, 200).trim() });
+            }
+          }
+        }
+      } catch {}
+    }
+  }
+
+  if (faqItems.length > 0) {
+    lines.push(``);
+    lines.push(`## Ofte stilte spørsmål`);
+    for (const faq of faqItems) {
+      lines.push(`- **${faq.q}**: ${faq.a}`);
     }
   }
 

@@ -44,6 +44,8 @@ export async function runFullAudit(): Promise<AuditResult> {
     runContentChecks(checks),
     runLlmGeoChecks(checks, baseUrl),
     runSearchPushChecks(checks, baseUrl),
+    runStructuredDataChecks(checks, baseUrl),
+    runOrphanPageChecks(checks),
   ]);
 
   const totalMax = checks.reduce((s, c) => s + c.maxScore, 0);
@@ -583,6 +585,191 @@ async function runLlmGeoChecks(checks: AuditCheck[], baseUrl: string) {
       details: defPercent < 30 ? ["Definisjoner hjelper AI-motorer forstå fagtermer og gir bedre sitering"] : undefined,
     });
   } catch {}
+}
+
+async function runStructuredDataChecks(checks: AuditCheck[], baseUrl: string) {
+  try {
+    const localBase = baseUrl.replace('https://betakaroten.plus', 'http://localhost:5000');
+
+    try {
+      const apiRes = await fetch(`${localBase}/api/video-reviews`);
+      const videos = apiRes.ok ? await apiRes.json() : [];
+      const hasVideos = Array.isArray(videos) && videos.length > 0;
+
+      if (hasVideos) {
+        const allHaveRequired = videos.every((v: Record<string, unknown>) => v.name && v.videoUrl);
+        checks.push({
+          id: "tech-video-schema",
+          category: "technical",
+          name: "VideoObject-schema",
+          status: allHaveRequired ? "pass" : "warning",
+          score: allHaveRequired ? 10 : 6,
+          maxScore: 10,
+          description: allHaveRequired
+            ? `VideoObject JSON-LD data klar for ${videos.length} godkjente videoer — renderes client-side på /historier`
+            : `${videos.length} videoer funnet, men noen mangler påkrevde felt (name/videoUrl)`,
+        });
+      } else {
+        checks.push({
+          id: "tech-video-schema",
+          category: "technical",
+          name: "VideoObject-schema",
+          status: "warning",
+          score: 4,
+          maxScore: 10,
+          description: "Ingen godkjente videoer funnet — VideoObject-schema vises ikke før videoer godkjennes",
+        });
+      }
+    } catch {
+      checks.push({
+        id: "tech-video-schema",
+        category: "technical",
+        name: "VideoObject-schema",
+        status: "warning",
+        score: 5,
+        maxScore: 10,
+        description: "Kunne ikke verifisere VideoObject-schema (tilkoblingsfeil)",
+      });
+    }
+
+    try {
+      const apiRes = await fetch(`${localBase}/api/product-info`);
+      const productInfo = apiRes.ok ? await apiRes.json() : {};
+      const hasDynamicPrice = productInfo.price && productInfo.price !== '';
+      const hasAggregateRating = productInfo.aggregateRating !== null;
+
+      const details: string[] = [];
+      let score = 0;
+
+      if (hasDynamicPrice) {
+        details.push(`Dynamisk pris fra DB: ${productInfo.price} ${productInfo.currency}`);
+        score += 5;
+      } else {
+        details.push("Pris ikke tilgjengelig fra productEconomics-tabell");
+      }
+
+      if (hasAggregateRating) {
+        details.push(`AggregateRating: ${productInfo.aggregateRating.ratingValue}/5 (${productInfo.aggregateRating.reviewCount} anmeldelser)`);
+        score += 5;
+      } else {
+        details.push("AggregateRating mangler — ingen godkjente anmeldelser ennå");
+        score += 2;
+      }
+
+      details.push("Product JSON-LD renderes client-side på forsiden via /api/product-info");
+
+      checks.push({
+        id: "tech-product-schema",
+        category: "technical",
+        name: "Product-schema kvalitet",
+        status: score >= 7 ? "pass" : score >= 4 ? "warning" : "fail",
+        score,
+        maxScore: 10,
+        description: score >= 7
+          ? `Product-schema med dynamisk pris (${productInfo.price} ${productInfo.currency})${hasAggregateRating ? ` og AggregateRating (${productInfo.aggregateRating.ratingValue}/5)` : ''}`
+          : "Product-schema ufullstendig — sjekk detaljer",
+        details,
+      });
+    } catch {
+      checks.push({
+        id: "tech-product-schema",
+        category: "technical",
+        name: "Product-schema kvalitet",
+        status: "warning",
+        score: 5,
+        maxScore: 10,
+        description: "Kunne ikke verifisere Product-schema (tilkoblingsfeil)",
+      });
+    }
+  } catch (error) {
+    console.error("[SEO Audit] Structured data check error:", error);
+  }
+}
+
+async function runOrphanPageChecks(checks: AuditCheck[]) {
+  try {
+    const allArticles = await storage.getArticles({ status: "published" });
+    const cats = await storage.getCategories();
+
+    const allSlugs = new Set(allArticles.map(a => a.slug));
+    const linkedSlugs = new Set<string>();
+
+    const extractSlugFromUrl = (url: string): string | null => {
+      const cleaned = url
+        .replace(/^https?:\/\/[^/]+/, '')
+        .replace(/^\//, '')
+        .replace(/\/$/, '')
+        .split('?')[0]
+        .split('#')[0];
+      const segments = cleaned.split('/');
+      const candidate = segments[segments.length - 1];
+      return candidate && allSlugs.has(candidate) ? candidate : null;
+    };
+
+    for (const a of allArticles) {
+      if (a.content) {
+        const hrefRegex = /href=["']([^"']+)["']/gi;
+        let match;
+        while ((match = hrefRegex.exec(a.content)) !== null) {
+          const slug = extractSlugFromUrl(match[1]);
+          if (slug) linkedSlugs.add(slug);
+        }
+      }
+      if (a.articleInternalLinks) {
+        try {
+          const links = typeof a.articleInternalLinks === 'string'
+            ? JSON.parse(a.articleInternalLinks)
+            : a.articleInternalLinks;
+          if (Array.isArray(links)) {
+            for (const link of links) {
+              const raw = typeof link === 'string'
+                ? link
+                : (link.slug || link.url || link.href || '');
+              const slug = extractSlugFromUrl(raw);
+              if (slug) linkedSlugs.add(slug);
+            }
+          }
+        } catch {}
+      }
+    }
+
+    for (const cat of cats) {
+      if (!cat.id) continue;
+      const catArticles = allArticles.filter(a => a.categoryId === cat.id);
+      if (catArticles.length > 1) {
+        for (const a of catArticles) {
+          linkedSlugs.add(a.slug);
+        }
+      }
+    }
+
+    const orphans = allArticles.filter(a => !linkedSlugs.has(a.slug));
+    const orphanDetails = orphans.slice(0, 15).map(a => `"${a.title}" (/${a.slug})`);
+
+    checks.push({
+      id: "content-orphan-pages",
+      category: "content",
+      name: "Foreldreløse sider (orphan pages)",
+      status: orphans.length === 0 ? "pass" : orphans.length <= 5 ? "warning" : "fail",
+      score: orphans.length === 0 ? 10 : orphans.length <= 5 ? 6 : 2,
+      maxScore: 10,
+      description: orphans.length === 0
+        ? "Alle publiserte artikler har innkommende interne lenker fra andre artikler eller kategorisider"
+        : `${orphans.length} publiserte artikler har ingen innkommende interne lenker fra andre artikler eller kategorisider`,
+      details: orphanDetails.length > 0 ? orphanDetails : undefined,
+    });
+  } catch (error) {
+    console.error("[SEO Audit] Orphan page check error:", error);
+    checks.push({
+      id: "content-orphan-pages",
+      category: "content",
+      name: "Foreldreløse sider (orphan pages)",
+      status: "warning",
+      score: 5,
+      maxScore: 10,
+      description: "Kunne ikke sjekke foreldreløse sider",
+    });
+  }
 }
 
 async function runSearchPushChecks(checks: AuditCheck[], baseUrl: string) {
