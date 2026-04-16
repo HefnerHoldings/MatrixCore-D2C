@@ -69,51 +69,48 @@ export async function getOrderStats(days: number = 30): Promise<{
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
 
-  const allOrders = await getOrders({ startDate });
-  
-  const completedOrders = allOrders.filter(o => o.status === "completed");
   const pendingStatuses = ["pending", "woo_created", "processing"];
-  const pendingOrders = allOrders.filter(o => pendingStatuses.includes(o.status || ""));
   const cancelledStatuses = ["cancelled", "refunded", "fraud_held", "failed", "woo_failed", "woo_failed_permanent"];
-  const cancelledOrders = allOrders.filter(o => cancelledStatuses.includes(o.status || ""));
-  const failedOrders = allOrders.filter(o => o.status === "failed");
-  const totalRevenue = completedOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
-  const pendingRevenue = pendingOrders.reduce((sum, o) => sum + (o.orderValue || 0), 0);
-  const averageOrderValue = completedOrders.length > 0 ? totalRevenue / completedOrders.length : 0;
 
-  const sourceStats: Record<string, { count: number; revenue: number }> = {};
-  allOrders.forEach(order => {
-    const source = order.utmSource || "direct";
-    if (!sourceStats[source]) {
-      sourceStats[source] = { count: 0, revenue: 0 };
-    }
-    sourceStats[source].count++;
-    if (order.status === "completed") {
-      sourceStats[source].revenue += order.orderValue || 0;
-    }
-  });
+  const [agg] = await db.select({
+    totalOrders: count(),
+    completedOrders: sql<number>`count(*) filter (where ${orders.status} = 'completed')`,
+    pendingOrders: sql<number>`count(*) filter (where ${orders.status} in ('pending','woo_created','processing'))`,
+    cancelledOrders: sql<number>`count(*) filter (where ${orders.status} in ('cancelled','refunded','fraud_held','failed','woo_failed','woo_failed_permanent'))`,
+    failedOrders: sql<number>`count(*) filter (where ${orders.status} = 'failed')`,
+    totalRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`,
+    pendingRevenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} in ('pending','woo_created','processing')), 0)`,
+  }).from(orders).where(gte(orders.createdAt, startDate));
 
-  const statusCounts: Record<string, number> = {};
-  allOrders.forEach(order => {
-    const status = order.status || "pending";
-    statusCounts[status] = (statusCounts[status] || 0) + 1;
-  });
+  const completedCount = Number(agg?.completedOrders || 0);
+  const totalRev = Number(agg?.totalRevenue || 0);
+
+  const sourceRows = await db.select({
+    source: sql<string>`coalesce(${orders.utmSource}, 'direct')`.as('source'),
+    count: count(),
+    revenue: sql<number>`coalesce(sum(${orders.orderValue}) filter (where ${orders.status} = 'completed'), 0)`.as('rev'),
+  }).from(orders).where(gte(orders.createdAt, startDate))
+    .groupBy(sql`coalesce(${orders.utmSource}, 'direct')`)
+    .orderBy(sql`count(*) desc`);
+
+  const statusRows = await db.select({
+    status: sql<string>`coalesce(${orders.status}, 'pending')`.as('status'),
+    count: count(),
+  }).from(orders).where(gte(orders.createdAt, startDate))
+    .groupBy(sql`coalesce(${orders.status}, 'pending')`)
+    .orderBy(sql`count(*) desc`);
 
   return {
-    totalOrders: allOrders.length,
-    completedOrders: completedOrders.length,
-    pendingOrders: pendingOrders.length,
-    cancelledOrders: cancelledOrders.length,
-    failedOrders: failedOrders.length,
-    totalRevenue,
-    pendingRevenue,
-    averageOrderValue: Math.round(averageOrderValue),
-    ordersBySource: Object.entries(sourceStats)
-      .map(([source, data]) => ({ source, ...data }))
-      .sort((a, b) => b.count - a.count),
-    ordersByStatus: Object.entries(statusCounts)
-      .map(([status, count]) => ({ status, count }))
-      .sort((a, b) => b.count - a.count),
+    totalOrders: agg?.totalOrders || 0,
+    completedOrders: completedCount,
+    pendingOrders: Number(agg?.pendingOrders || 0),
+    cancelledOrders: Number(agg?.cancelledOrders || 0),
+    failedOrders: Number(agg?.failedOrders || 0),
+    totalRevenue: totalRev,
+    pendingRevenue: Number(agg?.pendingRevenue || 0),
+    averageOrderValue: completedCount > 0 ? Math.round(totalRev / completedCount) : 0,
+    ordersBySource: sourceRows.map(r => ({ source: r.source, count: r.count, revenue: Number(r.revenue) })),
+    ordersByStatus: statusRows.map(r => ({ status: r.status, count: r.count })),
   };
 }
 
@@ -271,13 +268,19 @@ async function adjustCustomerRevenue(customerId: string, order: Order, prevStatu
 }
 
 export async function getCustomerStats(): Promise<{ total: number; champions: number; loyal: number; atRisk: number; blocked: number }> {
-  const allCustomers = await db.select().from(customers);
+  const [stats] = await db.select({
+    total: count(),
+    champions: sql<number>`count(*) filter (where ${customers.rfmSegment} = 'champion')`,
+    loyal: sql<number>`count(*) filter (where ${customers.rfmSegment} = 'loyal')`,
+    atRisk: sql<number>`count(*) filter (where ${customers.rfmSegment} = 'at_risk')`,
+    blocked: sql<number>`count(*) filter (where ${customers.isBlocked} = true)`,
+  }).from(customers);
   return {
-    total: allCustomers.length,
-    champions: allCustomers.filter(c => c.rfmSegment === 'champion').length,
-    loyal: allCustomers.filter(c => c.rfmSegment === 'loyal').length,
-    atRisk: allCustomers.filter(c => c.rfmSegment === 'at_risk').length,
-    blocked: allCustomers.filter(c => c.isBlocked).length,
+    total: stats?.total || 0,
+    champions: Number(stats?.champions || 0),
+    loyal: Number(stats?.loyal || 0),
+    atRisk: Number(stats?.atRisk || 0),
+    blocked: Number(stats?.blocked || 0),
   };
 }
 

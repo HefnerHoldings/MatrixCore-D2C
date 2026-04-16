@@ -442,16 +442,16 @@ export async function deleteNewsletterSubscriber(id: string): Promise<boolean> {
 }
 
 export async function getNewsletterStats(): Promise<{ total: number; active: number; unsubscribed: number }> {
-  const all = await db.select({ count: count() }).from(newsletterSubscribers);
-  const active = await db.select({ count: count() }).from(newsletterSubscribers)
-    .where(eq(newsletterSubscribers.status, 'active'));
-  const unsubscribed = await db.select({ count: count() }).from(newsletterSubscribers)
-    .where(eq(newsletterSubscribers.status, 'unsubscribed'));
+  const [stats] = await db.select({
+    total: count(),
+    active: sql<number>`count(*) filter (where ${newsletterSubscribers.status} = 'active')`,
+    unsubscribed: sql<number>`count(*) filter (where ${newsletterSubscribers.status} = 'unsubscribed')`,
+  }).from(newsletterSubscribers);
   
   return {
-    total: all[0]?.count || 0,
-    active: active[0]?.count || 0,
-    unsubscribed: unsubscribed[0]?.count || 0,
+    total: stats?.total || 0,
+    active: Number(stats?.active || 0),
+    unsubscribed: Number(stats?.unsubscribed || 0),
   };
 }
 

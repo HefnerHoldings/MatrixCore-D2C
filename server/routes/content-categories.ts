@@ -146,6 +146,7 @@ export function registerContentCategoryRoutes(app: Express) {
 
   app.get("/api/categories/tree", async (req, res) => {
     try {
+      res.set("Cache-Control", "public, max-age=300");
       const all = await storage.getCategories();
       const visited = new Set<string>();
       const buildTree = (parentId: string | null, depth: number = 0): Array<Record<string, unknown>> => {
@@ -341,8 +342,8 @@ export function registerContentCategoryRoutes(app: Express) {
       if (!article) {
         return res.status(404).json({ error: "Artikkel ikke funnet" });
       }
-      const updatedViews = await storage.incrementArticleViews(article.id);
-      res.json({ ...article, views: updatedViews });
+      storage.incrementArticleViews(article.id).catch(() => {});
+      res.json(article);
     } catch (error: unknown) {
       logger.error("ContentCategories", "Kunne ikke hente artikkel", { error: String(error) });
       res.status(500).json({ error: "Kunne ikke hente artikkel" });
