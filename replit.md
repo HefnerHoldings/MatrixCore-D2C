@@ -13,6 +13,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Styling**: Tailwind CSS v4, integrated with shadcn/ui. Public pages use a dark/gold luxury theme; admin uses a white/stone palette with strict design (no rounded corners, no shadows, stone colors, no blue accents).
 - **State Management**: TanStack React Query.
 - **Routing**: wouter.
+- **Admin Module Loading**: Eager import (not lazy) due to Vite 7 dynamic import incompatibility with the admin module's dependency graph. Other pages use `lazy()` for code splitting.
 - **Rich Text Editor**: Tiptap.
 - **Data Visualization**: Recharts.
 - **Animations**: Framer Motion.
@@ -52,7 +53,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Content Pipeline (Autopilot)**: Automated content generation from keyword research to publication, SEO scoring, and internal linking. Features a 4-tab interface, Kanban board, AI experiment system for A/B testing content strategies with automatic rollback, and proactive AI suggestions.
 - **Weekly Autopilot & Intelligent Targeting**: Configurable scheduler for full production flow (analysis → brief → asset generation → quality gate → review). Includes intelligent targeting, segment-informed brief generation, and admin review queue.
 - **Review System**: Product reviews (`/erfaringer`) with a 3-step wizard (emoji, star rating, interview interest) and video reviews (`/videoomtale`) with submission forms, rewards, and admin management.
-- **Real-Time Capabilities**: WebSocket server for events (orders, visitors, content, fraud, Orb notifications) and OpenAI Realtime API for Orb's voice.
+- **Real-Time Capabilities**: WebSocket server for events (orders, visitors, content, fraud, Orb notifications) and OpenAI Realtime API for Orb's voice. Vite HMR disabled (`hmr: false` in `server/vite.ts`) to avoid WebSocket upgrade conflicts with `/ws` and `/ws/orb-realtime` servers.
 
 ## External Dependencies
 

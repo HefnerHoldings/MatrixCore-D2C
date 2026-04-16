@@ -44,7 +44,7 @@ const FilmPage = lazy(() => import("@/pages/landing/FilmPage"));
 const ErfaringerPage = lazy(() => import("@/pages/erfaringer"));
 const VideoomtalePage = lazy(() => import("@/pages/videoomtale"));
 const VilkarProduktomtalerPage = lazy(() => import("@/pages/vilkar-produktomtaler"));
-const AdminDashboard = lazy(() => import("@/pages/admin/index"));
+import AdminDashboard from "@/pages/admin/index";
 const RapportPage = lazy(() => import("@/pages/RapportPage"));
 const PortalApp = lazy(() => import("@/pages/portal/PortalApp"));
 const PartnerPortal = lazy(() => import("@/pages/partner/PartnerPortal"));
