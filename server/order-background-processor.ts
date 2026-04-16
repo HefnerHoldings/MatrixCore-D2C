@@ -1,0 +1,320 @@
+import { storage } from "./storage";
+import { createSubscriptionOrder } from "./woocommerce";
+import { sendFraudAlert, sendOrderConfirmationEmail } from "./email";
+import { createPendingConversion } from "./delayed-conversion";
+import { broadcast } from "./websocket";
+import { createAdminNotification } from "./notifications";
+import { logger } from "./logger";
+
+const MAX_WOO_RETRIES = 3;
+const WOO_RETRY_DELAY_MS = 5000;
+
+interface BackgroundOrderContext {
+  localOrderId: string;
+  orderData: {
+    firstName: string;
+    lastName: string;
+    address: string;
+    zipCode: string;
+    city: string;
+    email: string;
+    phone: string;
+    utmSource?: string | null;
+    utmMedium?: string | null;
+    utmCampaign?: string | null;
+    utmTerm?: string | null;
+    utmContent?: string | null;
+    referrer?: string | null;
+    landingPage?: string | null;
+    gclid?: string | null;
+    fbclid?: string | null;
+  };
+  fraudResult: {
+    score: number;
+    flags: string[];
+    shouldHold: boolean;
+  };
+  orderValue: number;
+  clientIp: string;
+  clientUa: string;
+  visitorId?: string | null;
+  fbc?: string | null;
+  fbp?: string | null;
+  baseUrl: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function processOrderInBackground(ctx: BackgroundOrderContext): void {
+  setImmediate(() => {
+    runBackgroundTasks(ctx).catch((err) => {
+      logger.error("BackgroundOrder", `Unhandled error for order ${ctx.localOrderId}`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  });
+}
+
+async function runBackgroundTasks(ctx: BackgroundOrderContext): Promise<void> {
+  const { localOrderId, orderData, fraudResult, orderValue } = ctx;
+
+  await runAbandonedCartRecovery(orderData.email, localOrderId);
+
+  await runNewsletterSignup(orderData);
+
+  if (fraudResult.shouldHold) {
+    await handleFraudHeldBackground(ctx);
+    return;
+  }
+
+  const wooResult = await syncWooCommerceWithRetry(ctx);
+
+  if (wooResult.success && wooResult.orderId) {
+    await storage.updateOrderWooId(localOrderId, wooResult.orderId.toString());
+    await storage.updateOrderStatus(localOrderId, "woo_created");
+
+    broadcast("order:new", {
+      orderId: localOrderId,
+      wooOrderId: wooResult.orderId,
+      status: "completed",
+      value: orderValue,
+    });
+
+    await sendConfirmationEmailSafe(ctx, wooResult.orderId);
+
+    await createPendingConversionSafe(ctx, wooResult.orderId);
+  } else {
+    await storage.updateOrderStatus(localOrderId, "woo_failed");
+    logger.error("BackgroundOrder", `WooCommerce failed for order ${localOrderId}`, {
+      error: wooResult.error || "unknown",
+    });
+
+    broadcast("order:new", {
+      orderId: localOrderId,
+      status: "woo_failed",
+      value: orderValue,
+    });
+
+    try {
+      await createAdminNotification(
+        "woo_error",
+        `WooCommerce-feil: ordre ${localOrderId}`,
+        `Kunne ikke opprette ordre i WooCommerce etter ${MAX_WOO_RETRIES} forsøk: ${wooResult.error || "ukjent feil"}`,
+        `/admin/system?sub=drift&orderId=${localOrderId}`,
+      );
+    } catch {}
+  }
+}
+
+async function handleFraudHeldBackground(ctx: BackgroundOrderContext): Promise<void> {
+  const { localOrderId, orderData, fraudResult, orderValue } = ctx;
+
+  try {
+    const adminUser = await storage.getUserByUsername("admin");
+    if (adminUser?.email) {
+      const localOrder = await storage.getOrderById(localOrderId);
+      if (localOrder) {
+        await sendFraudAlert(
+          {
+            id: localOrder.id,
+            firstName: localOrder.firstName,
+            lastName: localOrder.lastName,
+            phone: localOrder.phone,
+            email: localOrder.email,
+            fraudScore: localOrder.fraudScore || 0,
+            fraudFlags: localOrder.fraudFlags || null,
+            orderValue: localOrder.orderValue || orderValue,
+            createdAt: localOrder.createdAt,
+          },
+          adminUser.email,
+        );
+      }
+    }
+  } catch (emailErr) {
+    logger.error("BackgroundOrder", `Failed to send fraud alert for order ${localOrderId}`, {
+      error: emailErr instanceof Error ? emailErr.message : String(emailErr),
+    });
+  }
+
+  broadcast("fraud:alert", {
+    orderId: localOrderId,
+    score: fraudResult.score,
+    flags: fraudResult.flags,
+  });
+
+  broadcast("order:new", {
+    orderId: localOrderId,
+    status: "fraud_held",
+    value: orderValue,
+  });
+
+  try {
+    await createAdminNotification(
+      "fraud_flag",
+      `Svindel-flagg: ordre ${localOrderId}`,
+      `Score ${fraudResult.score} — ${fraudResult.flags.join(", ")}. ${orderData.firstName} ${orderData.lastName}`,
+      `/admin/salg?sub=svindel&orderId=${localOrderId}`,
+    );
+  } catch {}
+
+  try {
+    if (orderData.email) {
+      const { sendOrderPendingEmail } = await import("./email");
+      await sendOrderPendingEmail(orderData.email, orderData.firstName);
+    }
+  } catch (pendingEmailErr) {
+    logger.error("BackgroundOrder", `Failed to send order pending email for ${localOrderId}`, {
+      error: pendingEmailErr instanceof Error ? pendingEmailErr.message : String(pendingEmailErr),
+    });
+  }
+}
+
+async function syncWooCommerceWithRetry(
+  ctx: BackgroundOrderContext,
+): Promise<{ success: boolean; orderId?: number; error?: string }> {
+  const { localOrderId, orderData } = ctx;
+  let lastError = "";
+
+  for (let attempt = 1; attempt <= MAX_WOO_RETRIES; attempt++) {
+    try {
+      await storage.incrementOrderRetryCount(localOrderId);
+    } catch {}
+
+    const result = await createSubscriptionOrder(orderData);
+
+    if (result.success) {
+      logger.info("BackgroundOrder", `WooCommerce order created on attempt ${attempt}`, {
+        orderId: localOrderId,
+        wooOrderId: result.orderId,
+      });
+      return result;
+    }
+
+    lastError = result.error || "unknown";
+    logger.warn("BackgroundOrder", `WooCommerce attempt ${attempt}/${MAX_WOO_RETRIES} failed`, {
+      orderId: localOrderId,
+      error: lastError,
+    });
+
+    if (attempt < MAX_WOO_RETRIES) {
+      await sleep(WOO_RETRY_DELAY_MS * Math.pow(2, attempt - 1));
+    }
+  }
+
+  return { success: false, error: lastError };
+}
+
+async function sendConfirmationEmailSafe(ctx: BackgroundOrderContext, wooOrderId: number): Promise<void> {
+  try {
+    if (ctx.orderData.email) {
+      await sendOrderConfirmationEmail({
+        customerEmail: ctx.orderData.email,
+        firstName: ctx.orderData.firstName,
+        orderNumber: `RT-${wooOrderId}`,
+        productName: "Royal Tan — 30 dagers forbruk",
+        productDescription: "Velkomstpakke",
+        productPrice: 179,
+        shippingPrice: 49,
+        totalPrice: ctx.orderValue,
+        subscriptionInfo:
+          "Etter velkomsttilbudet vil du motta 3 måneders forbruk hver 3. måned for kr 299/mnd. Totalt kr 897 + frakt 49 kr = kr 946 per forsendelse.",
+      });
+    }
+  } catch (emailErr) {
+    logger.error("BackgroundOrder", `Failed to send confirmation email for order ${ctx.localOrderId}`, {
+      error: emailErr instanceof Error ? emailErr.message : String(emailErr),
+    });
+    try {
+      await createAdminNotification(
+        "woo_error",
+        `E-post-feil: ordre ${ctx.localOrderId}`,
+        `Bekreftelsese-post feilet: ${emailErr instanceof Error ? emailErr.message : String(emailErr)}`,
+        `/admin/system?sub=drift&orderId=${ctx.localOrderId}`,
+      );
+    } catch {}
+  }
+}
+
+async function createPendingConversionSafe(ctx: BackgroundOrderContext, wooOrderId: number): Promise<void> {
+  try {
+    await createPendingConversion({
+      orderId: ctx.localOrderId,
+      wooOrderId: wooOrderId.toString(),
+      eventSourceUrl: `${ctx.baseUrl}/bestill`,
+      email: ctx.orderData.email,
+      phone: ctx.orderData.phone,
+      firstName: ctx.orderData.firstName,
+      lastName: ctx.orderData.lastName,
+      city: ctx.orderData.city,
+      zipCode: ctx.orderData.zipCode,
+      externalId: ctx.visitorId || undefined,
+      clientIpAddress: ctx.clientIp,
+      clientUserAgent: ctx.clientUa,
+      fbc: ctx.fbc || undefined,
+      fbp: ctx.fbp || undefined,
+      orderValue: ctx.orderValue,
+      currency: "NOK",
+      utmSource: ctx.orderData.utmSource || undefined,
+      utmMedium: ctx.orderData.utmMedium || undefined,
+      utmCampaign: ctx.orderData.utmCampaign || undefined,
+      utmTerm: ctx.orderData.utmTerm || undefined,
+      utmContent: ctx.orderData.utmContent || undefined,
+      fraudScore: ctx.fraudResult.score,
+      fraudBlocked: ctx.fraudResult.shouldHold,
+    });
+  } catch (err) {
+    logger.error("BackgroundOrder", `Failed to create pending conversion for order ${ctx.localOrderId}`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+async function runAbandonedCartRecovery(email: string | undefined, localOrderId: string): Promise<void> {
+  try {
+    if (email) {
+      const abandonedCarts = await storage.getAbandonedCartsByEmail(email);
+      for (const cart of abandonedCarts) {
+        if (!cart.recovered) {
+          await storage.markCartRecovered(cart.id, localOrderId);
+        }
+      }
+    }
+  } catch (cartErr) {
+    console.error("Abandoned cart recovery error:", cartErr);
+  }
+}
+
+async function runNewsletterSignup(orderData: {
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+}): Promise<void> {
+  try {
+    if (orderData.email) {
+      const existingSub = await storage.getNewsletterSubscriberByEmail(orderData.email);
+      if (!existingSub) {
+        await storage.createNewsletterSubscriber({
+          email: orderData.email,
+          firstName: orderData.firstName || null,
+          lastName: orderData.lastName || null,
+          phone: orderData.phone || null,
+          source: "ordre",
+          status: "active",
+        });
+      } else if (existingSub.status === "unsubscribed") {
+        await storage.updateNewsletterSubscriber(existingSub.id, {
+          status: "active",
+          firstName: orderData.firstName || existingSub.firstName,
+          lastName: orderData.lastName || existingSub.lastName,
+          phone: orderData.phone || existingSub.phone,
+        });
+      }
+    }
+  } catch (nlErr) {
+    console.error("Auto newsletter signup error:", nlErr);
+  }
+}
+
