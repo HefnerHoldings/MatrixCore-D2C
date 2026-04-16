@@ -29,11 +29,13 @@ import {
   Upload,
   FileSpreadsheet,
   Download,
+  Package,
 } from "lucide-react";
 import { DashboardSection } from "@/components/admin/shared/DashboardSection";
 import { MiniKPIStripe } from "@/components/admin/shared/MiniKPIStripe";
 import { fmtCompact } from "@/components/admin/shared/formatters";
 import { formatKr, apiRequest } from "@/lib/admin-utils";
+import { CampaignPackGenerator } from "./CampaignPackGenerator";
 
 type ExpandedView = "kampanjebygger" | "malgrupper" | "ab-testing" | "senter" | "annonsestudio" | "kampanjeanalyse" | null;
 
@@ -186,6 +188,7 @@ interface VgPerformance {
 export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
   const queryClient = useQueryClient();
   const [showQuickLaunch, setShowQuickLaunch] = useState(false);
+  const [showPackGenerator, setShowPackGenerator] = useState(false);
   const [qlDescription, setQlDescription] = useState("");
   const [qlPlatform, setQlPlatform] = useState("facebook");
   const [qlResult, setQlResult] = useState<QuickLaunchResult | null>(null);
@@ -350,8 +353,16 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
             Eksporter PDF
           </button>
           <button
-            onClick={() => setShowQuickLaunch(true)}
+            onClick={() => setShowPackGenerator(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-[#1C1C1C] bg-[#D4AF37] hover:bg-[#C4A030] transition-colors"
+            data-testid="button-campaign-pack"
+          >
+            <Package size={12} />
+            Kampanjepakke
+          </button>
+          <button
+            onClick={() => setShowQuickLaunch(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-stone-500 hover:text-[#D4AF37] border border-stone-200 hover:border-[#D4AF37]/40 bg-white transition-colors"
             data-testid="button-quick-launch"
           >
             <Zap size={12} />
@@ -691,6 +702,10 @@ export function KampanjerDashboard({ onExpand }: KampanjerDashboardProps) {
           Strategireviews, landingssider, eksperimenter og kunnskapsbase samlet i MarkedsføringsSenter.
         </p>
       </DashboardSection>
+
+      {showPackGenerator && (
+        <CampaignPackGenerator onClose={() => setShowPackGenerator(false)} />
+      )}
 
       {showQuickLaunch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid="quick-launch-overlay">

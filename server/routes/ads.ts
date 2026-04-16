@@ -19,6 +19,9 @@ import {
   parseCsvCampaigns, importVgCsvData, syncAdmarketData, generateAdImage,
   fetchImageBuffer, aiEditImage, saveToStorage, exportAllFormats,
 } from "../services/ads-creative-service";
+import {
+  generateCampaignPack, getPack, generatePackZip,
+} from "../services/campaign-pack-service";
 
 export function registerAdsRoutes(app: Express) {
   app.get("/api/admin/ads/campaigns", requireAdmin, async (_req, res) => {
@@ -1013,6 +1016,150 @@ export function registerAdsRoutes(app: Express) {
     } catch (error) {
       console.error("Failed to reject campaign:", error);
       res.status(500).json({ error: "Kunne ikke forkaste kampanje" });
+    }
+  });
+
+  app.post("/api/admin/ads/campaign-pack/generate", requireAdmin, async (req, res) => {
+    try {
+      const schema = z.object({
+        productFocus: z.string().min(1),
+        targetAudience: z.string().min(1),
+        campaignGoal: z.string().min(1),
+        seasonOrSituation: z.string().default(""),
+        platforms: z.array(z.string()).default(["facebook", "vg", "google", "tiktok"]),
+      });
+      const brief = schema.parse(req.body);
+      const jobId = await generateCampaignPack(brief);
+      res.status(202).json({ jobId, status: "pending", message: "Kampanjepakkegenerering startet" });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Ugyldig data", details: error.errors });
+      }
+      console.error("Failed to start campaign pack:", error);
+      res.status(500).json({ error: "Kunne ikke starte pakkegenerering" });
+    }
+  });
+
+  app.get("/api/admin/ads/campaign-pack/status/:jobId", requireAdmin, async (req, res) => {
+    try {
+      const pack = getPack(req.params.jobId);
+      if (!pack) return res.status(404).json({ error: "Pakke-jobb ikke funnet" });
+      res.json({
+        id: pack.id,
+        status: pack.status,
+        progress: pack.progress,
+        statusMessage: pack.statusMessage,
+        error: pack.error,
+      });
+    } catch (error) {
+      console.error("Failed to get pack status:", error);
+      res.status(500).json({ error: "Kunne ikke hente pakkestatus" });
+    }
+  });
+
+  app.get("/api/admin/ads/campaign-pack/:jobId", requireAdmin, async (req, res) => {
+    try {
+      const pack = getPack(req.params.jobId);
+      if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
+      res.json(pack);
+    } catch (error) {
+      console.error("Failed to get campaign pack:", error);
+      res.status(500).json({ error: "Kunne ikke hente kampanjepakke" });
+    }
+  });
+
+  app.get("/api/admin/ads/campaign-pack/:jobId/download", requireAdmin, async (req, res) => {
+    try {
+      const pack = getPack(req.params.jobId);
+      if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
+      if (pack.status !== "completed") return res.status(400).json({ error: "Pakken er ikke ferdig generert" });
+      const zipBuffer = await generatePackZip(pack);
+      const slug = pack.brief.campaignGoal.toLowerCase().replace(/[^a-z0-9æøå]+/g, "-").slice(0, 30);
+      res.set({
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="kampanjepakke-${slug}.zip"`,
+        "Content-Length": String(zipBuffer.length),
+      });
+      res.send(zipBuffer);
+    } catch (error) {
+      console.error("Failed to download campaign pack:", error);
+      res.status(500).json({ error: "Kunne ikke laste ned pakke" });
+    }
+  });
+
+  app.post("/api/admin/ads/campaign-pack/:jobId/save", requireAdmin, async (req, res) => {
+    try {
+      const pack = getPack(req.params.jobId);
+      if (!pack) return res.status(404).json({ error: "Pakke ikke funnet" });
+      if (pack.status !== "completed") return res.status(400).json({ error: "Pakken er ikke ferdig" });
+
+      const saveSchema = z.object({
+        campaignId: z.number().optional(),
+        createNew: z.boolean().optional(),
+      });
+      const parsed = saveSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "Ugyldig forespørsel", details: parsed.error.flatten() });
+
+      const { campaignId, createNew } = parsed.data;
+      let targetCampaignId = campaignId;
+
+      if (createNew || !campaignId) {
+        const campaign = await storage.createAdCampaign({
+          name: `Kampanjepakke — ${pack.brief.campaignGoal}`,
+          objective: pack.brief.campaignGoal,
+          platform: "multi",
+          status: "draft",
+          budget: 0,
+          dailyBudget: 0,
+          totalSpend: 0,
+          totalConversions: 0,
+          totalRevenue: 0,
+        });
+        targetCampaignId = campaign.id;
+      }
+
+      let variantsCreated = 0;
+      for (const pc of pack.platformCopy) {
+        try {
+          const creative = await storage.createAdCreative({
+            campaignId: targetCampaignId,
+            name: `${pc.platform} — ${pc.headline}`,
+            headline: pc.headline,
+            primaryText: pc.primaryText,
+            description: pc.description,
+            callToAction: pc.callToAction,
+            imageUrl: pack.mainImageUrl,
+            imagePath: null,
+            landingPageUrl: "https://betakaroten.plus",
+            aiGenerated: true,
+            generationContext: { source: "campaign-pack", packId: pack.id, platform: pc.platform },
+            copyFramework: "benefit_focused",
+            status: "active",
+          });
+
+          await storage.createAdVariant({
+            creativeId: creative.id,
+            campaignId: targetCampaignId,
+            variantLabel: `${pc.platform}-${variantsCreated + 1}`,
+            primaryText: pc.primaryText,
+            headline: pc.headline,
+            description: pc.description,
+            callToAction: pc.callToAction,
+            imageUrl: pack.mainImageUrl || null,
+            imagePath: null,
+            utmContent: "",
+            trackingUrl: pc.utmUrl,
+          });
+          variantsCreated++;
+        } catch (err) {
+          console.error(`[CampaignPack] Failed to save variant for ${pc.platform}:`, err);
+        }
+      }
+
+      res.json({ campaignId: targetCampaignId, variantsCreated });
+    } catch (error) {
+      console.error("Failed to save campaign pack:", error);
+      res.status(500).json({ error: "Kunne ikke lagre pakke til kampanje" });
     }
   });
 }
