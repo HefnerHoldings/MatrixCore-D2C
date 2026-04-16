@@ -602,10 +602,16 @@ export const aiCitationChecks = pgTable("ai_citation_checks", {
   citationSnippet: text("citation_snippet"),
   competitorsCited: jsonb("competitors_cited"),
   shareOfVoice: integer("share_of_voice").default(0),
+  position: integer("position"),
+  responseType: text("response_type"),
+  modelName: text("model_name"),
+  responseText: text("response_text"),
+  serpPosition: integer("serp_position"),
   checkedAt: timestamp("checked_at").defaultNow().notNull(),
 }, (table) => [
   index("ai_citation_keyword_idx").on(table.keyword),
   index("ai_citation_checked_idx").on(table.checkedAt),
+  index("ai_citation_model_idx").on(table.modelName),
 ]);
 
 export const insertAiCitationCheckSchema = createInsertSchema(aiCitationChecks).omit({
@@ -614,6 +620,61 @@ export const insertAiCitationCheckSchema = createInsertSchema(aiCitationChecks).
 });
 export type InsertAiCitationCheck = z.infer<typeof insertAiCitationCheckSchema>;
 export type AiCitationCheck = typeof aiCitationChecks.$inferSelect;
+
+export const aiVisibilitySnapshots = pgTable("ai_visibility_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  score: integer("score").notNull(),
+  citationRate: integer("citation_rate").default(0),
+  avgPosition: real("avg_position"),
+  avgShareOfVoice: integer("avg_share_of_voice").default(0),
+  keywordsChecked: integer("keywords_checked").default(0),
+  keywordsCited: integer("keywords_cited").default(0),
+  modelsUsed: integer("models_used").default(0),
+  serpAvgPosition: real("serp_avg_position"),
+  visibilityGap: real("visibility_gap"),
+  competitorData: jsonb("competitor_data"),
+  imageSearchData: jsonb("image_search_data"),
+  serpFeaturesData: jsonb("serp_features_data"),
+  aiSummary: text("ai_summary"),
+  weekNumber: integer("week_number"),
+  periodStart: timestamp("period_start").notNull(),
+  periodEnd: timestamp("period_end").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("ai_visibility_snapshots_created_idx").on(table.createdAt),
+  index("ai_visibility_snapshots_week_idx").on(table.weekNumber),
+]);
+
+export const insertAiVisibilitySnapshotSchema = createInsertSchema(aiVisibilitySnapshots).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertAiVisibilitySnapshot = z.infer<typeof insertAiVisibilitySnapshotSchema>;
+export type AiVisibilitySnapshot = typeof aiVisibilitySnapshots.$inferSelect;
+
+export const brandMentions = pgTable("brand_mentions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  url: text("url").notNull(),
+  pageTitle: text("page_title"),
+  snippet: text("snippet"),
+  searchQuery: text("search_query"),
+  brandVariant: text("brand_variant"),
+  sentiment: text("sentiment").default("neutral"),
+  domain: text("domain"),
+  isOwnSite: boolean("is_own_site").default(false),
+  checkedAt: timestamp("checked_at").defaultNow().notNull(),
+}, (table) => [
+  index("brand_mentions_checked_idx").on(table.checkedAt),
+  index("brand_mentions_sentiment_idx").on(table.sentiment),
+  index("brand_mentions_domain_idx").on(table.domain),
+]);
+
+export const insertBrandMentionSchema = createInsertSchema(brandMentions).omit({
+  id: true,
+  checkedAt: true,
+});
+export type InsertBrandMention = z.infer<typeof insertBrandMentionSchema>;
+export type BrandMention = typeof brandMentions.$inferSelect;
 
 export const orbMemory = pgTable("orb_memory", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

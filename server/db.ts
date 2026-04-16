@@ -697,4 +697,62 @@ export async function ensureContentExperimentsTable(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     console.error('[Database] Failed to ensure content experiments table:', message);
   }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "ai_visibility_snapshots" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "score" integer NOT NULL,
+        "citation_rate" integer DEFAULT 0,
+        "avg_position" real,
+        "avg_share_of_voice" integer DEFAULT 0,
+        "keywords_checked" integer DEFAULT 0,
+        "keywords_cited" integer DEFAULT 0,
+        "models_used" integer DEFAULT 0,
+        "serp_avg_position" real,
+        "visibility_gap" real,
+        "competitor_data" jsonb,
+        "image_search_data" jsonb,
+        "ai_summary" text,
+        "week_number" integer,
+        "period_start" timestamp NOT NULL,
+        "period_end" timestamp NOT NULL,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "ai_visibility_snapshots_created_idx" ON "ai_visibility_snapshots" ("created_at");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "ai_visibility_snapshots_week_idx" ON "ai_visibility_snapshots" ("week_number");`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "brand_mentions" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "url" text NOT NULL,
+        "page_title" text,
+        "snippet" text,
+        "search_query" text,
+        "brand_variant" text,
+        "sentiment" text DEFAULT 'neutral',
+        "domain" text,
+        "is_own_site" boolean DEFAULT false,
+        "checked_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_mentions_checked_idx" ON "brand_mentions" ("checked_at");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_mentions_sentiment_idx" ON "brand_mentions" ("sentiment");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "brand_mentions_domain_idx" ON "brand_mentions" ("domain");`);
+
+    await pool.query(`ALTER TABLE "ai_visibility_snapshots" ADD COLUMN IF NOT EXISTS "serp_features_data" jsonb;`);
+
+    await pool.query(`ALTER TABLE "ai_citation_checks" ADD COLUMN IF NOT EXISTS "position" integer;`);
+    await pool.query(`ALTER TABLE "ai_citation_checks" ADD COLUMN IF NOT EXISTS "response_type" text;`);
+    await pool.query(`ALTER TABLE "ai_citation_checks" ADD COLUMN IF NOT EXISTS "model_name" text;`);
+    await pool.query(`ALTER TABLE "ai_citation_checks" ADD COLUMN IF NOT EXISTS "response_text" text;`);
+    await pool.query(`ALTER TABLE "ai_citation_checks" ADD COLUMN IF NOT EXISTS "serp_position" integer;`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "ai_citation_model_idx" ON "ai_citation_checks" ("model_name");`);
+
+    console.log('[Database] AI visibility tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure AI visibility tables:', message);
+  }
 }
