@@ -118,13 +118,13 @@ export function VisualJourneyDesktop() {
               return (
                 <div key={s.id} className="flex flex-col items-center gap-3">
                   <div 
-                    className={\`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-500 shadow-sm
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-500 shadow-sm
                       \${isActive ? "bg-[#1C1C1C] text-[#D4AF37] scale-110 shadow-md ring-4 ring-[#1C1C1C]/10" : 
-                        isPast ? "bg-[#D4AF37] text-white" : "bg-white border border-stone-200 text-stone-300"}\`}
+                        isPast ? "bg-[#D4AF37] text-white" : "bg-white border border-stone-200 text-stone-300"}`}
                   >
                     <Icon size={18} />
                   </div>
-                  <span className={\`text-xs tracking-wider uppercase font-medium transition-colors duration-300 \${isActive ? "text-[#1C1C1C]" : isPast ? "text-stone-600" : "text-stone-400"}\`}>
+                  <span className={`text-xs tracking-wider uppercase font-medium transition-colors duration-300 \${isActive ? "text-[#1C1C1C]" : isPast ? "text-stone-600" : "text-stone-400"}`}>
                     {s.title}
                   </span>
                 </div>
@@ -163,11 +163,11 @@ export function VisualJourneyDesktop() {
                         <button
                           key={opt}
                           onClick={() => setResultatHastighet(opt)}
-                          className={\`py-3 px-4 rounded-xl text-sm font-medium border transition-all duration-200 \${
+                          className={`py-3 px-4 rounded-xl text-sm font-medium border transition-all duration-200 \${
                             resultatHastighet === opt 
                               ? "bg-[#1C1C1C] text-[#D4AF37] border-[#1C1C1C] shadow-md" 
                               : "bg-white text-stone-600 border-stone-200 hover:border-[#D4AF37] hover:text-[#1C1C1C]"
-                          }\`}
+                          }`}
                         >
                           {opt}
                         </button>
@@ -238,17 +238,17 @@ export function VisualJourneyDesktop() {
                       <div className="flex gap-4">
                         <button
                           onClick={() => setAnbefale(true)}
-                          className={\`flex-1 py-3.5 rounded-xl text-sm font-medium border transition-all \${
+                          className={`flex-1 py-3.5 rounded-xl text-sm font-medium border transition-all \${
                             anbefale === true ? "bg-[#1C1C1C] text-white border-[#1C1C1C] shadow-md" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"
-                          }\`}
+                          }`}
                         >
                           Ja
                         </button>
                         <button
                           onClick={() => setAnbefale(false)}
-                          className={\`flex-1 py-3.5 rounded-xl text-sm font-medium border transition-all \${
+                          className={`flex-1 py-3.5 rounded-xl text-sm font-medium border transition-all \${
                             anbefale === false ? "bg-[#1C1C1C] text-white border-[#1C1C1C] shadow-md" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"
-                          }\`}
+                          }`}
                         >
                           Nei
                         </button>
@@ -397,17 +397,17 @@ export function VisualJourneyDesktop() {
                       <div className="flex gap-3 md:w-64 shrink-0">
                         <button
                           onClick={() => setVgIntervju(true)}
-                          className={\`flex-1 py-3 rounded-xl text-sm font-medium border transition-all \${
+                          className={`flex-1 py-3 rounded-xl text-sm font-medium border transition-all \${
                             vgIntervju === true ? "bg-[#1C1C1C] text-white border-[#1C1C1C] shadow-md" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300 hover:bg-stone-50"
-                          }\`}
+                          }`}
                         >
                           Ja, gjerne
                         </button>
                         <button
                           onClick={() => setVgIntervju(false)}
-                          className={\`flex-1 py-3 rounded-xl text-sm font-medium border transition-all \${
+                          className={`flex-1 py-3 rounded-xl text-sm font-medium border transition-all \${
                             vgIntervju === false ? "bg-[#1C1C1C] text-white border-[#1C1C1C] shadow-md" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300 hover:bg-stone-50"
-                          }\`}
+                          }`}
                         >
                           Nei takk
                         </button>
