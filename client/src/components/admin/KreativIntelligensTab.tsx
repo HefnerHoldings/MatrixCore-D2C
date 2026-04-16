@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { AdminUrlBuilder } from "./AdminUrlBuilder";
+import BrandbookPageComponent from "./BrandbookPage";
 
 type IntelligenceSection = "product-profiles" | "brandbook" | "creative-dna" | "playbook" | "strategy-briefs" | "research" | "gallery" | "engines" | "url-builder";
 
@@ -280,7 +281,7 @@ export default function KreativIntelligensTab({ initialSection }: KreativIntelli
 
       {activeSection === "research" && <ResearchSection />}
       {activeSection === "product-profiles" && <ProductProfilesSection />}
-      {activeSection === "brandbook" && <BrandbookSection />}
+      {activeSection === "brandbook" && <BrandbookPageComponent />}
       {activeSection === "gallery" && <GallerySection />}
       {activeSection === "creative-dna" && <CreativeDnaSection />}
       {activeSection === "playbook" && <PlaybookSection />}

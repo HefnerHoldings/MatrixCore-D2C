@@ -15,6 +15,13 @@
       "when": 1776305194083,
       "tag": "0001_lucky_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1776333845170,
+      "tag": "0002_youthful_shadowcat",
+      "breakpoints": true
     }
   ]
 }
