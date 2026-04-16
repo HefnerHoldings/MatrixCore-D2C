@@ -3,6 +3,7 @@ import { storage } from './storage';
 import { processWooStatusChange } from './delayed-conversion';
 import { recordFraudSignal, computeAddressHash } from './fraud-engine';
 import type { Request, Response } from 'express';
+import { invalidateOrderCaches } from './cache';
 
 const WOO_WEBHOOK_SECRET = process.env.WOOCOMMERCE_WEBHOOK_SECRET || process.env.WOOCOMMERCE_CONSUMER_SECRET || '';
 
@@ -102,6 +103,7 @@ async function handleOrderWebhook(wooOrder: any): Promise<void> {
     const mappedLocalStatus = LOCAL_SYNC_STATUSES[newStatus];
     if (mappedLocalStatus && localOrder.status !== 'fraud_held' && localOrder.status !== mappedLocalStatus) {
       await storage.updateOrderStatus(localOrder.id, mappedLocalStatus);
+      invalidateOrderCaches();
       console.log(`[WooWebhook] Synced local status ${localOrder.id}: ${localOrder.status} → ${mappedLocalStatus}`);
     }
   }

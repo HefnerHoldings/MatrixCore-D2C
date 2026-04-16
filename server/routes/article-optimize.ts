@@ -124,7 +124,7 @@ Returner KUN den nye meta-beskrivelsen, ingen annen tekst.`;
 
           if (actionType === "internal_links") {
             const { enhanceWithInternalLinks } = await import("../anthropic");
-            const otherArticles = await storage.getArticles({ status: "published" });
+            const otherArticles = await storage.getArticlesSummary({ status: "published" });
             const linkSuggestions = otherArticles
               .filter(a => a.id !== articleId)
               .slice(0, 5)
@@ -559,7 +559,7 @@ Returner KUN HTML, ingen markdown eller ekstra tekst.`;
     }
     try {
       const { generateArticleOutline, generateFullArticleFromOutline } = await import("../anthropic");
-      const existingArticles = await storage.getArticles();
+      const existingArticles = await storage.getArticlesSummary();
       const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
       const effectiveOutline = outline && Array.isArray(outline) && outline.length > 0
         ? {

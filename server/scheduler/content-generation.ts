@@ -48,7 +48,7 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     let styleIndex = settings?.lastUsedStyleIndex ?? 0;
     let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
 
-    const existingArticles = await storage.getArticles();
+    const existingArticles = await storage.getArticlesSummary();
     const existingTitles = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
 
     const { style: writingStyle, nextIndex: nextStyleIdx } = selectNextWritingStyle(styleIndex);

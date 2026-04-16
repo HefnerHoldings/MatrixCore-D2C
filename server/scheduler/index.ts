@@ -4,7 +4,7 @@ import { processAutoPipeline, processContentPlanAutoGeneration, recoverStuckItem
 import { processContentRefresh, processPerformanceMemory, processSchedule, processScheduledPublishing } from "./content-generation";
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
-import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processSubscriptionSync, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
+import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
 
 export { processAutoPipeline } from "./content-pipeline";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
@@ -178,35 +178,136 @@ async function runQuickTasks(): Promise<void> {
       logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
     }
 
-    await Promise.allSettled([
+    const results = await Promise.allSettled([
       runOrbProactiveWatcher(),
       processScheduledPublishing(),
       processAbandonedCartsJob(),
-      processAdSync(),
-      processAdDataReminders(),
-      processDropoutAnalysis(),
-      processAutomatedAudienceSync(),
-      processCustomerMatchJobPolling(),
-      processHypothesisLoopClosing(),
-      processModelRetraining(),
       processConversionRetry(),
       processReviewRequests(),
-      processExperimentCheck(),
     ]);
 
-    const now = Date.now();
-    const ONE_HOUR = 60 * 60 * 1000;
-    if (now - lastIncrementalHistorySync > ONE_HOUR) {
-      await processCustomerHistorySync(false);
-      lastIncrementalHistorySync = now;
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests"];
+    const failed = results
+      .map((r, i) => r.status === "rejected" ? executed[i] : null)
+      .filter(Boolean);
+    if (failed.length > 0) {
+      logger.warn("Scheduler", `Quick tasks failures: ${failed.join(", ")}`);
     }
   } catch (error: unknown) {
     logger.error("Scheduler", "Quick tasks error", { error: String(error) });
   }
 }
 
+let lastHourlyRun = 0;
+
+async function runHourlyTasks(): Promise<void> {
+  const now = Date.now();
+  const ONE_HOUR = 60 * 60 * 1000;
+  if (now - lastHourlyRun < ONE_HOUR) return;
+
+  try {
+    const results = await Promise.allSettled([
+      processCustomerMatchJobPolling(),
+      processAdSync(),
+      processCustomerHistorySync(false),
+    ]);
+
+    const executed = ["CustomerMatchPolling", "AdSync", "IncrementalHistorySync"];
+    const ran: string[] = [];
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        failed.push(executed[i]);
+      } else {
+        ran.push(executed[i]);
+      }
+    });
+
+    lastHourlyRun = now;
+    logger.info("Scheduler", `Hourly tasks completed: ${ran.join(", ")}${failed.length > 0 ? ` | failed: ${failed.join(", ")}` : ""}`);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Hourly tasks error", { error: String(error) });
+  }
+}
+
+let lastDailyRunDate: string | null = null;
+
+async function runDailyTasks(): Promise<void> {
+  const today = new Date().toISOString().split("T")[0];
+  if (lastDailyRunDate === today) return;
+
+  try {
+    logger.info("Scheduler", `Running daily tasks for ${today}`);
+
+    const results = await Promise.allSettled([
+      processDropoutAnalysis(),
+      processAutomatedAudienceSync(),
+      processAdDataReminders(),
+      processExperimentCheck(),
+    ]);
+
+    const tasks = ["DropoutAnalysis", "AudienceSync", "AdDataReminders", "ExperimentCheck"];
+    const ran: string[] = [];
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        failed.push(tasks[i]);
+      } else {
+        ran.push(tasks[i]);
+      }
+    });
+
+    if (failed.length === 0) {
+      lastDailyRunDate = today;
+    }
+    logger.info("Scheduler", `Daily tasks completed: ${ran.join(", ")}${failed.length > 0 ? ` | failed (will retry): ${failed.join(", ")}` : ""}`);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Daily tasks error", { error: String(error) });
+  }
+}
+
+let lastWeeklyRunWeek: string | null = null;
+
+function getCurrentWeekKey(): string {
+  const now = new Date();
+  const startOfYear = new Date(now.getFullYear(), 0, 1);
+  const weekNum = Math.ceil(((now.getTime() - startOfYear.getTime()) / 86400000 + startOfYear.getDay() + 1) / 7);
+  return `${now.getFullYear()}-W${weekNum}`;
+}
+
+async function runWeeklyTasks(): Promise<void> {
+  const weekKey = getCurrentWeekKey();
+  if (lastWeeklyRunWeek === weekKey) return;
+
+  try {
+    logger.info("Scheduler", `Running weekly tasks for ${weekKey}`);
+
+    const results = await Promise.allSettled([
+      processModelRetraining(),
+      processHypothesisLoopClosing(),
+    ]);
+
+    const tasks = ["ModelRetraining", "HypothesisLoopClosing"];
+    const ran: string[] = [];
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        failed.push(tasks[i]);
+      } else {
+        ran.push(tasks[i]);
+      }
+    });
+
+    if (failed.length === 0) {
+      lastWeeklyRunWeek = weekKey;
+    }
+    logger.info("Scheduler", `Weekly tasks completed: ${ran.join(", ")}${failed.length > 0 ? ` | failed (will retry): ${failed.join(", ")}` : ""}`);
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Weekly tasks error", { error: String(error) });
+  }
+}
+
 let lastFullHistorySync = 0;
-let lastIncrementalHistorySync = 0;
 
 async function processCustomerHistorySync(isFull: boolean): Promise<void> {
   try {
@@ -234,6 +335,9 @@ export async function runScheduler(): Promise<void> {
     await recoverStuckItems();
     await cleanupStuckCampaignPacks();
     await runQuickTasks();
+    await runHourlyTasks();
+    await runDailyTasks();
+    await runWeeklyTasks();
     await processAutoPipeline();
     await processContentPlanAutoGeneration();
     await processRankTracking();
@@ -255,7 +359,6 @@ export async function runScheduler(): Promise<void> {
     if (now - lastFullHistorySync > SIX_HOURS) {
       await processCustomerHistorySync(true);
       lastFullHistorySync = now;
-      lastIncrementalHistorySync = now;
     }
 
     const dueSchedules = await storage.getDueSchedules();
@@ -280,8 +383,10 @@ export async function runScheduler(): Promise<void> {
 
 let fullSchedulerInterval: NodeJS.Timeout | null = null;
 let quickTasksInterval: NodeJS.Timeout | null = null;
+let hourlyTasksInterval: NodeJS.Timeout | null = null;
 let isSchedulerRunning = false;
 let isQuickTasksRunning = false;
+let isHourlyTasksRunning = false;
 
 export function startScheduler(intervalMinutes: number = 180): void {
   if (fullSchedulerInterval) {
@@ -289,7 +394,7 @@ export function startScheduler(intervalMinutes: number = 180): void {
     return;
   }
 
-  logger.info("Scheduler", `Starting — full pipeline every ${intervalMinutes}min, quick tasks every 5min`);
+  logger.info("Scheduler", `Starting — full pipeline every ${intervalMinutes}min, hourly tasks every 60min, quick tasks every 5min`);
 
   import("../fraud-engine").then(({ backfillNormalizedAddressHashes }) => {
     backfillNormalizedAddressHashes().catch((e: unknown) => logger.warn("Scheduler", "Address backfill failed", { error: String(e) }));
@@ -306,6 +411,16 @@ export function startScheduler(intervalMinutes: number = 180): void {
       isQuickTasksRunning = false;
     }
   }, 5 * 60 * 1000);
+
+  hourlyTasksInterval = setInterval(async () => {
+    if (isHourlyTasksRunning) return;
+    isHourlyTasksRunning = true;
+    try {
+      await runHourlyTasks();
+    } finally {
+      isHourlyTasksRunning = false;
+    }
+  }, 60 * 60 * 1000);
   
   fullSchedulerInterval = setInterval(async () => {
     if (isSchedulerRunning) return;
@@ -326,6 +441,10 @@ export function stopScheduler(): void {
   if (quickTasksInterval) {
     clearInterval(quickTasksInterval);
     quickTasksInterval = null;
+  }
+  if (hourlyTasksInterval) {
+    clearInterval(hourlyTasksInterval);
+    hourlyTasksInterval = null;
   }
   logger.info("Scheduler", "Stopped");
 }

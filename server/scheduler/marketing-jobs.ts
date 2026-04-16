@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { eq, gte, and, sql } from "drizzle-orm";
 import { adPlatformConnections, adLevelPerformance, adOptimizationReports, portalAlerts, alertEvents, portalUsers, adCampaigns, adCreativeVariants, adSpend } from "@shared/schema";
+import { logger } from "../logger";
 
 let lastAdSyncHour: number | null = null;
 const AD_SYNC_HOURS = [7, 12, 19];
@@ -23,7 +24,7 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
     const connections = await db.select().from(adPlatformConnections).where(eq(adPlatformConnections.status, "connected"));
     if (connections.length === 0) return { synced, errors };
 
-    console.log(`[AdSync] Starting ad data sync for ${connections.length} platform(s)...`);
+    logger.info("AdSync", `Starting ad data sync for ${connections.length} platform(s)`);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -37,14 +38,14 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
       // while token is revoked. Re-enable by resetting consecutiveErrors in DB.
       if (consecutiveErrors >= 5) {
         if (consecutiveErrors === 5 || consecutiveErrors % 50 === 0) {
-          console.warn(`[AdSync] ${conn.platform}: skipping — ${consecutiveErrors} consecutive failures (token likely revoked). Reconnect in admin settings to re-enable.`);
+          logger.warn("AdSync", `${conn.platform}: skipping — ${consecutiveErrors} consecutive failures (token likely revoked). Reconnect in admin settings to re-enable.`);
         }
         continue;
       }
 
       const syncStart = Date.now();
       try {
-        console.log(`[AdSync] ${conn.platform}: starting sync (accountId=${conn.accountId || "env"}, consecutiveErrors=${consecutiveErrors})`);
+        logger.info("AdSync", `${conn.platform}: starting sync`, { accountId: conn.accountId || "env", consecutiveErrors });
 
         if (conn.platform === "google") {
           const { syncGoogleAdsData } = await import("../google-ads");
@@ -70,12 +71,12 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
           })
           .where(eq(adPlatformConnections.id, conn.id));
 
-        console.log(`[AdSync] ${conn.platform} sync complete in ${elapsed}ms`);
+        logger.info("AdSync", `${conn.platform} sync complete in ${elapsed}ms`);
       } catch (err: any) {
         const errorMsg = err?.message || "Unknown error";
         const elapsed = Date.now() - syncStart;
         errors.push(`${conn.platform}: ${errorMsg}`);
-        console.error(`[AdSync] ${conn.platform} sync FAILED after ${elapsed}ms:`, errorMsg);
+        logger.error("AdSync", `${conn.platform} sync FAILED after ${elapsed}ms`, { error: errorMsg });
 
         const newErrors = (conn.consecutiveErrors || 0) + 1;
         await db.update(adPlatformConnections)
@@ -88,21 +89,21 @@ export async function processAdSync(force: boolean = false): Promise<{ synced: s
           .where(eq(adPlatformConnections.id, conn.id));
 
         if (newErrors >= 3) {
-          console.error(`[AdSync] ${conn.platform}: ${newErrors} consecutive failures — triggering alert`);
+          logger.error("AdSync", `${conn.platform}: ${newErrors} consecutive failures — triggering alert`);
           try {
             const { sendAdSyncErrorEmail } = await import("../email");
             await sendAdSyncErrorEmail(conn.platform, errorMsg, newErrors);
           } catch (emailErr) {
-            console.error(`[AdSync] Failed to send error email:`, emailErr);
+            logger.error("AdSync", "Failed to send error email", { error: emailErr instanceof Error ? emailErr.message : String(emailErr) });
           }
         }
       }
     }
 
     if (!force) lastAdSyncHour = norwayHour;
-    console.log(`[AdSync] Done. Synced: ${synced.join(", ") || "none"}. Errors: ${errors.join(", ") || "none"}`);
+    logger.info("AdSync", `Done. Synced: ${synced.join(", ") || "none"}. Errors: ${errors.join(", ") || "none"}`);
   } catch (error) {
-    console.error("[AdSync] Fatal error:", error);
+    logger.error("AdSync", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   }
 
   return { synced, errors };
@@ -154,12 +155,12 @@ export async function processAdDataReminders(): Promise<void> {
         `Følgende plattformer har ikke hatt oppdatering på 7+ dager: ${stalePlatforms.join(", ")}. Rapportér ukesdata via Smart rapportering.`,
         "/admin?tab=marketing",
       );
-      console.log(`[AdDataReminder] Sent reminder for: ${stalePlatforms.join(", ")}`);
+      logger.info("AdDataReminder", `Sent reminder for: ${stalePlatforms.join(", ")}`);
     }
 
     lastAdDataReminderDate = todayStr;
   } catch (error) {
-    console.error("[AdDataReminder] Error:", error);
+    logger.error("AdDataReminder", "Error processing reminders", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -184,11 +185,11 @@ export async function processWeeklyAdOptimization(): Promise<void> {
       .where(gte(adLevelPerformance.date, thirtyDaysAgo));
 
     if (allAds.length < 3) {
-      console.log("[Scheduler] Weekly ad optimization: not enough ad data yet");
+      logger.info("Scheduler", "Weekly ad optimization: not enough ad data yet");
       return;
     }
 
-    console.log("[Scheduler] Generating weekly ad optimization report...");
+    logger.info("Scheduler", "Generating weekly ad optimization report...");
 
     const sorted = [...allAds].sort((a, b) => parseFloat(String(b.roas || "0")) - parseFloat(String(a.roas || "0")));
     const topAds = sorted.slice(0, 5);
@@ -205,13 +206,9 @@ export async function processWeeklyAdOptimization(): Promise<void> {
 
     lastAdOptimizationRun = todayStr;
 
-    try {
-      // placeholder for future email notification
-    } catch {}
-
-    console.log("[Scheduler] Weekly ad optimization report generated");
+    logger.info("Scheduler", "Weekly ad optimization report generated");
   } catch (error) {
-    console.error("[Scheduler] Weekly ad optimization error:", error);
+    logger.error("Scheduler", "Weekly ad optimization error", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -234,13 +231,13 @@ export async function processAdmarketSync(): Promise<void> {
     const hasCredentials = process.env.ADMARKET_USERNAME && process.env.ADMARKET_PASSWORD;
     if (!hasCredentials) return;
 
-    console.log("[AdmarketSync] Starting daily admarket.no data sync...");
+    logger.info("AdmarketSync", "Starting daily admarket.no data sync...");
 
     const { scrapeAdmarketData } = await import("../admarket-scraper");
     const result = await scrapeAdmarketData();
 
     if (!result.success) {
-      console.error("[AdmarketSync] Scraping failed:", result.error);
+      logger.error("AdmarketSync", "Scraping failed", { error: result.error });
       await storage.createAdmarketSyncLog({
         status: "failed",
         errorMessage: result.error || "Ukjent feil",
@@ -252,7 +249,9 @@ export async function processAdmarketSync(): Promise<void> {
       try {
         const { sendAdSyncErrorEmail } = await import("../email");
         await sendAdSyncErrorEmail("admarket/vg", result.error || "Ukjent feil", 1);
-      } catch {}
+      } catch (err) {
+        logger.warn("AdmarketSync", "Failed to send error notification email", { error: err instanceof Error ? err.message : String(err) });
+      }
 
       return;
     }
@@ -333,9 +332,9 @@ export async function processAdmarketSync(): Promise<void> {
       },
     });
 
-    console.log(`[AdmarketSync] Done. Found ${result.campaigns.length} campaigns, matched ${matched}, created ${snapshotsCreated} snapshots`);
+    logger.info("AdmarketSync", `Done. Found ${result.campaigns.length} campaigns, matched ${matched}, created ${snapshotsCreated} snapshots`);
   } catch (error) {
-    console.error("[AdmarketSync] Fatal error:", error);
+    logger.error("AdmarketSync", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -352,7 +351,7 @@ export async function processPortalAlerts(): Promise<void> {
 
     if (activeAlerts.length === 0) return;
 
-    console.log(`[PortalAlerts] Evaluating ${activeAlerts.length} alert(s)...`);
+    logger.info("PortalAlerts", `Evaluating ${activeAlerts.length} alert(s)`);
     let triggered = 0;
 
     for (const alert of activeAlerts) {
@@ -429,19 +428,19 @@ export async function processPortalAlerts(): Promise<void> {
             });
           }
         } catch (emailErr) {
-          console.error("[PortalAlerts] Email send error:", emailErr);
+          logger.error("PortalAlerts", "Email send error", { error: emailErr instanceof Error ? emailErr.message : String(emailErr) });
         }
       } catch (alertErr) {
-        console.error("[PortalAlerts] Alert evaluation error:", alertErr);
+        logger.error("PortalAlerts", "Alert evaluation error", { error: alertErr instanceof Error ? alertErr.message : String(alertErr) });
       }
     }
 
     lastPortalAlertHour = norwayHour;
     if (triggered > 0) {
-      console.log(`[PortalAlerts] ${triggered} alert(s) triggered`);
+      logger.info("PortalAlerts", `${triggered} alert(s) triggered`);
     }
   } catch (error) {
-    console.error("[PortalAlerts] Fatal error:", error);
+    logger.error("PortalAlerts", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -457,30 +456,30 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
     }
 
     if (dayOfWeek === 0 && hour >= 5 && hour <= 7) {
-      console.log("[Scheduler] Running weekly AI strategy review (Sunday)");
+      logger.info("Scheduler", "Running weekly AI strategy review (Sunday)");
       try {
         const { runWeeklyStrategyReview } = await import("../marketing-strategist");
         const result = await runWeeklyStrategyReview();
-        console.log(`[Scheduler] AI strategy review: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
+        logger.info("Scheduler", `AI strategy review: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
       } catch (err) {
-        console.error("[Scheduler] AI strategy review failed:", err);
+        logger.error("Scheduler", "AI strategy review failed", { error: err instanceof Error ? err.message : String(err) });
       }
     }
 
     if (dayOfWeek === 1 && hour >= 7 && hour <= 9) {
-      console.log("[Scheduler] Running weekly market research (Monday)");
+      logger.info("Scheduler", "Running weekly market research (Monday)");
       try {
         const { runMarketResearch } = await import("../marketing-strategist");
         const result = await runMarketResearch();
-        console.log(`[Scheduler] Market research: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
+        logger.info("Scheduler", `Market research: ${result.knowledgeEntries} entries, ${result.proposals} proposals`);
       } catch (err) {
-        console.error("[Scheduler] Market research failed:", err);
+        logger.error("Scheduler", "Market research failed", { error: err instanceof Error ? err.message : String(err) });
       }
     }
 
     if (hour >= 3 && hour <= 5 && !lastDemographicSyncDate) {
       lastDemographicSyncDate = todayStr;
-      console.log("[Scheduler] Running daily demographic data sync");
+      logger.info("Scheduler", "Running daily demographic data sync");
       try {
         const { syncGoogleDemographicData, syncMetaDemographicData } = await import("../services/performance-analytics-service");
         const endDate = new Date();
@@ -488,7 +487,9 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
         startDate.setDate(startDate.getDate() - 2);
 
         let googleSynced = 0;
-        try { googleSynced = await syncGoogleDemographicData(startDate, endDate); } catch {}
+        try { googleSynced = await syncGoogleDemographicData(startDate, endDate); } catch (err) {
+          logger.warn("Scheduler", "Google demographic sync failed", { error: err instanceof Error ? err.message : String(err) });
+        }
 
         const { db: dbInstance } = await import("../db");
         const { adPlatformConnections: apc } = await import("@shared/schema");
@@ -498,34 +499,36 @@ export async function processMarketingAiScheduledJobs(): Promise<void> {
         if (metaConn.length > 0 && metaConn[0].accessToken) {
           try {
             metaSynced = await syncMetaDemographicData(metaConn[0].accountId || "", metaConn[0].accessToken, startDate, endDate);
-          } catch {}
+          } catch (err) {
+            logger.warn("Scheduler", "Meta demographic sync failed", { error: err instanceof Error ? err.message : String(err) });
+          }
         }
-        console.log(`[Scheduler] Demographic sync: Google=${googleSynced}, Meta=${metaSynced}`);
+        logger.info("Scheduler", `Demographic sync: Google=${googleSynced}, Meta=${metaSynced}`);
       } catch (err) {
-        console.error("[Scheduler] Demographic sync failed:", err);
+        logger.error("Scheduler", "Demographic sync failed", { error: err instanceof Error ? err.message : String(err) });
       }
     }
 
     try {
       await processAutopilotScheduler();
     } catch (err) {
-      console.error("[Scheduler] Autopilot scheduler error:", err);
+      logger.error("Scheduler", "Autopilot scheduler error", { error: err instanceof Error ? err.message : String(err) });
     }
 
     const weekKey = `${now.getFullYear()}-W${Math.ceil(((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000 + new Date(now.getFullYear(), 0, 1).getDay() + 1) / 7)}`;
     if (dayOfWeek === 1 && hour >= 6 && hour <= 8 && lastWeeklyReportKey !== weekKey) {
       lastWeeklyReportKey = weekKey;
-      console.log("[Scheduler] Generating weekly campaign report");
+      logger.info("Scheduler", "Generating weekly campaign report");
       try {
         const { generateWeeklyCampaignReport } = await import("../services/performance-analytics-service");
         const report = await generateWeeklyCampaignReport();
-        console.log(`[Scheduler] Weekly report generated: ${report?.id || "no data"}`);
+        logger.info("Scheduler", `Weekly report generated: ${report?.id || "no data"}`);
       } catch (err) {
-        console.error("[Scheduler] Weekly report generation failed:", err);
+        logger.error("Scheduler", "Weekly report generation failed", { error: err instanceof Error ? err.message : String(err) });
       }
     }
   } catch (error) {
-    console.error("[Scheduler] Marketing AI scheduled jobs error:", error);
+    logger.error("Scheduler", "Marketing AI scheduled jobs error", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -551,9 +554,9 @@ async function processAutopilotScheduler(): Promise<void> {
     if (lastAutopilotRunKey === weekKey) return;
     lastAutopilotRunKey = weekKey;
 
-    console.log("[Scheduler] Triggering weekly autopilot production run...");
+    logger.info("Scheduler", "Triggering weekly autopilot production run...");
     await runAutopilotProduction("scheduler");
   } catch (err) {
-    console.error("[Scheduler] Autopilot scheduler error:", err);
+    logger.error("Scheduler", "Autopilot scheduler error", { error: err instanceof Error ? err.message : String(err) });
   }
 }

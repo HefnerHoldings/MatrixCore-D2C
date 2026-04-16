@@ -78,7 +78,8 @@ async function validateAdminSession(req: IncomingMessage): Promise<boolean> {
     const sess = result.rows[0].sess;
     if (!sess || !sess.isAdmin) return false;
     return true;
-  } catch {
+  } catch (err) {
+    logger.warn("OrbRealtime", "Session validation failed", { error: err instanceof Error ? err.message : String(err) });
     return false;
   }
 }
@@ -103,14 +104,18 @@ async function buildRealtimeInstructions(): Promise<string> {
         instructions += `- [${m.category}] ${m.key}: ${m.value}\n`;
       }
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("OrbRealtime", "Failed to load memories for realtime instructions", { error: err instanceof Error ? err.message : String(err) });
+  }
 
   try {
     const ctx = await buildKapteinContext("dashboard");
     if (ctx.sectionData && Object.keys(ctx.sectionData).length > 0) {
       instructions += `\n\nKONTEKSTDATA:\n${JSON.stringify(ctx.sectionData, null, 2)}`;
     }
-  } catch {}
+  } catch (err) {
+    logger.warn("OrbRealtime", "Failed to build kaptein context for realtime", { error: err instanceof Error ? err.message : String(err) });
+  }
 
   return instructions;
 }
@@ -205,7 +210,9 @@ function connectToOpenAI(
         let fnArgs: Record<string, unknown> = {};
         try {
           fnArgs = JSON.parse(event.arguments || "{}");
-        } catch {}
+        } catch (err) {
+          logger.warn("OrbRealtime", "Failed to parse function call arguments", { fnName, error: err instanceof Error ? err.message : String(err) });
+        }
 
         logger.info("OrbRealtime", `Function call: ${fnName}`, { args: fnArgs });
 
@@ -268,13 +275,17 @@ function connectToOpenAI(
       if (event.type === "response.audio_transcript.done" && event.transcript) {
         try {
           await saveOrbMessage(sessionId, "assistant", event.transcript);
-        } catch {}
+        } catch (err) {
+          logger.warn("OrbRealtime", "Failed to save assistant message", { sessionId, error: err instanceof Error ? err.message : String(err) });
+        }
       }
 
       if (event.type === "conversation.item.input_audio_transcription.completed" && event.transcript) {
         try {
           await saveOrbMessage(sessionId, "user", event.transcript);
-        } catch {}
+        } catch (err) {
+          logger.warn("OrbRealtime", "Failed to save user message", { sessionId, error: err instanceof Error ? err.message : String(err) });
+        }
       }
 
       if (event.type === "error") {
@@ -370,7 +381,9 @@ export function setupOrbRealtimeWebSocket(server: Server): WebSocketServer {
       if (client?.openaiWs) {
         try {
           client.openaiWs.close();
-        } catch {}
+        } catch (err) {
+          logger.warn("OrbRealtime", "Error closing OpenAI WebSocket on client disconnect", { error: err instanceof Error ? err.message : String(err) });
+        }
       }
       activeClients.delete(ws);
       logger.info("OrbRealtime", `Client disconnected, session: ${sessionId}`);
@@ -382,7 +395,9 @@ export function setupOrbRealtimeWebSocket(server: Server): WebSocketServer {
       if (client?.openaiWs) {
         try {
           client.openaiWs.close();
-        } catch {}
+        } catch (err) {
+          logger.warn("OrbRealtime", "Error closing OpenAI WebSocket on client error", { error: err instanceof Error ? err.message : String(err) });
+        }
       }
       activeClients.delete(ws);
     });

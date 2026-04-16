@@ -5,6 +5,7 @@ import * as ordersFns from "./storage/orders";
 import * as content from "./storage/content";
 import * as marketing from "./storage/marketing";
 import * as system from "./storage/system";
+import { statsCache, CACHE_KEYS } from "./cache";
 
 export class DatabaseStorage implements IStorage {
   getUser = core.getUser;
@@ -19,10 +20,13 @@ export class DatabaseStorage implements IStorage {
   updateCategory = core.updateCategory;
   deleteCategory = core.deleteCategory;
   getArticles = core.getArticles;
+  getArticlesSummary = core.getArticlesSummary;
   getDeletedArticles = core.getDeletedArticles;
+  getDeletedArticlesSummary = core.getDeletedArticlesSummary;
   getArticleBySlug = core.getArticleBySlug;
   getArticleById = core.getArticleById;
   getArticlesByCategory = core.getArticlesByCategory;
+  getArticlesByCategorySummary = core.getArticlesByCategorySummary;
   createArticle = core.createArticle;
   updateArticle = core.updateArticle;
   updateArticleWithVersionCheck = core.updateArticleWithVersionCheck;
@@ -38,7 +42,13 @@ export class DatabaseStorage implements IStorage {
   createKeywordSuggestion = core.createKeywordSuggestion;
   markKeywordAsUsed = core.markKeywordAsUsed;
   deleteKeywordSuggestion = core.deleteKeywordSuggestion;
-  getArticleStats = core.getArticleStats;
+  getArticleStats = async () => {
+    const cached = statsCache.get<Awaited<ReturnType<typeof core.getArticleStats>>>(CACHE_KEYS.ARTICLE_STATS);
+    if (cached) return cached;
+    const result = await core.getArticleStats();
+    statsCache.set(CACHE_KEYS.ARTICLE_STATS, result);
+    return result;
+  };
   createSession = core.createSession;
   getSession = core.getSession;
   getSessionByVisitorId = core.getSessionByVisitorId;
@@ -68,7 +78,14 @@ export class DatabaseStorage implements IStorage {
   getOrderByWooOrderId = ordersFns.getOrderByWooOrderId;
   getOrderById = ordersFns.getOrderById;
   updateOrderStatus = ordersFns.updateOrderStatus;
-  getOrderStats = ordersFns.getOrderStats;
+  getOrderStats = async (days?: number) => {
+    const cacheKey = `${CACHE_KEYS.ORDER_STATS}:${days ?? 30}`;
+    const cached = statsCache.get<Awaited<ReturnType<typeof ordersFns.getOrderStats>>>(cacheKey);
+    if (cached) return cached;
+    const result = await ordersFns.getOrderStats(days);
+    statsCache.set(cacheKey, result);
+    return result;
+  };
   createFunnelEvent = ordersFns.createFunnelEvent;
   getFunnelStats = ordersFns.getFunnelStats;
   getCustomers = ordersFns.getCustomers;
@@ -76,7 +93,13 @@ export class DatabaseStorage implements IStorage {
   getCustomerByPhone = ordersFns.getCustomerByPhone;
   upsertCustomerByPhone = ordersFns.upsertCustomerByPhone;
   updateCustomer = ordersFns.updateCustomer;
-  getCustomerStats = ordersFns.getCustomerStats;
+  getCustomerStats = async () => {
+    const cached = statsCache.get<Awaited<ReturnType<typeof ordersFns.getCustomerStats>>>(CACHE_KEYS.CUSTOMER_STATS);
+    if (cached) return cached;
+    const result = await ordersFns.getCustomerStats();
+    statsCache.set(CACHE_KEYS.CUSTOMER_STATS, result);
+    return result;
+  };
   getCustomerAddresses = ordersFns.getCustomerAddresses;
   upsertCustomerAddress = ordersFns.upsertCustomerAddress;
   getAddressesByHash = ordersFns.getAddressesByHash;
@@ -177,7 +200,13 @@ export class DatabaseStorage implements IStorage {
   createNewsletterSubscriber = content.createNewsletterSubscriber;
   updateNewsletterSubscriber = content.updateNewsletterSubscriber;
   deleteNewsletterSubscriber = content.deleteNewsletterSubscriber;
-  getNewsletterStats = content.getNewsletterStats;
+  getNewsletterStats = async () => {
+    const cached = statsCache.get<Awaited<ReturnType<typeof content.getNewsletterStats>>>(CACHE_KEYS.NEWSLETTER_STATS);
+    if (cached) return cached;
+    const result = await content.getNewsletterStats();
+    statsCache.set(CACHE_KEYS.NEWSLETTER_STATS, result);
+    return result;
+  };
   getArticleTemplates = content.getArticleTemplates;
   getArticleTemplateById = content.getArticleTemplateById;
   createArticleTemplate = content.createArticleTemplate;

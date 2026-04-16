@@ -2,6 +2,7 @@ import { Express, Request, Response, NextFunction } from "express";
 import { storage } from "./storage";
 import { createHash, randomBytes } from "crypto";
 import { triggerWebhook } from "./webhook-service";
+import { invalidateOrderCaches, invalidateArticleCaches, invalidateNewsletterCaches } from "./cache";
 import rateLimit from "express-rate-limit";
 import { db } from "./db";
 import { eq, desc, gte, and, sql, count, ilike, or } from "drizzle-orm";
@@ -209,6 +210,7 @@ export function registerApiV1Routes(app: Express) {
       if (!order) {
         return res.status(404).json({ error: 'Order not found' });
       }
+      invalidateOrderCaches();
       await triggerWebhook('order.updated', order);
       res.json({ success: true, data: order });
     } catch (error) {
@@ -233,7 +235,7 @@ export function registerApiV1Routes(app: Express) {
   app.get("/api/v1/articles", apiKeyAuth, checkPermission('content:read'), async (req, res) => {
     try {
       const { status, categoryId, limit } = req.query;
-      const articles = await storage.getArticles({
+      const articles = await storage.getArticlesSummary({
         status: status as string | undefined,
         categoryId: categoryId as string | undefined,
         limit: limit ? parseInt(limit as string) : 100,
@@ -259,6 +261,7 @@ export function registerApiV1Routes(app: Express) {
   app.post("/api/v1/articles", apiKeyAuth, checkPermission('content:write'), async (req, res) => {
     try {
       const article = await storage.createArticle(req.body);
+      invalidateArticleCaches();
       await triggerWebhook('article.created', article);
       res.status(201).json({ success: true, data: article });
     } catch (error) {
@@ -272,6 +275,7 @@ export function registerApiV1Routes(app: Express) {
       if (!article) {
         return res.status(404).json({ error: 'Article not found' });
       }
+      invalidateArticleCaches();
       await triggerWebhook('article.updated', article);
       res.json({ success: true, data: article });
     } catch (error) {
@@ -283,6 +287,7 @@ export function registerApiV1Routes(app: Express) {
     try {
       const article = await storage.getArticleById(req.params.id);
       await storage.deleteArticle(req.params.id);
+      invalidateArticleCaches();
       if (article) {
         await triggerWebhook('article.deleted', { id: req.params.id, title: article.title });
       }
@@ -485,6 +490,7 @@ export function registerApiV1Routes(app: Express) {
   app.post("/api/v1/subscribers", apiKeyAuth, checkPermission('contacts:write'), async (req, res) => {
     try {
       const subscriber = await storage.createNewsletterSubscriber(req.body);
+      invalidateNewsletterCaches();
       await triggerWebhook('subscriber.created', subscriber);
       res.status(201).json({ success: true, data: subscriber });
     } catch (error) {
@@ -498,6 +504,7 @@ export function registerApiV1Routes(app: Express) {
       if (!subscriber) {
         return res.status(404).json({ error: 'Subscriber not found' });
       }
+      invalidateNewsletterCaches();
       res.json({ success: true, data: subscriber });
     } catch (error) {
       res.status(500).json({ error: 'Failed to update subscriber' });
@@ -507,6 +514,7 @@ export function registerApiV1Routes(app: Express) {
   app.delete("/api/v1/subscribers/:id", apiKeyAuth, checkPermission('contacts:write'), async (req, res) => {
     try {
       await storage.deleteNewsletterSubscriber(req.params.id);
+      invalidateNewsletterCaches();
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: 'Failed to delete subscriber' });
@@ -1479,6 +1487,7 @@ export function registerApiV1Routes(app: Express) {
         metaTitle,
         metaDescription,
       });
+      invalidateArticleCaches();
       await triggerWebhook('article.created', article);
       res.status(201).json({ success: true, data: article });
     } catch (error) {

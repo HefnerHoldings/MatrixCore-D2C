@@ -7,6 +7,7 @@ import { cacheHeaders, securityHeaders, devNoCacheMiddleware } from "./compressi
 import { pool } from "./db";
 import { setupWebSocket } from "./websocket";
 import { setupOrbRealtimeWebSocket } from "./orb-realtime";
+import { logger } from "./logger";
 
 function customSecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -104,12 +105,12 @@ app.use((req, res, next) => {
 });
 
 process.on('uncaughtException', (err) => {
-  console.error('[CRITICAL] Uncaught exception:', err.message, err.stack);
+  logger.error("Process", "Uncaught exception", { error: err.message, stack: err.stack });
   gracefulShutdown('uncaughtException');
 });
 
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('[ERROR] Unhandled promise rejection:', reason);
+  logger.error("Process", "Unhandled promise rejection", { reason: reason instanceof Error ? reason.message : String(reason) });
 });
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
@@ -120,23 +121,27 @@ let isShuttingDown = false;
 function gracefulShutdown(signal: string) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`[Shutdown] Received ${signal}, shutting down gracefully...`);
+  logger.info("Shutdown", `Received ${signal}, shutting down gracefully...`);
 
   const forceTimeout = setTimeout(() => {
-    console.error('[Shutdown] Forced exit after timeout');
+    logger.error("Shutdown", "Forced exit after timeout");
     process.exit(1);
   }, 10000);
 
   httpServer.close(async () => {
-    console.log('[Shutdown] HTTP server closed');
+    logger.info("Shutdown", "HTTP server closed");
     try {
       const { stopScheduler } = await import("./scheduler/index");
       stopScheduler();
-    } catch {}
+    } catch (err) {
+      logger.warn("Shutdown", "Error stopping scheduler", { error: err instanceof Error ? err.message : String(err) });
+    }
     try {
       await pool.end();
-      console.log('[Shutdown] Database pool closed');
-    } catch {}
+      logger.info("Shutdown", "Database pool closed");
+    } catch (err) {
+      logger.warn("Shutdown", "Error closing database pool", { error: err instanceof Error ? err.message : String(err) });
+    }
     clearTimeout(forceTimeout);
     process.exit(0);
   });
@@ -149,7 +154,7 @@ function gracefulShutdown(signal: string) {
     if (res.headersSent) return;
     const status = err.status || err.statusCode || 500;
     const message = status >= 500 ? "Internal Server Error" : (err.message || "An error occurred");
-    console.error(`[Error] ${err.message || err}`, status >= 500 ? err.stack : '');
+    logger.error("Express", err.message || String(err), status >= 500 ? { stack: err.stack } : undefined);
     res.status(status).json({ error: message });
   });
 
@@ -173,19 +178,19 @@ function gracefulShutdown(signal: string) {
         const { warmPredictionEngine } = await import("./prediction-engine");
         await warmPredictionEngine();
       } catch (err: any) {
-        console.log(`[startup] Prediction engine warm-up skipped: ${err.message}`);
+        logger.info("Startup", `Prediction engine warm-up skipped: ${err.message}`);
       }
       try {
         const { runOreMigration } = await import("./ore-to-kroner-migration");
         await runOreMigration();
       } catch (err: any) {
-        console.log(`[startup] Øre-migration skipped: ${err.message}`);
+        logger.info("Startup", `Øre-migration skipped: ${err.message}`);
       }
       try {
         const { seedQ2Strategy } = await import("./seed-q2-2026");
         await seedQ2Strategy();
       } catch (err: any) {
-        console.log(`[startup] Q2 seed skipped: ${err.message}`);
+        logger.info("Startup", `Q2 seed skipped: ${err.message}`);
       }
     },
   );

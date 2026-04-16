@@ -1,7 +1,7 @@
 import type {
   User, InsertUser,
   Category, InsertCategory,
-  Article, InsertArticle,
+  Article, InsertArticle, ArticleSummary,
   KeywordSuggestion, InsertKeywordSuggestion,
   Session, InsertSession,
   PageView, InsertPageView,
@@ -77,10 +77,13 @@ export interface IStorage {
   deleteCategory(id: string): Promise<boolean>;
   
   getArticles(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<Article[]>;
+  getArticlesSummary(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<ArticleSummary[]>;
   getDeletedArticles(): Promise<Article[]>;
+  getDeletedArticlesSummary(): Promise<ArticleSummary[]>;
   getArticleBySlug(slug: string, publishedOnly?: boolean): Promise<Article | undefined>;
   getArticleById(id: string): Promise<Article | undefined>;
   getArticlesByCategory(categorySlug: string): Promise<Article[]>;
+  getArticlesByCategorySummary(categorySlug: string): Promise<ArticleSummary[]>;
   createArticle(article: InsertArticle): Promise<Article>;
   updateArticle(id: string, article: Partial<InsertArticle>): Promise<Article | undefined>;
   updateArticleWithVersionCheck(id: string, article: Partial<InsertArticle>, expectedVersion: number): Promise<{ success: boolean; article?: Article; conflict?: boolean }>;

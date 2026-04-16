@@ -1,6 +1,7 @@
 import { storage } from './storage';
 import { createSubscriptionOrder } from './woocommerce';
 import { createPendingConversion } from './delayed-conversion';
+import { invalidateOrderCaches } from './cache';
 
 const MAX_RETRIES = 3;
 
@@ -92,6 +93,7 @@ export async function retryFailedWooOrders(): Promise<{ retried: number; succeed
   }
 
   if (retried > 0) {
+    invalidateOrderCaches();
     console.log(`[WooRetry] Completed: ${retried} retried, ${succeeded} succeeded, ${failed} failed`);
   }
 
