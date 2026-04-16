@@ -3,11 +3,12 @@ import { requireAdmin } from "../auth";
 import { parseDateRange } from "./shared";
 import { db } from "../db";
 import { adSpend, adPlatformConnections, marketingWebhookKeys, webhookSyncLog } from "@shared/schema";
-import { eq, gte, and, sql, desc } from "drizzle-orm";
+import { eq, gte, and, sql, desc, lte } from "drizzle-orm";
 import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { logger } from "../logger";
+import multer from "multer";
 
 declare module "express" {
   interface Request {
@@ -660,6 +661,203 @@ export function registerMarketingAdminRoutes(app: Express) {
 
     logger.error("MarketingAdmin", "Authorize URL generated, state saved to DB", {});
     res.json({ authUrl });
+  });
+
+  const screenshotUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+  app.post("/api/marketing/parse-paste", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const { text } = req.body;
+      if (!text || typeof text !== "string" || text.trim().length < 5) {
+        return res.status(400).json({ error: "Tekst er påkrevd (minst 5 tegn)" });
+      }
+
+      const { parseAdTableText } = await import("../services/paste-parser");
+      const result = parseAdTableText(text);
+      res.json(result);
+    } catch (error: unknown) {
+      logger.error("MarketingAdmin", "Parse paste error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke parse tekst" });
+    }
+  });
+
+  app.post("/api/marketing/parse-screenshot", requireAdmin, screenshotUpload.single("screenshot"), async (req: Request, res: Response) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "Ingen fil lastet opp" });
+      }
+
+      const mimeType = req.file.mimetype;
+      if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mimeType)) {
+        return res.status(400).json({ error: "Ugyldig filtype. Støtter PNG, JPEG, WebP, GIF." });
+      }
+
+      const imageBase64 = req.file.buffer.toString("base64");
+      const { parseScreenshotWithVision } = await import("../services/screenshot-vision");
+      const result = await parseScreenshotWithVision(imageBase64, mimeType);
+      res.json(result);
+    } catch (error: unknown) {
+      logger.error("MarketingAdmin", "Parse screenshot error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke analysere skjermbilde" });
+    }
+  });
+
+  const bulkAdSpendSchema = z.object({
+    entries: z.array(z.object({
+      platform: z.enum(["meta", "google", "tiktok", "snapchat", "pinterest", "linkedin", "twitter"]),
+      campaignName: z.string().min(1),
+      date: z.string().min(1),
+      spend: z.number().int().min(0),
+      impressions: z.number().int().min(0),
+      clicks: z.number().int().min(0),
+      conversions: z.number().int().min(0),
+      isEstimated: z.boolean().optional().default(false),
+    })).min(1).max(200),
+    interpolate: z.boolean().optional().default(false),
+  });
+
+  app.post("/api/marketing/ad-spend/bulk", requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const parsed = bulkAdSpendSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Ugyldig data", details: parsed.error.errors.map(e => e.message) });
+      }
+
+      let entries = parsed.data.entries;
+
+      if (parsed.data.interpolate && entries.length >= 2) {
+        const { interpolateAdSpendData } = await import("../services/paste-parser");
+        const grouped = new Map<string, typeof entries>();
+        for (const entry of entries) {
+          const key = `${entry.platform}:${entry.campaignName}`;
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key)!.push(entry);
+        }
+
+        entries = [];
+        for (const [, group] of grouped) {
+          const interpolated = interpolateAdSpendData(group.map(g => ({
+            date: g.date,
+            spend: g.spend,
+            impressions: g.impressions,
+            clicks: g.clicks,
+            conversions: g.conversions,
+          })));
+          entries.push(...interpolated.map(ip => ({
+            platform: group[0].platform as any,
+            campaignName: group[0].campaignName,
+            date: ip.date,
+            spend: ip.spend,
+            impressions: ip.impressions,
+            clicks: ip.clicks,
+            conversions: ip.conversions,
+            isEstimated: ip.isEstimated,
+          })));
+        }
+      }
+
+      let imported = 0;
+      let updated = 0;
+      let errored = 0;
+
+      for (const entry of entries) {
+        try {
+          const entryDate = new Date(entry.date);
+          if (isNaN(entryDate.getTime())) {
+            errored++;
+            continue;
+          }
+
+          const nameHash = crypto.createHash("md5").update(entry.campaignName).digest("hex").slice(0, 12);
+          const campaignId = `manual_${entry.platform}_${nameHash}`;
+
+          const existing = await db.select({ id: adSpend.id }).from(adSpend)
+            .where(and(
+              eq(adSpend.platform, entry.platform),
+              eq(adSpend.campaignId, campaignId),
+              sql`DATE(${adSpend.date}) = DATE(${entryDate})`
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(adSpend)
+              .set({
+                campaignName: entry.campaignName,
+                spend: entry.spend,
+                impressions: entry.impressions,
+                clicks: entry.clicks,
+                conversions: entry.conversions,
+              })
+              .where(eq(adSpend.id, existing[0].id));
+            updated++;
+          } else {
+            await db.insert(adSpend).values({
+              platform: entry.platform,
+              campaignId,
+              campaignName: entry.campaignName,
+              date: entryDate,
+              spend: entry.spend,
+              impressions: entry.impressions,
+              clicks: entry.clicks,
+              conversions: entry.conversions,
+            });
+            imported++;
+          }
+        } catch {
+          errored++;
+        }
+      }
+
+      res.json({ success: true, imported, updated, errored, total: entries.length });
+    } catch (error: unknown) {
+      logger.error("MarketingAdmin", "Bulk ad spend error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke lagre bulk-data" });
+    }
+  });
+
+  app.get("/api/marketing/platform-freshness", requireAdmin, async (_req: Request, res: Response) => {
+    try {
+      const platforms = ["meta", "google", "tiktok", "snapchat"];
+      const result: Array<{
+        platform: string;
+        lastDataDate: string | null;
+        daysSinceUpdate: number | null;
+        status: "fresh" | "stale" | "critical" | "no_data";
+      }> = [];
+
+      for (const platform of platforms) {
+        const latest = await db.select({
+          maxDate: sql<string>`MAX(DATE(${adSpend.date}))`,
+        }).from(adSpend)
+          .where(eq(adSpend.platform, platform));
+
+        const maxDate = latest[0]?.maxDate;
+        if (!maxDate) {
+          result.push({ platform, lastDataDate: null, daysSinceUpdate: null, status: "no_data" });
+          continue;
+        }
+
+        const lastDate = new Date(maxDate);
+        const now = new Date();
+        const daysSince = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
+
+        let status: "fresh" | "stale" | "critical" | "no_data" = "fresh";
+        if (daysSince >= 7) status = "critical";
+        else if (daysSince >= 3) status = "stale";
+
+        result.push({
+          platform,
+          lastDataDate: maxDate,
+          daysSinceUpdate: daysSince,
+          status,
+        });
+      }
+
+      res.json(result);
+    } catch (error: unknown) {
+      logger.error("MarketingAdmin", "Platform freshness error", { error: String(error) });
+      res.status(500).json({ error: "Kunne ikke hente plattformstatus" });
+    }
   });
 
   app.get("/api/auth/google-ads/callback", async (req: Request, res: Response) => {
