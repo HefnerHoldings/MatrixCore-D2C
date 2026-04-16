@@ -61,6 +61,7 @@ import type {
   VideoRenderJob, InsertVideoRenderJob,
   CampaignPack, InsertCampaignPack,
   CommunicationLog, InsertCommunicationLog,
+  EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -499,4 +500,9 @@ export interface IStorage {
   getCommunicationLogById(id: string): Promise<CommunicationLog | undefined>;
   getCommunicationLogCount(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string }): Promise<number>;
   getCommunicationLogStats(): Promise<{ totalSent: number; totalFailed: number; failureRate: number; last24h: number; last7d: number }>;
+
+  getEmailTemplates(): Promise<EmailTemplate[]>;
+  getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined>;
+  upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
+  deleteEmailTemplate(type: string): Promise<void>;
 }

@@ -4,8 +4,9 @@ import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 
 const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
+const EpostMalerTab = lazy(() => import("@/components/admin/EpostMalerTab").then(m => ({ default: m.EpostMalerTab })));
 
-type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg";
+type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg" | "epostmaler";
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -21,6 +22,8 @@ const sectionMap: Record<string, SystemSection> = {
   portal: "portal",
   portalbrukere: "portal",
   kommunikasjonslogg: "kommunikasjonslogg",
+  epostmaler: "epostmaler",
+  "email-templates": "epostmaler",
 };
 
 interface SystemSeksjonProps {
@@ -63,6 +66,12 @@ export function SystemSeksjon({ initialSection, initialSearch, isSuperAdmin, onN
       {activeSection === "kommunikasjonslogg" && (
         <Suspense fallback={<div className="p-8 text-stone-400">Laster kommunikasjonslogg...</div>}>
           <KommunikasjonsloggTab />
+        </Suspense>
+      )}
+
+      {activeSection === "epostmaler" && (
+        <Suspense fallback={<div className="p-8 text-stone-400">Laster e-postmaler...</div>}>
+          <EpostMalerTab />
         </Suspense>
       )}
     </div>

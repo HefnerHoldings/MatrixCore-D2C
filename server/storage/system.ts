@@ -15,6 +15,7 @@ import {
   type SiteSetting, siteSettings,
   type AdminNotification, type InsertAdminNotification, adminNotifications,
   type CommunicationLog, type InsertCommunicationLog, communicationLogs,
+  type EmailTemplate, type InsertEmailTemplate, emailTemplates,
 } from "@shared/schema";
 
 export async function getSites(): Promise<Site[]> {
@@ -642,4 +643,30 @@ export async function getCommunicationLogStats(): Promise<{
     last24h: last24hResult?.count ?? 0,
     last7d: last7dResult?.count ?? 0,
   };
+}
+
+export async function getEmailTemplates(): Promise<EmailTemplate[]> {
+  return db.select().from(emailTemplates).orderBy(emailTemplates.type);
+}
+
+export async function getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined> {
+  const [template] = await db.select().from(emailTemplates).where(eq(emailTemplates.type, type));
+  return template;
+}
+
+export async function upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate> {
+  const existing = await getEmailTemplateByType(data.type);
+  if (existing) {
+    const [updated] = await db.update(emailTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(emailTemplates.type, data.type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(emailTemplates).values(data).returning();
+  return created;
+}
+
+export async function deleteEmailTemplate(type: string): Promise<void> {
+  await db.delete(emailTemplates).where(eq(emailTemplates.type, type));
 }

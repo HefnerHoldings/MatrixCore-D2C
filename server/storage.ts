@@ -354,6 +354,10 @@ export class DatabaseStorage implements IStorage {
   getCommunicationLogById = system.getCommunicationLogById;
   getCommunicationLogCount = system.getCommunicationLogCount;
   getCommunicationLogStats = system.getCommunicationLogStats;
+  getEmailTemplates = system.getEmailTemplates;
+  getEmailTemplateByType = system.getEmailTemplateByType;
+  upsertEmailTemplate = system.upsertEmailTemplate;
+  deleteEmailTemplate = system.deleteEmailTemplate;
 }
 
 export const storage = new DatabaseStorage();
