@@ -5,6 +5,7 @@ import { createPendingConversion } from "./delayed-conversion";
 import { broadcast } from "./websocket";
 import { createAdminNotification } from "./notifications";
 import { logger } from "./logger";
+import { invalidateOrderCaches, invalidateNewsletterCaches } from "./cache";
 
 const MAX_WOO_RETRIES = 3;
 const WOO_RETRY_DELAY_MS = 5000;
@@ -74,6 +75,7 @@ async function runBackgroundTasks(ctx: BackgroundOrderContext): Promise<void> {
   if (wooResult.success && wooResult.orderId) {
     await storage.updateOrderWooId(localOrderId, wooResult.orderId.toString());
     await storage.updateOrderStatus(localOrderId, "woo_created");
+    invalidateOrderCaches();
 
     broadcast("order:new", {
       orderId: localOrderId,
@@ -87,6 +89,7 @@ async function runBackgroundTasks(ctx: BackgroundOrderContext): Promise<void> {
     await createPendingConversionSafe(ctx, wooResult.orderId);
   } else {
     await storage.updateOrderStatus(localOrderId, "woo_failed");
+    invalidateOrderCaches();
     logger.error("BackgroundOrder", `WooCommerce failed for order ${localOrderId}`, {
       error: wooResult.error || "unknown",
     });
@@ -313,6 +316,7 @@ async function runNewsletterSignup(orderData: {
         });
       }
     }
+    invalidateNewsletterCaches();
   } catch (nlErr) {
     console.error("Auto newsletter signup error:", nlErr);
   }

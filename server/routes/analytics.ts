@@ -6,6 +6,7 @@ import { db } from "../db";
 import { productEconomics } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { generateOrdersCSV, generateAnalyticsCSV, generateDashboardHTML, generateReportPDF } from "../export";
+import { invalidateAllStatsCaches } from "../cache";
 import { dashboardSettings } from "@shared/schema";
 import {
   getComparisonStats,
@@ -118,6 +119,11 @@ export function registerAnalyticsRoutes(app: Express) {
       console.error("PDF report error:", error);
       res.status(500).json({ error: "PDF-rapport feilet" });
     }
+  });
+
+  app.post("/api/admin/cache/refresh", requireAdmin, async (_req, res) => {
+    invalidateAllStatsCaches();
+    res.json({ success: true, message: "Cache invalidert" });
   });
 
   app.get("/api/orders/stats", requireAdmin, async (req, res) => {

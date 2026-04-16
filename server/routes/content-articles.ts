@@ -12,6 +12,7 @@ import { callAI } from "../anthropic/client";
 import { jobQueue } from "../job-queue";
 import { logger } from "../logger";
 import { autoCategorize, registerImageGenerationHandler } from "./content-categories";
+import { invalidateArticleCaches } from "../cache";
 
 export function registerContentArticleRoutes(app: Express) {
   app.post("/api/ai/suggest-links", requireAdmin, requireSection("innhold"), requireEditPermission, async (req, res) => {
@@ -206,6 +207,7 @@ Svar KUN med valid JSON, ingen annen tekst.`
       }
 
       const article = await storage.updateArticle(req.params.id, updateData);
+      invalidateArticleCaches();
       invalidateSitemapCache();
       if (article?.slug) {
         pushArticleUrl(article.slug).catch(e => logger.error("IndexNow", "Push error", { error: String(e) }));

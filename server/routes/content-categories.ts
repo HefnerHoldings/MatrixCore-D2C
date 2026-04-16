@@ -9,6 +9,7 @@ import { invalidateSitemapCache } from "../sitemap";
 import { notifyContentChange } from "../indexnow";
 import { jobQueue } from "../job-queue";
 import { logger } from "../logger";
+import { invalidateArticleCaches } from "../cache";
 
 interface CategoryMatch {
   id: string;
@@ -212,6 +213,7 @@ export function registerContentCategoryRoutes(app: Express) {
       }
       const category = await storage.createCategory(parsed.data);
       logAudit(req, "create", "category", category.id, { name: category.name, slug: category.slug });
+      invalidateArticleCaches();
       invalidateSitemapCache();
       notifyContentChange([`kategori/${category.slug}`], 'publish').catch(e => logger.error("IndexNow", "category create notify error", { error: String(e) }));
       res.status(201).json(category);
@@ -274,6 +276,7 @@ export function registerContentCategoryRoutes(app: Express) {
         return res.status(404).json({ error: "Kategori ikke funnet" });
       }
       logAudit(req, "update", "category", id, { name: category.name });
+      invalidateArticleCaches();
       invalidateSitemapCache();
       const categorySlugs = [`kategori/${category.slug}`];
       if (existingCategory && existingCategory.slug !== category.slug) {
@@ -504,7 +507,8 @@ export function registerContentCategoryRoutes(app: Express) {
       const statusChanged = parsed.data.status && existingArticle && parsed.data.status !== existingArticle.status;
       if (statusChanged) {
         logAudit(req, parsed.data.status === "published" ? "publish" : "update_status", "article", req.params.id, { title: article?.title, oldStatus: existingArticle?.status, newStatus: parsed.data.status });
-        invalidateSitemapCache();
+        invalidateArticleCaches();
+      invalidateSitemapCache();
         if (parsed.data.status === "published" && article?.slug) {
           notifyContentChange([article.slug], 'publish').catch(e => logger.error("IndexNow", "publish notify error", { error: String(e) }));
         }
@@ -516,7 +520,8 @@ export function registerContentCategoryRoutes(app: Express) {
         if (existingArticle?.status === 'published' && article?.slug) {
           const contentFieldsChanged = parsed.data.content !== undefined || parsed.data.title !== undefined || parsed.data.slug !== undefined || parsed.data.excerpt !== undefined || parsed.data.featuredImageUrl !== undefined;
           if (contentFieldsChanged) {
-            invalidateSitemapCache();
+            invalidateArticleCaches();
+      invalidateSitemapCache();
           }
           const slugsToNotify: string[] = [article.slug];
           if (parsed.data.slug && existingArticle.slug !== parsed.data.slug) {
@@ -538,7 +543,8 @@ export function registerContentCategoryRoutes(app: Express) {
       await storage.deleteArticle(req.params.id);
       logAudit(req, "soft_delete", "article", req.params.id, { title: existing?.title });
       if (existing?.slug && (existing.status === 'published' || existing.publishedAt)) {
-        invalidateSitemapCache();
+        invalidateArticleCaches();
+      invalidateSitemapCache();
         notifyContentChange([existing.slug], 'delete').catch(e => logger.error("IndexNow", "delete notify error", { error: String(e) }));
       }
       res.json({ success: true, deletedAt: new Date().toISOString() });
@@ -556,7 +562,8 @@ export function registerContentCategoryRoutes(app: Express) {
       }
       logAudit(req, "restore", "article", req.params.id, { title: restored.title });
       if (restored.status === 'published' && restored.slug) {
-        invalidateSitemapCache();
+        invalidateArticleCaches();
+      invalidateSitemapCache();
         notifyContentChange([restored.slug], 'publish').catch(e => logger.error("IndexNow", "restore notify error", { error: String(e) }));
       }
       res.json(restored);
@@ -663,7 +670,8 @@ export function registerContentCategoryRoutes(app: Express) {
       }
       
       if (archivedSlugs.length > 0) {
-        invalidateSitemapCache();
+        invalidateArticleCaches();
+      invalidateSitemapCache();
         notifyContentChange(archivedSlugs, 'unpublish').catch(e => logger.error("IndexNow", "bulk archive notify error", { error: String(e) }));
       }
       res.json({ success: true, updated });
@@ -692,7 +700,8 @@ export function registerContentCategoryRoutes(app: Express) {
       }
       
       if (deletedSlugs.length > 0) {
-        invalidateSitemapCache();
+        invalidateArticleCaches();
+      invalidateSitemapCache();
         notifyContentChange(deletedSlugs, 'delete').catch(e => logger.error("IndexNow", "bulk delete notify error", { error: String(e) }));
       }
       res.json({ success: true, deleted });

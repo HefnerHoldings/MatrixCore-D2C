@@ -9,6 +9,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { logger } from "../logger";
 import { logAudit } from "../audit";
+import { invalidateNewsletterCaches } from "../cache";
 
 const createUserSchema = z.object({
   email: z.string().email("Ugyldig e-postadresse"),
@@ -304,6 +305,7 @@ export function registerAdminUserRoutes(app: Express) {
             consentText,
             consentTimestamp: new Date(),
           });
+          invalidateNewsletterCaches();
           return res.json({ success: true, subscriber: updated, resubscribed: true });
         }
         return res.json({ success: true, subscriber: existing, alreadySubscribed: true });
@@ -326,6 +328,7 @@ export function registerAdminUserRoutes(app: Express) {
         consentTimestamp: new Date(),
         status: 'active',
       });
+      invalidateNewsletterCaches();
       res.json({ success: true, subscriber });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke registrere abonnement", { error: String(error) });
@@ -347,6 +350,7 @@ export function registerAdminUserRoutes(app: Express) {
       await storage.updateNewsletterSubscriber(existing.id, {
         status: 'unsubscribed',
       });
+      invalidateNewsletterCaches();
       res.json({ success: true });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke avslutte abonnement", { error: String(error) });
@@ -357,6 +361,7 @@ export function registerAdminUserRoutes(app: Express) {
   app.delete("/api/newsletter/subscribers/:id", requireAdmin, requireSection("markedsforing"), requireDeletePermission, async (req, res) => {
     try {
       await storage.deleteNewsletterSubscriber(req.params.id);
+      invalidateNewsletterCaches();
       res.json({ success: true });
     } catch (error: unknown) {
       logger.error("Admin", "Kunne ikke slette abonnent", { error: String(error) });

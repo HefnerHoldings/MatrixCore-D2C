@@ -9,6 +9,7 @@ import { db } from "../db";
 import { orders, customers, conversions, pendingConversions } from "@shared/schema";
 import { sql, eq, gt } from "drizzle-orm";
 import { logger } from "../logger";
+import { invalidateOrderCaches } from "../cache";
 
 const recentOrders = new Map<string, number>();
 const fraudBlocked = new Map<string, string>();
@@ -182,6 +183,8 @@ export function registerOrderRoutes(app: Express) {
         sessionEntry: sessionEntry || null,
         sessionDuration: sessionDuration || null,
       });
+
+      invalidateOrderCaches();
 
       if (fraudResult.shouldHold) {
         addFraudBlock(localOrder.id, clientIpForLimit, parsed.data.phone, parsed.data.email, parsed.data.address);

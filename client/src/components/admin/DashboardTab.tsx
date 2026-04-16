@@ -389,7 +389,10 @@ export function DashboardTab({ onNavigate, onReviewArticle }: DashboardTabProps)
     },
   }) > 0;
 
-  const refreshAllDashboard = useCallback(() => {
+  const refreshAllDashboard = useCallback(async () => {
+    try {
+      await fetch("/api/admin/cache/refresh", { method: "POST", credentials: "include" });
+    } catch {}
     const dashboardKeys = [
       "dashboard-overview", "dashboard-orders", "dashboard-comparison",
       "daily-trends", "dashboard-funnel", "source-attribution",

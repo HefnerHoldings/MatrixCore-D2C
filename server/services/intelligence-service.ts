@@ -8,6 +8,7 @@ import { createPendingConversion as createPendingConversionFn } from "../delayed
 import { unblockFraudOrder } from "../routes/orders";
 import { callAI } from "../anthropic/client";
 import crypto from "crypto";
+import { invalidateOrderCaches } from "../cache";
 
 export async function handleFraudReviewApprove(order: any, baseUrl: string) {
   if (!order.phone) {
@@ -27,6 +28,7 @@ export async function handleFraudReviewApprove(order: any, baseUrl: string) {
     await storage.updateOrderStatus(order.id, 'woo_created');
     await storage.updateOrderWooStatus(order.id, 'processing');
     await storage.markOrderFraudReviewed(order.id);
+    invalidateOrderCaches();
     unblockFraudOrder(order.id);
     await createPendingConversionFn({
       orderId: order.id,
@@ -47,6 +49,7 @@ export async function handleFraudReviewApprove(order: any, baseUrl: string) {
     return { success: true, action: 'approved' };
   } else {
     await storage.updateOrderStatus(order.id, 'woo_failed');
+    invalidateOrderCaches();
     try {
       const { createAdminNotification } = await import('../notifications');
       await createAdminNotification(
@@ -63,6 +66,7 @@ export async function handleFraudReviewApprove(order: any, baseUrl: string) {
 export async function handleFraudReviewReject(order: any) {
   await storage.updateOrderStatus(order.id, 'cancelled');
   await storage.markOrderFraudReviewed(order.id);
+  invalidateOrderCaches();
   unblockFraudOrder(order.id);
   const pending = await storage.getPendingConversionByOrderId(order.id);
   if (pending) {
@@ -222,6 +226,7 @@ export async function processBulkOrderAction(orderIds: string[], action: string,
     }
   }
 
+  invalidateOrderCaches();
   const successCount = results.filter(r => r.success).length;
   const failCount = results.filter(r => !r.success).length;
   return { results, summary: { total: orderIds.length, succeeded: successCount, failed: failCount } };
@@ -509,6 +514,7 @@ export async function retryWooCommerceOrder(order: any, baseUrl: string) {
   if (wooResult.success && wooResult.orderId) {
     await storage.updateOrderStatus(order.id, "woo_created");
     await storage.updateOrderWooId(order.id, wooResult.orderId.toString());
+    invalidateOrderCaches();
 
     await createPendingConversionFn({
       orderId: order.id,
