@@ -178,22 +178,21 @@ async function runQuickTasks(): Promise<void> {
       logger.info("Scheduler", `Unpublished ${unpublishedCount} article(s)`);
     }
 
-    await runOrbProactiveWatcher();
-    await processScheduledPublishing();
-    await processAbandonedCartsJob();
-    await processAdSync();
-    await processAdDataReminders();
-    await processDropoutAnalysis();
-    await processAutomatedAudienceSync();
-    await processCustomerMatchJobPolling();
-    await processHypothesisLoopClosing();
-    await processModelRetraining();
-    // Subscription sync disabled — no WooCommerce Subscriptions plugin active;
-    // volume orders will be integrated when API access is available.
-    // await processSubscriptionSync();
-    await processConversionRetry();
-    await processReviewRequests();
-    await processExperimentCheck();
+    await Promise.allSettled([
+      runOrbProactiveWatcher(),
+      processScheduledPublishing(),
+      processAbandonedCartsJob(),
+      processAdSync(),
+      processAdDataReminders(),
+      processDropoutAnalysis(),
+      processAutomatedAudienceSync(),
+      processCustomerMatchJobPolling(),
+      processHypothesisLoopClosing(),
+      processModelRetraining(),
+      processConversionRetry(),
+      processReviewRequests(),
+      processExperimentCheck(),
+    ]);
 
     const now = Date.now();
     const ONE_HOUR = 60 * 60 * 1000;

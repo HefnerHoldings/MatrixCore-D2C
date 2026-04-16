@@ -291,14 +291,20 @@ export async function deleteKeywordSuggestion(id: string): Promise<boolean> {
 }
 
 export async function getArticleStats(): Promise<{ totalArticles: number; publishedArticles: number; draftArticles: number; scheduledArticles: number; totalViews: number }> {
-  const allArticles = await db.select().from(articles);
-  
+  const [stats] = await db.select({
+    totalArticles: count(),
+    publishedArticles: sql<number>`count(*) filter (where ${articles.status} = 'published')`.as('published'),
+    draftArticles: sql<number>`count(*) filter (where ${articles.status} = 'draft')`.as('draft'),
+    scheduledArticles: sql<number>`count(*) filter (where ${articles.status} = 'scheduled')`.as('scheduled'),
+    totalViews: sql<number>`coalesce(sum(${articles.views}), 0)`.as('views'),
+  }).from(articles);
+
   return {
-    totalArticles: allArticles.length,
-    publishedArticles: allArticles.filter((a: Article) => a.status === "published").length,
-    draftArticles: allArticles.filter((a: Article) => a.status === "draft").length,
-    scheduledArticles: allArticles.filter((a: Article) => a.status === "scheduled").length,
-    totalViews: allArticles.reduce((sum: number, a: Article) => sum + (a.views || 0), 0),
+    totalArticles: stats?.totalArticles || 0,
+    publishedArticles: stats?.publishedArticles || 0,
+    draftArticles: stats?.draftArticles || 0,
+    scheduledArticles: stats?.scheduledArticles || 0,
+    totalViews: Number(stats?.totalViews || 0),
   };
 }
 

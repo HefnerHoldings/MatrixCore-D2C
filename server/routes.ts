@@ -111,9 +111,12 @@ async function ensurePerformanceIndexes(): Promise<void> {
     sql`CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(email)`,
     sql`CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone)`,
     sql`CREATE INDEX IF NOT EXISTS idx_pending_conversions_status ON pending_conversions(status)`,
+    sql`CREATE INDEX IF NOT EXISTS idx_sessions_visitor_lastseen ON sessions(visitor_id, last_seen DESC)`,
+    sql`CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)`,
+    sql`CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at)`,
   ];
 
-  for (const idx of indexes) {
+  await Promise.all(indexes.map(async (idx) => {
     try {
       await db.execute(idx);
     } catch (err: unknown) {
@@ -122,7 +125,7 @@ async function ensurePerformanceIndexes(): Promise<void> {
         logger.error("Indexes", "Failed to create index", { error: message });
       }
     }
-  }
+  }));
   logger.info("Indexes", "Performance indexes verified");
 }
 
@@ -142,25 +145,29 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  await ensureSessionTable();
-  await ensureImageLogTable();
-  await ensureArticlesDeletedAt();
-  await ensureTrackedKeywordsTable();
-  await ensurePipelineSettingsColumns();
-  await ensurePortalTables();
-  await ensurePartnersTable();
-  await ensureCreativeStudioTables();
-  await ensureAdminNotificationsTable();
-  await ensurePartnerCreativePortalTables();
-  await ensureCampaignPacksTable();
-  await ensureGoogleIndexingLogTable();
-  await ensureContentPlanItemsUpdatedAt();
-  await ensureJobQueueTable();
-  await ensureIntelligenceTables();
-  await ensureGenerationEngineTables();
-  await ensureAutopilotConfigColumns();
-  await ensureAutopilotRunsTable();
-  await ensureContentExperimentsTable();
+  await Promise.all([
+    ensureSessionTable(),
+    ensureImageLogTable(),
+    ensureArticlesDeletedAt(),
+    ensureTrackedKeywordsTable(),
+    ensurePipelineSettingsColumns(),
+    ensurePartnersTable(),
+    ensureCreativeStudioTables(),
+    ensureAdminNotificationsTable(),
+    ensureCampaignPacksTable(),
+    ensureGoogleIndexingLogTable(),
+    ensureContentPlanItemsUpdatedAt(),
+    ensureJobQueueTable(),
+    ensureGenerationEngineTables(),
+    ensureAutopilotConfigColumns(),
+    ensureAutopilotRunsTable(),
+    ensureContentExperimentsTable(),
+  ]);
+  await Promise.all([
+    ensurePortalTables(),
+    ensurePartnerCreativePortalTables(),
+    ensureIntelligenceTables(),
+  ]);
   setupAuth(app);
   app.use(csrfProtection);
 

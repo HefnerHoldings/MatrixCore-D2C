@@ -55,6 +55,14 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Review System**: Product reviews (`/erfaringer`) with a 3-step wizard (emoji, star rating, interview interest) and video reviews (`/videoomtale`) with submission forms, rewards, and admin management.
 - **Real-Time Capabilities**: WebSocket server for events (orders, visitors, content, fraud, Orb notifications) and OpenAI Realtime API for Orb's voice. Vite HMR disabled (`hmr: false` in `server/vite.ts`) to avoid WebSocket upgrade conflicts with `/ws` and `/ws/orb-realtime` servers.
 
+## Performance Optimizations
+- **Startup DDL**: All `ensure*Table()` checks run in parallel via `Promise.all()` instead of sequentially, reducing boot time.
+- **Performance Indexes**: Created in parallel; includes `sessions(visitor_id, last_seen)`, `orders(status)`, `orders(created_at)`.
+- **DB Query Optimization**: `getArticleStats`, `getOrderStats`, `getCustomerStats`, `getNewsletterStats` use SQL aggregation (`count(*) filter`, `sum()`) instead of fetching all rows into JS memory.
+- **Scheduler Parallelism**: Quick tasks run via `Promise.allSettled()` so one slow/failing task doesn't block others.
+- **Article views**: `incrementArticleViews` is fire-and-forget (not awaited) on the read endpoint to avoid blocking response.
+- **Cache headers**: `/api/categories/tree` has `Cache-Control: public, max-age=300`.
+
 ## External Dependencies
 
 ### Third-Party Services
