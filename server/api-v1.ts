@@ -233,7 +233,7 @@ export function registerApiV1Routes(app: Express) {
   app.get("/api/v1/articles", apiKeyAuth, checkPermission('content:read'), async (req, res) => {
     try {
       const { status, categoryId, limit } = req.query;
-      const articles = await storage.getArticles({
+      const articles = await storage.getArticlesSummary({
         status: status as string | undefined,
         categoryId: categoryId as string | undefined,
         limit: limit ? parseInt(limit as string) : 100,

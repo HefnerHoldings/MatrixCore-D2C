@@ -304,7 +304,7 @@ export function registerContentCategoryRoutes(app: Express) {
       if (status === 'published') {
         res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=30');
       }
-      const articles = await storage.getArticles({
+      const articles = await storage.getArticlesSummary({
         status: status as string | undefined,
         categoryId: categoryId as string | undefined,
         limit: limit ? clampInt(limit as string | undefined, 100, 1, 1000) : undefined,
@@ -352,7 +352,7 @@ export function registerContentCategoryRoutes(app: Express) {
 
   app.get("/api/articles/deleted", requireAdmin, async (_req, res) => {
     try {
-      const deletedArticles = await storage.getDeletedArticles();
+      const deletedArticles = await storage.getDeletedArticlesSummary();
       res.json(deletedArticles);
     } catch (error: unknown) {
       logger.error("ContentCategories", "Kunne ikke hente slettede artikler", { error: String(error) });
@@ -362,7 +362,7 @@ export function registerContentCategoryRoutes(app: Express) {
 
   app.get("/api/articles/by-category/:categorySlug", async (req, res) => {
     try {
-      const articles = await storage.getArticlesByCategory(req.params.categorySlug);
+      const articles = await storage.getArticlesByCategorySummary(req.params.categorySlug);
       res.json(articles);
     } catch (error: unknown) {
       logger.error("ContentCategories", "Kunne ikke hente artikler", { error: String(error) });

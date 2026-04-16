@@ -123,6 +123,14 @@ export const insertArticleSchema = createInsertSchema(articles).omit({
 export type InsertArticle = z.infer<typeof insertArticleSchema>;
 export type Article = typeof articles.$inferSelect;
 
+export type ArticleSummary = Pick<Article,
+  | "id" | "title" | "slug" | "status" | "excerpt"
+  | "publishedAt" | "views" | "categoryId" | "featuredImageUrl" | "featuredImageAlt"
+  | "authorId" | "createdAt" | "updatedAt" | "keywords" | "metaTitle" | "metaDescription"
+  | "imageStatus" | "deletedAt" | "scheduledAt" | "unpublishAt"
+  | "seoScore" | "readabilityScore" | "aiQualityScore"
+>;
+
 export const keywordSuggestions = pgTable("keyword_suggestions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   keyword: text("keyword").notNull(),

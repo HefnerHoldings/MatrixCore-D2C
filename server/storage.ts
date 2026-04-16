@@ -19,10 +19,13 @@ export class DatabaseStorage implements IStorage {
   updateCategory = core.updateCategory;
   deleteCategory = core.deleteCategory;
   getArticles = core.getArticles;
+  getArticlesSummary = core.getArticlesSummary;
   getDeletedArticles = core.getDeletedArticles;
+  getDeletedArticlesSummary = core.getDeletedArticlesSummary;
   getArticleBySlug = core.getArticleBySlug;
   getArticleById = core.getArticleById;
   getArticlesByCategory = core.getArticlesByCategory;
+  getArticlesByCategorySummary = core.getArticlesByCategorySummary;
   createArticle = core.createArticle;
   updateArticle = core.updateArticle;
   updateArticleWithVersionCheck = core.updateArticleWithVersionCheck;

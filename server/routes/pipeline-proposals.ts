@@ -85,7 +85,7 @@ export function registerPipelineProposalRoutes(app: Express) {
       const settings = await storage.getPipelineSettings();
       const focusKeywords = settings?.focusKeywords ? settings.focusKeywords.split(",").map(k => k.trim()) : [];
       const focusTopics = settings?.focusTopics ? settings.focusTopics.split(",").map(t => t.trim()) : [];
-      const existingArticles = await storage.getArticles({ limit: 50 });
+      const existingArticles = await storage.getArticlesSummary({ limit: 50 });
       const existingTitles = existingArticles.map(a => a.title);
 
       const proposals = await generateTopicProposals(focusKeywords, focusTopics, existingTitles, count || 5);
@@ -150,7 +150,7 @@ export function registerPipelineProposalRoutes(app: Express) {
       if (!proposal) return res.status(404).json({ error: "Forslag ikke funnet" });
       if (proposal.status !== "approved") return res.status(400).json({ error: "Kan kun generere struktur for godkjente forslag" });
 
-      const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
+      const existingArticles = await storage.getArticlesSummary({ status: "published", limit: 30 });
       const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
 
       const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;
@@ -353,7 +353,7 @@ export function registerPipelineProposalRoutes(app: Express) {
       }
 
       if (proposal.status === "approved") {
-        const existingArticles = await storage.getArticles({ status: "published", limit: 30 });
+        const existingArticles = await storage.getArticlesSummary({ status: "published", limit: 30 });
         const articleList = existingArticles.map(a => ({ title: a.title, slug: a.slug }));
 
         const contentGoals = proposal.contentGoals ? JSON.parse(proposal.contentGoals) : undefined;

@@ -21,7 +21,7 @@ export function registerContentArticleRoutes(app: Express) {
         return res.json({ suggestions: [] });
       }
 
-      const articles = await storage.getArticles({ status: "published", limit: 100 });
+      const articles = await storage.getArticlesSummary({ status: "published", limit: 100 });
       const otherArticles = articles.filter(a => a.id !== articleId);
 
       if (otherArticles.length === 0) {

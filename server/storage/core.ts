@@ -3,7 +3,7 @@ import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray, isNull } f
 import {
   type User, type InsertUser, users,
   type Category, type InsertCategory, categories,
-  type Article, type InsertArticle, articles,
+  type Article, type InsertArticle, type ArticleSummary, articles,
   type KeywordSuggestion, type InsertKeywordSuggestion, keywordSuggestions,
   type Session, type InsertSession, sessions,
   type PageView, type InsertPageView, pageViews,
@@ -95,6 +95,79 @@ export async function getArticles(options?: { status?: string; categoryId?: stri
   }
   
   return query;
+}
+
+const articleSummaryColumns = {
+  id: articles.id,
+  title: articles.title,
+  slug: articles.slug,
+  status: articles.status,
+  excerpt: articles.excerpt,
+  publishedAt: articles.publishedAt,
+  views: articles.views,
+  categoryId: articles.categoryId,
+  featuredImageUrl: articles.featuredImageUrl,
+  featuredImageAlt: articles.featuredImageAlt,
+  authorId: articles.authorId,
+  createdAt: articles.createdAt,
+  updatedAt: articles.updatedAt,
+  keywords: articles.keywords,
+  metaTitle: articles.metaTitle,
+  metaDescription: articles.metaDescription,
+  imageStatus: articles.imageStatus,
+  deletedAt: articles.deletedAt,
+  scheduledAt: articles.scheduledAt,
+  unpublishAt: articles.unpublishAt,
+  seoScore: articles.seoScore,
+  readabilityScore: articles.readabilityScore,
+  aiQualityScore: articles.aiQualityScore,
+};
+
+export async function getArticlesSummary(options?: { status?: string; categoryId?: string; limit?: number; includeDeleted?: boolean }): Promise<ArticleSummary[]> {
+  let query = db.select(articleSummaryColumns).from(articles);
+  
+  const conditions = [];
+  if (!options?.includeDeleted) {
+    conditions.push(sql`${articles.deletedAt} IS NULL`);
+  }
+  if (options?.status) {
+    conditions.push(eq(articles.status, options.status));
+  }
+  if (options?.categoryId) {
+    conditions.push(eq(articles.categoryId, options.categoryId));
+  }
+  
+  if (conditions.length > 0) {
+    query = query.where(and(...conditions)) as typeof query;
+  }
+  
+  query = query.orderBy(desc(articles.createdAt)) as typeof query;
+  
+  if (options?.limit) {
+    query = query.limit(options.limit) as typeof query;
+  }
+  
+  return query;
+}
+
+export async function getArticlesByCategorySummary(categorySlug: string): Promise<ArticleSummary[]> {
+  const category = await getCategoryBySlug(categorySlug);
+  if (!category) return [];
+  
+  return db.select(articleSummaryColumns)
+    .from(articles)
+    .where(and(
+      eq(articles.categoryId, category.id),
+      eq(articles.status, "published"),
+      isNull(articles.deletedAt)
+    ))
+    .orderBy(desc(articles.publishedAt));
+}
+
+export async function getDeletedArticlesSummary(): Promise<ArticleSummary[]> {
+  return db.select(articleSummaryColumns).from(articles)
+    .where(sql`${articles.deletedAt} IS NOT NULL`)
+    .orderBy(desc(articles.deletedAt));
 }
 
 export async function getDeletedArticles(): Promise<Article[]> {
