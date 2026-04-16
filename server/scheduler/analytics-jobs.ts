@@ -158,10 +158,10 @@ async function getLastRunFromDb(table: string, column: string): Promise<Date | n
 export async function processAiCitationCheck(): Promise<void> {
   try {
     const now = new Date();
-    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
 
-    const lastRun = await getLastRunFromDb("ai_citation_checks", "checked_at");
-    if (lastRun && (now.getTime() - lastRun.getTime()) < thirtyDaysMs) {
+    const lastRun = await getLastRunFromDb("ai_visibility_snapshots", "created_at");
+    if (lastRun && (now.getTime() - lastRun.getTime()) < sevenDaysMs) {
       return;
     }
 
@@ -169,12 +169,12 @@ export async function processAiCitationCheck(): Promise<void> {
       return;
     }
 
-    console.log("[Scheduler] Starting monthly AI citation check...");
-    const { runAiCitationCheck } = await import("../ai-citation-monitor");
-    const result = await runAiCitationCheck();
-    console.log(`[Scheduler] AI citation check: ${result.cited}/${result.checked} cited, avg SoV: ${result.avgShareOfVoice}%`);
+    console.log("[Scheduler] Starting weekly AI visibility check...");
+    const { runFullVisibilityCheck } = await import("../ai-visibility-engine");
+    const result = await runFullVisibilityCheck();
+    console.log(`[Scheduler] AI visibility check complete: score=${result.score}, keywords=${result.keywordsChecked}`);
   } catch (error) {
-    console.error("[Scheduler] AI citation check error:", error);
+    console.error("[Scheduler] AI visibility check error:", error);
   }
 }
 

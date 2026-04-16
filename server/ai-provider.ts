@@ -156,6 +156,7 @@ export interface CallAIOptions {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   system?: string;
   temperature?: number;
+  forceProvider?: AIProvider;
 }
 
 export interface CallAIResult {
@@ -215,6 +216,13 @@ async function callOpenAI(options: CallAIOptions): Promise<CallAIResult> {
 }
 
 export async function callAI(options: CallAIOptions): Promise<CallAIResult> {
+  if (options.forceProvider === "openai") {
+    return callOpenAI(options);
+  }
+  if (options.forceProvider === "anthropic") {
+    return callAnthropic(options);
+  }
+
   if (state.activeProvider === "anthropic" && state.anthropicAvailable) {
     try {
       const result = await callAnthropic(options);

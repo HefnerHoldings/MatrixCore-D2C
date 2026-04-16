@@ -67,6 +67,7 @@ import { registerCreativeIntelligenceRoutes } from "./routes/creative-intelligen
 import { registerCampaignPageRoutes } from "./routes/campaign-pages";
 import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
+import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -584,6 +585,7 @@ export async function registerRoutes(
   registerCampaignPageRoutes(app);
   registerAutopilotRoutes(app);
   registerContentExperimentRoutes(app);
+  registerAiVisibilityRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

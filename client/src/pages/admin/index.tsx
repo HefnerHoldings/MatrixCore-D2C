@@ -34,6 +34,7 @@ import {
   Brain,
   Image,
   AlertTriangle,
+  Bot,
   type LucideIcon,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
@@ -165,6 +166,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
   analyse: [
     { key: "trafikk", label: "Trafikk", icon: TrendingUp },
     { key: "innholdsytelse", label: "Innholdsytelse", icon: BarChart3 },
+    { key: "ai-synlighet", label: "AI-synlighet", icon: Bot },
     { key: "besokere", label: "Besøkere", icon: Users },
     { key: "sporing", label: "Sporing", icon: Wifi },
     { key: "anmeldelser", label: "Anmeldelser", icon: Star },
@@ -247,6 +249,8 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     reviews: "analyse",
     rapporter: "analyse",
     reports: "analyse",
+    "ai-synlighet": "analyse",
+    "ai-visibility": "analyse",
     drift: "system",
     woocommerce: "system",
     innstillinger: "system",
