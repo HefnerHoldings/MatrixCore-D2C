@@ -321,6 +321,22 @@
     </style>
   </head>
   <body>
+    <script>
+      (function () {
+        try {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (reg) {
+                var scope = reg.scope || '';
+                if (scope.indexOf('/app/') === -1) {
+                  reg.unregister();
+                }
+              });
+            });
+          }
+        } catch (e) {}
+      })();
+    </script>
     <!-- Meta Pixel noscript (must be in body, not head) -->
     <noscript><img height="1" width="1" style="display:none"
     src="https://www.facebook.com/tr?id=1455176852611917&ev=PageView&noscript=1"
