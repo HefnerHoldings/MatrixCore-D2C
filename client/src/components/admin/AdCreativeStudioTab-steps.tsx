@@ -2,13 +2,17 @@ import { useState, lazy, Suspense } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import {
   Sparkles, ChevronRight, ChevronLeft, Check, Download,
-  Image as ImageIcon, Eye, Loader2, Plus, Pencil, FileText
+  Image as ImageIcon, Eye, Loader2, Plus, Pencil, FileText,
+  Film, Play,
 } from "lucide-react";
 import { PlatformCopyEditor } from "./PlatformCopyEditor";
 import type { Platform, PlatformCopyData } from "./PlatformCopyEditor";
 import { AdPreviewMockup } from "./AdPreviewMockup";
 import type { PreviewPlatform, AdPreviewData } from "./AdPreviewMockup";
-import type { AngleFormState, AdAngle, GeneratedVariant, GeneratedImage, Campaign } from "./AdCreativeStudioTab-types";
+import type {
+  AngleFormState, AdAngle, GeneratedVariant, GeneratedImage, Campaign,
+  MediaMode, VideoSettings, VideoTemplate, VideoFormat, VideoDuration, GeneratedVideo,
+} from "./AdCreativeStudioTab-types";
 
 const ImageEditorModal = lazy(() => import("./ImageEditorModal"));
 
@@ -41,6 +45,24 @@ const IMAGE_FORMATS: { value: string; label: string; desc: string }[] = [
   { value: "horizontal", label: "Horisontal 1200×627", desc: "VG / Facebook" },
   { value: "square", label: "Kvadrat 1:1", desc: "Feed" },
   { value: "vertical", label: "Vertikal 9:16", desc: "Stories / TikTok" },
+];
+
+const VIDEO_TEMPLATES: { value: VideoTemplate; label: string; desc: string }[] = [
+  { value: "ken-burns", label: "Ken Burns (Zoom)", desc: "Sakte zoom inn/ut på bildet" },
+  { value: "story-ad", label: "Story Ad", desc: "Sekvensiell tekst-overlay" },
+  { value: "product-hero", label: "Product Hero", desc: "Produktbilde med tekst-animasjon" },
+];
+
+const VIDEO_FORMATS: { value: VideoFormat; label: string; desc: string }[] = [
+  { value: "9:16", label: "9:16 Vertikal", desc: "Stories / TikTok / Reels" },
+  { value: "1:1", label: "1:1 Kvadrat", desc: "Feed" },
+  { value: "16:9", label: "16:9 Horisontal", desc: "YouTube / Web" },
+];
+
+const VIDEO_DURATIONS: { value: VideoDuration; label: string }[] = [
+  { value: 6, label: "6 sek" },
+  { value: 10, label: "10 sek" },
+  { value: 15, label: "15 sek" },
 ];
 
 const PREVIEW_PLATFORMS: { value: PreviewPlatform; label: string }[] = [
@@ -302,12 +324,20 @@ export function Step2Kopi({
 export function Step3Grafikk({
   selectedAngle, imageStyle, onStyleChange, imageFormat, onFormatChange,
   images, selectedImage, onSelectImage, loading, error, onGenerate, onNext, onBack,
+  mediaMode, onMediaModeChange,
+  videoSettings, onVideoSettingsChange,
+  generatedVideo, videoLoading, videoError, videoProgress,
+  onGenerateVideo, selectedVariant,
 }: {
   selectedAngle: AdAngle | null; imageStyle: string; onStyleChange: (s: string) => void;
   imageFormat: string; onFormatChange: (f: string) => void;
   images: GeneratedImage[]; selectedImage: GeneratedImage | null;
   onSelectImage: (img: GeneratedImage) => void; loading: boolean; error: string;
   onGenerate: () => void; onNext: () => void; onBack: () => void;
+  mediaMode: MediaMode; onMediaModeChange: (m: MediaMode) => void;
+  videoSettings: VideoSettings; onVideoSettingsChange: (s: VideoSettings) => void;
+  generatedVideo: GeneratedVideo | null; videoLoading: boolean; videoError: string; videoProgress: string;
+  onGenerateVideo: () => void; selectedVariant: GeneratedVariant | null;
 }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<GeneratedImage | null>(null);
@@ -339,140 +369,312 @@ export function Step3Grafikk({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
-        <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Bildestil</label>
-          <div className="space-y-2">
-            {IMAGE_STYLES.map((s) => (
-              <button
-                key={s.value}
-                onClick={() => onStyleChange(s.value)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
-                  imageStyle === s.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
-                }`}
-                data-testid={`style-btn-${s.value}`}
-              >
-                <div>
-                  <p className="text-xs font-medium text-stone-800">{s.label}</p>
-                  <p className="text-[10px] text-stone-500">{s.desc}</p>
-                </div>
-                {imageStyle === s.value && <Check size={14} className="text-[#D4AF37]" />}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Format</label>
-          <div className="space-y-2">
-            {IMAGE_FORMATS.map((f) => (
-              <button
-                key={f.value}
-                onClick={() => onFormatChange(f.value)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
-                  imageFormat === f.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
-                }`}
-                data-testid={`format-btn-${f.value}`}
-              >
-                <div>
-                  <p className="text-xs font-medium text-stone-800">{f.label}</p>
-                  <p className="text-[10px] text-stone-500">{f.desc}</p>
-                </div>
-                {imageFormat === f.value && <Check size={14} className="text-[#D4AF37]" />}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="flex items-center gap-0 mb-6 border border-stone-200">
+        <button
+          onClick={() => onMediaModeChange("image")}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-medium border-r border-stone-200 transition-colors ${
+            mediaMode === "image" ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-white text-stone-500 hover:bg-stone-50"
+          }`}
+          data-testid="toggle-media-image"
+        >
+          <ImageIcon size={14} /> Bilde
+        </button>
+        <button
+          onClick={() => onMediaModeChange("video")}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-colors ${
+            mediaMode === "video" ? "bg-[#D4AF37] text-[#1C1C1C]" : "bg-white text-stone-500 hover:bg-stone-50"
+          }`}
+          data-testid="toggle-media-video"
+        >
+          <Film size={14} /> Video
+        </button>
       </div>
 
-      <button
-        onClick={onGenerate}
-        disabled={loading}
-        className="flex items-center gap-2 px-4 py-2 bg-[#D4AF37] text-[#1C1C1C] text-sm font-medium hover:bg-[#C4A030] disabled:opacity-50 transition-colors mb-6"
-        data-testid="button-generate-images"
-      >
-        {loading ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
-        {loading ? "Genererer 3 bilder…" : "Generer 3 bilder"}
-      </button>
+      {mediaMode === "image" && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Bildestil</label>
+              <div className="space-y-2">
+                {IMAGE_STYLES.map((s) => (
+                  <button
+                    key={s.value}
+                    onClick={() => onStyleChange(s.value)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
+                      imageStyle === s.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                    }`}
+                    data-testid={`style-btn-${s.value}`}
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-stone-800">{s.label}</p>
+                      <p className="text-[10px] text-stone-500">{s.desc}</p>
+                    </div>
+                    {imageStyle === s.value && <Check size={14} className="text-[#D4AF37]" />}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-      {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Format</label>
+              <div className="space-y-2">
+                {IMAGE_FORMATS.map((f) => (
+                  <button
+                    key={f.value}
+                    onClick={() => onFormatChange(f.value)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
+                      imageFormat === f.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                    }`}
+                    data-testid={`format-btn-${f.value}`}
+                  >
+                    <div>
+                      <p className="text-xs font-medium text-stone-800">{f.label}</p>
+                      <p className="text-[10px] text-stone-500">{f.desc}</p>
+                    </div>
+                    {imageFormat === f.value && <Check size={14} className="text-[#D4AF37]" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
-      {loading && (
-        <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">
-          <Loader2 size={16} className="animate-spin text-stone-400" />
-          <p className="text-xs text-stone-500">Genererer bilder med AI — dette kan ta 30–60 sekunder…</p>
-        </div>
+          <button
+            onClick={onGenerate}
+            disabled={loading}
+            className="flex items-center gap-2 px-4 py-2 bg-[#D4AF37] text-[#1C1C1C] text-sm font-medium hover:bg-[#C4A030] disabled:opacity-50 transition-colors mb-6"
+            data-testid="button-generate-images"
+          >
+            {loading ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
+            {loading ? "Genererer 3 bilder…" : "Generer 3 bilder"}
+          </button>
+
+          {error && <p className="text-xs text-stone-500 mb-4">{error}</p>}
+
+          {loading && (
+            <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">
+              <Loader2 size={16} className="animate-spin text-stone-400" />
+              <p className="text-xs text-stone-500">Genererer bilder med AI — dette kan ta 30–60 sekunder…</p>
+            </div>
+          )}
+
+          {images.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.</p>
+              <div className="grid grid-cols-3 gap-3">
+                {images.map((img, i) => (
+                  <div
+                    key={i}
+                    className={`relative border-2 overflow-hidden transition-all ${
+                      selectedImage?.imageUrl === img.imageUrl
+                        ? "border-[#D4AF37]"
+                        : "border-transparent hover:border-stone-300"
+                    }`}
+                  >
+                    <button
+                      onClick={() => onSelectImage(img)}
+                      className="w-full"
+                      data-testid={`image-option-${i}`}
+                    >
+                      <img
+                        src={img.imageUrl}
+                        alt={`Alternativ ${i + 1}`}
+                        className="w-full h-28 object-cover"
+                      />
+                    </button>
+                    {selectedImage?.imageUrl === img.imageUrl && (
+                      <div className="absolute top-1 right-1 w-5 h-5 bg-[#D4AF37] rounded-full flex items-center justify-center">
+                        <Check size={10} className="text-white" />
+                      </div>
+                    )}
+                    <div className="absolute bottom-1 right-1 flex gap-1">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); openEditor(img); }}
+                        className="p-1 bg-[#D4AF37]/90 text-[#1C1C1C] hover:bg-[#D4AF37] transition-colors"
+                        title="Rediger bilde"
+                        data-testid={`button-edit-image-${i}`}
+                      >
+                        <Pencil size={10} />
+                      </button>
+                      <a
+                        href={img.imageUrl}
+                        download={img.filename}
+                        onClick={(e) => e.stopPropagation()}
+                        className="p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
+                        data-testid={`button-download-image-${i}`}
+                      >
+                        <Download size={10} />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedImage && (
+            <div className="flex items-center gap-2 mb-4 p-3 bg-stone-50 border border-stone-200">
+              <img src={selectedImage.imageUrl} alt="Valgt" className="w-16 h-10 object-cover border border-stone-200" />
+              <div className="flex-1">
+                <p className="text-xs font-medium text-stone-700">Valgt bilde</p>
+                <p className="text-[10px] text-stone-500">{selectedImage.filename}</p>
+              </div>
+              <button
+                onClick={() => openEditor(selectedImage)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-medium hover:bg-[#C4A030] transition-colors"
+                data-testid="button-open-editor"
+              >
+                <Pencil size={12} /> Rediger bilde
+              </button>
+            </div>
+          )}
+        </>
       )}
 
-      {images.length > 0 && (
-        <div className="mb-4">
-          <p className="text-xs text-stone-500 mb-3">Klikk på et bilde for å velge det, eller trykk «Rediger» for å åpne bildeditoren.</p>
-          <div className="grid grid-cols-3 gap-3">
-            {images.map((img, i) => (
-              <div
-                key={i}
-                className={`relative border-2 overflow-hidden transition-all ${
-                  selectedImage?.imageUrl === img.imageUrl
-                    ? "border-[#D4AF37]"
-                    : "border-transparent hover:border-stone-300"
-                }`}
-              >
-                <button
-                  onClick={() => onSelectImage(img)}
-                  className="w-full"
-                  data-testid={`image-option-${i}`}
-                >
-                  <img
-                    src={img.imageUrl}
-                    alt={`Alternativ ${i + 1}`}
-                    className="w-full h-28 object-cover"
-                  />
-                </button>
-                {selectedImage?.imageUrl === img.imageUrl && (
-                  <div className="absolute top-1 right-1 w-5 h-5 bg-[#D4AF37] rounded-full flex items-center justify-center">
-                    <Check size={10} className="text-white" />
-                  </div>
-                )}
-                <div className="absolute bottom-1 right-1 flex gap-1">
-                  <button
-                    onClick={(e) => { e.stopPropagation(); openEditor(img); }}
-                    className="p-1 bg-[#D4AF37]/90 text-[#1C1C1C] hover:bg-[#D4AF37] transition-colors"
-                    title="Rediger bilde"
-                    data-testid={`button-edit-image-${i}`}
-                  >
-                    <Pencil size={10} />
-                  </button>
-                  <a
-                    href={img.imageUrl}
-                    download={img.filename}
-                    onClick={(e) => e.stopPropagation()}
-                    className="p-1 bg-black/50 text-white hover:bg-black/70 transition-colors"
-                    data-testid={`button-download-image-${i}`}
-                  >
-                    <Download size={10} />
-                  </a>
+      {mediaMode === "video" && (
+        <>
+          {!selectedImage && images.length === 0 && (
+            <div className="p-4 bg-stone-50 border border-stone-200 mb-4">
+              <p className="text-xs text-stone-600">Generer eller velg et bilde først (bytt til Bilde-modus), deretter bytt tilbake hit for å lage video basert på bildet.</p>
+            </div>
+          )}
+
+          {(selectedImage || images.length > 0) && (
+            <>
+              <div className="flex items-center gap-3 p-3 bg-stone-50 border border-stone-200 mb-4">
+                <img
+                  src={selectedImage?.imageUrl || images[0]?.imageUrl}
+                  alt="Basebilde"
+                  className="w-16 h-10 object-cover border border-stone-200"
+                />
+                <div className="flex-1">
+                  <p className="text-xs font-medium text-stone-700">Basebilde for video</p>
+                  <p className="text-[10px] text-stone-500">Bildet brukes som bakgrunn i videoen</p>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {selectedImage && (
-        <div className="flex items-center gap-2 mb-4 p-3 bg-stone-50 border border-stone-200">
-          <img src={selectedImage.imageUrl} alt="Valgt" className="w-16 h-10 object-cover border border-stone-200" />
-          <div className="flex-1">
-            <p className="text-xs font-medium text-stone-700">Valgt bilde</p>
-            <p className="text-[10px] text-stone-500">{selectedImage.filename}</p>
-          </div>
-          <button
-            onClick={() => openEditor(selectedImage)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#D4AF37] text-[#1C1C1C] text-xs font-medium hover:bg-[#C4A030] transition-colors"
-            data-testid="button-open-editor"
-          >
-            <Pencil size={12} /> Rediger bilde
-          </button>
-        </div>
+              {selectedVariant && (
+                <div className="p-3 bg-stone-50 border border-stone-200 mb-4">
+                  <p className="text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-1">Tekst-overlay fra kopi</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">Hook:</span> {selectedAngle?.hook?.substring(0, 80) || "—"}</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">Overskrift:</span> {selectedVariant.headline || "—"}</p>
+                  <p className="text-xs text-stone-700"><span className="font-medium">CTA:</span> {selectedVariant.callToAction || "—"}</p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Template</label>
+                  <div className="space-y-2">
+                    {VIDEO_TEMPLATES.map((t) => (
+                      <button
+                        key={t.value}
+                        onClick={() => onVideoSettingsChange({ ...videoSettings, template: t.value })}
+                        className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
+                          videoSettings.template === t.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                        }`}
+                        data-testid={`video-template-${t.value}`}
+                      >
+                        <div>
+                          <p className="text-xs font-medium text-stone-800">{t.label}</p>
+                          <p className="text-[10px] text-stone-500">{t.desc}</p>
+                        </div>
+                        {videoSettings.template === t.value && <Check size={14} className="text-[#D4AF37]" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Format</label>
+                  <div className="space-y-2">
+                    {VIDEO_FORMATS.map((f) => (
+                      <button
+                        key={f.value}
+                        onClick={() => onVideoSettingsChange({ ...videoSettings, format: f.value })}
+                        className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
+                          videoSettings.format === f.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                        }`}
+                        data-testid={`video-format-${f.value}`}
+                      >
+                        <div>
+                          <p className="text-xs font-medium text-stone-800">{f.label}</p>
+                          <p className="text-[10px] text-stone-500">{f.desc}</p>
+                        </div>
+                        {videoSettings.format === f.value && <Check size={14} className="text-[#D4AF37]" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-stone-600 uppercase tracking-wide mb-2">Varighet</label>
+                  <div className="space-y-2">
+                    {VIDEO_DURATIONS.map((d) => (
+                      <button
+                        key={d.value}
+                        onClick={() => onVideoSettingsChange({ ...videoSettings, duration: d.value })}
+                        className={`w-full flex items-center justify-between px-3 py-2.5 border text-left transition-colors ${
+                          videoSettings.duration === d.value ? "border-[#D4AF37] bg-stone-50" : "border-stone-200 bg-white hover:border-stone-300"
+                        }`}
+                        data-testid={`video-duration-${d.value}`}
+                      >
+                        <p className="text-xs font-medium text-stone-800">{d.label}</p>
+                        {videoSettings.duration === d.value && <Check size={14} className="text-[#D4AF37]" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={onGenerateVideo}
+                disabled={videoLoading || (!selectedImage && images.length === 0)}
+                className="flex items-center gap-2 px-4 py-2 bg-[#D4AF37] text-[#1C1C1C] text-sm font-medium hover:bg-[#C4A030] disabled:opacity-50 transition-colors mb-6"
+                data-testid="button-generate-video"
+              >
+                {videoLoading ? <Loader2 size={14} className="animate-spin" /> : <Film size={14} />}
+                {videoLoading ? "Genererer video…" : "Generer video"}
+              </button>
+
+              {videoLoading && (
+                <div className="flex items-center gap-2 p-4 bg-stone-50 border border-stone-200 mb-4">
+                  <Loader2 size={16} className="animate-spin text-stone-400" />
+                  <div>
+                    <p className="text-xs text-stone-600 font-medium">{videoProgress || "Starter videorendering…"}</p>
+                    <p className="text-[10px] text-stone-500">Dette kan ta 30–90 sekunder avhengig av varighet og format.</p>
+                  </div>
+                </div>
+              )}
+
+              {videoError && <p className="text-xs text-stone-500 mb-4">{videoError}</p>}
+
+              {generatedVideo && (
+                <div className="mb-4 p-3 bg-stone-50 border border-stone-200">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Play size={14} className="text-[#D4AF37]" />
+                    <p className="text-xs font-medium text-stone-700">Video generert</p>
+                  </div>
+                  <video
+                    src={generatedVideo.videoUrl}
+                    controls
+                    className="w-full max-w-md border border-stone-200"
+                    style={{
+                      aspectRatio: generatedVideo.format === "9:16" ? "9/16" :
+                        generatedVideo.format === "1:1" ? "1/1" : "16/9",
+                      maxHeight: "300px",
+                    }}
+                    data-testid="video-preview-step3"
+                  />
+                  <div className="flex items-center gap-3 mt-2 text-[10px] text-stone-500">
+                    <span>{generatedVideo.template}</span>
+                    <span>{generatedVideo.format}</span>
+                    <span>{generatedVideo.duration}s</span>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </>
       )}
 
       <div className="flex items-center justify-between mt-4">

@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/admin-utils";
 import {
@@ -9,7 +9,10 @@ import {
 import { FullScreenHeader } from "@/components/admin/shared/FullScreenHeader";
 import type { Platform, PlatformCopyData } from "./PlatformCopyEditor";
 import type { PreviewPlatform, AdPreviewData } from "./AdPreviewMockup";
-import type { Step, AngleFormState, AdAngle, GeneratedVariant, GeneratedImage, Campaign, AdCreativeStudioTabProps } from "./AdCreativeStudioTab-types";
+import type {
+  Step, AngleFormState, AdAngle, GeneratedVariant, GeneratedImage, Campaign, AdCreativeStudioTabProps,
+  MediaMode, VideoSettings, GeneratedVideo,
+} from "./AdCreativeStudioTab-types";
 import { Step1Vinklinger, Step2Kopi, Step3Grafikk, Step4Preview } from "./AdCreativeStudioTab-steps";
 import { ProjectOverview } from "./AdCreativeStudioTab-projects";
 import { StudioOverview } from "./AdCreativeStudioTab-overview";
@@ -49,6 +52,24 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
   const [selectedImage, setSelectedImage] = useState<GeneratedImage | null>(null);
   const [imageLoading, setImageLoading] = useState(false);
   const [imageError, setImageError] = useState("");
+
+  const [mediaMode, setMediaMode] = useState<MediaMode>("image");
+  const [videoSettings, setVideoSettings] = useState<VideoSettings>({
+    template: "ken-burns",
+    format: "9:16",
+    duration: 6,
+  });
+  const [generatedVideo, setGeneratedVideo] = useState<GeneratedVideo | null>(null);
+  const [videoLoading, setVideoLoading] = useState(false);
+  const [videoError, setVideoError] = useState("");
+  const [videoProgress, setVideoProgress] = useState("");
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
 
   const [previewPlatform, setPreviewPlatform] = useState<PreviewPlatform>("facebook");
 
@@ -141,23 +162,112 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
     }
   }, [selectedAngle, selectedStyle, selectedFormat]);
 
+  const generateVideo = useCallback(async () => {
+    const imageUrl = selectedImage?.imageUrl || generatedImages[0]?.imageUrl;
+    if (!imageUrl) return;
+    setVideoLoading(true);
+    setVideoError("");
+    setVideoProgress("Starter videorendering…");
+    setGeneratedVideo(null);
+
+    try {
+      const templateIdMap: Record<VideoSettings["template"], "product-hero" | "story-ad"> = {
+        "ken-burns": "product-hero",
+        "story-ad": "story-ad",
+        "product-hero": "product-hero",
+      };
+
+      const zoomDirection = videoSettings.template === "ken-burns" ? "in" as const : "out" as const;
+
+      const res = await apiRequest<{ jobId: string; status: string }>("/api/admin/studio/render-video", {
+        method: "POST",
+        body: JSON.stringify({
+          templateId: templateIdMap[videoSettings.template],
+          format: videoSettings.format,
+          durationSec: videoSettings.duration,
+          props: {
+            imageUrl,
+            headline: (selectedVariant as GeneratedVariant | null)?.headline || "",
+            hookText: selectedAngle?.hook || "",
+            ctaText: (selectedVariant as GeneratedVariant | null)?.callToAction || "",
+            zoomDirection,
+          },
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+
+      if (!res.jobId) throw new Error("Ingen jobb-ID mottatt");
+
+      setVideoProgress("Rendrer video…");
+
+      if (pollRef.current) clearInterval(pollRef.current);
+      pollRef.current = setInterval(async () => {
+        try {
+          const status = await apiRequest<{
+            id: string; status: string; outputUrl?: string | null; outputPath?: string | null; error?: string | null;
+          }>(`/api/admin/studio/render-status/${res.jobId}`, { method: "GET" });
+
+          if (status.status === "completed" && status.outputUrl) {
+            if (pollRef.current) clearInterval(pollRef.current);
+            setGeneratedVideo({
+              videoUrl: status.outputUrl,
+              videoPath: status.outputPath || "",
+              jobId: res.jobId,
+              template: videoSettings.template,
+              format: videoSettings.format,
+              duration: videoSettings.duration,
+            });
+            setVideoLoading(false);
+            setVideoProgress("");
+          } else if (status.status === "failed") {
+            if (pollRef.current) clearInterval(pollRef.current);
+            setVideoError(status.error || "Videorenderingen feilet");
+            setVideoLoading(false);
+            setVideoProgress("");
+          } else {
+            setVideoProgress("Rendrer video…");
+          }
+        } catch {
+          if (pollRef.current) clearInterval(pollRef.current);
+          setVideoError("Kunne ikke sjekke render-status");
+          setVideoLoading(false);
+          setVideoProgress("");
+        }
+      }, 3000);
+    } catch (e) {
+      setVideoError(e instanceof Error ? e.message : "Kunne ikke starte videogenerering");
+      setVideoLoading(false);
+      setVideoProgress("");
+    }
+  }, [selectedImage, generatedImages, selectedAngle, selectedVariant, videoSettings]);
+
   const saveToCampaign = useCallback(async () => {
     if (!selectedCampaignId || !selectedVariant) return;
     setSaveStatus("saving");
+    const isVideo = mediaMode === "video" && generatedVideo;
     try {
       const creative = await apiRequest<{ id: string; [key: string]: unknown }>("/api/admin/ads/creatives", {
         method: "POST",
         body: JSON.stringify({
           campaignId: selectedCampaignId,
-          name: `Annonsestudio — ${selectedAngle?.type || "kreativ"}`,
+          name: `Annonsestudio — ${selectedAngle?.type || "kreativ"}${isVideo ? " (Video)" : ""}`,
           primaryText: selectedVariant.primaryText,
           headline: selectedVariant.headline,
           description: selectedVariant.description,
           callToAction: selectedVariant.callToAction || "SHOP_NOW",
-          imageUrl: selectedImage?.imageUrl || null,
-          imagePath: selectedImage?.imagePath || null,
+          imageUrl: isVideo ? generatedVideo.videoUrl : (selectedImage?.imageUrl || null),
+          imagePath: isVideo ? generatedVideo.videoPath : (selectedImage?.imagePath || null),
           aiGenerated: true,
-          generationContext: { angle: selectedAngle, platform: selectedPlatform },
+          generationContext: {
+            angle: selectedAngle,
+            platform: selectedPlatform,
+            ...(isVideo ? {
+              mediaType: "video",
+              videoTemplate: generatedVideo.template,
+              videoFormat: generatedVideo.format,
+              videoDuration: generatedVideo.duration,
+            } : {}),
+          },
         }),
         headers: { "Content-Type": "application/json" },
       });
@@ -167,13 +277,14 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
           body: JSON.stringify({
             creativeId: creative.id,
             campaignId: selectedCampaignId,
-            variantLabel: "Studio-A",
+            variantLabel: isVideo ? "Studio-Video-A" : "Studio-A",
             primaryText: selectedVariant.primaryText,
             headline: selectedVariant.headline,
             description: selectedVariant.description,
             callToAction: selectedVariant.callToAction || "SHOP_NOW",
-            imageUrl: selectedImage?.imageUrl || null,
-            imagePath: selectedImage?.imagePath || null,
+            imageUrl: isVideo ? generatedVideo.videoUrl : (selectedImage?.imageUrl || null),
+            imagePath: isVideo ? generatedVideo.videoPath : (selectedImage?.imagePath || null),
+            adFormat: isVideo ? "video" : "image",
           }),
           headers: { "Content-Type": "application/json" },
         });
@@ -184,13 +295,14 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
       setSaveStatus("error");
       setTimeout(() => setSaveStatus("idle"), 3000);
     }
-  }, [selectedCampaignId, selectedVariant, selectedImage, selectedAngle, selectedPlatform]);
+  }, [selectedCampaignId, selectedVariant, selectedImage, selectedAngle, selectedPlatform, mediaMode, generatedVideo]);
 
   const previewData: AdPreviewData = {
     headline: selectedVariant?.headline || "",
     primaryText: selectedVariant?.primaryText || "",
     description: selectedVariant?.description || "",
     imageUrl: selectedImage?.imageUrl || "",
+    videoUrl: generatedVideo?.videoUrl || "",
     callToAction: selectedVariant?.callToAction,
   };
 
@@ -307,6 +419,16 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
               onGenerate={generateImages}
               onNext={() => setStep(4)}
               onBack={() => setStep(2)}
+              mediaMode={mediaMode}
+              onMediaModeChange={setMediaMode}
+              videoSettings={videoSettings}
+              onVideoSettingsChange={setVideoSettings}
+              generatedVideo={generatedVideo}
+              videoLoading={videoLoading}
+              videoError={videoError}
+              videoProgress={videoProgress}
+              onGenerateVideo={generateVideo}
+              selectedVariant={selectedVariant as GeneratedVariant | null}
             />
           )}
 
@@ -321,6 +443,8 @@ export default function AdCreativeStudioTab({ onBack }: AdCreativeStudioTabProps
               onSave={saveToCampaign}
               saveStatus={saveStatus}
               onBack={() => setStep(3)}
+              mediaMode={mediaMode}
+              generatedVideo={generatedVideo}
             />
           )}
         </>
