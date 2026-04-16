@@ -670,3 +670,23 @@ export async function upsertEmailTemplate(data: InsertEmailTemplate): Promise<Em
 export async function deleteEmailTemplate(type: string): Promise<void> {
   await db.delete(emailTemplates).where(eq(emailTemplates.type, type));
 }
+
+export async function setEmailTemplateActive(type: string, isActive: boolean, defaults: { name: string; subject: string; htmlContent: string; variables: string[] }): Promise<EmailTemplate> {
+  const existing = await getEmailTemplateByType(type);
+  if (existing) {
+    const [updated] = await db.update(emailTemplates)
+      .set({ isActive, updatedAt: new Date() })
+      .where(eq(emailTemplates.type, type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(emailTemplates).values({
+    type,
+    name: defaults.name,
+    subject: defaults.subject,
+    htmlContent: defaults.htmlContent,
+    variables: defaults.variables,
+    isActive,
+  }).returning();
+  return created;
+}

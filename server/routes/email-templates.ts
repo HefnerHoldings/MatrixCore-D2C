@@ -16,6 +16,7 @@ router.get("/api/admin/email-templates", async (_req: Request, res: Response) =>
         name: def.name,
         subject: db?.subject ?? def.subject,
         htmlContent: db?.htmlContent ?? def.htmlContent,
+        designJson: db?.designJson ?? null,
         variables: def.variables,
         isActive: db?.isActive ?? true,
         isCustomized: !!db,
@@ -45,6 +46,7 @@ router.get("/api/admin/email-templates/:type", async (req: Request, res: Respons
       name: def.name,
       subject: dbTemplate?.subject ?? def.subject,
       htmlContent: dbTemplate?.htmlContent ?? def.htmlContent,
+      designJson: dbTemplate?.designJson ?? null,
       defaultSubject: def.subject,
       defaultHtmlContent: def.htmlContent,
       variables: def.variables,
@@ -66,24 +68,51 @@ router.put("/api/admin/email-templates/:type", async (req: Request, res: Respons
       return res.status(404).json({ error: "Template type not found" });
     }
 
-    const { subject, htmlContent, isActive } = req.body;
+    const { subject, htmlContent, designJson, isActive } = req.body;
     if (!subject || !htmlContent) {
       return res.status(400).json({ error: "Subject and htmlContent are required" });
     }
 
+    const existing = await storage.getEmailTemplateByType(type);
     const template = await storage.upsertEmailTemplate({
       type,
       name: def.name,
       subject,
       htmlContent,
+      designJson: designJson ?? null,
       variables: def.variables,
-      isActive: isActive ?? true,
+      isActive: isActive ?? existing?.isActive ?? true,
     });
 
     res.json(template);
   } catch (error) {
     console.error("[EmailTemplates] Failed to update template:", error);
     res.status(500).json({ error: "Failed to update email template" });
+  }
+});
+
+router.patch("/api/admin/email-templates/:type/active", async (req: Request, res: Response) => {
+  try {
+    const { type } = req.params;
+    const def = getDefaultTemplate(type);
+    if (!def) {
+      return res.status(404).json({ error: "Template type not found" });
+    }
+    const { isActive } = req.body;
+    if (typeof isActive !== "boolean") {
+      return res.status(400).json({ error: "isActive (boolean) is required" });
+    }
+
+    const template = await storage.setEmailTemplateActive(type, isActive, {
+      name: def.name,
+      subject: def.subject,
+      htmlContent: def.htmlContent,
+      variables: def.variables,
+    });
+    res.json(template);
+  } catch (error) {
+    console.error("[EmailTemplates] Failed to toggle active:", error);
+    res.status(500).json({ error: "Failed to update template status" });
   }
 });
 
@@ -102,6 +131,7 @@ router.post("/api/admin/email-templates/:type/reset", async (req: Request, res: 
       name: def.name,
       subject: def.subject,
       htmlContent: def.htmlContent,
+      designJson: null,
       variables: def.variables,
       isActive: true,
       isCustomized: false,
@@ -139,7 +169,7 @@ router.post("/api/admin/email-templates/:type/preview", async (req: Request, res
 router.post("/api/admin/email-templates/:type/test", async (req: Request, res: Response) => {
   try {
     const { type } = req.params;
-    const { email } = req.body;
+    const { email, subject: bodySubject, htmlContent: bodyHtml } = req.body;
     if (!email) {
       return res.status(400).json({ error: "Email address is required" });
     }
@@ -150,8 +180,8 @@ router.post("/api/admin/email-templates/:type/test", async (req: Request, res: R
     }
 
     const dbTemplate = await storage.getEmailTemplateByType(type);
-    const subjectTpl = dbTemplate?.subject ?? def.subject;
-    const htmlTpl = dbTemplate?.htmlContent ?? def.htmlContent;
+    const subjectTpl = bodySubject ?? dbTemplate?.subject ?? def.subject;
+    const htmlTpl = bodyHtml ?? dbTemplate?.htmlContent ?? def.htmlContent;
     const sampleVars = SAMPLE_DATA[type] || {};
 
     const renderedSubject = `[TEST] ${interpolateTemplate(subjectTpl, sampleVars)}`;

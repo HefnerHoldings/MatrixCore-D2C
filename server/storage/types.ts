@@ -505,4 +505,5 @@ export interface IStorage {
   getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined>;
   upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
   deleteEmailTemplate(type: string): Promise<void>;
+  setEmailTemplateActive(type: string, isActive: boolean, defaults: { name: string; subject: string; htmlContent: string; variables: string[] }): Promise<EmailTemplate>;
 }
