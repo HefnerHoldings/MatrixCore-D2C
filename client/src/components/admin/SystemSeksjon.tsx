@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { DriftTab } from "@/components/admin/DriftTab";
 import { InnstillingerTab } from "@/components/admin/InnstillingerTab";
 import { PortalUsersTab } from "@/components/admin/PortalUsersTab";
 
-type SystemSection = "drift" | "innstillinger" | "portal";
+const KommunikasjonsloggTab = lazy(() => import("@/components/admin/KommunikasjonsloggTab").then(m => ({ default: m.KommunikasjonsloggTab })));
+
+type SystemSection = "drift" | "innstillinger" | "portal" | "kommunikasjonslogg";
 
 const sectionMap: Record<string, SystemSection> = {
   drift: "drift",
@@ -18,6 +20,7 @@ const sectionMap: Record<string, SystemSection> = {
   aktivitetslogg: "innstillinger",
   portal: "portal",
   portalbrukere: "portal",
+  kommunikasjonslogg: "kommunikasjonslogg",
 };
 
 interface SystemSeksjonProps {
@@ -55,6 +58,12 @@ export function SystemSeksjon({ initialSection, initialSearch, isSuperAdmin, onN
 
       {activeSection === "portal" && (
         <PortalUsersTab />
+      )}
+
+      {activeSection === "kommunikasjonslogg" && (
+        <Suspense fallback={<div className="p-8 text-stone-400">Laster kommunikasjonslogg...</div>}>
+          <KommunikasjonsloggTab />
+        </Suspense>
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter, asyncHandler } from "./routes/shared";
-import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable, ensurePartnerCreativePortalTables, ensureCampaignPacksTable } from "./db";
+import { db, pool, ensureSessionTable, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureGoogleIndexingLogTable, ensureContentPlanItemsUpdatedAt, ensureJobQueueTable, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable, ensurePartnerCreativePortalTables, ensureCampaignPacksTable, ensureCommunicationLogsTable } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -69,6 +69,7 @@ import { registerAutopilotRoutes } from "./routes/autopilot";
 import { registerContentExperimentRoutes } from "./routes/content-experiments";
 import { registerAiVisibilityRoutes } from "./routes/ai-visibility";
 import { registerBrandbookRoutes } from "./routes/brandbook";
+import { registerCommunicationLogRoutes } from "./routes/communication-log";
 
 function csrfProtection(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
@@ -155,6 +156,7 @@ export async function registerRoutes(
     ensurePartnersTable(),
     ensureCreativeStudioTables(),
     ensureAdminNotificationsTable(),
+    ensureCommunicationLogsTable(),
     ensureCampaignPacksTable(),
     ensureGoogleIndexingLogTable(),
     ensureContentPlanItemsUpdatedAt(),
@@ -525,6 +527,7 @@ export async function registerRoutes(
   registerContentExperimentRoutes(app);
   registerAiVisibilityRoutes(app);
   registerBrandbookRoutes(app);
+  registerCommunicationLogRoutes(app);
 
   try {
     const { ensureOrbTables } = await import("./orb-memory");

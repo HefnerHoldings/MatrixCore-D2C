@@ -1,7 +1,69 @@
 import { Resend } from 'resend';
+import type { InsertCommunicationLog } from '@shared/schema';
 
 function escapeHtml(str: string): string {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function logCommunication(data: InsertCommunicationLog): Promise<void> {
+  try {
+    const { storage } = await import('./storage');
+    await storage.createCommunicationLog(data);
+  } catch (err) {
+    console.error('[CommLog] Failed to log communication:', err);
+  }
+}
+
+interface LogAndSendOptions {
+  type: string;
+  to: string;
+  recipientName?: string;
+  from: string;
+  subject: string;
+  html: string;
+  relatedEntityType?: string;
+  relatedEntityId?: string;
+  metadata?: Record<string, unknown>;
+}
+
+async function logAndSend(client: Resend, options: LogAndSendOptions): Promise<void> {
+  try {
+    await client.emails.send({
+      from: options.from,
+      to: options.to,
+      subject: options.subject,
+      html: options.html,
+    });
+    await logCommunication({
+      channel: "email",
+      type: options.type,
+      recipientAddress: options.to,
+      recipientName: options.recipientName || null,
+      senderAddress: options.from,
+      subject: options.subject,
+      htmlContent: options.html,
+      status: "sent",
+      relatedEntityType: options.relatedEntityType || null,
+      relatedEntityId: options.relatedEntityId || null,
+      metadata: options.metadata || null,
+    });
+  } catch (error) {
+    await logCommunication({
+      channel: "email",
+      type: options.type,
+      recipientAddress: options.to,
+      recipientName: options.recipientName || null,
+      senderAddress: options.from,
+      subject: options.subject,
+      htmlContent: options.html,
+      status: "failed",
+      errorMessage: error instanceof Error ? error.message : String(error),
+      relatedEntityType: options.relatedEntityType || null,
+      relatedEntityId: options.relatedEntityId || null,
+      metadata: options.metadata || null,
+    });
+    throw error;
+  }
 }
 
 let connectionSettings: any;
@@ -54,12 +116,9 @@ export async function sendFraudAlert(order: {
     const { client, fromEmail } = await getResendClient();
     const flags = order.fraudFlags ? JSON.parse(order.fraudFlags) : [];
     const flagsList = flags.map((f: string) => `<li style="color:#dc2626;margin:4px 0">${escapeHtml(f)}</li>`).join('');
-    
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: adminEmail,
-      subject: `⚠️ Svindelvarsel: Ordre holdt (Score: ${order.fraudScore}/100)`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = `⚠️ Svindelvarsel: Ordre holdt (Score: ${order.fraudScore}/100)`;
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">⚠️ Svindelvarsel</h1>
@@ -84,8 +143,8 @@ export async function sendFraudAlert(order: {
             <p style="color:#999;font-size:14px">Logg inn på admin-panelet for å godkjenne eller avvise ordren.</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "fraud_alert", to: adminEmail, from, subject, html, relatedEntityType: "order", relatedEntityId: order.id });
     console.log(`[Email] Fraud alert sent for order ${order.id}`);
     return true;
   } catch (error) {
@@ -97,12 +156,9 @@ export async function sendFraudAlert(order: {
 export async function sendOrderPendingEmail(customerEmail: string, firstName: string): Promise<boolean> {
   try {
     const { client, fromEmail } = await getResendClient();
-    
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: customerEmail,
-      subject: 'Vi har mottatt bestillingen din — Royal Tan',
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = 'Vi har mottatt bestillingen din — Royal Tan';
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
@@ -124,8 +180,8 @@ export async function sendOrderPendingEmail(customerEmail: string, firstName: st
             <p style="color:#666;font-size:12px">Royal Tan — Betakaroten for en naturlig, gylden glød</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "order_pending", to: customerEmail, recipientName: firstName, from, subject, html });
     console.log(`[Email] Order pending email sent to ${customerEmail}`);
     return true;
   } catch (error) {
@@ -145,11 +201,9 @@ export async function sendReviewEmail(params: {
   try {
     const { client, fromEmail } = await getResendClient();
     
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.adminEmail,
-      subject: `Ny artikkel klar for gjennomgang: ${params.articleTitle}`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = `Ny artikkel klar for gjennomgang: ${params.articleTitle}`;
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
@@ -175,8 +229,8 @@ export async function sendReviewEmail(params: {
             <p style="color:#666;font-size:12px">Denne lenken utloper om 72 timer. Ikke del den med andre.</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "article_review", to: params.adminEmail, from, subject, html, relatedEntityType: "article" });
     console.log(`[Email] Review email sent for article: ${params.articleTitle}`);
     return true;
   } catch (error) {
@@ -197,11 +251,9 @@ export async function sendContentPlanReadyEmail(params: {
   try {
     const { client, fromEmail } = await getResendClient();
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.adminEmail,
-      subject: `Innholdsplan ${params.monthName} ${params.year} klar for godkjenning`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = `Innholdsplan ${params.monthName} ${params.year} klar for godkjenning`;
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
@@ -226,8 +278,8 @@ export async function sendContentPlanReadyEmail(params: {
             <p style="color:#666;font-size:12px">Royal Tan — Automatisk innholdsproduksjon</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "content_plan", to: params.adminEmail, from, subject, html });
     console.log(`[Email] Content plan ready email sent for ${params.monthName} ${params.year}`);
     return true;
   } catch (error) {
@@ -246,11 +298,9 @@ export async function sendAbandonedCartEmail(cart: {
     const { client, fromEmail } = await getResendClient();
     const recoveryLink = `${baseUrl}/bestill?recover=${cart.recoveryToken}`;
     
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: cart.email,
-      subject: 'Fullfør din Royal Tan-bestilling',
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = 'Fullfør din Royal Tan-bestilling';
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">Royal Tan™</h1>
@@ -268,8 +318,8 @@ export async function sendAbandonedCartEmail(cart: {
             <p style="color:#666;font-size:12px">Hvis du ikke startet en bestilling hos oss, kan du se bort fra denne e-posten.</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "abandoned_cart", to: cart.email, recipientName: cart.firstName, from, subject, html, relatedEntityType: "abandoned_cart" });
     console.log(`[Email] Abandoned cart email sent to ${cart.email}`);
     return true;
   } catch (error) {
@@ -283,11 +333,9 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
     const { client, fromEmail } = await getResendClient();
     const adminEmail = process.env.ADMIN_EMAIL || 'andre@hefnerholdings.com';
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: adminEmail,
-      subject: `[Advarsel] ${platform} annonse-sync feilet ${consecutiveErrors}x`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = `[Advarsel] ${platform} annonse-sync feilet ${consecutiveErrors}x`;
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px">
           <h2 style="color:#dc2626">Annonse-sync feil: ${escapeHtml(platform)}</h2>
           <p>Sync mot ${escapeHtml(platform)} har feilet <strong>${consecutiveErrors} ganger på rad</strong>.</p>
@@ -295,9 +343,8 @@ export async function sendAdSyncErrorEmail(platform: string, errorMsg: string, c
           <pre style="background:#f5f5f5;padding:12px;border-radius:8px;font-size:13px;overflow-x:auto">${escapeHtml(errorMsg)}</pre>
           <p style="color:#666;font-size:13px;margin-top:16px">Sjekk API-nøklene i admin-panelet under Markedsføring → Plattformtilkoblinger.</p>
         </div>
-      `,
-    });
-
+      `;
+    await logAndSend(client, { type: "ad_sync_error", to: adminEmail, from, subject, html, metadata: { platform, consecutiveErrors } });
     console.log(`[Email] Ad sync error alert sent for ${platform}`);
     return true;
   } catch (error) {
@@ -333,11 +380,9 @@ export async function sendPortalAlertEmail(params: {
     const label = levelLabels[params.alertLevel] || "INFO";
     const operatorLabel = params.operator === "over" ? "over" : "under";
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.recipientEmail,
-      subject: `[${label}] ${params.kpiType.toUpperCase()} ${operatorLabel} terskel — ${params.campaignName}`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject = `[${label}] ${params.kpiType.toUpperCase()} ${operatorLabel} terskel — ${params.campaignName}`;
+    const html = `
         <div style="font-family:sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#e0e0e0;padding:32px;border-radius:12px">
           <div style="text-align:center;margin-bottom:24px">
             <h1 style="color:#D4AF37;margin:0">Royal Tan Portal</h1>
@@ -356,8 +401,8 @@ export async function sendPortalAlertEmail(params: {
             <p style="color:#999;font-size:14px">Logg inn på portalen for mer detaljer.</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "portal_alert", to: params.recipientEmail, recipientName: params.recipientName, from, subject, html, relatedEntityType: "campaign", metadata: { campaignName: params.campaignName, alertLevel: params.alertLevel } });
     console.log(`[Email] Portal alert sent to ${params.recipientEmail}`);
     return true;
   } catch (error) {
@@ -374,11 +419,9 @@ export async function sendReviewRequestEmail(params: {
   try {
     const { client, fromEmail } = await getResendClient();
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.customerEmail,
-      subject: `Hei ${escapeHtml(params.firstName)} — hvordan går det med gløden?`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subject2 = `Hei ${escapeHtml(params.firstName)} — hvordan går det med gløden?`;
+    const html2 = `
         <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:16px">
           <div style="background:#1C1C1C;padding:28px 40px 20px;text-align:center">
             <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -488,8 +531,8 @@ export async function sendReviewRequestEmail(params: {
             </div>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "review_request", to: params.customerEmail, recipientName: params.firstName, from, subject: subject2, html: html2 });
     console.log(`[Email] Review request email sent to ${params.customerEmail}`);
     return true;
   } catch (error) {
@@ -523,11 +566,9 @@ export async function sendOrderConfirmationEmail(params: {
       </div>
     ` : '';
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.customerEmail,
-      subject: `Takk for din bestilling, ${escapeHtml(params.firstName)}!`,
-      html: `
+    const from = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subjectOC = `Takk for din bestilling, ${escapeHtml(params.firstName)}!`;
+    const htmlOC = `
         <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:8px;background:#fff">
           <div style="background:#1C1C1C;color:#fff;position:relative">
             <div style="padding:32px 40px 24px;text-align:center;position:relative;z-index:2">
@@ -615,8 +656,8 @@ export async function sendOrderConfirmationEmail(params: {
             <p style="color:#999;font-size:10px;margin:0;text-transform:uppercase;letter-spacing:0.05em">&copy; 2026 Royal Tan &mdash; Vita Pura AS</p>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "order_confirmation", to: params.customerEmail, recipientName: params.firstName, from, subject: subjectOC, html: htmlOC, relatedEntityType: "order", relatedEntityId: params.orderNumber });
     console.log(`[Email] Order confirmation email sent to ${params.customerEmail}`);
     return true;
   } catch (error) {
@@ -633,11 +674,9 @@ export async function sendVideoApprovedEmail(params: {
   try {
     const { client, fromEmail } = await getResendClient();
 
-    await client.emails.send({
-      from: fromEmail || 'Royal Tan <noreply@betakaroten.plus>',
-      to: params.customerEmail,
-      subject: 'Din videoanmeldelse er godkjent — Her er ditt gavekort på 500 kr! 🎬',
-      html: `
+    const fromVA = fromEmail || 'Royal Tan <noreply@betakaroten.plus>';
+    const subjectVA = 'Din videoanmeldelse er godkjent — Her er ditt gavekort på 500 kr! 🎬';
+    const htmlVA = `
         <div style="font-family:'Helvetica Neue',Arial,sans-serif;max-width:600px;margin:0 auto;overflow:hidden;border-radius:16px">
           <div style="background:#1C1C1C;padding:28px 40px 20px;text-align:center">
             <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -688,8 +727,8 @@ export async function sendVideoApprovedEmail(params: {
             </div>
           </div>
         </div>
-      `,
-    });
+      `;
+    await logAndSend(client, { type: "video_approved", to: params.customerEmail, recipientName: params.firstName, from: fromVA, subject: subjectVA, html: htmlVA });
     console.log(`[Email] Video approved email sent to ${params.customerEmail}`);
     return true;
   } catch (error) {

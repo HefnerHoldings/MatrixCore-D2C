@@ -179,6 +179,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "drift", label: "Drift", icon: Webhook },
     { key: "innstillinger", label: "Innstillinger", icon: Settings },
     { key: "portal", label: "Portal", icon: Users },
+    { key: "kommunikasjonslogg", label: "Kommunikasjonslogg", icon: Mail },
   ],
 };
 
@@ -279,6 +280,7 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     system: "system",
     portal: "system",
     portalbrukere: "system",
+    kommunikasjonslogg: "system",
     "content-review": "content-review",
   };
 
@@ -367,6 +369,7 @@ function resolveSubSection(initialTab?: string): string | null {
     aktivitetslogg: "innstillinger",
     portal: "portal",
     portalbrukere: "portal",
+    kommunikasjonslogg: "kommunikasjonslogg",
   };
   return subMap[initialTab] ?? null;
 }
@@ -539,6 +542,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       system: "system",
       portal: "system",
       portalbrukere: "system",
+      kommunikasjonslogg: "system",
     };
 
     const subSectionMap: Record<string, string> = {
@@ -615,6 +619,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       users: "innstillinger",
       brukere: "innstillinger",
       aktivitetslogg: "innstillinger",
+      kommunikasjonslogg: "kommunikasjonslogg",
     };
 
     if (filter?.articleId) {

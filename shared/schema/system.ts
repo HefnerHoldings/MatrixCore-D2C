@@ -905,3 +905,34 @@ export const insertReportSchema = createInsertSchema(reports).omit({
 });
 export type InsertReport = z.infer<typeof insertReportSchema>;
 export type Report = typeof reports.$inferSelect;
+
+export const communicationLogs = pgTable("communication_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  channel: text("channel").notNull(),
+  type: text("type").notNull(),
+  recipientAddress: text("recipient_address").notNull(),
+  recipientName: text("recipient_name"),
+  senderAddress: text("sender_address"),
+  subject: text("subject"),
+  htmlContent: text("html_content"),
+  textContent: text("text_content"),
+  status: text("status").notNull().default("sent"),
+  errorMessage: text("error_message"),
+  relatedEntityType: text("related_entity_type"),
+  relatedEntityId: text("related_entity_id"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("communication_logs_channel_idx").on(table.channel),
+  index("communication_logs_type_idx").on(table.type),
+  index("communication_logs_status_idx").on(table.status),
+  index("communication_logs_created_at_idx").on(table.createdAt),
+  index("communication_logs_recipient_idx").on(table.recipientAddress),
+]);
+
+export const insertCommunicationLogSchema = createInsertSchema(communicationLogs).omit({
+  id: true,
+  createdAt: true,
+});
+export type InsertCommunicationLog = z.infer<typeof insertCommunicationLogSchema>;
+export type CommunicationLog = typeof communicationLogs.$inferSelect;
