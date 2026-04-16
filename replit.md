@@ -37,7 +37,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
 - **Tracking & Attribution**: Dual-layer visitor/session ID tracking. Integrates Meta Pixel/CAPI, Google Ads/GA4 Enhanced Conversions, and internal tracking (GeoIP, device, VPN, multi-touch attribution). Includes partner tracking.
 - **AI Systems**:
     - **Orb AI Assistant**: GPT-4o powered admin copilot with 18+ tools, voice support, memory, and proactive notifications.
-    - **Content Production**: Claude-based generation of Norwegian SEO articles with GEO-optimization and dual SEO+LLM scoring.
+    - **Content Production**: Claude-based generation of Norwegian SEO articles with GEO-optimization and dual SEO+LLM scoring. Auto-tracks article keywords (searchPhrase + keywords) in the keyword monitoring list when articles are published.
     - **Kreativt Verksted (Creative Studio)**: 5-step AI-driven ad production wizard for image and video creation, compositing product photos onto AI-generated scenes. Video creation includes template selection, format, duration, and FFmpeg rendering with text overlays.
     - **Creative Intelligence Engines**: Structured AI pipeline for sophisticated ad creative generation, optimization, EFSA compliance, and brand consistency.
     - **Brand Gallery v2**: Intelligent media library with hierarchical categorization, AI auto-analysis (color, quality, object detection, tags), advanced UI, and partner portal asset access.
@@ -49,7 +49,7 @@ Royal Tan (betakaroten.plus) is a luxury e-commerce platform in Norway for subsc
     - **Prediction Engine**: Real-time conversion probability and visitor clustering.
 - **Campaign Page Engine (Kampanjeside-motor)**: AI-powered generation of 3 template types (Conversion LP, Native Advertorial, Editorial Review) with dynamic routing, JSON rendering, message-match validation, A/B testing, UTM tracking, SEO metadata, and conversion element checks.
 - **Article → Campaign Automation**: Automatically generates campaign drafts with AI-generated ad angles and copy for Facebook and VG Native when an article is published.
-- **Admin Panel (MatrixCORE)**: Customizable dashboard with modules for sales, articles, content automation (Autopilot), marketing, Creative Intelligence, ads partner management, and analytics.
+- **Admin Panel (MatrixCORE)**: Customizable dashboard with modules for sales, articles, content automation (Autopilot), marketing, Creative Intelligence, ads partner management, and analytics. The Analyse section includes dedicated SEO Rapport and LLM Rapport pages with KPIs, trend charts, and detailed breakdowns alongside the full SEO audit tab.
 - **Ads Partners System**: Admin-side partner and campaign management with a dedicated external portal (Vita Pura branded) for tracking, reports, and read-only brand gallery access.
 - **Content Pipeline (Autopilot)**: Automated content generation from keyword research to publication, SEO scoring, and internal linking. Features a 4-tab interface, Kanban board, AI experiment system for A/B testing content strategies with automatic rollback, and proactive AI suggestions.
 - **Weekly Autopilot & Intelligent Targeting**: Configurable scheduler for full production flow (analysis → brief → asset generation → quality gate → review). Includes intelligent targeting, segment-informed brief generation, and admin review queue.

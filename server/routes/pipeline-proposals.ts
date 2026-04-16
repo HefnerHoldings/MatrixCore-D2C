@@ -10,6 +10,7 @@ import { generateArticleFeaturedImage, processArticleImages } from "../image-pip
 import { scoreArticle } from "../seo-scorer";
 import { getInternalLinkSuggestions } from "../internal-linker";
 import { logger } from "../logger";
+import { autoTrackArticleKeywords } from "./seo-tools";
 
 export function registerPipelineProposalRoutes(app: Express) {
 
@@ -320,6 +321,11 @@ export function registerPipelineProposalRoutes(app: Express) {
         articleId: newArticle.id,
       });
 
+      if (!asDraft) {
+        autoTrackArticleKeywords(newArticle.id, newArticle.searchPhrase || proposal.keyword || null, generated.keywords || null)
+          .catch(e => logger.error("SEOTools", "Auto-track keywords failed", { error: String(e) }));
+      }
+
       res.json({ article: newArticle });
     } catch (error: unknown) {
       logger.error("ContentPipeline", "Intern feil", { error: String(error) });
@@ -547,6 +553,11 @@ export function registerPipelineProposalRoutes(app: Express) {
           status: shouldPublish ? "published" : "written",
           articleId: newArticle.id,
         });
+
+        if (shouldPublish) {
+          autoTrackArticleKeywords(newArticle.id, newArticle.searchPhrase || proposal.keyword || null, generated.keywords || null)
+            .catch(e => logger.error("SEOTools", "Auto-track keywords failed", { error: String(e) }));
+        }
 
         completedSteps.push(shouldPublish ? "published" : "article_created");
       }
