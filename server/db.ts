@@ -756,3 +756,31 @@ export async function ensureContentExperimentsTable(): Promise<void> {
     console.error('[Database] Failed to ensure AI visibility tables:', message);
   }
 }
+
+export async function ensurePartnerCreativePortalTables(): Promise<void> {
+  try {
+    await pool.query(`ALTER TABLE "ad_creative_variants" ADD COLUMN IF NOT EXISTS "partner_visible" boolean DEFAULT false`);
+    await pool.query(`ALTER TABLE "ad_creative_variants" ADD COLUMN IF NOT EXISTS "logo_url" text`);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "partner_variant_requests" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "partner_id" varchar NOT NULL,
+        "campaign_id" varchar NOT NULL,
+        "description" text NOT NULL,
+        "status" text NOT NULL DEFAULT 'requested',
+        "admin_notes" text,
+        "created_at" timestamp NOT NULL DEFAULT now(),
+        "updated_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "pvr_partner_idx" ON "partner_variant_requests" ("partner_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "pvr_campaign_idx" ON "partner_variant_requests" ("campaign_id");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "pvr_status_idx" ON "partner_variant_requests" ("status");`);
+
+    console.log('[Database] Partner creative portal tables ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure partner creative portal tables:', message);
+  }
+}

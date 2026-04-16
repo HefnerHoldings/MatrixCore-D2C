@@ -1,198 +1,487 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Image, Grid, List, Search, Download, Filter, Video, CheckCircle, Loader2 } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  Image, Download, Copy, Check, Loader2, Package,
+  MessageSquarePlus, Clock, CheckCircle2, XCircle, Wrench,
+  Filter, Link2, Eye, Video, FileText, ChevronDown
+} from "lucide-react";
 import type { PartnerInfo } from "../PartnerPortal";
 
-interface GalleryAsset {
+interface CreativeVariant {
   id: string;
-  productId: string | null;
-  category: string;
-  subCategory: string | null;
-  name: string;
-  url: string;
-  mimeType: string | null;
-  fileSize: number | null;
-  width: number | null;
-  height: number | null;
-  tags: string[];
-  qualityScore: number | null;
-  dominantColors: string[] | null;
-  approved: boolean | null;
+  creativeId: string;
+  campaignId: string;
+  variantLabel: string;
+  headline: string | null;
+  primaryText: string | null;
+  description: string | null;
+  callToAction: string | null;
+  imageUrl: string | null;
+  trackingUrl: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmContent: string;
+  adFormat: string | null;
+  bannerSize: string | null;
+  placementType: string | null;
+  status: string;
   createdAt: string;
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  product: "Produkt", studio: "Studio", lifestyle: "Lifestyle", rendered: "Rendered",
-  logo: "Logo", graphic: "Grafikk", video: "Video", other: "Annet",
+interface CampaignRef {
+  id: string;
+  name: string;
+  platform: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+}
+
+interface VariantRequest {
+  id: string;
+  partnerId: string;
+  campaignId: string;
+  campaignName: string;
+  description: string;
+  status: string;
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const STATUS_CONFIG: Record<string, { label: string; icon: typeof Clock; color: string }> = {
+  requested: { label: "Forespurt", icon: Clock, color: "text-amber-400" },
+  in_progress: { label: "Under arbeid", icon: Wrench, color: "text-blue-400" },
+  completed: { label: "Klar", icon: CheckCircle2, color: "text-green-400" },
+  rejected: { label: "Avvist", icon: XCircle, color: "text-red-400" },
 };
 
-export function Assets({ partner }: { partner: PartnerInfo }) {
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [previewAsset, setPreviewAsset] = useState<GalleryAsset | null>(null);
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button
+      onClick={handleCopy}
+      className="flex items-center gap-1 px-2 py-1 text-[10px] bg-stone-800 hover:bg-stone-700 text-stone-300 rounded transition-colors"
+      data-testid={`button-copy-${label}`}
+    >
+      {copied ? <Check size={10} className="text-green-400" /> : <Copy size={10} />}
+      {copied ? "Kopiert!" : `Kopier ${label}`}
+    </button>
+  );
+}
 
-  const { data: assets = [], isLoading } = useQuery<GalleryAsset[]>({
-    queryKey: ["partner-gallery"],
+function AssetCard({ variant, campaign }: { variant: CreativeVariant; campaign?: CampaignRef }) {
+  const [showDetails, setShowDetails] = useState(false);
+
+  return (
+    <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg overflow-hidden" data-testid={`creative-asset-${variant.id}`}>
+      {variant.imageUrl ? (
+        <div className="aspect-video bg-black flex items-center justify-center overflow-hidden relative group">
+          <img
+            src={variant.imageUrl}
+            alt={variant.headline || `Variant ${variant.variantLabel}`}
+            className="w-full h-full object-cover"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+          />
+          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
+            <a
+              href={variant.imageUrl}
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-2 bg-[#D4AF37] text-black rounded-full"
+              onClick={(e) => e.stopPropagation()}
+              data-testid={`download-asset-${variant.id}`}
+            >
+              <Download size={16} />
+            </a>
+          </div>
+        </div>
+      ) : (
+        <div className="aspect-video bg-[#0C0C0C] flex items-center justify-center">
+          <FileText size={32} className="text-stone-600" />
+        </div>
+      )}
+
+      <div className="p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-[#D4AF37]">Variant {variant.variantLabel}</span>
+            {variant.adFormat && (
+              <span className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-stone-400 uppercase">{variant.adFormat}</span>
+            )}
+            {variant.bannerSize && (
+              <span className="text-[9px] px-1.5 py-0.5 bg-stone-800 text-stone-400">{variant.bannerSize}</span>
+            )}
+          </div>
+          {campaign && (
+            <span className="text-[9px] text-stone-500 truncate max-w-[120px]">{campaign.name}</span>
+          )}
+        </div>
+
+        {variant.headline && (
+          <p className="text-sm font-medium text-white leading-tight">{variant.headline}</p>
+        )}
+
+        <button
+          onClick={() => setShowDetails(!showDetails)}
+          className="flex items-center gap-1 text-[10px] text-stone-500 hover:text-stone-300 transition-colors"
+          data-testid={`toggle-details-${variant.id}`}
+        >
+          <ChevronDown size={10} className={`transition-transform ${showDetails ? "rotate-180" : ""}`} />
+          {showDetails ? "Skjul detaljer" : "Vis kopitekst & UTM"}
+        </button>
+
+        {showDetails && (
+          <div className="space-y-2 pt-1 border-t border-stone-700/50">
+            {variant.primaryText && (
+              <div>
+                <span className="text-[9px] text-stone-500 uppercase tracking-wider">Primærtekst</span>
+                <p className="text-xs text-stone-300 mt-0.5 leading-relaxed">{variant.primaryText}</p>
+                <CopyButton text={variant.primaryText} label="primærtekst" />
+              </div>
+            )}
+            {variant.description && (
+              <div>
+                <span className="text-[9px] text-stone-500 uppercase tracking-wider">Beskrivelse</span>
+                <p className="text-xs text-stone-300 mt-0.5">{variant.description}</p>
+                <CopyButton text={variant.description} label="beskrivelse" />
+              </div>
+            )}
+            {variant.headline && (
+              <div>
+                <span className="text-[9px] text-stone-500 uppercase tracking-wider">Overskrift</span>
+                <p className="text-xs text-stone-300 mt-0.5">{variant.headline}</p>
+                <CopyButton text={variant.headline} label="overskrift" />
+              </div>
+            )}
+            {variant.callToAction && (
+              <div className="flex items-center gap-2">
+                <span className="text-[9px] text-stone-500">CTA:</span>
+                <span className="text-xs text-[#D4AF37]">{variant.callToAction}</span>
+                <CopyButton text={variant.callToAction} label="cta" />
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-stone-700/50">
+              <span className="text-[9px] text-stone-500 uppercase tracking-wider flex items-center gap-1">
+                <Link2 size={9} /> Tracking & UTM
+              </span>
+              <div className="mt-1 space-y-1">
+                {variant.trackingUrl && (
+                  <div className="flex items-center gap-1">
+                    <p className="text-[10px] text-stone-400 truncate flex-1 font-mono">{variant.trackingUrl}</p>
+                    <CopyButton text={variant.trackingUrl} label="url" />
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1.5 text-[9px]">
+                  {variant.utmSource && <span className="px-1 py-0.5 bg-stone-800 text-stone-400">source: {variant.utmSource}</span>}
+                  {variant.utmMedium && <span className="px-1 py-0.5 bg-stone-800 text-stone-400">medium: {variant.utmMedium}</span>}
+                  <span className="px-1 py-0.5 bg-stone-800 text-stone-400">content: {variant.utmContent}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 pt-1">
+          {variant.imageUrl && (
+            <a
+              href={variant.imageUrl}
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 px-2 py-1.5 text-[10px] bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium transition-colors"
+              data-testid={`button-download-${variant.id}`}
+            >
+              <Download size={10} /> Last ned
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RequestForm({
+  campaigns,
+  onClose,
+}: {
+  campaigns: CampaignRef[];
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [campaignId, setCampaignId] = useState(campaigns[0]?.id || "");
+  const [description, setDescription] = useState("");
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/partner/portal/variant-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignId, description }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Feil ved innsending");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["partner-variant-requests"] });
+      onClose();
+    },
+  });
+
+  return (
+    <div className="bg-[#242424] border border-stone-700/50 rounded-lg p-4 space-y-3" data-testid="form-variant-request">
+      <h3 className="text-sm font-bold text-white">Be om nye varianter</h3>
+      <div>
+        <label className="block text-[10px] font-medium text-stone-400 mb-1">Kampanje</label>
+        <select
+          value={campaignId}
+          onChange={(e) => setCampaignId(e.target.value)}
+          className="w-full bg-[#1a1a1a] border border-stone-700 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+          data-testid="select-campaign"
+        >
+          {campaigns.map(c => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="block text-[10px] font-medium text-stone-400 mb-1">Hva trenger du?</label>
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="F.eks. ny vinkel for sommerkampanje, annet format, ny tekstvariant..."
+          className="w-full bg-[#1a1a1a] border border-stone-700 rounded px-3 py-2 text-xs text-white placeholder:text-stone-500 focus:outline-none focus:border-[#D4AF37] min-h-[80px]"
+          data-testid="input-request-description"
+        />
+      </div>
+      {createMutation.error && (
+        <p className="text-xs text-red-400">{(createMutation.error as Error).message}</p>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => createMutation.mutate()}
+          disabled={createMutation.isPending || !campaignId || description.length < 3}
+          className="flex items-center gap-1 px-3 py-1.5 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium disabled:opacity-50 transition-colors"
+          data-testid="button-submit-request"
+        >
+          {createMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <MessageSquarePlus size={12} />}
+          Send forespørsel
+        </button>
+        <button onClick={onClose} className="text-xs text-stone-500 hover:text-white px-3 py-1.5" data-testid="button-cancel-request">
+          Avbryt
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function Assets({ partner }: { partner: PartnerInfo }) {
+  const [campaignFilter, setCampaignFilter] = useState("all");
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [activeTab, setActiveTab] = useState<"assets" | "requests">("assets");
+
+  const { data: creativeData, isLoading: loadingAssets } = useQuery<{
+    variants: CreativeVariant[];
+    campaigns: CampaignRef[];
+  }>({
+    queryKey: ["partner-creative-assets"],
     queryFn: async () => {
-      const res = await fetch("/api/partner/gallery");
+      const res = await fetch("/api/partner/portal/creative-assets");
       if (!res.ok) throw new Error("Feil ved henting av assets");
       return res.json();
     },
   });
 
-  const filteredAssets = assets.filter(a => {
-    if (categoryFilter !== "all" && a.category !== categoryFilter) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      if (!a.name.toLowerCase().includes(q) && !(a.tags || []).some(t => t.toLowerCase().includes(q))) return false;
-    }
-    return true;
+  const { data: requests = [], isLoading: loadingRequests } = useQuery<VariantRequest[]>({
+    queryKey: ["partner-variant-requests"],
+    queryFn: async () => {
+      const res = await fetch("/api/partner/portal/variant-requests");
+      if (!res.ok) throw new Error("Feil ved henting av forespørsler");
+      return res.json();
+    },
   });
 
-  const categories = ["all", ...new Set(assets.map(a => a.category))];
+  const variants = creativeData?.variants || [];
+  const campaigns = creativeData?.campaigns || [];
+
+  const filteredVariants = campaignFilter === "all"
+    ? variants
+    : variants.filter(v => v.campaignId === campaignFilter);
+
+  const campaignMap = new Map(campaigns.map(c => [c.id, c]));
+
+  const handleDownloadAll = (campaignId: string) => {
+    window.open(`/api/partner/portal/creative-assets/download-all?campaignId=${campaignId}`, "_blank");
+  };
 
   return (
     <div data-testid="section-partner-assets">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h2 className="text-lg font-bold text-white" data-testid="text-assets-title">Brand Assets</h2>
-          <p className="text-xs text-stone-400 mt-1">Godkjente assets tilgjengelig for dine kampanjer</p>
+          <h2 className="text-lg font-bold text-white" data-testid="text-assets-title">Kreativt materiale</h2>
+          <p className="text-xs text-stone-400 mt-1">Godkjente assets, kopitekst og UTM-lenker for dine kampanjer</p>
         </div>
+        <button
+          onClick={() => setShowRequestForm(true)}
+          className="flex items-center gap-1.5 px-3 py-2 text-xs bg-[#D4AF37] hover:bg-[#C4A030] text-black rounded font-medium transition-colors"
+          data-testid="button-request-variant"
+        >
+          <MessageSquarePlus size={14} /> Be om varianter
+        </button>
       </div>
 
-      <div className="flex items-center gap-3 mb-4">
-        <div className="flex-1 relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Søk i assets..."
-            className="w-full pl-8 pr-3 py-2 bg-[#1a1a1a] border border-stone-700 rounded text-sm text-white placeholder:text-stone-500 focus:outline-none focus:border-[#D4AF37]"
-            data-testid="input-partner-search"
-          />
-        </div>
-        <div className="flex gap-1 bg-[#1a1a1a] border border-stone-700 rounded p-0.5">
-          <button onClick={() => setViewMode("grid")} className={`p-1.5 rounded ${viewMode === "grid" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "text-stone-500"}`} data-testid="partner-view-grid"><Grid size={14} /></button>
-          <button onClick={() => setViewMode("list")} className={`p-1.5 rounded ${viewMode === "list" ? "bg-[#D4AF37]/20 text-[#D4AF37]" : "text-stone-500"}`} data-testid="partner-view-list"><List size={14} /></button>
-        </div>
+      <div className="flex gap-2 mb-4">
+        <button
+          onClick={() => setActiveTab("assets")}
+          className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded transition-colors ${
+            activeTab === "assets"
+              ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
+              : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+          }`}
+          data-testid="tab-assets"
+        >
+          <Image size={14} /> Assets ({variants.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("requests")}
+          className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded transition-colors ${
+            activeTab === "requests"
+              ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
+              : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+          }`}
+          data-testid="tab-requests"
+        >
+          <MessageSquarePlus size={14} /> Forespørsler ({requests.length})
+        </button>
       </div>
 
-      <div className="flex gap-2 mb-4 overflow-x-auto">
-        {categories.map(cat => (
-          <button
-            key={cat}
-            onClick={() => setCategoryFilter(cat)}
-            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
-              categoryFilter === cat
-                ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
-                : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
-            }`}
-            data-testid={`partner-filter-${cat}`}
-          >
-            {cat === "all" ? "Alle" : CATEGORY_LABELS[cat] || cat}
-            <span className="ml-1 text-stone-500">({cat === "all" ? assets.length : assets.filter(a => a.category === cat).length})</span>
-          </button>
-        ))}
-      </div>
-
-      {isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 size={24} className="animate-spin text-stone-500" />
-        </div>
-      ) : filteredAssets.length === 0 ? (
-        <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-12 text-center">
-          <Image size={40} className="mx-auto text-stone-600 mb-3" />
-          <p className="text-sm text-stone-400">Ingen assets tilgjengelig.</p>
-          <p className="text-xs text-stone-500 mt-1">Godkjente assets fra merkevaren vil vises her.</p>
-        </div>
-      ) : viewMode === "grid" ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-          {filteredAssets.map(asset => (
-            <div
-              key={asset.id}
-              className="bg-[#1a1a1a] border border-stone-700 rounded-lg overflow-hidden group cursor-pointer hover:border-stone-500 transition-colors"
-              onClick={() => setPreviewAsset(asset)}
-              data-testid={`partner-asset-${asset.id}`}
-            >
-              <div className="aspect-square bg-[#0C0C0C] flex items-center justify-center overflow-hidden relative">
-                {asset.mimeType?.startsWith("video/") ? (
-                  <Video size={28} className="text-stone-600" />
-                ) : (
-                  <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-                )}
-                <div className="absolute bottom-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <a href={asset.url} download target="_blank" rel="noopener noreferrer" className="p-1.5 bg-[#D4AF37] text-black rounded" onClick={(e) => e.stopPropagation()} data-testid={`download-${asset.id}`}>
-                    <Download size={10} />
-                  </a>
-                </div>
-              </div>
-              <div className="p-2">
-                <p className="text-xs font-medium text-white truncate">{asset.name}</p>
-                <div className="flex items-center gap-1 mt-1">
-                  <span className="text-[10px] px-1.5 py-0.5 bg-stone-800 text-stone-400 rounded">{CATEGORY_LABELS[asset.category] || asset.category}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-1">
-          {filteredAssets.map(asset => (
-            <div key={asset.id} className="bg-[#1a1a1a] border border-stone-700 rounded p-3 flex items-center gap-3 hover:border-stone-500 transition-colors cursor-pointer" onClick={() => setPreviewAsset(asset)} data-testid={`partner-list-${asset.id}`}>
-              <div className="w-12 h-12 bg-[#0C0C0C] rounded flex-shrink-0 overflow-hidden">
-                {asset.mimeType?.startsWith("video/") ? <div className="flex items-center justify-center h-full"><Video size={16} className="text-stone-600" /></div> :
-                <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-white truncate">{asset.name}</p>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-[10px] text-stone-500">{CATEGORY_LABELS[asset.category] || asset.category}</span>
-                  {asset.width && asset.height && <span className="text-[10px] text-stone-600">{asset.width}×{asset.height}</span>}
-                </div>
-              </div>
-              <a href={asset.url} download target="_blank" rel="noopener noreferrer" className="p-2 text-stone-500 hover:text-[#D4AF37]" onClick={(e) => e.stopPropagation()} data-testid={`download-list-${asset.id}`}>
-                <Download size={14} />
-              </a>
-            </div>
-          ))}
+      {showRequestForm && campaigns.length > 0 && (
+        <div className="mb-4">
+          <RequestForm campaigns={campaigns} onClose={() => setShowRequestForm(false)} />
         </div>
       )}
 
-      {previewAsset && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center" onClick={() => setPreviewAsset(null)} data-testid="partner-preview-overlay">
-          <div className="bg-[#242424] rounded-lg w-full max-w-3xl max-h-[90vh] overflow-y-auto m-4" onClick={(e) => e.stopPropagation()}>
-            <div className="p-4 border-b border-stone-700/50 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white">{previewAsset.name}</h3>
-              <div className="flex items-center gap-2">
-                <a href={previewAsset.url} download target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 px-3 py-1.5 text-xs bg-[#D4AF37] text-black rounded hover:bg-[#C4A030]" data-testid="preview-download">
-                  <Download size={12} /> Last ned
-                </a>
-                <button onClick={() => setPreviewAsset(null)} className="text-stone-500 hover:text-white">✕</button>
-              </div>
+      {activeTab === "assets" && (
+        <>
+          {campaigns.length > 1 && (
+            <div className="flex gap-2 mb-4 overflow-x-auto">
+              <button
+                onClick={() => setCampaignFilter("all")}
+                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
+                  campaignFilter === "all"
+                    ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
+                    : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+                }`}
+                data-testid="filter-all"
+              >
+                Alle kampanjer ({variants.length})
+              </button>
+              {campaigns.map(c => {
+                const cnt = variants.filter(v => v.campaignId === c.id).length;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setCampaignFilter(c.id)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
+                      campaignFilter === c.id
+                        ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40"
+                        : "bg-[#1a1a1a] border border-stone-700 text-stone-400 hover:border-stone-500"
+                    }`}
+                    data-testid={`filter-campaign-${c.id}`}
+                  >
+                    {c.name} ({cnt})
+                  </button>
+                );
+              })}
             </div>
-            <div className="p-4">
-              <div className="bg-black rounded flex items-center justify-center min-h-[300px] mb-4">
-                {previewAsset.mimeType?.startsWith("video/") ? (
-                  <video src={previewAsset.url} controls className="max-w-full max-h-[400px] rounded" />
-                ) : (
-                  <img src={previewAsset.url} alt={previewAsset.name} className="max-w-full max-h-[400px] object-contain" />
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-4 text-xs text-stone-400">
-                <div><span className="text-stone-500">Kategori:</span> {CATEGORY_LABELS[previewAsset.category] || previewAsset.category}</div>
-                {previewAsset.width && previewAsset.height && <div><span className="text-stone-500">Dimensjoner:</span> {previewAsset.width}×{previewAsset.height}</div>}
-                {previewAsset.fileSize && <div><span className="text-stone-500">Størrelse:</span> {(previewAsset.fileSize / 1024).toFixed(0)} KB</div>}
-                {previewAsset.mimeType && <div><span className="text-stone-500">Format:</span> {previewAsset.mimeType}</div>}
-              </div>
-              {previewAsset.tags && previewAsset.tags.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {previewAsset.tags.map((tag, i) => <span key={i} className="text-[10px] px-2 py-0.5 bg-stone-800 text-stone-400 rounded">{tag}</span>)}
+          )}
+
+          {campaignFilter !== "all" && filteredVariants.length > 0 && (
+            <div className="mb-4">
+              <button
+                onClick={() => handleDownloadAll(campaignFilter)}
+                className="flex items-center gap-1.5 px-3 py-2 text-xs bg-stone-800 hover:bg-stone-700 text-white rounded font-medium transition-colors"
+                data-testid="button-download-all"
+              >
+                <Package size={14} /> Last ned alle ({filteredVariants.length} assets som zip)
+              </button>
+            </div>
+          )}
+
+          {loadingAssets ? (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 size={24} className="animate-spin text-stone-500" />
+            </div>
+          ) : filteredVariants.length === 0 ? (
+            <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-12 text-center">
+              <Image size={40} className="mx-auto text-stone-600 mb-3" />
+              <p className="text-sm text-stone-400">Ingen godkjente assets tilgjengelig.</p>
+              <p className="text-xs text-stone-500 mt-1">Admin vil gjøre assets synlige for deg etter godkjenning.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredVariants.map(variant => (
+                <AssetCard
+                  key={variant.id}
+                  variant={variant}
+                  campaign={campaignMap.get(variant.campaignId)}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {activeTab === "requests" && (
+        <div className="space-y-3">
+          {loadingRequests ? (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 size={24} className="animate-spin text-stone-500" />
+            </div>
+          ) : requests.length === 0 ? (
+            <div className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-12 text-center">
+              <MessageSquarePlus size={40} className="mx-auto text-stone-600 mb-3" />
+              <p className="text-sm text-stone-400">Ingen forespørsler ennå.</p>
+              <p className="text-xs text-stone-500 mt-1">Bruk "Be om varianter"-knappen for å sende en forespørsel.</p>
+            </div>
+          ) : (
+            requests.map(req => {
+              const statusCfg = STATUS_CONFIG[req.status] || STATUS_CONFIG.requested;
+              const StatusIcon = statusCfg.icon;
+              return (
+                <div key={req.id} className="bg-[#1a1a1a] border border-stone-700 rounded-lg p-4" data-testid={`variant-request-${req.id}`}>
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <StatusIcon size={14} className={statusCfg.color} />
+                        <span className={`text-xs font-medium ${statusCfg.color}`}>{statusCfg.label}</span>
+                        <span className="text-[9px] text-stone-500">{req.campaignName}</span>
+                      </div>
+                      <p className="text-sm text-white">{req.description}</p>
+                      {req.adminNotes && (
+                        <div className="mt-2 bg-stone-800/50 rounded px-3 py-2">
+                          <span className="text-[9px] text-stone-500 uppercase">Admin-kommentar:</span>
+                          <p className="text-xs text-stone-300 mt-0.5">{req.adminNotes}</p>
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[9px] text-stone-500 ml-3 whitespace-nowrap">
+                      {new Date(req.createdAt).toLocaleDateString("nb-NO")}
+                    </span>
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
+              );
+            })
+          )}
         </div>
       )}
     </div>

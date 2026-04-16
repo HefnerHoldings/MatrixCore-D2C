@@ -207,6 +207,7 @@ export const adCreativeVariants = pgTable("ad_creative_variants", {
   adFormat: text("ad_format"),
   bannerSize: text("banner_size"),
   placementType: text("placement_type"),
+  partnerVisible: boolean("partner_visible").default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
@@ -955,3 +956,29 @@ export const campaignReports = pgTable("campaign_reports", {
   index("campaign_reports_campaign_idx").on(table.campaignId),
   index("campaign_reports_partner_idx").on(table.partnerId),
 ]);
+
+export const VARIANT_REQUEST_STATUSES = ["requested", "in_progress", "completed", "rejected"] as const;
+export type VariantRequestStatus = typeof VARIANT_REQUEST_STATUSES[number];
+
+export const partnerVariantRequests = pgTable("partner_variant_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  partnerId: varchar("partner_id").notNull(),
+  campaignId: varchar("campaign_id").notNull(),
+  description: text("description").notNull(),
+  status: text("status").notNull().default("requested"),
+  adminNotes: text("admin_notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("pvr_partner_idx").on(table.partnerId),
+  index("pvr_campaign_idx").on(table.campaignId),
+  index("pvr_status_idx").on(table.status),
+]);
+
+export const insertPartnerVariantRequestSchema = createInsertSchema(partnerVariantRequests).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export type InsertPartnerVariantRequest = z.infer<typeof insertPartnerVariantRequestSchema>;
+export type PartnerVariantRequest = typeof partnerVariantRequests.$inferSelect;

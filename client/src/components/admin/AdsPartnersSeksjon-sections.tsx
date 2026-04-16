@@ -3,8 +3,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Handshake, Users, Link2,
   Plus, Edit2, X, Check, ChevronDown, ChevronRight,
-  Target, DollarSign, ShoppingCart, Eye,
-  Layers, FileText, Globe, Loader2
+  Target, DollarSign, ShoppingCart, Eye, EyeOff,
+  Layers, FileText, Globe, Loader2,
+  MessageSquarePlus, Clock, Wrench, CheckCircle2, XCircle
 } from "lucide-react";
 import {
   CopyBtn, KPICard
@@ -410,6 +411,62 @@ const statusColors: Record<string, string> = {
 };
 const statusLabels: Record<string, string> = { active: "Aktiv", paused: "Pauset", completed: "Fullført", draft: "Utkast" };
 
+interface VariantVisibility {
+  id: string;
+  variantLabel: string;
+  headline: string | null;
+  adFormat: string | null;
+  partnerVisible: boolean;
+  imageUrl: string | null;
+}
+
+function VariantVisibilityRow({ variant }: { variant: VariantVisibility }) {
+  const queryClient = useQueryClient();
+  const toggleMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/admin/variants/${variant.id}/partner-visible`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerVisible: !variant.partnerVisible }),
+      });
+      if (!res.ok) throw new Error("Feil ved oppdatering");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-campaign-variants"] });
+    },
+  });
+
+  return (
+    <div className="flex items-center justify-between py-1.5 px-3 bg-stone-50" data-testid={`variant-visibility-${variant.id}`}>
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-medium text-stone-700">Variant {variant.variantLabel}</span>
+        {variant.adFormat && <span className="text-[8px] px-1 py-0.5 bg-stone-200 text-stone-500 uppercase">{variant.adFormat}</span>}
+        {variant.headline && <span className="text-[10px] text-stone-400 truncate max-w-[200px]">{variant.headline}</span>}
+      </div>
+      <button
+        onClick={() => toggleMutation.mutate()}
+        disabled={toggleMutation.isPending}
+        className={`flex items-center gap-1 px-2 py-1 text-[10px] font-medium rounded transition-colors ${
+          variant.partnerVisible
+            ? "bg-[#D4AF37]/20 text-[#B8941F] hover:bg-[#D4AF37]/30"
+            : "bg-stone-200 text-stone-500 hover:bg-stone-300"
+        }`}
+        data-testid={`toggle-partner-visible-${variant.id}`}
+      >
+        {toggleMutation.isPending ? (
+          <Loader2 size={10} className="animate-spin" />
+        ) : variant.partnerVisible ? (
+          <Eye size={10} />
+        ) : (
+          <EyeOff size={10} />
+        )}
+        {variant.partnerVisible ? "Synlig" : "Skjult"}
+      </button>
+    </div>
+  );
+}
+
 function CampaignCard({ campaign, partners, expanded, onToggle }: {
   campaign: CampaignData;
   partners: PartnerData[];
@@ -418,6 +475,16 @@ function CampaignCard({ campaign, partners, expanded, onToggle }: {
 }) {
   const partner = partners.find(p => p.campaigns.includes(campaign.id));
   const ctr = campaign.impressions > 0 ? ((campaign.clicks / campaign.impressions) * 100).toFixed(2) : "0";
+
+  const { data: variants = [] } = useQuery<VariantVisibility[]>({
+    queryKey: ["admin-campaign-variants", campaign.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/ads/campaigns/${campaign.id}/variants`);
+      if (!res.ok) throw new Error("Kunne ikke hente varianter");
+      return res.json();
+    },
+    enabled: expanded,
+  });
 
   return (
     <div className="bg-white border border-stone-200" data-testid={`campaign-card-${campaign.id}`}>
@@ -485,6 +552,142 @@ function CampaignCard({ campaign, partners, expanded, onToggle }: {
               ))}
             </div>
           )}
+
+          {variants.length > 0 && (
+            <div className="mt-3 space-y-1">
+              <h4 className="text-[10px] font-bold text-stone-500 uppercase flex items-center gap-1">
+                <Eye size={10} /> Partnersynlighet per variant
+              </h4>
+              {variants.map(v => (
+                <VariantVisibilityRow key={v.id} variant={v} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface AdminVariantRequest {
+  id: string;
+  partnerId: string;
+  partnerName: string;
+  campaignId: string;
+  campaignName: string;
+  description: string;
+  status: string;
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const REQUEST_STATUS: Record<string, { label: string; color: string }> = {
+  requested: { label: "Forespurt", color: "bg-amber-100 text-amber-700" },
+  in_progress: { label: "Under arbeid", color: "bg-blue-100 text-blue-700" },
+  completed: { label: "Fullført", color: "bg-green-100 text-green-700" },
+  rejected: { label: "Avvist", color: "bg-red-100 text-red-700" },
+};
+
+export function VariantRequestsAdmin() {
+  const queryClient = useQueryClient();
+  const { data: requests = [], isLoading } = useQuery<AdminVariantRequest[]>({
+    queryKey: ["admin-variant-requests"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/variant-requests");
+      if (!res.ok) throw new Error("Feil");
+      return res.json();
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, status, adminNotes }: { id: string; status: string; adminNotes?: string }) => {
+      const res = await fetch(`/api/admin/variant-requests/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, adminNotes }),
+      });
+      if (!res.ok) throw new Error("Feil ved oppdatering");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-variant-requests"] });
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 size={24} className="animate-spin text-stone-400" />
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="panel-variant-requests">
+      <h2 className="text-lg font-bold text-stone-800 mb-1">Variant-forespørsler</h2>
+      <p className="text-xs text-stone-500 mb-4">Forespørsler fra partnere om nye kreative varianter</p>
+
+      {requests.length === 0 ? (
+        <div className="bg-stone-50 border border-stone-200 p-12 text-center">
+          <MessageSquarePlus size={32} className="mx-auto text-stone-400 mb-2" />
+          <p className="text-sm text-stone-500">Ingen forespørsler ennå</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {requests.map(req => {
+            const statusCfg = REQUEST_STATUS[req.status] || REQUEST_STATUS.requested;
+            return (
+              <div key={req.id} className="bg-white border border-stone-200 p-4" data-testid={`admin-request-${req.id}`}>
+                <div className="flex items-start justify-between mb-2">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-sm font-medium text-stone-800">{req.partnerName}</span>
+                      <span className="text-[10px] text-stone-400">→</span>
+                      <span className="text-xs text-stone-600">{req.campaignName}</span>
+                      <span className={`text-[8px] px-1.5 py-0.5 rounded ${statusCfg.color}`}>{statusCfg.label}</span>
+                    </div>
+                    <p className="text-xs text-stone-600">{req.description}</p>
+                  </div>
+                  <span className="text-[9px] text-stone-400">{new Date(req.createdAt).toLocaleDateString("nb-NO")}</span>
+                </div>
+
+                {req.adminNotes && (
+                  <div className="bg-stone-50 px-3 py-2 mb-2">
+                    <span className="text-[9px] text-stone-400">Admin-notat:</span>
+                    <p className="text-xs text-stone-600">{req.adminNotes}</p>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
+                  {["requested", "in_progress", "completed", "rejected"].map(status => {
+                    const cfg = REQUEST_STATUS[status];
+                    const isActive = req.status === status;
+                    return (
+                      <button
+                        key={status}
+                        onClick={() => {
+                          if (!isActive) {
+                            const notes = status === "rejected"
+                              ? prompt("Årsak for avvisning (valgfritt):")
+                              : undefined;
+                            updateMutation.mutate({ id: req.id, status, adminNotes: notes || undefined });
+                          }
+                        }}
+                        disabled={isActive || updateMutation.isPending}
+                        className={`text-[9px] px-2 py-1 rounded font-medium transition-colors ${
+                          isActive ? cfg.color : "bg-stone-100 text-stone-500 hover:bg-stone-200"
+                        } disabled:opacity-60`}
+                        data-testid={`button-status-${status}-${req.id}`}
+                      >
+                        {cfg.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
