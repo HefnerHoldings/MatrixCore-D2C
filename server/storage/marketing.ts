@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, desc, and, gte, sql, count, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, lt, sql, count, inArray } from "drizzle-orm";
 import {
   type AdCampaign, type InsertAdCampaign, adCampaigns,
   type AdCreative, type InsertAdCreative, adCreatives,
@@ -14,6 +14,7 @@ import {
   type CreativeAsset, type InsertCreativeAsset, creativeAssets,
   type ProductReferenceImage, type InsertProductReferenceImage, productReferenceImages,
   type VideoRenderJob, type InsertVideoRenderJob, videoRenderJobs,
+  type CampaignPack, type InsertCampaignPack, campaignPacks,
 } from "@shared/schema";
 
 export async function createAdCampaign(data: InsertAdCampaign): Promise<AdCampaign> {
@@ -478,4 +479,34 @@ export async function deleteCampaignLandingPage(id: string): Promise<boolean> {
 export async function createClickEvent(data: InsertClickEvent): Promise<ClickEvent> {
   const [event] = await db.insert(clickEvents).values(data).returning();
   return event;
+}
+
+export async function createCampaignPack(data: InsertCampaignPack): Promise<CampaignPack> {
+  const [pack] = await db.insert(campaignPacks).values(data).returning();
+  return pack;
+}
+
+export async function getCampaignPack(id: string): Promise<CampaignPack | undefined> {
+  const [pack] = await db.select().from(campaignPacks).where(eq(campaignPacks.id, id));
+  return pack;
+}
+
+export async function updateCampaignPack(id: string, data: Partial<InsertCampaignPack>): Promise<CampaignPack | undefined> {
+  const [updated] = await db.update(campaignPacks).set(data).where(eq(campaignPacks.id, id)).returning();
+  return updated;
+}
+
+export async function cleanupStuckCampaignPacks(): Promise<number> {
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const stuckStatuses = ["pending", "generating_angles", "generating_copy", "generating_image", "exporting_formats", "generating_videos"];
+  const result = await db.update(campaignPacks)
+    .set({ status: "failed", error: "Tidsavbrudd: jobb satt fast i over 2 timer" })
+    .where(
+      and(
+        inArray(campaignPacks.status, stuckStatuses),
+        lt(campaignPacks.createdAt, twoHoursAgo)
+      )
+    )
+    .returning();
+  return result.length;
 }

@@ -957,6 +957,31 @@ export const campaignReports = pgTable("campaign_reports", {
   index("campaign_reports_partner_idx").on(table.partnerId),
 ]);
 
+export const campaignPacks = pgTable("campaign_packs", {
+  id: varchar("id").primaryKey(),
+  brief: jsonb("brief").notNull(),
+  status: text("status").notNull().default("pending"),
+  progress: integer("progress").notNull().default(0),
+  statusMessage: text("status_message").notNull().default(""),
+  angles: jsonb("angles").default(sql`'[]'::jsonb`),
+  platformCopy: jsonb("platform_copy").default(sql`'[]'::jsonb`),
+  mainImageUrl: text("main_image_url"),
+  imageExports: jsonb("image_exports").default(sql`'[]'::jsonb`),
+  videos: jsonb("videos").default(sql`'[]'::jsonb`),
+  error: text("error"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+}, (table) => [
+  index("campaign_packs_status_idx").on(table.status),
+  index("campaign_packs_created_idx").on(table.createdAt),
+]);
+
+export const insertCampaignPackSchema = createInsertSchema(campaignPacks).omit({
+  createdAt: true,
+});
+export type InsertCampaignPack = z.infer<typeof insertCampaignPackSchema>;
+export type CampaignPack = typeof campaignPacks.$inferSelect;
+
 export const VARIANT_REQUEST_STATUSES = ["requested", "in_progress", "completed", "rejected"] as const;
 export type VariantRequestStatus = typeof VARIANT_REQUEST_STATUSES[number];
 

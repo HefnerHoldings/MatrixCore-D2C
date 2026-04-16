@@ -7,6 +7,7 @@ import fs from "fs";
 import os from "os";
 import crypto from "crypto";
 import { renderKenBurnsVideo, trimVideo, mergeVideos, getVideoInfo } from "../video/renderer";
+import { enqueueRender, getQueuePosition, getQueueStats } from "../video/render-queue";
 import { VIDEO_TEMPLATES, FORMAT_DIMENSIONS } from "../video/compositions/index";
 import type { TemplateId } from "../video/compositions/index";
 
@@ -187,16 +188,18 @@ export function registerStudioRoutes(app: Express) {
           const localImage = await downloadFileToTmp(imageUrl);
           const tmpOutput = path.join(os.tmpdir(), `render-${job.id}.mp4`);
 
-          await renderKenBurnsVideo({
-            imagePath: localImage,
-            outputPath: tmpOutput,
-            durationSec: params.durationSec,
-            format: params.format,
-            headline: validatedProps.headline || validatedProps.headline1,
-            hookText: validatedProps.hookText,
-            ctaText: validatedProps.ctaText,
-            zoomDirection: validatedProps.zoomDirection || "in",
-          });
+          await enqueueRender(`render-${job.id}`, () =>
+            renderKenBurnsVideo({
+              imagePath: localImage,
+              outputPath: tmpOutput,
+              durationSec: params.durationSec,
+              format: params.format,
+              headline: validatedProps.headline || validatedProps.headline1,
+              hookText: validatedProps.hookText,
+              ctaText: validatedProps.ctaText,
+              zoomDirection: validatedProps.zoomDirection || "in",
+            })
+          );
 
           const template = VIDEO_TEMPLATES[params.templateId as TemplateId];
           const { objectPath, url } = await uploadToObjectStorage(tmpOutput, `${params.templateId}-${params.format.replace(":", "x")}.mp4`);
@@ -253,10 +256,20 @@ export function registerStudioRoutes(app: Express) {
       const { jobId } = req.params;
       const job = await storage.getVideoRenderJob(jobId);
       if (!job) return res.status(404).json({ error: "Render-jobb ikke funnet" });
-      res.json(job);
+      const queuePosition = getQueuePosition(`render-${jobId}`) || getQueuePosition(`generate-${jobId}`) || getQueuePosition(`trim-${jobId}`) || getQueuePosition(`merge-${jobId}`);
+      res.json({ ...job, queuePosition });
     } catch (error) {
       console.error("Failed to get render status:", error);
       res.status(500).json({ error: "Kunne ikke hente render-status" });
+    }
+  });
+
+  app.get("/api/admin/studio/render-queue", requireAdmin, async (_req, res) => {
+    try {
+      res.json(getQueueStats());
+    } catch (error) {
+      console.error("Failed to get render queue stats:", error);
+      res.status(500).json({ error: "Kunne ikke hente kø-status" });
     }
   });
 
@@ -313,16 +326,18 @@ export function registerStudioRoutes(app: Express) {
           const zoomDirection =
             params.style === "zoom-out" ? "out" : "in";
 
-          await renderKenBurnsVideo({
-            imagePath: localImage,
-            outputPath: tmpOutput,
-            durationSec: params.durationSec,
-            format: params.format,
-            headline: params.headline,
-            hookText: params.hookText,
-            ctaText: params.ctaText,
-            zoomDirection,
-          });
+          await enqueueRender(`generate-${job.id}`, () =>
+            renderKenBurnsVideo({
+              imagePath: localImage,
+              outputPath: tmpOutput,
+              durationSec: params.durationSec,
+              format: params.format,
+              headline: params.headline,
+              hookText: params.hookText,
+              ctaText: params.ctaText,
+              zoomDirection,
+            })
+          );
 
           const { objectPath, url } = await uploadToObjectStorage(
             tmpOutput,
@@ -418,12 +433,14 @@ export function registerStudioRoutes(app: Express) {
           const localVideo = await downloadFileToTmp(params.videoUrl);
           const tmpOutput = path.join(os.tmpdir(), `trim-${job.id}.mp4`);
 
-          await trimVideo({
-            inputPath: localVideo,
-            outputPath: tmpOutput,
-            startSec: params.startSec,
-            endSec: params.endSec,
-          });
+          await enqueueRender(`trim-${job.id}`, () =>
+            trimVideo({
+              inputPath: localVideo,
+              outputPath: tmpOutput,
+              startSec: params.startSec,
+              endSec: params.endSec,
+            })
+          );
 
           const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
             duration: params.endSec - params.startSec,
@@ -520,12 +537,14 @@ export function registerStudioRoutes(app: Express) {
 
           const tmpOutput = path.join(os.tmpdir(), `merge-${job.id}.mp4`);
 
-          await mergeVideos({
-            inputPaths: localPaths,
-            outputPath: tmpOutput,
-            transitionType: params.transitionType,
-            transitionDurationSec: params.transitionDurationSec,
-          });
+          await enqueueRender(`merge-${job.id}`, () =>
+            mergeVideos({
+              inputPaths: localPaths,
+              outputPath: tmpOutput,
+              transitionType: params.transitionType,
+              transitionDurationSec: params.transitionDurationSec,
+            })
+          );
 
           const videoInfo = await getVideoInfo(tmpOutput).catch(() => ({
             duration: 0,

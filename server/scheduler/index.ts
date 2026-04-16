@@ -217,9 +217,21 @@ async function processCustomerHistorySync(isFull: boolean): Promise<void> {
   }
 }
 
+async function cleanupStuckCampaignPacks(): Promise<void> {
+  try {
+    const count = await storage.cleanupStuckCampaignPacks();
+    if (count > 0) {
+      logger.info("Scheduler", `Ryddet opp ${count} fastlåste kampanjepakke-jobber`);
+    }
+  } catch (error: unknown) {
+    logger.error("Scheduler", "Cleanup stuck campaign packs error", { error: String(error) });
+  }
+}
+
 export async function runScheduler(): Promise<void> {
   try {
     await recoverStuckItems();
+    await cleanupStuckCampaignPacks();
     await runQuickTasks();
     await processAutoPipeline();
     await processContentPlanAutoGeneration();

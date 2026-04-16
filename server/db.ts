@@ -757,6 +757,34 @@ export async function ensureContentExperimentsTable(): Promise<void> {
   }
 }
 
+export async function ensureCampaignPacksTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "campaign_packs" (
+        "id" varchar PRIMARY KEY,
+        "brief" jsonb NOT NULL,
+        "status" text NOT NULL DEFAULT 'pending',
+        "progress" integer NOT NULL DEFAULT 0,
+        "status_message" text NOT NULL DEFAULT '',
+        "angles" jsonb DEFAULT '[]'::jsonb,
+        "platform_copy" jsonb DEFAULT '[]'::jsonb,
+        "main_image_url" text,
+        "image_exports" jsonb DEFAULT '[]'::jsonb,
+        "videos" jsonb DEFAULT '[]'::jsonb,
+        "error" text,
+        "created_at" timestamp DEFAULT NOW() NOT NULL,
+        "completed_at" timestamp
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "campaign_packs_status_idx" ON "campaign_packs" ("status");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "campaign_packs_created_idx" ON "campaign_packs" ("created_at");`);
+    console.log('[Database] Campaign packs table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure campaign packs table:', message);
+  }
+}
+
 export async function ensurePartnerCreativePortalTables(): Promise<void> {
   try {
     await pool.query(`ALTER TABLE "ad_creative_variants" ADD COLUMN IF NOT EXISTS "partner_visible" boolean DEFAULT false`);
