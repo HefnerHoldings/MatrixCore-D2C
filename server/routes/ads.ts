@@ -965,4 +965,54 @@ export function registerAdsRoutes(app: Express) {
       res.status(500).json({ error: "Synkronisering feilet" });
     }
   });
+
+  app.get("/api/admin/ads/suggested-campaigns", requireAdmin, async (_req, res) => {
+    try {
+      const campaigns = await storage.getAdCampaigns();
+      const suggested = campaigns.filter(c => c.source === "auto_article" && c.status === "draft");
+      res.json(suggested);
+    } catch (error) {
+      console.error("Failed to get suggested campaigns:", error);
+      res.status(500).json({ error: "Kunne ikke hente foreslåtte kampanjer" });
+    }
+  });
+
+  app.post("/api/admin/ads/campaigns/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const campaign = await storage.getAdCampaign(id);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      if (campaign.source !== "auto_article") return res.status(400).json({ error: "Kun foreslåtte kampanjer kan godkjennes" });
+
+      const updated = await storage.updateAdCampaign(id, { status: "active" });
+      const variants = await storage.getAdVariantsByCampaign(id);
+      for (const v of variants) {
+        await storage.updateAdVariant(v.id, { status: "active" });
+      }
+      const creatives = await storage.getAdCreativesByCampaign(id);
+      for (const c of creatives) {
+        await storage.updateAdCreative(c.id, { status: "active" });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Failed to approve campaign:", error);
+      res.status(500).json({ error: "Kunne ikke godkjenne kampanje" });
+    }
+  });
+
+  app.post("/api/admin/ads/campaigns/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const campaign = await storage.getAdCampaign(id);
+      if (!campaign) return res.status(404).json({ error: "Kampanje ikke funnet" });
+      if (campaign.source !== "auto_article") return res.status(400).json({ error: "Kun foreslåtte kampanjer kan forkastes" });
+
+      await storage.deleteAdCampaign(id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to reject campaign:", error);
+      res.status(500).json({ error: "Kunne ikke forkaste kampanje" });
+    }
+  });
 }

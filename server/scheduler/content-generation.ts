@@ -256,6 +256,20 @@ export async function processScheduledPublishing(): Promise<void> {
           logger.error("Scheduler", `IndexNow notify failed for "${article.title}"`, { error: String(indexErr) });
         }
 
+        try {
+          const { generateCampaignDraftFromArticle } = await import("../services/campaign-draft-service");
+          await generateCampaignDraftFromArticle({
+            id: article.id,
+            title: article.title,
+            keywords: article.keywords || null,
+            excerpt: article.excerpt || null,
+            content: article.content || "",
+            slug: article.slug,
+          });
+        } catch (draftErr: unknown) {
+          logger.error("Scheduler", `Campaign draft generation failed for "${article.title}"`, { error: String(draftErr) });
+        }
+
         logger.info("Scheduler", `Auto-published: "${article.title}" (article ${item.articleId})`);
       } catch (pubErr: unknown) {
         logger.error("Scheduler", `Auto-publish failed for item ${item.id}`, { error: String(pubErr) });

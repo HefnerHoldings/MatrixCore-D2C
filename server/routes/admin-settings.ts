@@ -555,6 +555,7 @@ export function registerAdminSettingsRoutes(app: Express) {
         "contactEmail", "contactPhone", "contactAddress", "contactZipCode", "contactCity",
         "socialFacebook", "socialInstagram", "socialTiktok", "socialYoutube",
         "seoDefaultTitle", "seoDefaultDescription", "seoDefaultKeywords", "seoOgImage",
+        "campaignAutoSuggest", "campaignDefaultPlatforms",
       ];
       const settings: Record<string, string | null> = {};
       for (const key of allowedKeys) {

@@ -210,6 +210,20 @@ Svar KUN med valid JSON, ingen annen tekst.`
       if (article?.slug) {
         pushArticleUrl(article.slug).catch(e => logger.error("IndexNow", "Push error", { error: String(e) }));
       }
+
+      if (article) {
+        import("../services/campaign-draft-service").then(({ generateCampaignDraftFromArticle }) => {
+          generateCampaignDraftFromArticle({
+            id: article.id,
+            title: article.title,
+            keywords: article.keywords || null,
+            excerpt: article.excerpt || null,
+            content: article.content || "",
+            slug: article.slug,
+          }).catch(e => logger.error("CampaignDraft", "Auto-generation failed", { error: String(e) }));
+        }).catch(e => logger.error("CampaignDraft", "Import failed", { error: String(e) }));
+      }
+
       res.json({ ...article, warnings: warnings.length > 0 ? warnings : undefined });
     } catch (error: unknown) {
       logger.error("ContentArticles", "Kunne ikke publisere artikkel", { error: String(error) });

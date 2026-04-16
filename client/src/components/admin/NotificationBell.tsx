@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck, ChevronRight, Cpu, Zap } from "lucide-react";
+import { Bell, ShieldAlert, AlertTriangle, FileText, Target, XCircle, CheckCheck, ChevronRight, Cpu, Zap, Megaphone } from "lucide-react";
 
 interface AdminNotification {
   id: string;
@@ -22,6 +22,7 @@ const TYPE_CONFIG: Record<string, { icon: typeof Bell; color: string; label: str
   pipeline_stop: { icon: XCircle, color: "text-stone-400", label: "Pipeline", actionText: "Se detaljer" },
   ai_credit_exhausted: { icon: Zap, color: "text-red-400", label: "AI-kreditter", actionText: "Se drift" },
   ai_service_error: { icon: Cpu, color: "text-orange-400", label: "AI-tjeneste", actionText: "Se drift" },
+  campaign_draft_ready: { icon: Megaphone, color: "text-[#D4AF37]", label: "Kampanje", actionText: "Se utkast" },
 };
 
 function timeAgo(dateStr: string): string {

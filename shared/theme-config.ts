@@ -63,6 +63,8 @@ export interface SiteSettings {
   seoDefaultDescription: string;
   seoDefaultKeywords: string;
   seoOgImage: string | null;
+  campaignAutoSuggest: string;
+  campaignDefaultPlatforms: string;
 }
 
 export const defaultSiteSettings: SiteSettings = {
@@ -83,4 +85,6 @@ export const defaultSiteSettings: SiteSettings = {
   seoDefaultDescription: themeConfig.seo.defaultMetaDescription,
   seoDefaultKeywords: themeConfig.seo.defaultKeywords,
   seoOgImage: themeConfig.seo.ogImage,
+  campaignAutoSuggest: "true",
+  campaignDefaultPlatforms: "facebook,vg_native",
 };

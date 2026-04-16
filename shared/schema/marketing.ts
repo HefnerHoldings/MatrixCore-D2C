@@ -84,6 +84,9 @@ export const adCampaigns = pgTable("ad_campaigns", {
   pricingModel: text("pricing_model").default("cpm"),
   partnerId: varchar("partner_id"),
   costPerUnit: integer("cost_per_unit"),
+  articleId: varchar("article_id"),
+  source: text("source").default("manual"),
+  suggestedAngles: jsonb("suggested_angles"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
