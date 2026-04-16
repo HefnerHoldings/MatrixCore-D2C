@@ -188,7 +188,9 @@ async function runQuickTasks(): Promise<void> {
     await processCustomerMatchJobPolling();
     await processHypothesisLoopClosing();
     await processModelRetraining();
-    await processSubscriptionSync();
+    // Subscription sync disabled — no WooCommerce Subscriptions plugin active;
+    // volume orders will be integrated when API access is available.
+    // await processSubscriptionSync();
     await processConversionRetry();
     await processReviewRequests();
     await processExperimentCheck();
