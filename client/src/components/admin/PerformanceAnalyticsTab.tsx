@@ -34,8 +34,8 @@ const DIMENSIONS = [
 function roasColor(roas: number): string {
   if (roas >= 3) return "text-stone-500";
   if (roas >= 2) return "text-lime-400";
-  if (roas >= 1) return "text-stone-400";
-  return "text-stone-400";
+  if (roas >= 1) return "text-stone-600";
+  return "text-stone-600";
 }
 
 function roasBg(roas: number): string {
@@ -48,17 +48,17 @@ function roasBg(roas: number): string {
 function ctrColor(ctr: number): string {
   if (ctr >= 3) return "text-stone-500";
   if (ctr >= 1.5) return "text-lime-400";
-  if (ctr >= 0.5) return "text-stone-400";
-  return "text-stone-400";
+  if (ctr >= 0.5) return "text-stone-600";
+  return "text-stone-600";
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="text-center py-12" data-testid="error-state">
-      <AlertTriangle size={32} className="mx-auto text-stone-400 mb-3" />
-      <p className="text-stone-400 text-sm mb-4">{message}</p>
+      <AlertTriangle size={32} className="mx-auto text-stone-600 mb-3" />
+      <p className="text-stone-600 text-sm mb-4">{message}</p>
       {onRetry && (
-        <button onClick={onRetry} className="px-4 py-2 bg-stone-800 text-stone-300 rounded text-xs hover:bg-stone-700 transition-colors">
+        <button onClick={onRetry} className="px-4 py-2 bg-stone-100 text-stone-700 rounded text-xs hover:bg-stone-200 transition-colors">
           Prøv igjen
         </button>
       )}
@@ -68,12 +68,12 @@ function ErrorState({ message, onRetry }: { message: string; onRetry?: () => voi
 
 function MetricCard({ label, value, sub, icon: Icon }: { label: string; value: string; sub?: string; icon: typeof TrendingUp }) {
   return (
-    <div className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`metric-${label.toLowerCase().replace(/\s/g, "-")}`}>
-      <div className="flex items-center gap-2 text-stone-400 text-xs mb-2">
+    <div className="bg-white border border-stone-200 rounded-none p-4" data-testid={`metric-${label.toLowerCase().replace(/\s/g, "-")}`}>
+      <div className="flex items-center gap-2 text-stone-600 text-xs mb-2">
         <Icon size={14} />
         <span>{label}</span>
       </div>
-      <div className="text-xl font-bold text-white">{value}</div>
+      <div className="text-xl font-bold text-stone-900">{value}</div>
       {sub && <div className="text-xs text-stone-500 mt-1">{sub}</div>}
     </div>
   );
@@ -107,7 +107,7 @@ function DemographicsView() {
             className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
               dimension === d.id
                 ? "bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30"
-                : "bg-stone-800 text-stone-400 border border-stone-700 hover:text-white"
+                : "bg-stone-100 text-stone-600 border border-stone-300 hover:text-stone-900"
             }`}
             data-testid={`dimension-${d.id}`}
           >
@@ -134,30 +134,30 @@ function DemographicsView() {
           <p className="text-xs mt-1">Synkroniser data fra Google/Meta for å se breakdowns</p>
         </div>
       ) : (
-        <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden">
+        <div className="bg-white border border-stone-200 rounded-none overflow-hidden">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-stone-800">
-                <th className="text-left px-4 py-3 text-stone-400 font-medium">{DIMENSIONS.find(d => d.id === dimension)?.label}</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">Visninger</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">Klikk</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">CTR</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">Konv.</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">Forbruk</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">CPA</th>
-                <th className="text-right px-4 py-3 text-stone-400 font-medium">ROAS</th>
+              <tr className="border-b border-stone-200">
+                <th className="text-left px-4 py-3 text-stone-600 font-medium">{DIMENSIONS.find(d => d.id === dimension)?.label}</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">Visninger</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">Klikk</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">CTR</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">Konv.</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">Forbruk</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">CPA</th>
+                <th className="text-right px-4 py-3 text-stone-600 font-medium">ROAS</th>
               </tr>
             </thead>
             <tbody>
               {data.map((row: any, i: number) => (
-                <tr key={i} className="border-b border-stone-800/50 hover:bg-stone-800/20">
-                  <td className="px-4 py-3 text-white font-medium">{row.value}</td>
-                  <td className="px-4 py-3 text-right text-stone-300">{row.impressions.toLocaleString("nb-NO")}</td>
-                  <td className="px-4 py-3 text-right text-stone-300">{row.clicks.toLocaleString("nb-NO")}</td>
+                <tr key={i} className="border-b border-stone-200 hover:bg-stone-50">
+                  <td className="px-4 py-3 text-stone-900 font-medium">{row.value}</td>
+                  <td className="px-4 py-3 text-right text-stone-700">{row.impressions.toLocaleString("nb-NO")}</td>
+                  <td className="px-4 py-3 text-right text-stone-700">{row.clicks.toLocaleString("nb-NO")}</td>
                   <td className={`px-4 py-3 text-right ${ctrColor(row.ctr)}`}>{row.ctr}%</td>
-                  <td className="px-4 py-3 text-right text-stone-300">{row.conversions}</td>
-                  <td className="px-4 py-3 text-right text-stone-300">{Math.round(row.spend).toLocaleString("nb-NO")} kr</td>
-                  <td className="px-4 py-3 text-right text-stone-300">{row.cpa > 0 ? `${row.cpa} kr` : "–"}</td>
+                  <td className="px-4 py-3 text-right text-stone-700">{row.conversions}</td>
+                  <td className="px-4 py-3 text-right text-stone-700">{Math.round(row.spend).toLocaleString("nb-NO")} kr</td>
+                  <td className="px-4 py-3 text-right text-stone-700">{row.cpa > 0 ? `${row.cpa} kr` : "–"}</td>
                   <td className="px-4 py-3 text-right">
                     <span className={`px-2 py-0.5 rounded text-xs font-bold ${roasBg(row.roas)} ${roasColor(row.roas)}`}>
                       {row.roas}x
@@ -206,25 +206,25 @@ function MatrixView() {
   return (
     <div className="space-y-4" data-testid="matrix-view">
       <p className="text-xs text-stone-500">Kreativ × Målgruppe ytelsesmatrise. Fargekoding basert på ROAS.</p>
-      <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-x-auto">
+      <div className="bg-white border border-stone-200 rounded-none overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-stone-800">
-              <th className="text-left px-3 py-2.5 text-stone-400 font-medium sticky left-0 bg-[#1a1a1a] min-w-[140px]">Kreativ</th>
+            <tr className="border-b border-stone-200">
+              <th className="text-left px-3 py-2.5 text-stone-600 font-medium sticky left-0 bg-white min-w-[140px]">Kreativ</th>
               {audiences.map(a => (
-                <th key={a as string} className="text-center px-3 py-2.5 text-stone-400 font-medium min-w-[100px]">{a as string}</th>
+                <th key={a as string} className="text-center px-3 py-2.5 text-stone-600 font-medium min-w-[100px]">{a as string}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {creatives.map(c => (
-              <tr key={c as string} className="border-b border-stone-800/50">
-                <td className="px-3 py-2 text-white font-medium sticky left-0 bg-[#1a1a1a] truncate max-w-[200px]" title={c as string}>
+              <tr key={c as string} className="border-b border-stone-200">
+                <td className="px-3 py-2 text-stone-900 font-medium sticky left-0 bg-white truncate max-w-[200px]" title={c as string}>
                   {c as string}
                 </td>
                 {audiences.map(a => {
                   const cell = cellMap.get(`${c}__${a}`);
-                  if (!cell) return <td key={a as string} className="px-3 py-2 text-center text-stone-600">–</td>;
+                  if (!cell) return <td key={a as string} className="px-3 py-2 text-center text-stone-400">–</td>;
                   return (
                     <td key={a as string} className={`px-3 py-2 text-center ${roasBg(cell.roas)}`}>
                       <div className={`font-bold ${roasColor(cell.roas)}`}>{cell.roas}x</div>
@@ -272,16 +272,16 @@ function FatigueView() {
       <p className="text-xs text-stone-500">Varianter med ROAS-fall over 20% fra peak de siste 14 dagene.</p>
       <div className="space-y-3">
         {data.map((alert: any) => (
-          <div key={alert.variantId} className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`fatigue-alert-${alert.variantId}`}>
+          <div key={alert.variantId} className="bg-white border border-stone-200 rounded-none p-4" data-testid={`fatigue-alert-${alert.variantId}`}>
             <div className="flex items-start justify-between mb-3">
               <div>
-                <h4 className="text-white font-medium text-sm">{alert.variantLabel}</h4>
+                <h4 className="text-stone-900 font-medium text-sm">{alert.variantLabel}</h4>
                 <p className="text-stone-500 text-xs">{alert.headline}</p>
               </div>
               <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                alert.roasDecline >= 50 ? "bg-stone-500/15 text-stone-400" :
-                alert.roasDecline >= 30 ? "bg-stone-400/15 text-stone-400" :
-                "bg-stone-500/15 text-stone-400"
+                alert.roasDecline >= 50 ? "bg-stone-500/15 text-stone-600" :
+                alert.roasDecline >= 30 ? "bg-stone-400/15 text-stone-600" :
+                "bg-stone-500/15 text-stone-600"
               }`}>
                 -{alert.roasDecline}%
               </span>
@@ -293,19 +293,19 @@ function FatigueView() {
               </div>
               <div>
                 <span className="text-stone-500">Nåværende</span>
-                <div className="text-stone-400 font-bold">{alert.currentRoas}x</div>
+                <div className="text-stone-600 font-bold">{alert.currentRoas}x</div>
               </div>
               <div>
                 <span className="text-stone-500">Peak dato</span>
-                <div className="text-stone-300">{alert.peakDate}</div>
+                <div className="text-stone-700">{alert.peakDate}</div>
               </div>
               <div>
                 <span className="text-stone-500">Dager siden peak</span>
-                <div className="text-stone-300">{alert.daysSincePeak}d</div>
+                <div className="text-stone-700">{alert.daysSincePeak}d</div>
               </div>
             </div>
-            <div className="bg-stone-900/50 rounded p-2.5 text-xs">
-              <span className="text-stone-400">Anbefaling: </span>
+            <div className="bg-stone-50 rounded p-2.5 text-xs">
+              <span className="text-stone-600">Anbefaling: </span>
               <span className="text-[#D4AF37]">{alert.suggestedAction}</span>
             </div>
           </div>
@@ -343,31 +343,31 @@ function LandingPagesView() {
 
   return (
     <div data-testid="landing-pages-view">
-      <div className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden">
+      <div className="bg-white border border-stone-200 rounded-none overflow-hidden">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-stone-800">
-              <th className="text-left px-4 py-3 text-stone-400 font-medium">URL</th>
-              <th className="text-left px-4 py-3 text-stone-400 font-medium">Kilde</th>
-              <th className="text-right px-4 py-3 text-stone-400 font-medium">Klikk</th>
-              <th className="text-right px-4 py-3 text-stone-400 font-medium">Konv.</th>
-              <th className="text-right px-4 py-3 text-stone-400 font-medium">Konv.rate</th>
-              <th className="text-right px-4 py-3 text-stone-400 font-medium">Inntekt</th>
+            <tr className="border-b border-stone-200">
+              <th className="text-left px-4 py-3 text-stone-600 font-medium">URL</th>
+              <th className="text-left px-4 py-3 text-stone-600 font-medium">Kilde</th>
+              <th className="text-right px-4 py-3 text-stone-600 font-medium">Klikk</th>
+              <th className="text-right px-4 py-3 text-stone-600 font-medium">Konv.</th>
+              <th className="text-right px-4 py-3 text-stone-600 font-medium">Konv.rate</th>
+              <th className="text-right px-4 py-3 text-stone-600 font-medium">Inntekt</th>
             </tr>
           </thead>
           <tbody>
             {data.map((lp: any, i: number) => (
-              <tr key={i} className="border-b border-stone-800/50 hover:bg-stone-800/20">
-                <td className="px-4 py-3 text-white truncate max-w-[300px]" title={lp.url}>
+              <tr key={i} className="border-b border-stone-200 hover:bg-stone-50">
+                <td className="px-4 py-3 text-stone-900 truncate max-w-[300px]" title={lp.url}>
                   {lp.label || lp.url}
                 </td>
-                <td className="px-4 py-3 text-stone-400 text-xs">{lp.trafficSource}</td>
-                <td className="px-4 py-3 text-right text-stone-300">{lp.clicks}</td>
-                <td className="px-4 py-3 text-right text-stone-300">{lp.conversions}</td>
-                <td className={`px-4 py-3 text-right ${lp.conversionRate > 3 ? "text-stone-500" : lp.conversionRate > 1 ? "text-lime-400" : "text-stone-400"}`}>
+                <td className="px-4 py-3 text-stone-600 text-xs">{lp.trafficSource}</td>
+                <td className="px-4 py-3 text-right text-stone-700">{lp.clicks}</td>
+                <td className="px-4 py-3 text-right text-stone-700">{lp.conversions}</td>
+                <td className={`px-4 py-3 text-right ${lp.conversionRate > 3 ? "text-stone-500" : lp.conversionRate > 1 ? "text-lime-400" : "text-stone-600"}`}>
                   {lp.conversionRate}%
                 </td>
-                <td className="px-4 py-3 text-right text-stone-300">{lp.revenue > 0 ? `${lp.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
+                <td className="px-4 py-3 text-right text-stone-700">{lp.revenue > 0 ? `${lp.revenue.toLocaleString("nb-NO")} kr` : "–"}</td>
               </tr>
             ))}
           </tbody>
@@ -406,20 +406,20 @@ function SuggestionsView() {
   return (
     <div className="space-y-3" data-testid="suggestions-view">
       {data.map((s: any, i: number) => (
-        <div key={i} className="bg-[#1a1a1a] border border-stone-800 rounded-none p-4" data-testid={`suggestion-${i}`}>
+        <div key={i} className="bg-white border border-stone-200 rounded-none p-4" data-testid={`suggestion-${i}`}>
           <div className="flex items-start justify-between mb-2">
             <div>
-              <h4 className="text-white text-sm font-medium">{s.creative}</h4>
+              <h4 className="text-stone-900 text-sm font-medium">{s.creative}</h4>
               <p className="text-[#D4AF37] text-xs mt-1">{s.suggestion}</p>
             </div>
             <div className="flex items-center gap-1">
-              <div className="w-12 h-1.5 rounded bg-stone-800 overflow-hidden">
+              <div className="w-12 h-1.5 rounded bg-stone-100 overflow-hidden">
                 <div className="h-full bg-[#D4AF37] rounded" style={{ width: `${Math.round(s.confidence * 100)}%` }} />
               </div>
               <span className="text-stone-500 text-[10px]">{Math.round(s.confidence * 100)}%</span>
             </div>
           </div>
-          <p className="text-stone-400 text-xs">{s.rationale}</p>
+          <p className="text-stone-600 text-xs">{s.rationale}</p>
         </div>
       ))}
     </div>
@@ -482,43 +482,43 @@ function ReportsView() {
       ) : (
         <div className="space-y-3">
           {data.map((report: any) => (
-            <div key={report.id} className="bg-[#1a1a1a] border border-stone-800 rounded-none overflow-hidden" data-testid={`report-${report.id}`}>
+            <div key={report.id} className="bg-white border border-stone-200 rounded-none overflow-hidden" data-testid={`report-${report.id}`}>
               <button
                 onClick={() => setExpandedId(expandedId === report.id ? null : report.id)}
-                className="w-full flex items-center justify-between p-4 text-left hover:bg-stone-800/20 transition-colors"
+                className="w-full flex items-center justify-between p-4 text-left hover:bg-stone-50 transition-colors"
               >
                 <div>
-                  <h4 className="text-white text-sm font-medium">
+                  <h4 className="text-stone-900 text-sm font-medium">
                     {report.reportType === "weekly" ? "Ukentlig rapport" : report.reportType}
                   </h4>
                   <p className="text-stone-500 text-xs mt-0.5">
                     {new Date(report.periodStart).toLocaleDateString("nb-NO")} — {new Date(report.periodEnd).toLocaleDateString("nb-NO")}
                   </p>
                 </div>
-                <ChevronDown size={16} className={`text-stone-400 transition-transform ${expandedId === report.id ? "rotate-180" : ""}`} />
+                <ChevronDown size={16} className={`text-stone-600 transition-transform ${expandedId === report.id ? "rotate-180" : ""}`} />
               </button>
               {expandedId === report.id && (
-                <div className="border-t border-stone-800 p-4 space-y-4">
-                  <p className="text-stone-300 text-sm">{report.summary}</p>
+                <div className="border-t border-stone-200 p-4 space-y-4">
+                  <p className="text-stone-700 text-sm">{report.summary}</p>
 
                   {report.aiGeneratedContent && (
-                    <div className="bg-stone-900/50 rounded-none p-4">
+                    <div className="bg-stone-50 rounded-none p-4">
                       <div className="flex items-center gap-2 text-[#D4AF37] text-xs font-medium mb-2">
                         <Sparkles size={12} />
                         AI-generert analyse
                       </div>
-                      <div className="text-stone-300 text-xs whitespace-pre-wrap leading-relaxed">{report.aiGeneratedContent}</div>
+                      <div className="text-stone-700 text-xs whitespace-pre-wrap leading-relaxed">{report.aiGeneratedContent}</div>
                     </div>
                   )}
 
                   {report.recommendations?.length > 0 && (
                     <div>
-                      <h5 className="text-stone-400 text-xs font-medium mb-2">Anbefalinger</h5>
+                      <h5 className="text-stone-600 text-xs font-medium mb-2">Anbefalinger</h5>
                       <ul className="space-y-1.5">
                         {report.recommendations.map((r: string, i: number) => (
                           <li key={i} className="flex items-start gap-2 text-xs">
                             <ArrowRight size={12} className="text-[#D4AF37] mt-0.5 shrink-0" />
-                            <span className="text-stone-300">{r}</span>
+                            <span className="text-stone-700">{r}</span>
                           </li>
                         ))}
                       </ul>
@@ -527,11 +527,11 @@ function ReportsView() {
 
                   {report.topVariants?.length > 0 && (
                     <div>
-                      <h5 className="text-stone-400 text-xs font-medium mb-2">Topp varianter</h5>
+                      <h5 className="text-stone-600 text-xs font-medium mb-2">Topp varianter</h5>
                       <div className="grid grid-cols-2 gap-2">
                         {report.topVariants.map((v: any) => (
-                          <div key={v.id} className="bg-stone-800/50 rounded p-2 text-xs">
-                            <div className="text-white font-medium truncate">{v.label}</div>
+                          <div key={v.id} className="bg-stone-100 rounded p-2 text-xs">
+                            <div className="text-stone-900 font-medium truncate">{v.label}</div>
                             <div className="text-stone-500">{v.roas}x ROAS · CPA {v.cpa} kr</div>
                           </div>
                         ))}
@@ -573,13 +573,13 @@ export default function PerformanceAnalyticsTab({ initialSection }: PerformanceA
     <div className="space-y-6" data-testid="performance-analytics-tab">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-bold text-white">Ytelsesanalyse</h2>
+          <h2 className="text-lg font-bold text-stone-900">Ytelsesanalyse</h2>
           <p className="text-xs text-stone-500 mt-0.5">Kreativ × målgruppe-matrise, fatigue-deteksjon og AI-rapporter</p>
         </div>
         <button
           onClick={() => syncMutation.mutate()}
           disabled={syncMutation.isPending}
-          className="flex items-center gap-2 px-3 py-1.5 bg-stone-800 text-stone-300 border border-stone-700 rounded text-xs hover:bg-stone-700 transition-colors disabled:opacity-50"
+          className="flex items-center gap-2 px-3 py-1.5 bg-stone-100 text-stone-700 border border-stone-300 rounded text-xs hover:bg-stone-200 transition-colors disabled:opacity-50"
           data-testid="button-sync-demographics"
         >
           {syncMutation.isPending ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
@@ -587,7 +587,7 @@ export default function PerformanceAnalyticsTab({ initialSection }: PerformanceA
         </button>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-stone-800 overflow-x-auto">
+      <div className="flex items-center gap-1 border-b border-stone-200 overflow-x-auto">
         {SECTIONS.map(s => {
           const Icon = s.icon;
           return (
@@ -597,7 +597,7 @@ export default function PerformanceAnalyticsTab({ initialSection }: PerformanceA
               className={`flex items-center gap-2 px-3 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
                 section === s.id
                   ? "border-[#D4AF37] text-[#D4AF37]"
-                  : "border-transparent text-stone-400 hover:text-white"
+                  : "border-transparent text-stone-600 hover:text-stone-900"
               }`}
               data-testid={`section-${s.id}`}
             >
