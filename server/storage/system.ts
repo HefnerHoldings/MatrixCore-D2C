@@ -14,6 +14,8 @@ import {
   type AuditLog, type InsertAuditLog, auditLogs,
   type SiteSetting, siteSettings,
   type AdminNotification, type InsertAdminNotification, adminNotifications,
+  type CommunicationLog, type InsertCommunicationLog, communicationLogs,
+  type EmailTemplate, type InsertEmailTemplate, emailTemplates,
 } from "@shared/schema";
 
 export async function getSites(): Promise<Site[]> {
@@ -531,4 +533,140 @@ export async function markAllAdminNotificationsRead(): Promise<void> {
 export async function createAdminNotification(data: InsertAdminNotification): Promise<AdminNotification> {
   const [notif] = await db.insert(adminNotifications).values(data).returning();
   return notif;
+}
+
+export async function createCommunicationLog(data: InsertCommunicationLog): Promise<CommunicationLog> {
+  const [log] = await db.insert(communicationLogs).values(data).returning();
+  return log;
+}
+
+export async function getCommunicationLogs(options?: {
+  channel?: string;
+  type?: string;
+  status?: string;
+  dateFrom?: Date;
+  dateTo?: Date;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<CommunicationLog[]> {
+  const conditions = [];
+  if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
+  if (options?.type) conditions.push(eq(communicationLogs.type, options.type));
+  if (options?.status) conditions.push(eq(communicationLogs.status, options.status));
+  if (options?.dateFrom) conditions.push(gte(communicationLogs.createdAt, options.dateFrom));
+  if (options?.dateTo) conditions.push(lte(communicationLogs.createdAt, options.dateTo));
+  if (options?.search) {
+    conditions.push(sql`(${communicationLogs.recipientAddress} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.subject} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.recipientName} ILIKE ${'%' + options.search + '%'})`);
+  }
+
+  const query = db.select({
+    id: communicationLogs.id,
+    channel: communicationLogs.channel,
+    type: communicationLogs.type,
+    recipientAddress: communicationLogs.recipientAddress,
+    recipientName: communicationLogs.recipientName,
+    senderAddress: communicationLogs.senderAddress,
+    subject: communicationLogs.subject,
+    htmlContent: sql<string | null>`NULL`.as("html_content"),
+    textContent: sql<string | null>`NULL`.as("text_content"),
+    status: communicationLogs.status,
+    errorMessage: communicationLogs.errorMessage,
+    relatedEntityType: communicationLogs.relatedEntityType,
+    relatedEntityId: communicationLogs.relatedEntityId,
+    metadata: communicationLogs.metadata,
+    createdAt: communicationLogs.createdAt,
+  }).from(communicationLogs);
+
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  const result = whereClause
+    ? await query.where(whereClause).orderBy(desc(communicationLogs.createdAt)).limit(options?.limit ?? 50).offset(options?.offset ?? 0)
+    : await query.orderBy(desc(communicationLogs.createdAt)).limit(options?.limit ?? 50).offset(options?.offset ?? 0);
+
+  return result as CommunicationLog[];
+}
+
+export async function getCommunicationLogById(id: string): Promise<CommunicationLog | undefined> {
+  const [log] = await db.select().from(communicationLogs).where(eq(communicationLogs.id, id));
+  return log;
+}
+
+export async function getCommunicationLogCount(options?: {
+  channel?: string;
+  type?: string;
+  status?: string;
+  dateFrom?: Date;
+  dateTo?: Date;
+  search?: string;
+}): Promise<number> {
+  const conditions = [];
+  if (options?.channel) conditions.push(eq(communicationLogs.channel, options.channel));
+  if (options?.type) conditions.push(eq(communicationLogs.type, options.type));
+  if (options?.status) conditions.push(eq(communicationLogs.status, options.status));
+  if (options?.dateFrom) conditions.push(gte(communicationLogs.createdAt, options.dateFrom));
+  if (options?.dateTo) conditions.push(lte(communicationLogs.createdAt, options.dateTo));
+  if (options?.search) {
+    conditions.push(sql`(${communicationLogs.recipientAddress} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.subject} ILIKE ${'%' + options.search + '%'} OR ${communicationLogs.recipientName} ILIKE ${'%' + options.search + '%'})`);
+  }
+
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  const query = db.select({ count: count() }).from(communicationLogs);
+  const [result] = whereClause ? await query.where(whereClause) : await query;
+  return result?.count ?? 0;
+}
+
+export async function getCommunicationLogStats(): Promise<{
+  totalSent: number;
+  totalFailed: number;
+  failureRate: number;
+  last24h: number;
+  last7d: number;
+}> {
+  const now = new Date();
+  const h24 = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const d7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [totalSentResult] = await db.select({ count: count() }).from(communicationLogs).where(eq(communicationLogs.status, "sent"));
+  const [totalFailedResult] = await db.select({ count: count() }).from(communicationLogs).where(eq(communicationLogs.status, "failed"));
+  const [last24hResult] = await db.select({ count: count() }).from(communicationLogs).where(gte(communicationLogs.createdAt, h24));
+  const [last7dResult] = await db.select({ count: count() }).from(communicationLogs).where(gte(communicationLogs.createdAt, d7));
+
+  const sent = totalSentResult?.count ?? 0;
+  const failed = totalFailedResult?.count ?? 0;
+  const total = sent + failed;
+  const failureRate = total > 0 ? Math.round((failed / total) * 10000) / 100 : 0;
+
+  return {
+    totalSent: sent,
+    totalFailed: failed,
+    failureRate,
+    last24h: last24hResult?.count ?? 0,
+    last7d: last7dResult?.count ?? 0,
+  };
+}
+
+export async function getEmailTemplates(): Promise<EmailTemplate[]> {
+  return db.select().from(emailTemplates).orderBy(emailTemplates.type);
+}
+
+export async function getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined> {
+  const [template] = await db.select().from(emailTemplates).where(eq(emailTemplates.type, type));
+  return template;
+}
+
+export async function upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate> {
+  const existing = await getEmailTemplateByType(data.type);
+  if (existing) {
+    const [updated] = await db.update(emailTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(emailTemplates.type, data.type))
+      .returning();
+    return updated;
+  }
+  const [created] = await db.insert(emailTemplates).values(data).returning();
+  return created;
+}
+
+export async function deleteEmailTemplate(type: string): Promise<void> {
+  await db.delete(emailTemplates).where(eq(emailTemplates.type, type));
 }

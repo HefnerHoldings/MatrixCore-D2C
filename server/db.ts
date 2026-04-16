@@ -812,3 +812,36 @@ export async function ensurePartnerCreativePortalTables(): Promise<void> {
     console.error('[Database] Failed to ensure partner creative portal tables:', message);
   }
 }
+
+export async function ensureCommunicationLogsTable(): Promise<void> {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "communication_logs" (
+        "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+        "channel" text NOT NULL,
+        "type" text NOT NULL,
+        "recipient_address" text NOT NULL,
+        "recipient_name" text,
+        "sender_address" text,
+        "subject" text,
+        "html_content" text,
+        "text_content" text,
+        "status" text NOT NULL DEFAULT 'sent',
+        "error_message" text,
+        "related_entity_type" text,
+        "related_entity_id" text,
+        "metadata" jsonb,
+        "created_at" timestamp NOT NULL DEFAULT now()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "communication_logs_channel_idx" ON "communication_logs" ("channel");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "communication_logs_type_idx" ON "communication_logs" ("type");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "communication_logs_status_idx" ON "communication_logs" ("status");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "communication_logs_created_at_idx" ON "communication_logs" ("created_at");`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS "communication_logs_recipient_idx" ON "communication_logs" ("recipient_address");`);
+    console.log('[Database] Communication logs table ready');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Database] Failed to ensure communication logs table:', message);
+  }
+}

@@ -349,6 +349,15 @@ export class DatabaseStorage implements IStorage {
   markAdminNotificationRead = system.markAdminNotificationRead;
   markAllAdminNotificationsRead = system.markAllAdminNotificationsRead;
   createAdminNotification = system.createAdminNotification;
+  createCommunicationLog = system.createCommunicationLog;
+  getCommunicationLogs = system.getCommunicationLogs;
+  getCommunicationLogById = system.getCommunicationLogById;
+  getCommunicationLogCount = system.getCommunicationLogCount;
+  getCommunicationLogStats = system.getCommunicationLogStats;
+  getEmailTemplates = system.getEmailTemplates;
+  getEmailTemplateByType = system.getEmailTemplateByType;
+  upsertEmailTemplate = system.upsertEmailTemplate;
+  deleteEmailTemplate = system.deleteEmailTemplate;
 }
 
 export const storage = new DatabaseStorage();

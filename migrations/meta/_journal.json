@@ -19,8 +19,8 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1776333845170,
-      "tag": "0002_youthful_shadowcat",
+      "when": 1776336425236,
+      "tag": "0002_sync_performance_analytics",
       "breakpoints": true
     }
   ]

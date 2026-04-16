@@ -60,6 +60,8 @@ import type {
   ProductReferenceImage, InsertProductReferenceImage,
   VideoRenderJob, InsertVideoRenderJob,
   CampaignPack, InsertCampaignPack,
+  CommunicationLog, InsertCommunicationLog,
+  EmailTemplate, InsertEmailTemplate,
 } from "@shared/schema";
 
 export interface IStorage {
@@ -492,4 +494,15 @@ export interface IStorage {
   getCampaignPack(id: string): Promise<CampaignPack | undefined>;
   updateCampaignPack(id: string, data: Partial<InsertCampaignPack>): Promise<CampaignPack | undefined>;
   cleanupStuckCampaignPacks(): Promise<number>;
+
+  createCommunicationLog(data: InsertCommunicationLog): Promise<CommunicationLog>;
+  getCommunicationLogs(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string; limit?: number; offset?: number }): Promise<CommunicationLog[]>;
+  getCommunicationLogById(id: string): Promise<CommunicationLog | undefined>;
+  getCommunicationLogCount(options?: { channel?: string; type?: string; status?: string; dateFrom?: Date; dateTo?: Date; search?: string }): Promise<number>;
+  getCommunicationLogStats(): Promise<{ totalSent: number; totalFailed: number; failureRate: number; last24h: number; last7d: number }>;
+
+  getEmailTemplates(): Promise<EmailTemplate[]>;
+  getEmailTemplateByType(type: string): Promise<EmailTemplate | undefined>;
+  upsertEmailTemplate(data: InsertEmailTemplate): Promise<EmailTemplate>;
+  deleteEmailTemplate(type: string): Promise<void>;
 }

@@ -56,20 +56,43 @@ function formatNorwegianPhone(phone: string): string {
   return cleaned;
 }
 
+async function logSms(data: { type: string; recipientAddress: string; recipientName?: string; senderAddress: string; textContent: string; status: string; errorMessage?: string; relatedEntityType?: string; relatedEntityId?: string }): Promise<void> {
+  try {
+    const { storage } = await import('./storage');
+    await storage.createCommunicationLog({
+      channel: "sms",
+      type: data.type,
+      recipientAddress: data.recipientAddress,
+      recipientName: data.recipientName || null,
+      senderAddress: data.senderAddress,
+      subject: null,
+      textContent: data.textContent,
+      status: data.status,
+      errorMessage: data.errorMessage || null,
+      relatedEntityType: data.relatedEntityType || null,
+      relatedEntityId: data.relatedEntityId || null,
+      metadata: null,
+    });
+  } catch (err) {
+    console.error('[CommLog] Failed to log SMS:', err);
+  }
+}
+
 export async function sendAbandonedCartSMS(phone: string, firstName: string, recoveryUrl: string): Promise<boolean> {
   try {
     const client = await getTwilioClient();
     const fromNumber = await getFromNumber();
     const toNumber = formatNorwegianPhone(phone);
+    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`;
     
-    await client.messages.create({
-      body: `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`,
-      from: fromNumber,
-      to: toNumber,
-    });
+    await client.messages.create({ body, from: fromNumber, to: toNumber });
+    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: fromNumber, textContent: body, status: "sent", relatedEntityType: "abandoned_cart" });
     console.log(`[SMS] Abandoned cart SMS sent to ${toNumber}`);
     return true;
   } catch (error) {
+    const toNumber = formatNorwegianPhone(phone);
+    const body = `Hei ${firstName.replace(/[^a-zA-ZæøåÆØÅ0-9\s]/g, '')}! Din Royal Tan-bestilling venter. Fullfør her: ${recoveryUrl}`;
+    await logSms({ type: "abandoned_cart_sms", recipientAddress: toNumber, recipientName: firstName, senderAddress: "unknown", textContent: body, status: "failed", errorMessage: error instanceof Error ? error.message : String(error), relatedEntityType: "abandoned_cart" });
     console.error('[SMS] Failed to send abandoned cart SMS:', error);
     return false;
   }

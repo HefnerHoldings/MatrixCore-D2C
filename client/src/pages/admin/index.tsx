@@ -179,6 +179,8 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "drift", label: "Drift", icon: Webhook },
     { key: "innstillinger", label: "Innstillinger", icon: Settings },
     { key: "portal", label: "Portal", icon: Users },
+    { key: "kommunikasjonslogg", label: "Kommunikasjonslogg", icon: Mail },
+    { key: "epostmaler", label: "E-postmaler", icon: FileText },
   ],
 };
 
@@ -279,6 +281,9 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     system: "system",
     portal: "system",
     portalbrukere: "system",
+    kommunikasjonslogg: "system",
+    epostmaler: "system",
+    "email-templates": "system",
     "content-review": "content-review",
   };
 
@@ -367,6 +372,9 @@ function resolveSubSection(initialTab?: string): string | null {
     aktivitetslogg: "innstillinger",
     portal: "portal",
     portalbrukere: "portal",
+    kommunikasjonslogg: "kommunikasjonslogg",
+    epostmaler: "epostmaler",
+    "email-templates": "epostmaler",
   };
   return subMap[initialTab] ?? null;
 }
@@ -539,6 +547,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       system: "system",
       portal: "system",
       portalbrukere: "system",
+      kommunikasjonslogg: "system",
+      epostmaler: "system",
+      "email-templates": "system",
     };
 
     const subSectionMap: Record<string, string> = {
@@ -615,6 +626,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       users: "innstillinger",
       brukere: "innstillinger",
       aktivitetslogg: "innstillinger",
+      kommunikasjonslogg: "kommunikasjonslogg",
+      epostmaler: "epostmaler",
+      "email-templates": "epostmaler",
     };
 
     if (filter?.articleId) {
