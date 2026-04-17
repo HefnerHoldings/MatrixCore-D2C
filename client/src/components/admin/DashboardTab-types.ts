@@ -197,7 +197,7 @@ export const WIDGET_LABELS: Record<WidgetId, string> = {
 };
 
 export const DEFAULT_WIDGET_ORDER: WidgetId[] = [
-  "kpi", "system-health", "action-items", "order-status", "goals",
+  "kpi", "action-items", "order-status", "system-health", "goals",
   "traffic-sources", "trends-funnel", "journeys", "quick-actions", "ai-recommendations", "autopilot",
 ];
 
