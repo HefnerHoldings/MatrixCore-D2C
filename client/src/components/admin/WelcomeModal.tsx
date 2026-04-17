@@ -18,6 +18,11 @@ export function WelcomeModal() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    const skip = new URLSearchParams(window.location.search).get("skipWelcome");
+    if (skip === "1") {
+      localStorage.setItem(WELCOME_KEY, "true");
+      return;
+    }
     const seen = localStorage.getItem(WELCOME_KEY);
     if (!seen) {
       setOpen(true);
