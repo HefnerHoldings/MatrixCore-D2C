@@ -13,6 +13,7 @@ interface KPICardProps {
   subValue?: string;
   current?: number;
   previous?: number;
+  comparisonLabel?: string;
   invert?: boolean;
   tooltip?: string;
   sparkline?: ReactNode;
@@ -35,6 +36,7 @@ export function KPICard({
   subValue,
   current,
   previous,
+  comparisonLabel,
   invert = false,
   tooltip,
   sparkline,
@@ -77,12 +79,13 @@ export function KPICard({
         </div>
         {change !== null && (
           <span
-            className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${
-              neutral ? "text-stone-500" : positive ? "text-[#D4AF37]" : "text-stone-500"
+            className={`inline-flex items-center gap-0.5 text-[11px] font-semibold tabular-nums ${
+              neutral ? "text-stone-400" : positive ? "text-[#C9A432]" : "text-red-600"
             }`}
             data-testid="indicator-change"
+            title={comparisonLabel || "vs forrige periode"}
           >
-            {!neutral && (change > 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />)}
+            {!neutral && (change > 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />)}
             {change > 0 ? "+" : ""}
             {change}%
           </span>
