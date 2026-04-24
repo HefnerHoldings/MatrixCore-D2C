@@ -1,0 +1,330 @@
+import { ReactNode } from "react";
+
+export type NavSection = {
+  label: string;
+  items: { id: string; label: string; icon: ReactNode; badge?: string | number; active?: boolean; dot?: boolean }[];
+};
+
+export type NerveAccent = {
+  hex: string;
+  bg: string;
+  text: string;
+  ring: string;
+  soft: string;
+};
+
+export const ACCENTS: Record<string, NerveAccent> = {
+  blue:   { hex: "#2563EB", bg: "bg-blue-600",   text: "text-blue-600",   ring: "ring-blue-500",   soft: "bg-blue-50" },
+  cyan:   { hex: "#0891B2", bg: "bg-cyan-600",   text: "text-cyan-600",   ring: "ring-cyan-500",   soft: "bg-cyan-50" },
+  emerald:{ hex: "#059669", bg: "bg-emerald-600",text: "text-emerald-600",ring: "ring-emerald-500",soft: "bg-emerald-50" },
+  pink:   { hex: "#DB2777", bg: "bg-pink-600",   text: "text-pink-600",   ring: "ring-pink-500",   soft: "bg-pink-50" },
+  violet: { hex: "#7C3AED", bg: "bg-violet-600", text: "text-violet-600", ring: "ring-violet-500", soft: "bg-violet-50" },
+};
+
+export function NerveShell({
+  brand,
+  productName,
+  pageCrumbs,
+  pageTitle,
+  pageSubtitle,
+  nav,
+  accent,
+  headerActions,
+  liveLabel = "LIVE",
+  user = { name: "Silje Larsen", role: "Daglig leder", initials: "SL" },
+  notifications = 3,
+  children,
+}: {
+  brand: string;
+  productName: string;
+  pageCrumbs: string[];
+  pageTitle: string;
+  pageSubtitle: string;
+  nav: NavSection[];
+  accent: NerveAccent;
+  headerActions?: ReactNode;
+  liveLabel?: string;
+  user?: { name: string; role: string; initials: string };
+  notifications?: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+      {/* Sidebar */}
+      <aside className="w-[220px] shrink-0 bg-slate-900 text-slate-100 min-h-screen flex flex-col">
+        <div className="px-5 pt-6 pb-5 border-b border-slate-800">
+          <div className="text-white font-semibold tracking-tight text-lg leading-tight">{brand}</div>
+          <div className="text-[10px] tracking-[0.3em] text-slate-400 mt-1">{productName}</div>
+        </div>
+        <nav className="flex-1 overflow-y-auto py-4">
+          {nav.map((section) => (
+            <div key={section.label} className="mb-5">
+              <div className="px-5 text-[10px] tracking-[0.2em] text-slate-500 mb-2">{section.label}</div>
+              <ul>
+                {section.items.map((it) => (
+                  <li key={it.id}>
+                    <button
+                      data-testid={`nav-${it.id}`}
+                      className={`w-full flex items-center gap-3 px-5 py-2 text-sm transition ${
+                        it.active
+                          ? `${accent.bg} text-white`
+                          : "text-slate-300 hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="w-4 h-4 flex items-center justify-center opacity-90">{it.icon}</span>
+                      <span className="flex-1 text-left">{it.label}</span>
+                      {it.badge != null && (
+                        <span className={`text-[10px] ${it.active ? "bg-white/20" : "bg-slate-800"} text-white rounded px-1.5 py-0.5`}>
+                          {it.badge}
+                        </span>
+                      )}
+                      {it.dot && <span className="w-1.5 h-1.5 rounded-full bg-white/90" />}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+        <div className="px-5 py-3 border-t border-slate-800 text-[10px] text-emerald-400 flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          Alle systemer operative
+        </div>
+      </aside>
+
+      {/* Main */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top bar */}
+        <header className="bg-white border-b border-slate-200 px-8 py-4 flex items-center gap-6">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <span>⌂</span>
+              {pageCrumbs.map((c, i) => (
+                <span key={i} className="flex items-center gap-2">
+                  <span className="text-slate-300">›</span>
+                  <span className={i === pageCrumbs.length - 1 ? "text-slate-700" : ""}>{c}</span>
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-3 mt-1">
+              <h1 className="text-[20px] font-semibold tracking-tight text-slate-900">{pageTitle}</h1>
+              <span className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider ${accent.text} bg-slate-100 px-2 py-0.5 rounded-full`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${accent.bg} animate-pulse`} />
+                {liveLabel}
+              </span>
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5">{pageSubtitle}</div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-[11px] text-slate-500 mr-2">fredag 24. april 2026 — 19:42</div>
+            <div className="relative">
+              <input
+                placeholder="Søk i systemet…"
+                className="pl-8 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-md w-56 focus:outline-none focus:ring-2 focus:ring-slate-300"
+              />
+              <span className="absolute left-2.5 top-1.5 text-slate-400 text-sm">⌕</span>
+            </div>
+            <button className="relative w-8 h-8 grid place-items-center rounded-md hover:bg-slate-100" data-testid="btn-help">?</button>
+            <button className="relative w-8 h-8 grid place-items-center rounded-md hover:bg-slate-100" data-testid="btn-notif">
+              <span>🔔</span>
+              {notifications > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 bg-rose-500 text-white text-[9px] rounded-full w-4 h-4 grid place-items-center">
+                  {notifications}
+                </span>
+              )}
+            </button>
+            <div className="flex items-center gap-2 pl-3 border-l border-slate-200">
+              <div className={`w-8 h-8 rounded-full ${accent.bg} text-white text-xs grid place-items-center font-semibold`}>{user.initials}</div>
+              <div className="text-xs">
+                <div className="font-medium text-slate-800 leading-tight">{user.name}</div>
+                <div className="text-slate-500 leading-tight">{user.role}</div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Page action row */}
+        {headerActions && (
+          <div className="bg-white border-b border-slate-200 px-8 py-3 flex justify-end gap-2">{headerActions}</div>
+        )}
+
+        {/* Content */}
+        <main className="flex-1 px-8 py-6 space-y-6">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+export function KpiCard({
+  label, value, sub, delta, deltaTone = "up", icon, accent,
+}: {
+  label: string; value: string; sub?: string; delta?: string; deltaTone?: "up" | "down" | "neutral"; icon?: ReactNode; accent: NerveAccent;
+}) {
+  const toneClass = deltaTone === "up" ? "text-emerald-600" : deltaTone === "down" ? "text-rose-600" : "text-slate-500";
+  const arrow = deltaTone === "up" ? "↗" : deltaTone === "down" ? "↘" : "→";
+  return (
+    <div className="bg-white rounded-lg border border-slate-200 p-4 relative overflow-hidden">
+      <div className={`absolute left-0 top-0 bottom-0 w-1 ${accent.bg}`} />
+      <div className="flex items-start justify-between mb-3">
+        <div className="text-[10px] tracking-[0.15em] text-slate-500 uppercase">{label}</div>
+        {icon && <div className={`w-8 h-8 grid place-items-center rounded-md ${accent.soft} ${accent.text}`}>{icon}</div>}
+      </div>
+      <div className="text-2xl font-semibold text-slate-900 leading-none">{value}</div>
+      {sub && <div className="text-[11px] text-slate-500 mt-1">{sub}</div>}
+      {delta && (
+        <div className={`text-[11px] mt-3 ${toneClass}`}>
+          {arrow} <span className="font-semibold">{delta}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AiInsightRow({
+  title = "AI-innsikt — Dagens anbefalinger",
+  updated = "OPPDATERT 08:45",
+  items,
+}: {
+  title?: string; updated?: string;
+  items: { tone: "kritisk" | "mulighet" | "advarsel"; label: string; text: string; sub?: string }[];
+}) {
+  const toneCfg = {
+    kritisk: { color: "text-rose-600", icon: "⚠", bg: "bg-rose-50" },
+    mulighet: { color: "text-emerald-600", icon: "↗", bg: "bg-emerald-50" },
+    advarsel: { color: "text-amber-600", icon: "!", bg: "bg-amber-50" },
+  } as const;
+  return (
+    <div className="bg-white rounded-lg border border-slate-200 p-5">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-md bg-blue-50 text-blue-600 grid place-items-center text-sm">◇</div>
+          <div className="font-semibold text-slate-800 text-sm">{title}</div>
+        </div>
+        <div className="text-[10px] tracking-wider text-slate-400">{updated}</div>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        {items.map((it, i) => (
+          <div key={i} className="border border-slate-200 rounded-md p-3">
+            <div className="flex items-start gap-2 mb-1">
+              <div className={`w-5 h-5 rounded ${toneCfg[it.tone].bg} ${toneCfg[it.tone].color} grid place-items-center text-[11px] shrink-0`}>{toneCfg[it.tone].icon}</div>
+              <div className={`text-[10px] tracking-[0.15em] uppercase font-semibold ${toneCfg[it.tone].color}`}>{it.label}</div>
+            </div>
+            <div className="text-sm font-medium text-slate-800 leading-snug">{it.text}</div>
+            {it.sub && <div className="text-[11px] text-slate-500 mt-1">{it.sub}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Card({ title, subtitle, action, children, className = "" }: { title?: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div className={`bg-white rounded-lg border border-slate-200 ${className}`}>
+      {(title || action) && (
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <div>
+            {title && <div className="font-semibold text-slate-800 text-sm">{title}</div>}
+            {subtitle && <div className="text-[11px] text-slate-500 mt-0.5">{subtitle}</div>}
+          </div>
+          {action}
+        </div>
+      )}
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+export function Sparkline({ data, color = "#2563EB", height = 32 }: { data: number[]; color?: string; height?: number }) {
+  const w = 80, max = Math.max(...data), min = Math.min(...data);
+  const range = max - min || 1;
+  const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${height - ((v - min) / range) * height}`).join(" ");
+  return (
+    <svg width={w} height={height} className="overflow-visible">
+      <polyline fill="none" stroke={color} strokeWidth="1.5" points={pts} />
+    </svg>
+  );
+}
+
+export function LineChart({ series, height = 200, color = "#2563EB", labels }: { series: number[]; height?: number; color?: string; labels?: string[] }) {
+  const w = 600;
+  const max = Math.max(...series), min = Math.min(...series);
+  const range = max - min || 1;
+  const pts = series.map((v, i) => `${(i / (series.length - 1)) * w},${height - ((v - min) / range) * (height - 30) - 10}`).join(" ");
+  const area = `${pts} ${w},${height} 0,${height}`;
+  return (
+    <svg viewBox={`0 0 ${w} ${height + 20}`} className="w-full">
+      <defs>
+        <linearGradient id={`lg-${color.slice(1)}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.18" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={area} fill={`url(#lg-${color.slice(1)})`} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" />
+      {labels && (
+        <g className="text-[9px] fill-slate-400">
+          {labels.map((l, i) => (
+            <text key={i} x={(i / (labels.length - 1)) * w} y={height + 14} textAnchor="middle">{l}</text>
+          ))}
+        </g>
+      )}
+    </svg>
+  );
+}
+
+export function Bars({ data, color = "#2563EB", labels, height = 140, highlight = -1 }: { data: number[]; color?: string; labels?: string[]; height?: number; highlight?: number }) {
+  const max = Math.max(...data) || 1;
+  return (
+    <div className="w-full">
+      <div className="flex items-end gap-2" style={{ height }}>
+        {data.map((v, i) => (
+          <div key={i} className="flex-1 flex flex-col items-center justify-end">
+            <div
+              className="w-full rounded-t-sm transition"
+              style={{
+                height: `${(v / max) * 100}%`,
+                background: i === highlight ? "#F59E0B" : color,
+                opacity: i === highlight ? 1 : 0.9,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      {labels && (
+        <div className="flex gap-2 mt-2">
+          {labels.map((l, i) => (
+            <div key={i} className="flex-1 text-center text-[10px] text-slate-500">{l}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Donut({ value, label, sub, color = "#2563EB", size = 140 }: { value: number; label: string; sub?: string; color?: string; size?: number }) {
+  const r = size / 2 - 12, c = 2 * Math.PI * r;
+  return (
+    <div className="relative grid place-items-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} stroke="#E5E7EB" strokeWidth="10" fill="none" />
+        <circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth="10" fill="none" strokeDasharray={`${(value / 100) * c} ${c}`} strokeLinecap="round" />
+      </svg>
+      <div className="absolute text-center">
+        <div className="text-xl font-semibold text-slate-900 leading-none">{label}</div>
+        {sub && <div className="text-[10px] text-slate-500 mt-0.5 tracking-wider uppercase">{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function StatusPill({ tone, children }: { tone: "ok" | "warn" | "crit" | "info" | "neutral"; children: ReactNode }) {
+  const map = {
+    ok: "bg-emerald-50 text-emerald-700",
+    warn: "bg-amber-50 text-amber-700",
+    crit: "bg-rose-50 text-rose-700",
+    info: "bg-blue-50 text-blue-700",
+    neutral: "bg-slate-100 text-slate-600",
+  };
+  return <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${map[tone]}`}>{children}</span>;
+}
