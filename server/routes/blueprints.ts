@@ -341,6 +341,40 @@ export function registerBlueprintRoutes(app: Express): void {
     }
   });
 
+  // Full blueprint history for a content plan item (all statuses, sorted nyest først)
+  app.get("/api/admin/blueprints/history/:planItemId", requireAdmin, async (req, res) => {
+    try {
+      const { planItemId } = req.params;
+      const rows = await db
+        .select({
+          id: articleBlueprints.id,
+          contentPlanItemId: articleBlueprints.contentPlanItemId,
+          articleId: articleBlueprints.articleId,
+          parentBlueprintId: articleBlueprints.parentBlueprintId,
+          variantLabel: articleBlueprints.variantLabel,
+          angleTitle: articleBlueprints.angleTitle,
+          angleHook: articleBlueprints.angleHook,
+          status: articleBlueprints.status,
+          notes: articleBlueprints.notes,
+          createdAt: articleBlueprints.createdAt,
+          updatedAt: articleBlueprints.updatedAt,
+          approvedAt: articleBlueprints.approvedAt,
+          usedAt: articleBlueprints.usedAt,
+          articleTitle: articles.title,
+          articleSlug: articles.slug,
+          articleStatus: articles.status,
+        })
+        .from(articleBlueprints)
+        .leftJoin(articles, eq(articleBlueprints.articleId, articles.id))
+        .where(eq(articleBlueprints.contentPlanItemId, planItemId))
+        .orderBy(desc(articleBlueprints.createdAt));
+      res.json(rows);
+    } catch (err: unknown) {
+      logger.error("Blueprints", "History lookup failed", { error: String(err) });
+      res.status(500).json({ message: "Kunne ikke hente blueprint-historikk" });
+    }
+  });
+
   // Get blueprint by content plan item id (returns existing or 404)
   app.get("/api/admin/blueprints/by-plan-item/:planItemId", requireAdmin, async (req, res) => {
     try {

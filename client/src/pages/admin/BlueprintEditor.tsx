@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   ArrowLeft, Sparkles, Image as ImageIcon, Link2, Check, X, RefreshCw,
   Plus, Trash2, Lightbulb, Target, Layers, BookOpen, Zap, Save,
+  History, Copy, ExternalLink,
 } from "lucide-react";
 
 type Funnel = "TOFU" | "MOFU" | "BOFU";
@@ -48,6 +49,25 @@ interface AggregateResp {
     estimatedCostNok: number;
     estimatedTimeMinutes: number;
   };
+}
+
+interface BlueprintHistoryEntry {
+  id: string;
+  contentPlanItemId: string;
+  articleId: string | null;
+  parentBlueprintId: string | null;
+  variantLabel: string | null;
+  angleTitle: string | null;
+  angleHook: string | null;
+  status: string;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt: string | null;
+  usedAt: string | null;
+  articleTitle: string | null;
+  articleSlug: string | null;
+  articleStatus: string | null;
 }
 
 interface Blueprint {
@@ -117,6 +137,40 @@ export default function BlueprintEditor() {
     enabled: !!planItemId,
   });
 
+  const historyQuery = useQuery<BlueprintHistoryEntry[]>({
+    queryKey: ["blueprint-history", planItemId],
+    queryFn: () => apiRequest<BlueprintHistoryEntry[]>(`/api/admin/blueprints/history/${planItemId}`),
+    enabled: !!planItemId,
+  });
+
+  function duplicateFromHistory(entry: BlueprintHistoryEntry) {
+    if (!entry.id) return;
+    apiRequest<Blueprint>(`/api/admin/blueprints/${entry.id}`)
+      .then((full) => {
+        const next: Partial<Blueprint> = {
+          ...full,
+          id: undefined,
+          articleId: null,
+          parentBlueprintId: null,
+          variantLabel: null,
+          status: "draft",
+          notes: full.notes
+            ? `${full.notes}\n\n[Duplisert fra blueprint ${new Date(entry.createdAt).toLocaleDateString("nb-NO")}]`
+            : `[Duplisert fra blueprint ${new Date(entry.createdAt).toLocaleDateString("nb-NO")}]`,
+        };
+        setBp(next);
+        setVariantInstructions(full.variantInstructions || []);
+        toast({
+          title: "Blueprint duplisert",
+          description: "Lagre utkastet for å beholde det nye blueprintet.",
+        });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      })
+      .catch((e: Error) =>
+        toast({ title: "Kunne ikke duplisere", description: e.message, variant: "destructive" }),
+      );
+  }
+
   // Hydrate state from existing blueprint or aggregate suggestions
   useEffect(() => {
     if (bp) return;
@@ -174,6 +228,7 @@ export default function BlueprintEditor() {
     onSuccess: (data) => {
       setBp(data);
       qc.invalidateQueries({ queryKey: ["blueprint-by-plan-item", planItemId] });
+      qc.invalidateQueries({ queryKey: ["blueprint-history", planItemId] });
       toast({ title: "Blueprint lagret" });
     },
     onError: (e: Error) => toast({ title: "Kunne ikke lagre", description: e.message, variant: "destructive" }),
@@ -687,6 +742,105 @@ export default function BlueprintEditor() {
               className="w-full px-2 py-1.5 text-sm border border-stone-300"
               data-testid="textarea-notes"
             />
+          </Section>
+
+          <Section
+            title="Historikk"
+            icon={<History size={14} />}
+            subtitle={
+              historyQuery.data && historyQuery.data.length > 0
+                ? `${historyQuery.data.length} blueprint${historyQuery.data.length === 1 ? "" : "s"} for dette planpunktet`
+                : "Tidligere blueprints for samme planpunkt"
+            }
+          >
+            {historyQuery.isLoading ? (
+              <div className="flex items-center gap-2 text-xs text-stone-500" data-testid="status-history-loading">
+                <RefreshCw size={12} className="animate-spin" />
+                Henter historikk...
+              </div>
+            ) : !historyQuery.data || historyQuery.data.length === 0 ? (
+              <div className="text-xs text-stone-500 italic" data-testid="text-history-empty">
+                Ingen tidligere blueprints registrert.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1" data-testid="list-blueprint-history">
+                {historyQuery.data.map((h) => {
+                  const isCurrent = bp?.id === h.id;
+                  const dateLabel = h.usedAt
+                    ? `Brukt ${new Date(h.usedAt).toLocaleDateString("nb-NO")}`
+                    : h.approvedAt
+                    ? `Godkjent ${new Date(h.approvedAt).toLocaleDateString("nb-NO")}`
+                    : `Opprettet ${new Date(h.createdAt).toLocaleDateString("nb-NO")}`;
+                  return (
+                    <div
+                      key={h.id}
+                      className={`p-2.5 border ${
+                        isCurrent ? "border-[#D4AF37] bg-amber-50" : "border-stone-200 bg-white"
+                      }`}
+                      data-testid={`row-history-${h.id}`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-[9px] uppercase px-1.5 py-0.5 ${
+                              h.status === "approved"
+                                ? "bg-green-100 text-green-700"
+                                : h.status === "used"
+                                ? "bg-stone-200 text-stone-700"
+                                : h.status === "archived"
+                                ? "bg-stone-100 text-stone-500"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                            data-testid={`status-history-${h.id}`}
+                          >
+                            {h.status}
+                          </span>
+                          {h.variantLabel && (
+                            <span className="text-[9px] uppercase px-1.5 py-0.5 bg-stone-100 text-stone-600">
+                              {h.variantLabel}
+                            </span>
+                          )}
+                          {isCurrent && (
+                            <span className="text-[9px] uppercase px-1.5 py-0.5 bg-[#D4AF37] text-white">
+                              aktiv
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-[12px] font-medium text-stone-900 line-clamp-2" data-testid={`text-history-angle-${h.id}`}>
+                        {h.angleTitle || <span className="italic text-stone-500">(uten vinkling)</span>}
+                      </div>
+                      {h.angleHook && (
+                        <div className="text-[10px] text-stone-500 line-clamp-2 mt-0.5">{h.angleHook}</div>
+                      )}
+                      <div className="text-[10px] text-stone-500 mt-1">{dateLabel}</div>
+                      <div className="flex items-center gap-2 mt-2">
+                        {h.articleId && h.articleSlug && (
+                          <a
+                            href={`/admin/innhold/${h.articleId}`}
+                            className="flex items-center gap-1 text-[10px] text-stone-700 hover:text-stone-900 underline"
+                            data-testid={`link-history-article-${h.id}`}
+                          >
+                            <ExternalLink size={10} />
+                            {h.articleTitle || h.articleSlug}
+                          </a>
+                        )}
+                        {!isCurrent && (
+                          <button
+                            onClick={() => duplicateFromHistory(h)}
+                            className="ml-auto flex items-center gap-1 text-[10px] text-stone-600 hover:text-stone-900 border border-stone-300 px-1.5 py-0.5 hover:bg-stone-50"
+                            data-testid={`button-history-duplicate-${h.id}`}
+                          >
+                            <Copy size={10} />
+                            Bruk som utkast
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </Section>
 
           <div className="p-4 bg-white border border-stone-200">
