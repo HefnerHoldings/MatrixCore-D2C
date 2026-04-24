@@ -664,6 +664,27 @@ export function registerMediaSeoRoutes(app: Express) {
     }
   });
 
+  app.get("/api/admin/schedule-runs/latest", requireAdmin, async (_req, res) => {
+    try {
+      const latest = await storage.getLatestScheduleRun();
+      if (!latest) return res.json(null);
+      // Re-aggregate for completed runs that may not yet have aggregated metrics
+      // (idempotent and quick).
+      if (latest.status === "completed" && latest.articleId) {
+        try {
+          const refreshed = await storage.aggregateScheduleRun(latest.id);
+          return res.json(refreshed ?? latest);
+        } catch (aggErr) {
+          console.warn("Aggregate latest run failed:", aggErr);
+        }
+      }
+      res.json(latest);
+    } catch (error) {
+      console.error("Kunne ikke hente siste kjøring:", error);
+      res.status(500).json({ error: "Kunne ikke hente siste kjøring" });
+    }
+  });
+
   // Redirect management routes
   app.get("/api/redirects", requireAdmin, async (req, res) => {
     try {

@@ -50,7 +50,7 @@ interface ContentSchedule {
 
 interface ScheduleRun {
   id: string;
-  scheduleId: string;
+  scheduleId: string | null;
   status: string;
   articleId: string | null;
   keyword: string | null;
@@ -58,7 +58,23 @@ interface ScheduleRun {
   imageGenerated: boolean | null;
   errorMessage: string | null;
   startedAt: string;
+  completedAt?: string | null;
+  mode?: string | null;
+  costEstimatedNok?: number | null;
+  costActualNok?: number | null;
+  qualityAvg?: number | null;
+  imageQualityAvg?: number | null;
+  manualEditsCount?: number | null;
+  suggestionsGenerated?: Array<unknown> | null;
+  suggestionsAccepted?: Array<unknown> | null;
 }
+
+const modeLabels: Record<string, string> = {
+  scheduled: "Planlagt",
+  manual: "Kjør nå",
+  single: "Enkel",
+  weekly: "Uke",
+};
 
 interface Category {
   id: string;
@@ -449,8 +465,14 @@ export function SchedulesTab() {
   );
 }
 
-function RunItem({ run, scheduleName }: { run: { id: string; status: string; keyword: string | null; errorMessage: string | null; startedAt: string; articleId: string | null }; scheduleName?: string }) {
+function RunItem({ run, scheduleName }: { run: ScheduleRun; scheduleName?: string }) {
   const [showError, setShowError] = useState(false);
+
+  const cost = run.costActualNok ?? run.costEstimatedNok ?? null;
+  const costLabel = cost != null ? `${cost} kr${run.costActualNok == null && run.costEstimatedNok != null ? " (est.)" : ""}` : null;
+  const editsCount = run.manualEditsCount ?? 0;
+  const suggGen = run.suggestionsGenerated?.length ?? 0;
+  const suggAcc = run.suggestionsAccepted?.length ?? 0;
 
   return (
     <div className={`flex items-start gap-3 p-2.5 border transition-colors ${
@@ -466,6 +488,11 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-medium text-stone-800">{run.keyword || "Ukjent søkeord"}</span>
+          {run.mode && (
+            <span className="text-[10px] text-stone-600 bg-stone-100 px-1.5 py-0.5" data-testid={`badge-mode-${run.id}`}>
+              {modeLabels[run.mode] ?? run.mode}
+            </span>
+          )}
           {scheduleName && <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{scheduleName}</span>}
           {run.status === "completed" && run.articleId && (
             <span className="text-[10px] text-[#D4AF37] bg-stone-50 px-1.5 py-0.5 flex items-center gap-0.5">
@@ -483,6 +510,35 @@ function RunItem({ run, scheduleName }: { run: { id: string; status: string; key
           )}
         </div>
         <p className="text-[11px] text-stone-500 mt-0.5">{formatDateTime(run.startedAt)}</p>
+        {(run.qualityAvg != null || run.imageQualityAvg != null || costLabel || editsCount > 0 || suggGen > 0) && (
+          <div className="flex items-center gap-3 flex-wrap mt-1.5 text-[11px] text-stone-600">
+            {run.qualityAvg != null && (
+              <span data-testid={`run-quality-${run.id}`}>
+                Kvalitet <strong className="text-stone-800">{run.qualityAvg}</strong>
+              </span>
+            )}
+            {run.imageQualityAvg != null && (
+              <span data-testid={`run-image-quality-${run.id}`}>
+                Bilde <strong className="text-stone-800">{run.imageQualityAvg}</strong>
+              </span>
+            )}
+            {costLabel && (
+              <span data-testid={`run-cost-${run.id}`}>
+                Kost <strong className="text-stone-800">{costLabel}</strong>
+              </span>
+            )}
+            {editsCount > 0 && (
+              <span data-testid={`run-edits-${run.id}`}>
+                Redigeringer <strong className="text-stone-800">{editsCount}</strong>
+              </span>
+            )}
+            {suggGen > 0 && (
+              <span data-testid={`run-suggestions-${run.id}`}>
+                Forslag <strong className="text-stone-800">{suggAcc}/{suggGen}</strong>
+              </span>
+            )}
+          </div>
+        )}
         {showError && run.errorMessage && (
           <div className="mt-2 p-2.5 bg-stone-50 border border-stone-200 text-xs text-stone-600 font-mono whitespace-pre-wrap break-all" data-testid={`error-detail-${run.id}`}>
             {run.errorMessage}

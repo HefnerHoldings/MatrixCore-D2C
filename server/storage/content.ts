@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray, isNotNull } from "drizzle-orm";
 import {
   type MediaAsset, type InsertMediaAsset, mediaAssets,
   type MediaUsage, type InsertMediaUsage, mediaUsage,
@@ -17,6 +17,8 @@ import {
   type TopicCluster, type InsertTopicCluster, topicClusters,
   type PipelineSettings, pipelineSettings,
   articles,
+  contentCosts,
+  imageVariants,
 } from "@shared/schema";
 
 export async function getMediaAssets(options?: { type?: string; search?: string; limit?: number }): Promise<MediaAsset[]> {
@@ -230,7 +232,7 @@ export async function createScheduleRun(run: InsertScheduleRun): Promise<Schedul
   return newRun;
 }
 
-export async function updateScheduleRun(id: string, data: Partial<InsertScheduleRun>): Promise<ScheduleRun | undefined> {
+export async function updateScheduleRun(id: string, data: Partial<InsertScheduleRun> & { completedAt?: Date | null }): Promise<ScheduleRun | undefined> {
   const [updated] = await db.update(scheduleRuns)
     .set(data)
     .where(eq(scheduleRuns.id, id))
@@ -240,12 +242,130 @@ export async function updateScheduleRun(id: string, data: Partial<InsertSchedule
 
 export async function getScheduleRuns(scheduleId?: string, limit: number = 50): Promise<ScheduleRun[]> {
   let query = db.select().from(scheduleRuns);
-  
+
   if (scheduleId) {
     query = query.where(eq(scheduleRuns.scheduleId, scheduleId)) as typeof query;
   }
-  
+
   return query.orderBy(desc(scheduleRuns.startedAt)).limit(limit);
+}
+
+export async function getLatestScheduleRun(): Promise<ScheduleRun | undefined> {
+  const [row] = await db.select().from(scheduleRuns)
+    .orderBy(desc(scheduleRuns.startedAt))
+    .limit(1);
+  return row;
+}
+
+export async function getEstimatedRunCostNok(): Promise<number> {
+  const since = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+  const rows = await db
+    .select({ articleId: contentCosts.articleId, total: sql<number>`SUM(${contentCosts.amountNok})` })
+    .from(contentCosts)
+    .where(gte(contentCosts.createdAt, since))
+    .groupBy(contentCosts.articleId);
+  if (rows.length === 0) return 0;
+  const totals = rows.map(r => Number(r.total) || 0).filter(n => n > 0);
+  if (totals.length === 0) return 0;
+  const avg = totals.reduce((a, b) => a + b, 0) / totals.length;
+  return Math.round(avg);
+}
+
+/**
+ * Aggregator — joins content_costs, image_variants, ai_audit_logs and the
+ * article record to populate the new schedule_runs report fields. Idempotent
+ * and safe to call multiple times for the same run.
+ */
+export async function aggregateScheduleRun(runId: string): Promise<ScheduleRun | undefined> {
+  const [run] = await db.select().from(scheduleRuns).where(eq(scheduleRuns.id, runId)).limit(1);
+  if (!run) return undefined;
+
+  const articleId = run.articleId;
+  if (!articleId) return run;
+
+  const [costRow] = await db.select({
+    total: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
+  }).from(contentCosts).where(eq(contentCosts.articleId, articleId));
+  const costActualNok = Math.round(Number(costRow?.total) || 0);
+
+  const [article] = await db.select({
+    aiQualityScore: articles.aiQualityScore,
+    seoScore: articles.seoScore,
+    readabilityScore: articles.readabilityScore,
+    llmScore: articles.llmScore,
+  }).from(articles).where(eq(articles.id, articleId)).limit(1);
+
+  const qualityComponents: number[] = [];
+  if (article?.aiQualityScore != null) qualityComponents.push(article.aiQualityScore);
+  if (article?.seoScore != null) qualityComponents.push(article.seoScore);
+  if (article?.llmScore != null) qualityComponents.push(article.llmScore);
+  const qualityAvg = qualityComponents.length > 0
+    ? Math.round(qualityComponents.reduce((a, b) => a + b, 0) / qualityComponents.length)
+    : null;
+
+  const [imgRow] = await db.select({
+    avgQuality: sql<number | null>`AVG(${imageVariants.qualityScore})`,
+    avgBrand: sql<number | null>`AVG(${imageVariants.brandFitScore})`,
+    avgRelevance: sql<number | null>`AVG(${imageVariants.relevanceScore})`,
+  }).from(imageVariants).where(and(eq(imageVariants.articleId, articleId), eq(imageVariants.isSelected, true)));
+
+  const imgComponents: number[] = [];
+  if (imgRow?.avgQuality != null) imgComponents.push(Number(imgRow.avgQuality));
+  if (imgRow?.avgBrand != null) imgComponents.push(Number(imgRow.avgBrand));
+  if (imgRow?.avgRelevance != null) imgComponents.push(Number(imgRow.avgRelevance));
+  const imageQualityAvg = imgComponents.length > 0
+    ? Math.round(imgComponents.reduce((a, b) => a + b, 0) / imgComponents.length)
+    : null;
+
+  // Manual edits = AI audit log entries that were *not* applied automatically (i.e.
+  // human-driven) plus any entry tagged as a manual_edit action.
+  const [editsRow] = await db.select({ c: count() })
+    .from(aiAuditLogs)
+    .where(and(
+      eq(aiAuditLogs.articleId, articleId),
+      or(
+        eq(aiAuditLogs.action, "manual_edit"),
+        and(isNotNull(aiAuditLogs.suggestionType), eq(aiAuditLogs.wasApplied, true)),
+      ),
+    ));
+  const manualEditsCount = Number(editsRow?.c ?? 0);
+
+  // Suggestions: rows in aiAuditLogs where suggestionType is set scoped to article.
+  const genRows = await db.select({
+    id: aiAuditLogs.id,
+    suggestionType: aiAuditLogs.suggestionType,
+    wasApplied: aiAuditLogs.wasApplied,
+  }).from(aiAuditLogs)
+    .where(and(
+      eq(aiAuditLogs.articleId, articleId),
+      isNotNull(aiAuditLogs.suggestionType),
+    ));
+
+  const suggestionsGenerated: ScheduleRunSuggestion[] = genRows.map((row) => ({
+    type: row.suggestionType ?? "unknown",
+    label: row.suggestionType ?? "Forslag",
+    autoChecked: false,
+    payload: { auditLogId: row.id },
+  }));
+  const suggestionsAccepted: ScheduleRunSuggestion[] = genRows
+    .filter((row) => row.wasApplied)
+    .map((row) => ({
+      type: row.suggestionType ?? "unknown",
+      label: row.suggestionType ?? "Forslag",
+      autoChecked: true,
+      payload: { auditLogId: row.id },
+    }));
+
+  const [updated] = await db.update(scheduleRuns).set({
+    costActualNok,
+    qualityAvg,
+    imageQualityAvg,
+    manualEditsCount,
+    suggestionsGenerated,
+    suggestionsAccepted,
+  }).where(eq(scheduleRuns.id, runId)).returning();
+
+  return updated;
 }
 
 export async function getArticleVersions(articleId: string): Promise<ArticleVersion[]> {
