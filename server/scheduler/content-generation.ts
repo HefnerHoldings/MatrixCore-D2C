@@ -39,6 +39,40 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     await db.update(contentPlanItems).set({ generationStage: stage }).where(eq(contentPlanItems.id, itemId));
   };
 
+  // Snapshot run row for this single-item generation.
+  const [snapshotSettings] = await db.select().from(pipelineSettings).limit(1);
+  const estimatedCost = await storage.getEstimatedRunCostNok();
+  const runRecord = await storage.createScheduleRun({
+    scheduleId: null,
+    status: "running",
+    articleId: null,
+    keyword: item.searchPhrase,
+    categoryId: item.categoryId ?? null,
+    imageGenerated: false,
+    errorMessage: null,
+    mode: "single",
+    settingsSnapshot: {
+      planItemId: item.id,
+      defaultTone: snapshotSettings?.defaultTone ?? null,
+      defaultLength: snapshotSettings?.defaultLength ?? null,
+      defaultAudience: snapshotSettings?.defaultAudience ?? null,
+      brandMentionLevel: snapshotSettings?.brandMentionLevel ?? null,
+      imagePreference: snapshotSettings?.imagePreference ?? null,
+      autoPublish: snapshotSettings?.autoPublish ?? null,
+      publishDate: item.publishDate ? new Date(item.publishDate).toISOString() : null,
+      template: item.articleTemplate ?? null,
+      toneOverride: item.toneOverride ?? null,
+      articleLengthOverride: item.articleLengthOverride ?? null,
+    },
+    costEstimatedNok: estimatedCost > 0 ? estimatedCost : null,
+    costActualNok: null,
+    qualityAvg: null,
+    imageQualityAvg: null,
+    manualEditsCount: 0,
+    suggestionsGenerated: [],
+    suggestionsAccepted: [],
+  });
+
   try {
     const [settings] = await db.select().from(pipelineSettings).limit(1);
 
@@ -258,10 +292,29 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       } catch (e: unknown) { logger.warn("Scheduler", "Mark blueprint used failed", { error: String(e) }); }
     }
 
+    try {
+      await storage.updateScheduleRun(runRecord.id, {
+        status: "completed",
+        articleId: article.id,
+        imageGenerated: featuredImageOk,
+        completedAt: new Date(),
+      });
+      await storage.aggregateScheduleRun(runRecord.id);
+    } catch (aggErr) {
+      logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(aggErr) });
+    }
+
     return { success: true, articleId: article.id };
   } catch (err: unknown) {
     const errMsg = String((err instanceof Error ? err.message : err)).slice(0, 500);
     await db.update(contentPlanItems).set({ status: "failed", lastError: errMsg }).where(eq(contentPlanItems.id, itemId));
+    try {
+      await storage.updateScheduleRun(runRecord.id, {
+        status: "failed",
+        errorMessage: errMsg,
+        completedAt: new Date(),
+      });
+    } catch (e) { logger.warn("Scheduler", "Schedule run failure update failed", { error: String(e) }); }
     return { success: false, error: errMsg };
   }
 }
@@ -600,6 +653,8 @@ export async function processPerformanceMemory(): Promise<void> {
 }
 
 export async function processSchedule(schedule: ContentSchedule): Promise<void> {
+  const [snapshotSettings] = await db.select().from(pipelineSettings).limit(1);
+  const estimatedCost = await storage.getEstimatedRunCostNok();
   const runRecord = await storage.createScheduleRun({
     scheduleId: schedule.id,
     status: 'running',
@@ -607,6 +662,22 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
     categoryId: null,
     imageGenerated: false,
     errorMessage: null,
+    mode: "scheduled",
+    settingsSnapshot: {
+      scheduleName: schedule.name,
+      tone: schedule.tone ?? snapshotSettings?.defaultTone ?? null,
+      length: schedule.articleLength ?? snapshotSettings?.defaultLength ?? null,
+      targetAudience: schedule.targetAudience ?? snapshotSettings?.defaultAudience ?? null,
+      generateImage: schedule.generateImage ?? false,
+      publishImmediately: schedule.publishImmediately ?? false,
+    },
+    costEstimatedNok: estimatedCost > 0 ? estimatedCost : null,
+    costActualNok: null,
+    qualityAvg: null,
+    imageQualityAvg: null,
+    manualEditsCount: 0,
+    suggestionsGenerated: [],
+    suggestionsAccepted: [],
   });
 
   try {
@@ -688,17 +759,22 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
     await storage.updateScheduleRun(runRecord.id, {
       status: 'completed',
       articleId: article.id,
+      completedAt: new Date(),
     });
+    try { await storage.aggregateScheduleRun(runRecord.id); } catch (e) {
+      logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(e) });
+    }
 
     logger.info("Scheduler", `Successfully created article "${article.title}" for schedule "${schedule.name}"`);
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     logger.error("Scheduler", `Failed to process schedule "${schedule.name}"`, { error: String(error) });
-    
+
     await storage.updateScheduleRun(runRecord.id, {
       status: 'failed',
       errorMessage,
+      completedAt: new Date(),
     });
   }
 
@@ -708,11 +784,13 @@ export async function processSchedule(schedule: ContentSchedule): Promise<void> 
 
 export async function runScheduleNow(scheduleId: string): Promise<{ success: boolean; message: string; articleId?: string }> {
   const schedule = await storage.getContentScheduleById(scheduleId);
-  
+
   if (!schedule) {
     return { success: false, message: 'Schedule not found' };
   }
 
+  const [snapshotSettings] = await db.select().from(pipelineSettings).limit(1);
+  const estimatedCost = await storage.getEstimatedRunCostNok();
   const runRecord = await storage.createScheduleRun({
     scheduleId: schedule.id,
     status: 'running',
@@ -720,6 +798,22 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
     categoryId: null,
     imageGenerated: false,
     errorMessage: null,
+    mode: "manual",
+    settingsSnapshot: {
+      scheduleName: schedule.name,
+      tone: schedule.tone ?? snapshotSettings?.defaultTone ?? null,
+      length: schedule.articleLength ?? snapshotSettings?.defaultLength ?? null,
+      targetAudience: schedule.targetAudience ?? snapshotSettings?.defaultAudience ?? null,
+      generateImage: schedule.generateImage ?? false,
+      publishImmediately: schedule.publishImmediately ?? false,
+    },
+    costEstimatedNok: estimatedCost > 0 ? estimatedCost : null,
+    costActualNok: null,
+    qualityAvg: null,
+    imageQualityAvg: null,
+    manualEditsCount: 0,
+    suggestionsGenerated: [],
+    suggestionsAccepted: [],
   });
 
   try {
@@ -801,23 +895,28 @@ export async function runScheduleNow(scheduleId: string): Promise<{ success: boo
     await storage.updateScheduleRun(runRecord.id, {
       status: 'completed',
       articleId: article.id,
+      completedAt: new Date(),
     });
+    try { await storage.aggregateScheduleRun(runRecord.id); } catch (e) {
+      logger.warn("Scheduler", "Schedule run aggregation failed", { error: String(e) });
+    }
 
     const currentNextRun = schedule.nextRunAt ? new Date(schedule.nextRunAt) : new Date();
     await storage.updateScheduleNextRun(schedule.id, currentNextRun, new Date());
 
-    return { 
-      success: true, 
-      message: `Artikkel "${article.title}" opprettet`, 
-      articleId: article.id 
+    return {
+      success: true,
+      message: `Artikkel "${article.title}" opprettet`,
+      articleId: article.id
     };
 
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    
+
     await storage.updateScheduleRun(runRecord.id, {
       status: 'failed',
       errorMessage,
+      completedAt: new Date(),
     });
 
     return { success: false, message: errorMessage };

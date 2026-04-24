@@ -148,6 +148,16 @@ export const insertContentScheduleSchema = createInsertSchema(contentSchedules).
 export type InsertContentSchedule = z.infer<typeof insertContentScheduleSchema>;
 export type ContentSchedule = typeof contentSchedules.$inferSelect;
 
+export interface ScheduleRunSuggestion {
+  type: string;
+  label: string;
+  autoChecked: boolean;
+  payload: Record<string, unknown>;
+}
+
+export const SCHEDULE_RUN_MODES = ["scheduled", "manual", "single", "weekly"] as const;
+export type ScheduleRunMode = typeof SCHEDULE_RUN_MODES[number];
+
 export const scheduleRuns = pgTable("schedule_runs", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   scheduleId: varchar("schedule_id").references(() => contentSchedules.id),
@@ -157,14 +167,36 @@ export const scheduleRuns = pgTable("schedule_runs", {
   categoryId: varchar("category_id"),
   imageGenerated: boolean("image_generated").default(false),
   errorMessage: text("error_message"),
+  // Mode the run was triggered in: scheduled (cron), manual (run-now from cron schedule),
+  // single (single plan item), weekly (generate-week batch).
+  mode: text("mode"),
+  // Snapshot of pipeline settings + active blueprint/experiment at run start so that
+  // historical reports stay accurate even if settings change later.
+  settingsSnapshot: jsonb("settings_snapshot").$type<Record<string, unknown>>(),
+  // Cost estimate captured at run start (NOK), and actual aggregated cost on completion.
+  costEstimatedNok: integer("cost_estimated_nok"),
+  costActualNok: integer("cost_actual_nok"),
+  // Average article quality score (0–100) and average image quality score (0–100).
+  qualityAvg: integer("quality_avg"),
+  imageQualityAvg: integer("image_quality_avg"),
+  // Count of admin/manual edits recorded against the produced article(s).
+  manualEditsCount: integer("manual_edits_count").default(0),
+  // AI suggestions produced/accepted during this run.
+  suggestionsGenerated: jsonb("suggestions_generated").$type<ScheduleRunSuggestion[]>(),
+  suggestionsAccepted: jsonb("suggestions_accepted").$type<ScheduleRunSuggestion[]>(),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
-});
+}, (table) => [
+  index("schedule_runs_started_at_idx").on(table.startedAt),
+  index("schedule_runs_article_idx").on(table.articleId),
+]);
 
 export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({
   id: true,
   startedAt: true,
   completedAt: true,
+  suggestionsGenerated: true,
+  suggestionsAccepted: true,
 });
 
 export type InsertScheduleRun = z.infer<typeof insertScheduleRunSchema>;
@@ -591,6 +623,17 @@ export const insertReviewCommentSchema = createInsertSchema(reviewComments).omit
 
 export type InsertReviewComment = z.infer<typeof insertReviewCommentSchema>;
 export type ReviewComment = typeof reviewComments.$inferSelect;
+
+// Recognised values for ai_feedback_rules.source_type. Stored as plain text
+// (no DB enum constraint) but documented here for type-safety in code.
+export const AI_FEEDBACK_RULE_SOURCE_TYPES = [
+  "manual",
+  "performance_analysis",
+  "review_feedback",
+  "experiment_result",
+  "run_suggestion",
+] as const;
+export type AiFeedbackRuleSourceType = typeof AI_FEEDBACK_RULE_SOURCE_TYPES[number];
 
 export const aiFeedbackRules = pgTable("ai_feedback_rules", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

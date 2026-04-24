@@ -15,6 +15,7 @@ import {
   TrendingUp,
   BookOpen,
   HelpCircle,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,7 @@ const sourceLabels: Record<string, string> = {
   rejection: "Avvisning",
   edit: "Redigering",
   performance: "Ytelse",
+  run_suggestion: "Kjøring",
 };
 
 function SourceIcon({ type }: { type: string | null }) {
@@ -81,9 +83,16 @@ function SourceIcon({ type }: { type: string | null }) {
       return <FileEdit size={13} className="text-stone-500" />;
     case "performance":
       return <TrendingUp size={13} className="text-[#D4AF37]" />;
+    case "run_suggestion":
+      return <Zap size={13} className="text-[#D4AF37]" />;
     default:
       return <BookOpen size={13} className="text-stone-500" />;
   }
+}
+
+function shortRunId(id: string): string {
+  if (!id) return "";
+  return id.length > 6 ? id.slice(0, 6) : id;
 }
 
 export function AiMemoryTab() {
@@ -413,10 +422,23 @@ export function AiMemoryTab() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex items-center gap-1 text-xs text-stone-600" data-testid={`text-source-${rule.id}`}>
-                        <SourceIcon type={rule.sourceType} />
-                        {sourceLabels[rule.sourceType || ""] || rule.sourceType || "Ukjent"}
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className="inline-flex items-center gap-1 text-xs text-stone-600" data-testid={`text-source-${rule.id}`}>
+                          <SourceIcon type={rule.sourceType} />
+                          {sourceLabels[rule.sourceType || ""] || rule.sourceType || "Ukjent"}
+                        </span>
+                        {rule.sourceType === "run_suggestion" && rule.sourceId && (
+                          <a
+                            href="/admin?seksjon=automatisering&autopilot=oversikt#siste-kjoring"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors w-fit"
+                            data-testid={`badge-run-source-${rule.id}`}
+                            title={`Fra kjøring ${rule.sourceId}`}
+                          >
+                            <Zap size={9} />
+                            Fra kjøring #{shortRunId(rule.sourceId)}
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2" data-testid={`text-weight-${rule.id}`}>

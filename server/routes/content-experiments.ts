@@ -4,6 +4,7 @@ import { db } from "../db";
 import { contentExperiments, insertContentExperimentSchema, articles, contentProposals, contentPlanItems, pageViews, pipelineSettings, EXPERIMENT_TYPES, EXPERIMENT_STATUSES } from "@shared/schema";
 import { eq, desc, and, lt, lte, gte, sql, count, isNotNull, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { storage } from "../storage";
 
 interface UnifiedItem {
   id: string;
@@ -552,30 +553,66 @@ export function registerContentExperimentRoutes(app: Express) {
           lte(contentPlanItems.publishDate, weekEnd),
         ));
 
-      if (approvedItems.length === 0) {
-        const allApproved = await db.select().from(contentPlanItems)
-          .where(eq(contentPlanItems.status, "approved"))
-          .limit(5);
+      const [snapshotSettings] = await db.select().from(pipelineSettings).limit(1);
+      const settingsSnapshot: Record<string, unknown> = {
+        defaultTone: snapshotSettings?.defaultTone ?? null,
+        defaultLength: snapshotSettings?.defaultLength ?? null,
+        defaultAudience: snapshotSettings?.defaultAudience ?? null,
+        articlesPerWeek: snapshotSettings?.articlesPerWeek ?? null,
+        brandMentionLevel: snapshotSettings?.brandMentionLevel ?? null,
+        imagePreference: snapshotSettings?.imagePreference ?? null,
+        autoPublish: snapshotSettings?.autoPublish ?? null,
+        weekStart: weekStart.toISOString(),
+        weekEnd: weekEnd.toISOString(),
+        experimentApplied,
+      };
+      const estimatedPerArticle = await storage.getEstimatedRunCostNok();
 
-        if (allApproved.length === 0) {
-          return res.json({ triggered: 0, experimentApplied, message: "Ingen godkjente artikler å generere" });
-        }
+      const triggerItems = approvedItems.length > 0
+        ? approvedItems
+        : await db.select().from(contentPlanItems)
+            .where(eq(contentPlanItems.status, "approved"))
+            .limit(5);
 
-        for (const item of allApproved) {
-          await db.update(contentPlanItems)
-            .set({ status: "generating" })
-            .where(eq(contentPlanItems.id, item.id));
-        }
-        return res.json({ triggered: allApproved.length, experimentApplied, message: `${allApproved.length} artikler satt til generering` });
+      if (triggerItems.length === 0) {
+        return res.json({ triggered: 0, experimentApplied, message: "Ingen godkjente artikler å generere" });
       }
 
-      for (const item of approvedItems) {
+      // Create one schedule_runs row representing the whole weekly batch.
+      const weeklyEstimate = estimatedPerArticle * triggerItems.length;
+      try {
+        await storage.createScheduleRun({
+          scheduleId: null,
+          status: "running",
+          articleId: null,
+          keyword: triggerItems.map(i => i.searchPhrase).slice(0, 5).join(", "),
+          categoryId: null,
+          imageGenerated: false,
+          errorMessage: null,
+          mode: "weekly",
+          settingsSnapshot: { ...settingsSnapshot, plannedItemIds: triggerItems.map(i => i.id) },
+          costEstimatedNok: weeklyEstimate > 0 ? weeklyEstimate : null,
+          costActualNok: null,
+          qualityAvg: null,
+          imageQualityAvg: null,
+          manualEditsCount: 0,
+          suggestionsGenerated: [],
+          suggestionsAccepted: [],
+        });
+      } catch (snapshotErr) {
+        console.warn("Generate-week: snapshot run insert failed", snapshotErr);
+      }
+
+      for (const item of triggerItems) {
         await db.update(contentPlanItems)
           .set({ status: "generating" })
           .where(eq(contentPlanItems.id, item.id));
       }
 
-      res.json({ triggered: approvedItems.length, experimentApplied, message: `${approvedItems.length} ukens artikler satt til generering` });
+      const message = approvedItems.length > 0
+        ? `${triggerItems.length} ukens artikler satt til generering`
+        : `${triggerItems.length} artikler satt til generering`;
+      res.json({ triggered: triggerItems.length, experimentApplied, message });
     } catch (error) {
       console.error("Generate week error:", error);
       res.status(500).json({ error: "Kunne ikke starte ukesgenerering" });

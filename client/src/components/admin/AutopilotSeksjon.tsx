@@ -23,6 +23,8 @@ import {
   List,
   Sparkles,
   FlaskConical,
+  XCircle,
+  RefreshCw,
 } from "lucide-react";
 import { SubNav } from "@/components/admin/shared/SubNav";
 import { apiRequest } from "@/lib/admin-utils";
@@ -178,7 +180,7 @@ function WeekSummary({ summary, onGenerate, isGenerating }: {
   isGenerating: boolean;
 }) {
   return (
-    <div className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3" data-testid="week-summary">
+    <div id="siste-kjoring" className="bg-stone-50 border border-stone-200 px-4 py-3 mb-4 flex items-center justify-between flex-wrap gap-3 scroll-mt-24" data-testid="week-summary">
       <div className="flex items-center gap-4 text-sm">
         <span className="font-medium text-stone-700">Denne uken:</span>
         <span className="text-stone-600">{summary.planned} planlagt</span>
@@ -239,6 +241,115 @@ function ExperimentBanner({ experiments }: { experiments: ContentExperiment[] })
   );
 }
 
+interface LatestScheduleRun {
+  id: string;
+  scheduleId: string | null;
+  status: string;
+  articleId: string | null;
+  keyword: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  completedAt?: string | null;
+  mode?: string | null;
+  costEstimatedNok?: number | null;
+  costActualNok?: number | null;
+  qualityAvg?: number | null;
+  imageQualityAvg?: number | null;
+  manualEditsCount?: number | null;
+  suggestionsGenerated?: Array<unknown> | null;
+  suggestionsAccepted?: Array<unknown> | null;
+}
+
+const RUN_MODE_LABELS: Record<string, string> = {
+  scheduled: "Planlagt",
+  manual: "Kjør nå",
+  single: "Enkel",
+  weekly: "Ukesgenerering",
+};
+
+function LatestRunCard() {
+  const { data: latest, isLoading } = useQuery<LatestScheduleRun | null>({
+    queryKey: ["schedule-runs", "latest"],
+    queryFn: () => apiRequest<LatestScheduleRun | null>("/api/admin/schedule-runs/latest"),
+    refetchInterval: 30000,
+  });
+
+  if (isLoading || !latest) return null;
+
+  const cost = latest.costActualNok ?? latest.costEstimatedNok ?? null;
+  const isEstimate = latest.costActualNok == null && latest.costEstimatedNok != null;
+  const editsCount = latest.manualEditsCount ?? 0;
+  const suggGen = latest.suggestionsGenerated?.length ?? 0;
+  const suggAcc = latest.suggestionsAccepted?.length ?? 0;
+  const startedAt = new Date(latest.startedAt);
+  const completedAt = latest.completedAt ? new Date(latest.completedAt) : null;
+  const formatTime = (d: Date) => d.toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  return (
+    <div className="bg-white border border-stone-200 px-4 py-3 mb-4" data-testid="latest-run-card">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
+        <div className="flex items-center gap-2">
+          {latest.status === "completed" && <CheckCircle2 size={14} className="text-[#D4AF37]" />}
+          {latest.status === "failed" && <XCircle size={14} className="text-stone-500" />}
+          {latest.status === "running" && <RefreshCw size={14} className="text-stone-400 animate-spin" />}
+          <span className="text-sm font-medium text-stone-800">Siste kjøring</span>
+          {latest.mode && (
+            <span className="text-[10px] text-stone-600 bg-stone-100 px-1.5 py-0.5" data-testid="latest-run-mode">
+              {RUN_MODE_LABELS[latest.mode] ?? latest.mode}
+            </span>
+          )}
+          {latest.status === "running" && (
+            <span className="text-[10px] text-stone-500">Kjører nå…</span>
+          )}
+        </div>
+        <span className="text-[11px] text-stone-500" data-testid="latest-run-started">
+          {formatTime(startedAt)}{completedAt ? ` → ${formatTime(completedAt)}` : ""}
+        </span>
+      </div>
+
+      {latest.keyword && (
+        <p className="text-sm text-stone-700 mb-2 truncate" data-testid="latest-run-keyword">
+          {latest.keyword}
+        </p>
+      )}
+
+      <div className="flex items-center gap-4 flex-wrap text-xs text-stone-600">
+        {latest.qualityAvg != null && (
+          <span data-testid="latest-run-quality">
+            Kvalitet <strong className="text-stone-800">{latest.qualityAvg}</strong>
+          </span>
+        )}
+        {latest.imageQualityAvg != null && (
+          <span data-testid="latest-run-image-quality">
+            Bilde <strong className="text-stone-800">{latest.imageQualityAvg}</strong>
+          </span>
+        )}
+        {cost != null && (
+          <span data-testid="latest-run-cost">
+            Kost <strong className="text-stone-800">{cost} kr{isEstimate ? " (est.)" : ""}</strong>
+          </span>
+        )}
+        {editsCount > 0 && (
+          <span data-testid="latest-run-edits">
+            Redigeringer <strong className="text-stone-800">{editsCount}</strong>
+          </span>
+        )}
+        {suggGen > 0 && (
+          <span data-testid="latest-run-suggestions">
+            Forslag <strong className="text-stone-800">{suggAcc}/{suggGen}</strong> akseptert
+          </span>
+        )}
+        {latest.status === "failed" && latest.errorMessage && (
+          <span className="text-stone-700" data-testid="latest-run-error">
+            <AlertTriangle size={11} className="inline mr-1 text-stone-500" />
+            {latest.errorMessage.slice(0, 120)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 type OversiktView = "kanban" | "calendar" | "queue";
 
 function OversiktTab() {
@@ -274,6 +385,7 @@ function OversiktTab() {
   return (
     <div data-testid="oversikt-tab">
       <ExperimentBanner experiments={experiments} />
+      <LatestRunCard />
       <WeekSummary
         summary={weekSummary}
         onGenerate={() => generateWeekMutation.mutate()}
