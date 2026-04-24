@@ -769,7 +769,7 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
         <main className="lg:ml-64 flex-1 p-4 lg:p-8 pt-16 lg:pt-8">
           {activeTab === "dashboard" && (
             <ErrorBoundary fallbackTitle="Dashbordet kunne ikke lastes">
-              <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setReviewArticleId(articleId); setActiveTab("content-review"); }} />
+              <DashboardTab onNavigate={(tab, filter) => handleNavigate(tab, filter)} onReviewArticle={(articleId) => { setLocation(`/admin/innhold/${articleId}`); }} />
             </ErrorBoundary>
           )}
 
@@ -791,16 +791,14 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
                 selectedArticleIds={selectedArticleIds}
                 setSelectedArticleIds={setSelectedArticleIds}
                 onEditArticle={(article) => {
-                  setStudioArticle(article);
-                  setShowArticleStudio(true);
+                  setLocation(`/admin/innhold/${article.id}`);
                 }}
                 onNewArticle={() => {
                   setStudioArticle(null);
                   setShowArticleStudio(true);
                 }}
                 onReviewArticle={(articleId) => {
-                  setReviewArticleId(articleId);
-                  setActiveTab("content-review");
+                  setLocation(`/admin/innhold/${articleId}`);
                 }}
                 canEdit={permissions.canEdit}
                 canDelete={permissions.canDelete}

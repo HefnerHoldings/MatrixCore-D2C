@@ -499,9 +499,9 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
         keywords: new Set(a.keywords!.split(",").map(k => k.trim().toLowerCase()).filter(Boolean)),
       }));
 
-    const targetAudience = settings?.defaultAudience || undefined;
-    const tone = settings?.defaultTone || undefined;
-    const articleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
+    const fallbackTargetAudience = settings?.defaultAudience || undefined;
+    const fallbackTone = settings?.defaultTone || undefined;
+    const fallbackArticleLength = (settings?.defaultLength as "short" | "medium" | "long") || "medium";
 
     let styleIndex = settings?.lastUsedStyleIndex ?? 0;
     let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
@@ -573,7 +573,10 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           }).where(eq(pipelineSettings.id, settings.id));
         }
 
-        const effectiveTone = `${writingStyle.tone} ${writingStyle.openingStyle}`;
+        const itemTargetAudience = item.targetAudienceOverride || fallbackTargetAudience;
+        const effectiveTone = item.toneOverride
+          ? item.toneOverride
+          : `${writingStyle.tone} ${writingStyle.openingStyle}`;
 
         logger.info("Scheduler", `Article style: "${writingStyle.name}", images: "${imageStyle}"`);
 
@@ -595,7 +598,7 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
           item.notes || "",
         ].filter(Boolean).join("\n\n") || undefined;
 
-        let effectiveLength = articleLength;
+        let effectiveLength = fallbackArticleLength;
         if (item.articleTemplate) {
           try {
             const { getTemplateConfig } = await import("../cold-start-strategy");
@@ -603,13 +606,16 @@ export async function processContentPlanAutoGeneration(): Promise<void> {
             effectiveLength = tmplConfig.lengthSetting;
           } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
         }
+        if (item.articleLengthOverride) {
+          effectiveLength = item.articleLengthOverride as "short" | "medium" | "long";
+        }
 
         const fullArticle = await generateArticleComplete(
           keyword,
           title,
           existingTitles,
           effectiveLength,
-          targetAudience,
+          itemTargetAudience,
           effectiveTone,
           combinedEditorialNotes,
           undefined,

@@ -1,0 +1,279 @@
+import { useState, useMemo } from "react";
+import { useParams, useLocation } from "wouter";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Loader2 } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/admin-utils";
+import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
+import { ToolsSidepanel, type HubOverrides } from "@/components/admin/article-hub/ToolsSidepanel";
+import {
+  TAB_CONFIG,
+  type HubTab,
+  ContentTab,
+  ImagesTab,
+  SeoTab,
+  SourcesTab,
+  LinksTab,
+  PerformanceTab,
+  AiHistoryTab,
+  VariantsTab,
+  useApplyVariant,
+} from "@/components/admin/article-hub/HubTabs";
+import type { CriticResult } from "@/components/admin/article-hub/QualityReport";
+
+interface HubData {
+  article: any;
+  planItem: any | null;
+  sections: any[];
+  comments: any[];
+  auditLogs: any[];
+  versions: any[];
+  effective: {
+    tone: string | null;
+    targetAudience: string | null;
+    articleLength: string;
+    imageCount: number | null;
+    internalLinkCount: number | null;
+    widgetSet: string | null;
+    externalSources: string | null;
+    variantsCount: number;
+  };
+  defaults: { tone: string | null; targetAudience: string | null; articleLength: string };
+}
+
+interface Variant {
+  index: number;
+  title: string;
+  content: string;
+  excerpt: string;
+  metaTitle: string;
+  metaDescription: string;
+  shortAnswer: string;
+  angle: string;
+}
+
+const STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  draft: { label: "Utkast", color: "bg-stone-100 text-stone-700 border-stone-200" },
+  in_review: { label: "Til review", color: "bg-amber-50 text-amber-700 border-amber-200" },
+  approved: { label: "Godkjent", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  scheduled: { label: "Planlagt", color: "bg-blue-50 text-blue-700 border-blue-200" },
+  published: { label: "Publisert", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  rejected: { label: "Avvist", color: "bg-red-50 text-red-700 border-red-200" },
+};
+
+export default function ArticleHub() {
+  const params = useParams<{ articleId: string }>();
+  const articleId = params.articleId;
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<HubTab>("innhold");
+  const [criticResult, setCriticResult] = useState<CriticResult | null>(null);
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
+
+  const { data: hub, isLoading, error } = useQuery<HubData>({
+    queryKey: ["article-hub", articleId],
+    queryFn: () => apiRequest<HubData>(`/api/admin/article-hub/${articleId}`),
+    enabled: !!articleId,
+  });
+
+  const initialOverrides = useMemo<HubOverrides>(() => {
+    const pi = hub?.planItem;
+    return {
+      toneOverride: pi?.toneOverride ?? null,
+      targetAudienceOverride: pi?.targetAudienceOverride ?? null,
+      articleLengthOverride: pi?.articleLengthOverride ?? null,
+      imageCountOverride: pi?.imageCountOverride ?? null,
+      internalLinkCountOverride: pi?.internalLinkCountOverride ?? null,
+      widgetSetOverride: pi?.widgetSetOverride ?? null,
+      externalSourcesOverride: pi?.externalSourcesOverride ?? null,
+      variantsCount: pi?.variantsCount ?? 1,
+    };
+  }, [hub?.planItem]);
+
+  const criticMutation = useMutation({
+    mutationFn: async () =>
+      apiRequest<CriticResult>(`/api/admin/article-hub/${articleId}/critic`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    onSuccess: data => {
+      setCriticResult(data);
+      toast({ title: "Kvalitetsrapport klar", description: `Score: ${data.overallScore}/100` });
+    },
+    onError: err => toast({ title: "Kvalitets-AI feilet", description: String(err), variant: "destructive" }),
+  });
+
+  const variantsMutation = useMutation({
+    mutationFn: async () =>
+      apiRequest<{ success: boolean; variants: Variant[] }>(`/api/admin/article-hub/${articleId}/variants`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    onSuccess: data => {
+      if (data.success) {
+        setVariants(data.variants);
+        toast({ title: "Varianter generert", description: `${data.variants.length} varianter klare` });
+        setActiveTab("varianter");
+      }
+    },
+    onError: err => toast({ title: "Variantgenerering feilet", description: String(err), variant: "destructive" }),
+  });
+
+  const regenerateMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest(`/api/admin/article-hub/${articleId}/regenerate`, {
+        method: "POST",
+        body: JSON.stringify({
+          weaknesses: criticResult?.weaknessReport ?? [],
+          improvementSuggestions: criticResult?.improvementSuggestions ?? [],
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Artikkel fornyet", description: "Innhold er regenerert" });
+      queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+    },
+    onError: err => toast({ title: "Forny feilet", description: String(err), variant: "destructive" }),
+  });
+
+  const applyVariantMutation = useApplyVariant(articleId, () => {
+    setApplyingIndex(null);
+    setVariants([]);
+    setActiveTab("innhold");
+  });
+
+  const handleApplyVariant = (variant: Variant) => {
+    setApplyingIndex(variant.index);
+    applyVariantMutation.mutate(variant);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50">
+        <div className="flex items-center gap-2 text-stone-500">
+          <Loader2 size={16} className="animate-spin" />
+          <span className="text-sm">Laster artikkel-hub...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !hub) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-stone-50">
+        <div className="text-center" data-testid="hub-error">
+          <p className="text-sm text-stone-700">Kunne ikke laste artikkel</p>
+          <button
+            onClick={() => setLocation("/admin/innhold")}
+            className="mt-3 text-xs px-3 py-1.5 border border-stone-300 hover:border-stone-500"
+          >
+            Tilbake
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const article = hub.article;
+  const status = STATUS_LABELS[article.status] || { label: article.status, color: "bg-stone-100 text-stone-700 border-stone-200" };
+
+  return (
+    <div className="min-h-screen bg-stone-50" data-testid="article-hub">
+      <header className="sticky top-0 z-30 bg-white border-b border-stone-200">
+        <div className="px-6 py-3 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <button
+              onClick={() => setLocation("/admin/innhold")}
+              className="text-stone-500 hover:text-stone-900 transition-colors"
+              data-testid="button-hub-back"
+              title="Tilbake til innhold"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-serif text-stone-900 truncate" data-testid="text-hub-title">{article.title}</h1>
+              <div className="flex items-center gap-3 text-[10px] text-stone-400 mt-0.5">
+                <span className="uppercase tracking-wider">/{article.slug}</span>
+                {hub.planItem && <span className="uppercase tracking-wider">Fra plan</span>}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 text-[10px] uppercase tracking-wider px-2 py-1 border ${status.color}`}
+            data-testid="text-hub-status"
+          >
+            {status.label}
+          </span>
+        </div>
+        <nav className="px-6 flex items-center gap-1 overflow-x-auto" data-testid="hub-tabs">
+          {TAB_CONFIG.map(t => {
+            const Icon = t.icon;
+            const isActive = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => setActiveTab(t.key)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs border-b-2 transition-colors ${isActive
+                    ? "border-[#D4AF37] text-stone-900 font-semibold"
+                    : "border-transparent text-stone-500 hover:text-stone-900"
+                  }`}
+                data-testid={`tab-${t.key}`}
+              >
+                <Icon size={12} />
+                {t.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <div className="flex">
+        <main className="flex-1 p-6 min-w-0">
+          {activeTab === "innhold" && <ContentTab article={article} />}
+          {activeTab === "bilder" && <ImagesTab article={article} />}
+          {activeTab === "seo" && <SeoTab article={article} />}
+          {activeTab === "kilder" && <SourcesTab article={article} />}
+          {activeTab === "lenker" && <LinksTab article={article} />}
+          {activeTab === "ytelse" && <PerformanceTab article={article} viewCount={article.views || 0} />}
+          {activeTab === "ai-historie" && <AiHistoryTab logs={hub.auditLogs} />}
+          {activeTab === "varianter" && (
+            <VariantsTab
+              variants={variants}
+              isGenerating={variantsMutation.isPending}
+              onGenerate={() => variantsMutation.mutate()}
+              onApply={handleApplyVariant}
+              applyingIndex={applyingIndex}
+            />
+          )}
+          {activeTab === "review" && (
+            <div className="-m-6">
+              <ContentReviewPage articleId={articleId} onBack={() => setActiveTab("innhold")} />
+            </div>
+          )}
+        </main>
+
+        <ToolsSidepanel
+          articleId={articleId}
+          hasPlanItem={!!hub.planItem}
+          defaults={hub.defaults}
+          effective={hub.effective}
+          initialOverrides={initialOverrides}
+          onGenerateVariants={() => variantsMutation.mutate()}
+          isGeneratingVariants={variantsMutation.isPending}
+          onRegenerate={() => regenerateMutation.mutate()}
+          isRegenerating={regenerateMutation.isPending}
+          criticResult={criticResult}
+          isCriticRunning={criticMutation.isPending}
+          onRunCritic={() => criticMutation.mutate()}
+          onAfterFix={() => {
+            queryClient.invalidateQueries({ queryKey: ["article-hub", articleId] });
+            criticMutation.mutate();
+          }}
+        />
+      </div>
+    </div>
+  );
+}

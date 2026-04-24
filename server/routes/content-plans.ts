@@ -924,6 +924,11 @@ VIKTIG: Returner BARE JSON-arrayen, ingen annen tekst.`;
         publishDate: true, dayOfWeek: true, status: true,
         notes: true, estimatedVolume: true, estimatedTraffic: true,
         competition: true, relevanceScore: true, estimatedValue: true,
+        contentBrief: true, plannedInternalLinks: true, llmFocus: true,
+        toneOverride: true, targetAudienceOverride: true,
+        articleLengthOverride: true, imageCountOverride: true,
+        internalLinkCountOverride: true, widgetSetOverride: true,
+        externalSourcesOverride: true, variantsCount: true,
       };
 
       const updateData: Record<string, any> = {};

@@ -35,6 +35,7 @@ import { registerMarketingAdminRoutes } from "./routes/marketing-admin";
 import { registerMarketingPlatformRoutes } from "./routes/marketing-platform";
 import { registerContentPlanRoutes } from "./routes/content-plans";
 import { registerContentReviewRoutes } from "./routes/content-review";
+import { registerArticleHubRoutes } from "./routes/article-hub";
 import { registerContentBudgetRoutes } from "./routes/content-budget";
 import { registerContentAnalyticsRoutes } from "./routes/content-analytics";
 import { registerAdsRoutes } from "./routes/ads";
@@ -494,6 +495,7 @@ export async function registerRoutes(
   registerMarketingPlatformRoutes(app);
   registerContentPlanRoutes(app);
   registerContentReviewRoutes(app);
+  registerArticleHubRoutes(app);
   registerContentBudgetRoutes(app);
   registerContentAnalyticsRoutes(app);
   registerAdsRoutes(app);
