@@ -225,9 +225,26 @@ ALTER TABLE "image_log"
 --> statement-breakpoint
 
 -- shared/schema/marketing.ts :: impressionEvents
--- ip_address is a NEW column (not a rename of legacy ip_hash). Keep ip_hash
--- intact so historical hashes are preserved; ip_address backfills going
--- forward.
+-- The legacy `ip_hash` column was renamed to `ip_address` to match the Drizzle
+-- schema. The column was empty in production (no historical hashes to
+-- preserve), so a straight RENAME removes the drift that previously caused
+-- `drizzle-kit push --force` to block on an interactive create-vs-rename
+-- prompt. The DO block keeps this migration idempotent: it only renames if
+-- the legacy column still exists, otherwise it ensures `ip_address` is
+-- present.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'impression_events' AND column_name = 'ip_hash'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_name = 'impression_events' AND column_name = 'ip_address'
+  ) THEN
+    ALTER TABLE "impression_events" RENAME COLUMN "ip_hash" TO "ip_address";
+  END IF;
+END $$;
+--> statement-breakpoint
 ALTER TABLE "impression_events"
   ADD COLUMN IF NOT EXISTS "ip_address" text,
   ADD COLUMN IF NOT EXISTS "ad_set_id" varchar,
