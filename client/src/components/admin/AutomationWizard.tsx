@@ -320,7 +320,15 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
     activeRuleIds: activeRules.map(r => r.id),
     activeRuleCount: activeRules.length,
     capturedAt: new Date().toISOString(),
-  }), [toneOverride, lengthOverride, audienceOverride, pipelineSettings, activeRules]);
+    // Dispatch context — needed by background scheduler when "Planlegg til" is set
+    // so it can call the right generate endpoint(s) without further user input.
+    dispatch: {
+      mode,
+      planItemId: mode === "single" ? planItemId : null,
+      clusterId: mode === "campaign" ? clusterId : null,
+      keyword: mode === "single" ? (keyword || null) : null,
+    },
+  }), [toneOverride, lengthOverride, audienceOverride, pipelineSettings, activeRules, mode, planItemId, clusterId, keyword]);
 
   // ----- Validation -----
   const canAdvanceStep1 = useMemo(() => {
@@ -347,6 +355,10 @@ export function AutomationWizard({ open, onOpenChange, initial }: AutomationWiza
           keyword: mode === "single" ? (keyword || aggregateData?.planItem?.searchPhrase || null) : null,
           costEstimatedNok: costEstimate,
           settingsSnapshot,
+          // <input type="datetime-local"> returns "YYYY-MM-DDTHH:mm" in the user's
+          // local time. Convert via the browser's Date to a fully-qualified UTC ISO
+          // string so the server stores an unambiguous instant.
+          scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : null,
         }),
         headers: { "Content-Type": "application/json" },
       });

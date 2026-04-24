@@ -5,6 +5,7 @@ import { processContentRefresh, processPerformanceMemory, processSchedule, proce
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
+import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
@@ -184,9 +185,10 @@ async function runQuickTasks(): Promise<void> {
       processAbandonedCartsJob(),
       processConversionRetry(),
       processReviewRequests(),
+      processScheduledRuns(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
