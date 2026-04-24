@@ -29,12 +29,12 @@ import {
   getPlanStatusBadge,
 } from "./ContentPlanTab-types";
 import { BulkPlanModal, EditItemDialog } from "./ContentPlanTab-dialogs";
+import { AutomationWizard, type AutomationWizardInitial } from "./AutomationWizard";
 
 export function PlansSubTab() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [, navigate] = useLocation();
-  const [showGeneratePlan, setShowGeneratePlan] = useState(false);
   const [genMonth, setGenMonth] = useState(new Date().getMonth() + 1);
   const [genYear, setGenYear] = useState(new Date().getFullYear());
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
@@ -42,6 +42,8 @@ export function PlansSubTab() {
   const [generatingItemIds, setGeneratingItemIds] = useState<Set<string>>(new Set());
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const [showBulkPlan, setShowBulkPlan] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitial, setWizardInitial] = useState<AutomationWizardInitial>({ mode: "weekly" });
 
   const { data: plans = [], isLoading } = useQuery<ContentPlan[]>({
     queryKey: ["admin-content-plans"],
@@ -57,39 +59,6 @@ export function PlansSubTab() {
     queryKey: ["admin-content-plan", expandedPlanId],
     queryFn: () => apiRequest<{ plan: ContentPlan; items: ContentPlanItem[] }>(`/api/admin/content-plans/${expandedPlanId}`),
     enabled: !!expandedPlanId,
-  });
-
-  const generatePlanMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("/api/admin/content-plans/generate", {
-        method: "POST",
-        body: JSON.stringify({ month: genMonth, year: genYear }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-content-plans"] });
-      setShowGeneratePlan(false);
-      toast({ title: "Plan generert" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Feil ved generering", description: err.message, variant: "destructive" });
-    },
-  });
-
-  const generateNowMutation = useMutation({
-    mutationFn: (itemId: string) =>
-      apiRequest(`/api/admin/content-plan-items/${itemId}/generate-now`, { method: "POST" }),
-    onMutate: (itemId: string) => {
-      setGeneratingItemIds(prev => new Set([...prev, itemId]));
-    },
-    onSuccess: (_data, _itemId) => {
-      queryClient.invalidateQueries({ queryKey: ["admin-content-plan", expandedPlanId] });
-      toast({ title: "Generering startet", description: "Artikkelen genereres i bakgrunnen. Status oppdateres automatisk." });
-    },
-    onError: (err: Error, itemId: string) => {
-      setGeneratingItemIds(prev => { const s = new Set(prev); s.delete(itemId); return s; });
-      queryClient.invalidateQueries({ queryKey: ["admin-content-plan", expandedPlanId] });
-      toast({ title: "Kunne ikke starte generering", description: err.message, variant: "destructive" });
-    },
   });
 
   const retryItemMutation = useMutation({
@@ -242,65 +211,17 @@ export function PlansSubTab() {
               <Calendar size={16} />
               Fyll kalender
             </button>
-          <div className="relative">
-            <button
-              onClick={() => setShowGeneratePlan(!showGeneratePlan)}
-              className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
-              data-testid="button-generate-plan"
-            >
-              <Plus size={16} />
-              Generer ny plan
-            </button>
-            {showGeneratePlan && (
-              <div className="absolute right-0 top-full mt-2 bg-white border border-stone-200 rounded-none p-4 z-20 w-72">
-                <div className="mb-3">
-                  <label className="text-sm font-medium text-stone-700 block mb-1">Måned</label>
-                  <select
-                    value={genMonth}
-                    onChange={(e) => setGenMonth(parseInt(e.target.value))}
-                    className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
-                    data-testid="select-gen-month"
-                  >
-                    {monthNames.map((m, i) => (
-                      <option key={i} value={i + 1}>{m}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="mb-4">
-                  <label className="text-sm font-medium text-stone-700 block mb-1">År</label>
-                  <input
-                    type="number"
-                    value={genYear}
-                    onChange={(e) => setGenYear(parseInt(e.target.value))}
-                    className="w-full border border-stone-200 rounded-none px-3 py-2 text-sm"
-                    data-testid="input-gen-year"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => generatePlanMutation.mutate()}
-                    disabled={generatePlanMutation.isPending}
-                    className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2 flex-1"
-                    data-testid="button-confirm-generate-plan"
-                  >
-                    {generatePlanMutation.isPending ? (
-                      <RefreshCw size={14} className="animate-spin" />
-                    ) : (
-                      <Calendar size={14} />
-                    )}
-                    Generer
-                  </button>
-                  <button
-                    onClick={() => setShowGeneratePlan(false)}
-                    className="bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-none px-3 py-2 text-sm font-medium"
-                    data-testid="button-cancel-generate-plan"
-                  >
-                    Avbryt
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <button
+            onClick={() => {
+              setWizardInitial({ mode: "weekly", month: genMonth, year: genYear });
+              setWizardOpen(true);
+            }}
+            className="bg-[#D4AF37] text-[#1C1C1C] hover:bg-[#c4a030] rounded-none px-4 py-2 text-sm font-medium flex items-center gap-2"
+            data-testid="button-generate-plan"
+          >
+            <Sparkles size={16} />
+            Generer ny plan
+          </button>
           </div>
         </div>
 
@@ -475,10 +396,16 @@ export function PlansSubTab() {
                                               Blueprint
                                             </button>
                                             <button
-                                              onClick={() => generateNowMutation.mutate(item.id)}
-                                              disabled={generateNowMutation.isPending}
+                                              onClick={() => {
+                                                setWizardInitial({
+                                                  mode: "single",
+                                                  planItemId: item.id,
+                                                  keyword: item.searchPhrase,
+                                                });
+                                                setWizardOpen(true);
+                                              }}
                                               className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
-                                              title="Generer nå (uten blueprint)"
+                                              title="Generer nå (åpner wizard)"
                                               data-testid={`button-generate-now-${item.id}`}
                                             >
                                               <Zap size={11} />
@@ -542,6 +469,12 @@ export function PlansSubTab() {
           isSaving={updateItemMutation.isPending}
         />
       )}
+
+      <AutomationWizard
+        open={wizardOpen}
+        onOpenChange={setWizardOpen}
+        initial={wizardInitial}
+      />
     </div>
   );
 }

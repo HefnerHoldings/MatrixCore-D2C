@@ -121,6 +121,30 @@ export default function BlueprintEditor() {
   const [bp, setBp] = useState<Partial<Blueprint> | null>(null);
   const [variantInstructions, setVariantInstructions] = useState<string[]>([]);
 
+  // Wizard deeplink: detect ?from=wizard&runDraftId=...
+  const wizardCtx = useMemo(() => {
+    if (typeof window === "undefined") return { fromWizard: false, runDraftId: null as string | null };
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      fromWizard: sp.get("from") === "wizard",
+      runDraftId: sp.get("runDraftId"),
+    };
+  }, []);
+
+  const returnToWizard = () => {
+    if (!wizardCtx.runDraftId) return;
+    // Persist current blueprint snapshot for wizard to pick up
+    try {
+      sessionStorage.setItem(
+        `wizardRunDraft:${wizardCtx.runDraftId}:blueprint`,
+        JSON.stringify({ planItemId, blueprintId: bp?.id || null, savedAt: new Date().toISOString() })
+      );
+    } catch {
+      // ignore
+    }
+    navigate(`/admin/autopilot?wizard=open&runDraftId=${wizardCtx.runDraftId}&step=4&mode=single`);
+  };
+
   const aggregateQuery = useQuery<AggregateResp>({
     queryKey: ["blueprint-aggregate", planItemId],
     queryFn: () => apiRequest<AggregateResp>(`/api/admin/blueprints/aggregate/${planItemId}`),
@@ -389,8 +413,33 @@ export default function BlueprintEditor() {
               <div>Estimert kostnad: <span className="font-medium text-stone-900" data-testid="text-cost">~{totalCost} kr</span></div>
               <div>Tid: ~{(bp.estimatedTimeMinutes || 5) * Math.max(1, bp.variantsCount || 1)} min</div>
             </div>
+            {wizardCtx.fromWizard && wizardCtx.runDraftId && (
+              <button
+                onClick={returnToWizard}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] text-white bg-stone-700 hover:bg-stone-800"
+                data-testid="button-return-to-wizard"
+              >
+                <ArrowLeft size={13} />
+                Tilbake til wizard
+              </button>
+            )}
             <button
-              onClick={() => saveMutation.mutate({ ...buildPayload(), variantInstructions } as Partial<Blueprint>)}
+              onClick={() => {
+                saveMutation.mutate({ ...buildPayload(), variantInstructions } as Partial<Blueprint>, {
+                  onSuccess: (data) => {
+                    if (wizardCtx.fromWizard && wizardCtx.runDraftId) {
+                      try {
+                        sessionStorage.setItem(
+                          `wizardRunDraft:${wizardCtx.runDraftId}:blueprint`,
+                          JSON.stringify({ planItemId, blueprintId: data.id, savedAt: new Date().toISOString() })
+                        );
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  },
+                });
+              }}
               disabled={saveMutation.isPending}
               className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] text-stone-700 border border-stone-300 hover:bg-stone-50 disabled:opacity-50"
               data-testid="button-save-draft"
