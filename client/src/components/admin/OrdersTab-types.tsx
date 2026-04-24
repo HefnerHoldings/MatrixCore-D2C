@@ -5,6 +5,11 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import {
+  ORDER_STATUS_META,
+  getOrderStatusMeta,
+  FUNNEL_STEP_LABELS,
+} from "@shared/admin-labels";
 
 export interface Order {
   id: string;
@@ -115,33 +120,32 @@ export interface CustomerJourney {
   timeToConvert: number | null;
 }
 
-export const statusConfig: Record<string, { label: string; color: string; bgColor: string }> = {
-  pending: { label: "Venter", color: "text-stone-600", bgColor: "bg-stone-100" },
-  processing: { label: "Behandles", color: "text-stone-700", bgColor: "bg-stone-100" },
-  shipped: { label: "Sendt", color: "text-stone-700", bgColor: "bg-stone-100" },
-  completed: { label: "Fullført", color: "text-stone-700", bgColor: "bg-stone-100" },
-  failed: { label: "Feilet", color: "text-stone-600", bgColor: "bg-stone-100" },
-  woo_created: { label: "WooCommerce opprettet", color: "text-stone-700", bgColor: "bg-stone-100" },
-  woo_failed: { label: "WooCommerce feilet", color: "text-stone-600", bgColor: "bg-stone-100" },
-  woo_failed_permanent: { label: "WooCommerce permanent feil", color: "text-stone-600", bgColor: "bg-stone-100" },
-  fraud_held: { label: "Svindelsjekk", color: "text-stone-600", bgColor: "bg-stone-100" },
-  cancelled: { label: "Kansellert", color: "text-stone-700", bgColor: "bg-stone-100" },
-};
+/**
+ * Status-konfigurasjon for ordre-badges.
+ * Labels og beskrivelser hentes fra @shared/admin-labels (sentralisert).
+ * Farger holdes lokalt fordi de matcher admin-stones design-tokens.
+ */
+export const statusConfig: Record<string, { label: string; color: string; bgColor: string; description: string }> = Object.fromEntries(
+  Object.entries(ORDER_STATUS_META).map(([key, meta]) => [
+    key,
+    {
+      label: meta.label,
+      color: meta.color,
+      bgColor: meta.bgColor,
+      description: meta.description,
+    },
+  ]),
+);
 
 export const pipelineSteps = [
-  { key: "pending", label: "Venter", color: "#EAB308", icon: Clock },
-  { key: "processing", label: "Behandles", color: "#78716C", icon: Loader2 },
-  { key: "shipped", label: "Sendt", color: "#57534E", icon: Truck },
-  { key: "completed", label: "Fullført", color: "#22C55E", icon: CheckCircle },
-  { key: "failed", label: "Feilet", color: "#EF4444", icon: XCircle },
+  { key: "pending", label: ORDER_STATUS_META.pending.label, color: "#EAB308", icon: Clock },
+  { key: "processing", label: ORDER_STATUS_META.processing.label, color: "#3B82F6", icon: Loader2 },
+  { key: "shipped", label: ORDER_STATUS_META.shipped.label, color: "#57534E", icon: Truck },
+  { key: "completed", label: ORDER_STATUS_META.completed.label, color: "#22C55E", icon: CheckCircle },
+  { key: "failed", label: ORDER_STATUS_META.failed.label, color: "#EF4444", icon: XCircle },
 ];
 
-export const funnelStepLabels: Record<string, string> = {
-  landing: "Landing",
-  product_view: "Produktvisning",
-  checkout_start: "Startet bestilling",
-  checkout_complete: "Fullført kjøp",
-};
+export const funnelStepLabels = FUNNEL_STEP_LABELS;
 
 
 export function formatDate(dateStr: string) {

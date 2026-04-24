@@ -179,6 +179,7 @@ const STATIC_ROUTES = [
   "/admin/drift",
   "/admin/seo",
   "/admin/innstillinger",
+  "/admin/begreper",
   "/admin/content-review",
   "/admin/review",
   "/erfaringer",

@@ -181,6 +181,7 @@ const SECTION_SUB_ITEMS: Partial<Record<ActiveTab, SubItem[]>> = {
     { key: "portal", label: "Portal", icon: Users },
     { key: "kommunikasjonslogg", label: "Kommunikasjonslogg", icon: Mail },
     { key: "epostmaler", label: "E-postmaler", icon: FileText },
+    { key: "begreper", label: "Begreper", icon: Brain },
   ],
 };
 
@@ -284,6 +285,9 @@ function resolveInitialTab(initialTab?: string, initialReviewArticleId?: string)
     kommunikasjonslogg: "system",
     epostmaler: "system",
     "email-templates": "system",
+    begreper: "system",
+    glossary: "system",
+    ordliste: "system",
     "content-review": "content-review",
   };
 
@@ -375,6 +379,9 @@ function resolveSubSection(initialTab?: string): string | null {
     kommunikasjonslogg: "kommunikasjonslogg",
     epostmaler: "epostmaler",
     "email-templates": "epostmaler",
+    begreper: "begreper",
+    glossary: "begreper",
+    ordliste: "begreper",
   };
   return subMap[initialTab] ?? null;
 }
@@ -550,6 +557,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       kommunikasjonslogg: "system",
       epostmaler: "system",
       "email-templates": "system",
+      begreper: "system",
+      glossary: "system",
+      ordliste: "system",
     };
 
     const subSectionMap: Record<string, string> = {
@@ -629,6 +639,9 @@ export default function AdminDashboard({ initialTab, initialReviewArticleId }: {
       kommunikasjonslogg: "kommunikasjonslogg",
       epostmaler: "epostmaler",
       "email-templates": "epostmaler",
+      begreper: "begreper",
+      glossary: "begreper",
+      ordliste: "begreper",
     };
 
     if (filter?.articleId) {
