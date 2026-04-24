@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ContentPlanTab } from "@/components/admin/ContentPlanTab";
 import { ContentSettingsTab } from "@/components/admin/ContentSettingsTab";
@@ -255,12 +256,195 @@ interface LatestScheduleRun {
   suggestionsAccepted?: Array<unknown> | null;
 }
 
+interface ScheduleRunListItem extends LatestScheduleRun {
+  articleTitle?: string | null;
+  articleSlug?: string | null;
+  articleStatus?: string | null;
+}
+
 const RUN_MODE_LABELS: Record<string, string> = {
   scheduled: "Planlagt",
   manual: "Kjør nå",
   single: "Enkel",
   weekly: "Ukesgenerering",
+  campaign: "Kampanje",
 };
+
+const RUN_STATUS_LABELS: Record<string, string> = {
+  queued: "I kø",
+  running: "Kjører",
+  completed: "Fullført",
+  failed: "Feilet",
+  cancelled: "Avbrutt",
+};
+
+function formatNok(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return `${Math.round(value).toLocaleString("nb-NO")} kr`;
+}
+
+function RecentRunsPanel({ onReviewArticle }: { onReviewArticle?: (articleId: string) => void }) {
+  const [, setLocation] = useLocation();
+  const { data: runs = [], isLoading } = useQuery<ScheduleRunListItem[]>({
+    queryKey: ["schedule-runs", "recent", 10],
+    queryFn: () => apiRequest<ScheduleRunListItem[]>("/api/admin/schedule-runs?limit=10"),
+    refetchInterval: 30000,
+  });
+
+  if (isLoading) {
+    return (
+      <div className="border border-stone-200 bg-white px-4 py-3 mb-4" data-testid="recent-runs-panel-loading">
+        <div className="flex items-center gap-2 text-sm text-stone-500">
+          <Loader2 size={14} className="animate-spin" />
+          Henter siste kjøringer…
+        </div>
+      </div>
+    );
+  }
+
+  if (runs.length === 0) {
+    return (
+      <div className="border border-stone-200 bg-white px-4 py-3 mb-4" data-testid="recent-runs-panel-empty">
+        <div className="flex items-center gap-2 mb-1">
+          <Clock size={14} className="text-stone-500" />
+          <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+        </div>
+        <p className="text-xs text-stone-500">Ingen kjøringer registrert ennå.</p>
+      </div>
+    );
+  }
+
+  const formatTime = (iso: string) =>
+    new Date(iso).toLocaleString("nb-NO", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  const goToArticle = (articleId: string) => {
+    if (onReviewArticle) onReviewArticle(articleId);
+    else setLocation(`/admin/innhold/${articleId}`);
+  };
+
+  return (
+    <div className="border border-stone-200 bg-white mb-4" data-testid="recent-runs-panel">
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-stone-200">
+        <div className="flex items-center gap-2">
+          <Clock size={14} className="text-stone-500" />
+          <span className="text-sm font-medium text-stone-800">Siste kjøringer</span>
+          <span className="text-[10px] text-stone-500 bg-stone-100 px-1.5 py-0.5">{runs.length}</span>
+        </div>
+        <span className="text-[11px] text-stone-400">Oppdateres hvert 30. sek.</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs" data-testid="recent-runs-table">
+          <thead className="bg-stone-50 text-stone-500 uppercase tracking-wide text-[10px]">
+            <tr>
+              <th className="text-left font-medium px-3 py-2">Status</th>
+              <th className="text-left font-medium px-3 py-2">Modus</th>
+              <th className="text-left font-medium px-3 py-2">Startet</th>
+              <th className="text-left font-medium px-3 py-2">Søkeord / Artikkel</th>
+              <th className="text-right font-medium px-3 py-2">Estimert</th>
+              <th className="text-right font-medium px-3 py-2">Faktisk</th>
+              <th className="text-right font-medium px-3 py-2">Forslag</th>
+              <th className="text-right font-medium px-3 py-2"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-100">
+            {runs.map((run) => {
+              const estimated = run.costEstimatedNok ?? null;
+              const actual = run.costActualNok ?? null;
+              const hasBoth = estimated != null && actual != null && estimated > 0;
+              const diffPct = hasBoth ? ((actual! - estimated!) / estimated!) * 100 : null;
+              const overrun = diffPct != null && diffPct > 15;
+              const underrun = diffPct != null && diffPct < -15;
+              const suggGen = run.suggestionsGenerated?.length ?? 0;
+              const suggAcc = run.suggestionsAccepted?.length ?? 0;
+
+              const statusIcon =
+                run.status === "completed" ? (
+                  <CheckCircle2 size={12} className="text-[#D4AF37]" />
+                ) : run.status === "failed" ? (
+                  <XCircle size={12} className="text-stone-500" />
+                ) : run.status === "running" ? (
+                  <RefreshCw size={12} className="text-stone-400 animate-spin" />
+                ) : (
+                  <Clock size={12} className="text-stone-400" />
+                );
+
+              return (
+                <tr key={run.id} className="hover:bg-stone-50" data-testid={`recent-run-row-${run.id}`}>
+                  <td className="px-3 py-2 align-top">
+                    <span className="inline-flex items-center gap-1 text-stone-700" data-testid={`recent-run-status-${run.id}`}>
+                      {statusIcon}
+                      {RUN_STATUS_LABELS[run.status] ?? run.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 align-top text-stone-700" data-testid={`recent-run-mode-${run.id}`}>
+                    {run.mode ? (RUN_MODE_LABELS[run.mode] ?? run.mode) : "—"}
+                  </td>
+                  <td className="px-3 py-2 align-top text-stone-500 whitespace-nowrap" data-testid={`recent-run-started-${run.id}`}>
+                    {formatTime(run.startedAt)}
+                  </td>
+                  <td className="px-3 py-2 align-top text-stone-700 max-w-[280px]">
+                    <div className="truncate" title={run.articleTitle || run.keyword || ""}>
+                      {run.articleTitle || run.keyword || <span className="text-stone-400">—</span>}
+                    </div>
+                    {run.status === "failed" && run.errorMessage && (
+                      <div className="text-[11px] text-stone-500 mt-0.5 flex items-start gap-1">
+                        <AlertTriangle size={10} className="mt-0.5 flex-shrink-0" />
+                        <span className="line-clamp-2">{run.errorMessage}</span>
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 align-top text-right text-stone-700 whitespace-nowrap" data-testid={`recent-run-estimated-${run.id}`}>
+                    {formatNok(estimated)}
+                  </td>
+                  <td
+                    className={`px-3 py-2 align-top text-right whitespace-nowrap font-medium ${
+                      overrun ? "text-red-600" : underrun ? "text-emerald-600" : "text-stone-700"
+                    }`}
+                    data-testid={`recent-run-actual-${run.id}`}
+                  >
+                    {formatNok(actual)}
+                    {diffPct != null && (overrun || underrun) && (
+                      <div
+                        className={`text-[10px] font-normal ${overrun ? "text-red-500" : "text-emerald-500"}`}
+                        data-testid={`recent-run-diff-${run.id}`}
+                      >
+                        {diffPct > 0 ? "+" : ""}
+                        {diffPct.toFixed(0)}%
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 align-top text-right text-stone-700 whitespace-nowrap" data-testid={`recent-run-suggestions-${run.id}`}>
+                    {suggGen > 0 ? (
+                      <span>
+                        <strong className="text-stone-800">{suggAcc}</strong>
+                        <span className="text-stone-400">/{suggGen}</span>
+                      </span>
+                    ) : (
+                      <span className="text-stone-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 align-top text-right whitespace-nowrap">
+                    {run.articleId ? (
+                      <button
+                        onClick={() => goToArticle(run.articleId!)}
+                        className="inline-flex items-center gap-1 text-stone-700 hover:text-stone-900 underline-offset-2 hover:underline"
+                        data-testid={`button-open-article-${run.id}`}
+                      >
+                        Åpne <ArrowRight size={11} />
+                      </button>
+                    ) : (
+                      <span className="text-stone-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 function LatestRunCard() {
   const { data: latest, isLoading } = useQuery<LatestScheduleRun | null>({
@@ -347,7 +531,7 @@ function LatestRunCard() {
 
 type OversiktView = "kanban" | "calendar" | "queue";
 
-function OversiktTab() {
+function OversiktTab({ onReviewArticle }: { onReviewArticle?: (articleId: string) => void }) {
   const [viewMode, setViewMode] = useState<OversiktView>("kanban");
 
   const { data: unifiedData } = useQuery<UnifiedStatus>({
@@ -398,6 +582,7 @@ function OversiktTab() {
     <div data-testid="oversikt-tab">
       <ExperimentBanner experiments={experiments} />
       <LatestRunCard />
+      <RecentRunsPanel onReviewArticle={onReviewArticle} />
       <WeekSummary
         summary={weekSummary}
         onStartAutomation={() => openWizard("weekly")}
@@ -642,7 +827,7 @@ export function AutopilotSeksjon({
       <PipelineOverviewHeader stats={stats} />
 
       {activeSection === "oversikt" && (
-        <OversiktTab />
+        <OversiktTab onReviewArticle={onReviewArticle} />
       )}
 
       {activeSection === "sokeord" && (

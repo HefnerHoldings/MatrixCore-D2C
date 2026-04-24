@@ -6,7 +6,7 @@ import { registerObjectStorageRoutes } from "./replit_integrations/object_storag
 import { registerApiV1Routes } from "./api-v1";
 import { handleWooWebhook } from "./woo-webhook";
 import { loginLimiter, asyncHandler } from "./routes/shared";
-import { db, pool, ensureImageLogTable, ensureTrackedKeywordsTable, ensurePipelineSettingsColumns, ensurePortalTables, ensurePartnersTable, ensureCreativeStudioTables, ensureArticlesDeletedAt, ensureAdminNotificationsTable, ensureContentPlanItemsUpdatedAt, ensureIntelligenceTables, ensureGenerationEngineTables, ensureAutopilotConfigColumns, ensureAutopilotRunsTable, ensureContentExperimentsTable, ensurePartnerCreativePortalTables, ensureCampaignPacksTable, ensureCommunicationLogsTable } from "./db";
+import { db, pool } from "./db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -154,27 +154,6 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  await Promise.all([
-    ensureImageLogTable(),
-    ensureArticlesDeletedAt(),
-    ensureTrackedKeywordsTable(),
-    ensurePipelineSettingsColumns(),
-    ensurePartnersTable(),
-    ensureCreativeStudioTables(),
-    ensureAdminNotificationsTable(),
-    ensureCommunicationLogsTable(),
-    ensureCampaignPacksTable(),
-    ensureContentPlanItemsUpdatedAt(),
-    ensureGenerationEngineTables(),
-    ensureAutopilotConfigColumns(),
-    ensureAutopilotRunsTable(),
-    ensureContentExperimentsTable(),
-  ]);
-  await Promise.all([
-    ensurePortalTables(),
-    ensurePartnerCreativePortalTables(),
-    ensureIntelligenceTables(),
-  ]);
   setupAuth(app);
   app.use(csrfProtection);
 
