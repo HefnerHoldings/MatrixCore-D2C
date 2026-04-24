@@ -15,6 +15,10 @@ import {
   FileText,
   ExternalLink,
   Info,
+  Eye,
+  ShoppingCart,
+  TrendingUp as TrendingUpIcon,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -53,7 +57,20 @@ const costSeries30d = [
 
 const costSeries7d = costSeries30d.slice(-7);
 
-const topArticles = [
+type Article = {
+  id: string;
+  title: string;
+  cluster: string;
+  images: number;
+  cost: number;
+  avgQuality: number;
+  warnings: number;
+  views: number;
+  conversions: number;
+  revenue: number;
+};
+
+const topArticles: Article[] = [
   {
     id: "art-8821",
     title: "Komplett guide til omega-3 og hjernehelse i 2026",
@@ -62,6 +79,9 @@ const topArticles = [
     cost: 184.5,
     avgQuality: 0.91,
     warnings: 0,
+    views: 18420,
+    conversions: 312,
+    revenue: 14820,
   },
   {
     id: "art-8794",
@@ -71,6 +91,9 @@ const topArticles = [
     cost: 162.0,
     avgQuality: 0.88,
     warnings: 1,
+    views: 9850,
+    conversions: 142,
+    revenue: 6240,
   },
   {
     id: "art-8753",
@@ -80,6 +103,9 @@ const topArticles = [
     cost: 148.25,
     avgQuality: 0.84,
     warnings: 2,
+    views: 4120,
+    conversions: 38,
+    revenue: 1480,
   },
   {
     id: "art-8741",
@@ -89,6 +115,9 @@ const topArticles = [
     cost: 134.75,
     avgQuality: 0.86,
     warnings: 0,
+    views: 12640,
+    conversions: 218,
+    revenue: 9870,
   },
   {
     id: "art-8722",
@@ -98,6 +127,9 @@ const topArticles = [
     cost: 121.5,
     avgQuality: 0.83,
     warnings: 1,
+    views: 2980,
+    conversions: 21,
+    revenue: 720,
   },
 ];
 
@@ -130,9 +162,21 @@ function TrendBadge({ value, inverse = false }: { value: number; inverse?: boole
   );
 }
 
+type SortBy = "cost" | "roi";
+
 export function ImageMetrics() {
   const [range, setRange] = useState<Range>("30d");
+  const [sortBy, setSortBy] = useState<SortBy>("cost");
   const data = range === "7d" ? costSeries7d : costSeries30d;
+
+  const sortedArticles = [...topArticles].sort((a, b) => {
+    if (sortBy === "roi") {
+      const roiA = a.revenue > 0 ? a.cost / a.revenue : Number.POSITIVE_INFINITY;
+      const roiB = b.revenue > 0 ? b.cost / b.revenue : Number.POSITIVE_INFINITY;
+      return roiB - roiA;
+    }
+    return b.cost - a.cost;
+  });
 
   const totalCost = data.reduce((s, d) => s + d.cost, 0);
   const totalImages = data.reduce((s, d) => s + d.images, 0);
@@ -476,94 +520,173 @@ export function ImageMetrics() {
             className="lg:col-span-2 rounded-xl border border-slate-200 bg-white"
             data-testid="table-top-articles"
           >
-            <div className="flex items-start justify-between p-5 pb-3">
+            <div className="flex items-start justify-between p-5 pb-3 gap-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Topp 5 dyreste artikler — siste 30 dager
+                  Topp 5 artikler — kost vs. inntekt siste 30 dager
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Sortert etter total bildekost fra Bilde-AI 2.0
+                  Bildekost fra Bilde-AI 2.0 satt opp mot trafikk og inntekt
                 </p>
               </div>
-              <button
-                className="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1"
-                data-testid="link-view-all-articles"
-              >
-                Se alle <ArrowUpRight className="h-3 w-3" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-[11px]"
+                  data-testid="tabs-sort"
+                >
+                  <button
+                    onClick={() => setSortBy("cost")}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[5px] font-medium transition ${
+                      sortBy === "cost"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                    data-testid="tab-sort-cost"
+                  >
+                    <ArrowUpDown className="h-3 w-3" /> Kost
+                  </button>
+                  <button
+                    onClick={() => setSortBy("roi")}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[5px] font-medium transition ${
+                      sortBy === "roi"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                    data-testid="tab-sort-roi"
+                  >
+                    <ArrowUpDown className="h-3 w-3" /> ROI
+                  </button>
+                </div>
+                <button
+                  className="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1"
+                  data-testid="link-view-all-articles"
+                >
+                  Se alle <ArrowUpRight className="h-3 w-3" />
+                </button>
+              </div>
             </div>
-            <div className="overflow-hidden">
+            <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-y border-slate-100 bg-slate-50/60">
                     <th className="px-5 py-2 font-medium">Artikkel</th>
-                    <th className="px-3 py-2 font-medium text-right">Bilder</th>
                     <th className="px-3 py-2 font-medium text-right">Kost</th>
-                    <th className="px-3 py-2 font-medium text-right">Kvalitet</th>
+                    <th className="px-3 py-2 font-medium text-right">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        <Eye className="h-3 w-3 opacity-60" /> Visninger
+                      </span>
+                    </th>
+                    <th className="px-3 py-2 font-medium text-right">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        <ShoppingCart className="h-3 w-3 opacity-60" /> Konv.
+                      </span>
+                    </th>
+                    <th className="px-3 py-2 font-medium text-right">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        <TrendingUpIcon className="h-3 w-3 opacity-60" /> Inntekt
+                      </span>
+                    </th>
+                    <th className="px-3 py-2 font-medium text-right">
+                      <button
+                        onClick={() => setSortBy("roi")}
+                        className={`inline-flex items-center gap-1 justify-end uppercase tracking-wide ${
+                          sortBy === "roi" ? "text-slate-900" : "text-slate-500 hover:text-slate-900"
+                        }`}
+                        data-testid="header-sort-roi"
+                      >
+                        ROI <ArrowUpDown className="h-3 w-3" />
+                      </button>
+                    </th>
                     <th className="px-5 py-2 font-medium text-right">Advarsler</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {topArticles.map((a) => (
-                    <tr
-                      key={a.id}
-                      className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition"
-                      data-testid={`row-article-${a.id}`}
-                    >
-                      <td className="px-5 py-3">
-                        <div className="flex items-start gap-2.5">
-                          <div className="h-8 w-8 rounded-md bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
-                            <FileText className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div
-                              className="font-medium text-slate-900 truncate max-w-[280px]"
-                              data-testid={`text-article-title-${a.id}`}
-                            >
-                              {a.title}
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
-                              <span className="font-mono">{a.id}</span>
-                              <span>·</span>
-                              <span>{a.cluster}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums text-slate-700">
-                        {a.images}
-                      </td>
-                      <td
-                        className="px-3 py-3 text-right tabular-nums font-semibold text-slate-900"
-                        data-testid={`text-article-cost-${a.id}`}
+                  {sortedArticles.map((a) => {
+                    const ratio = a.revenue > 0 ? a.cost / a.revenue : null;
+                    return (
+                      <tr
+                        key={a.id}
+                        className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition"
+                        data-testid={`row-article-${a.id}`}
                       >
-                        {nok(a.cost)}
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
-                        <QualityPill score={a.avgQuality} />
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        {a.warnings === 0 ? (
-                          <span className="text-[11px] text-slate-400">—</span>
-                        ) : (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700"
-                            data-testid={`badge-warnings-${a.id}`}
-                          >
-                            <AlertTriangle className="h-3 w-3" />
-                            {a.warnings}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="px-5 py-3">
+                          <div className="flex items-start gap-2.5">
+                            <div className="h-8 w-8 rounded-md bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
+                              <FileText className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div
+                                className="font-medium text-slate-900 truncate max-w-[260px]"
+                                data-testid={`text-article-title-${a.id}`}
+                              >
+                                {a.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
+                                <span className="font-mono">{a.id}</span>
+                                <span>·</span>
+                                <span>{a.cluster}</span>
+                                <span>·</span>
+                                <span>{a.images} bilder</span>
+                                <span>·</span>
+                                <QualityPill score={a.avgQuality} />
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td
+                          className="px-3 py-3 text-right tabular-nums font-semibold text-slate-900"
+                          data-testid={`text-article-cost-${a.id}`}
+                        >
+                          {nok(a.cost)}
+                        </td>
+                        <td
+                          className="px-3 py-3 text-right tabular-nums text-slate-700"
+                          data-testid={`text-article-views-${a.id}`}
+                        >
+                          {a.views.toLocaleString("nb-NO")}
+                        </td>
+                        <td
+                          className="px-3 py-3 text-right tabular-nums text-slate-700"
+                          data-testid={`text-article-conversions-${a.id}`}
+                        >
+                          {a.conversions.toLocaleString("nb-NO")}
+                        </td>
+                        <td
+                          className="px-3 py-3 text-right tabular-nums font-medium text-slate-900"
+                          data-testid={`text-article-revenue-${a.id}`}
+                        >
+                          {nok(a.revenue)}
+                        </td>
+                        <td
+                          className="px-3 py-3 text-right"
+                          data-testid={`text-article-roi-${a.id}`}
+                        >
+                          <RoiPill ratio={ratio} />
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          {a.warnings === 0 ? (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700"
+                              data-testid={`badge-warnings-${a.id}`}
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              {a.warnings}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 gap-3 flex-wrap">
               <span>
                 Kilde: <code className="bg-slate-100 px-1 rounded">content_costs</code> +{" "}
-                <code className="bg-slate-100 px-1 rounded">image_log</code>
+                <code className="bg-slate-100 px-1 rounded">page_views</code> +{" "}
+                <code className="bg-slate-100 px-1 rounded">orders</code>
               </span>
               <a
                 href="#"
@@ -630,6 +753,40 @@ function KpiCard({
         {footnote}
       </div>
     </div>
+  );
+}
+
+function RoiPill({ ratio }: { ratio: number | null }) {
+  if (ratio === null || !isFinite(ratio)) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 tabular-nums">
+        —
+      </span>
+    );
+  }
+  const tone =
+    ratio <= 0.05
+      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100"
+      : ratio <= 0.15
+        ? "bg-lime-50 text-lime-700 ring-1 ring-lime-100"
+        : ratio <= 0.5
+          ? "bg-amber-50 text-amber-700 ring-1 ring-amber-100"
+          : "bg-rose-50 text-rose-700 ring-1 ring-rose-100";
+  const label =
+    ratio <= 0.05
+      ? "Sterk"
+      : ratio <= 0.15
+        ? "OK"
+        : ratio <= 0.5
+          ? "Svak"
+          : "Tap";
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${tone}`}
+    >
+      <span>{pct(ratio, ratio < 0.1 ? 1 : 0)}</span>
+      <span className="text-[10px] opacity-70">· {label}</span>
+    </span>
   );
 }
 
