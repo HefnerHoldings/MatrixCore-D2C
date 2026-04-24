@@ -155,7 +155,7 @@ export interface ScheduleRunSuggestion {
   payload: Record<string, unknown>;
 }
 
-export const SCHEDULE_RUN_MODES = ["scheduled", "manual", "single", "weekly"] as const;
+export const SCHEDULE_RUN_MODES = ["scheduled", "manual", "single", "weekly", "campaign"] as const;
 export type ScheduleRunMode = typeof SCHEDULE_RUN_MODES[number];
 
 export const scheduleRuns = pgTable("schedule_runs", {
@@ -184,11 +184,15 @@ export const scheduleRuns = pgTable("schedule_runs", {
   // AI suggestions produced/accepted during this run.
   suggestionsGenerated: jsonb("suggestions_generated").$type<ScheduleRunSuggestion[]>(),
   suggestionsAccepted: jsonb("suggestions_accepted").$type<ScheduleRunSuggestion[]>(),
+  // For runs created via wizard with a future "Planlegg til" timestamp: the moment the
+  // background scheduler should dispatch this run. NULL means "run immediately".
+  scheduledFor: timestamp("scheduled_for"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   completedAt: timestamp("completed_at"),
 }, (table) => [
   index("schedule_runs_started_at_idx").on(table.startedAt),
   index("schedule_runs_article_idx").on(table.articleId),
+  index("schedule_runs_status_scheduled_for_idx").on(table.status, table.scheduledFor),
 ]);
 
 export const insertScheduleRunSchema = createInsertSchema(scheduleRuns).omit({

@@ -5,6 +5,7 @@ import { processContentRefresh, processPerformanceMemory, processSchedule, proce
 import { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
 import { processAdSync, processWeeklyAdOptimization, processMarketingAiScheduledJobs, processAdmarketSync, processPortalAlerts, processAdDataReminders } from "./marketing-jobs";
 import { processAbandonedCartsJob, processDropoutAnalysis, processAutomatedAudienceSync, processCustomerMatchJobPolling, processHypothesisLoopClosing, processModelRetraining, processConversionRetry, processReviewRequests } from "./ecommerce-jobs";
+import { processScheduledRuns } from "./scheduled-runs";
 
 export { processAutoPipeline } from "./content-pipeline";
 export { processRankTracking, processAutoTuning, processGSCSync, processAiCitationCheck, processCannibalizationAnalysis, processGA4Sync } from "./analytics-jobs";
@@ -184,9 +185,10 @@ async function runQuickTasks(): Promise<void> {
       processAbandonedCartsJob(),
       processConversionRetry(),
       processReviewRequests(),
+      processScheduledRuns(),
     ]);
 
-    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests"];
+    const executed = ["OrbWatcher", "ScheduledPublishing", "AbandonedCarts", "ConversionRetry", "ReviewRequests", "ScheduledRuns"];
     const failed = results
       .map((r, i) => r.status === "rejected" ? executed[i] : null)
       .filter(Boolean);
@@ -399,7 +401,22 @@ export function startScheduler(intervalMinutes: number = 180): void {
   import("../fraud-engine").then(({ backfillNormalizedAddressHashes }) => {
     backfillNormalizedAddressHashes().catch((e: unknown) => logger.warn("Scheduler", "Address backfill failed", { error: String(e) }));
   }).catch((e: unknown) => logger.warn("Scheduler", "Fraud engine import failed", { error: String(e) }));
-  
+
+  // One-shot backfill of cost_actual_nok / quality metrics for any historical
+  // schedule_runs rows that were never aggregated. Fire-and-forget so server
+  // startup is not blocked.
+  storage
+    .backfillScheduleRunAggregates({ limit: 500 })
+    .then((result) => {
+      if (result.scanned > 0) {
+        logger.info(
+          "Scheduler",
+          `Schedule run backfill: ${result.updated}/${result.scanned} historical runs aggregated`,
+        );
+      }
+    })
+    .catch((e: unknown) => logger.warn("Scheduler", "Schedule run backfill failed", { error: String(e) }));
+
   runScheduler();
 
   quickTasksInterval = setInterval(async () => {

@@ -656,7 +656,18 @@ export function registerMediaSeoRoutes(app: Express) {
     try {
       const scheduleId = req.query.scheduleId as string | undefined;
       const limit = clampInt(req.query.limit as string | undefined, 50, 1, 1000);
-      const runs = await storage.getScheduleRuns(scheduleId, limit);
+      let runs = await storage.getScheduleRuns(scheduleId, limit);
+      const needsBackfill = runs
+        .filter((r) => r.status === "completed" && r.articleId && r.costActualNok == null)
+        .map((r) => r.id);
+      if (needsBackfill.length > 0) {
+        try {
+          await storage.backfillScheduleRunAggregates({ runIds: needsBackfill, limit: needsBackfill.length });
+          runs = await storage.getScheduleRuns(scheduleId, limit);
+        } catch (aggErr) {
+          console.warn("Backfill schedule-runs failed:", aggErr);
+        }
+      }
       res.json(runs);
     } catch (error) {
       console.error("Kunne ikke hente kjøringslogg:", error);

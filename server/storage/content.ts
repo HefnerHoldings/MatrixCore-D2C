@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray, isNotNull } from "drizzle-orm";
+import { eq, ne, desc, and, gte, lte, sql, count, ilike, or, inArray, isNotNull, isNull } from "drizzle-orm";
 import {
   type MediaAsset, type InsertMediaAsset, mediaAssets,
   type MediaUsage, type InsertMediaUsage, mediaUsage,
@@ -7,6 +7,7 @@ import {
   type StructuredData, type InsertStructuredData, structuredData,
   type ContentSchedule, type InsertContentSchedule, contentSchedules,
   type ScheduleRun, type InsertScheduleRun, scheduleRuns,
+  type ScheduleRunSuggestion,
   type ArticleVersion, type InsertArticleVersion, articleVersions,
   type AiArticleChange, type InsertAiArticleChange, aiArticleChanges,
   type Redirect, type InsertRedirect, redirects,
@@ -283,78 +284,100 @@ export async function aggregateScheduleRun(runId: string): Promise<ScheduleRun |
   const articleId = run.articleId;
   if (!articleId) return run;
 
-  const [costRow] = await db.select({
-    total: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
-  }).from(contentCosts).where(eq(contentCosts.articleId, articleId));
-  const costActualNok = Math.round(Number(costRow?.total) || 0);
+  // Each side-section is wrapped in its own try/catch so a failure in one
+  // (e.g. a missing optional table in older deployments) doesn't prevent the
+  // primary cost figure from being persisted. The cost aggregate is the most
+  // important field — without it the panel can never red-mark cost overruns.
+  let costActualNok: number = 0;
+  try {
+    const [costRow] = await db.select({
+      total: sql<number>`COALESCE(SUM(${contentCosts.amountNok}), 0)`,
+    }).from(contentCosts).where(eq(contentCosts.articleId, articleId));
+    costActualNok = Math.round(Number(costRow?.total) || 0);
+  } catch (e) {
+    // Without cost data we cannot fill cost_actual_nok meaningfully — skip the
+    // entire aggregation rather than overwriting with a misleading 0.
+    return run;
+  }
 
-  const [article] = await db.select({
-    aiQualityScore: articles.aiQualityScore,
-    seoScore: articles.seoScore,
-    readabilityScore: articles.readabilityScore,
-    llmScore: articles.llmScore,
-  }).from(articles).where(eq(articles.id, articleId)).limit(1);
+  let qualityAvg: number | null = null;
+  try {
+    const [article] = await db.select({
+      aiQualityScore: articles.aiQualityScore,
+      seoScore: articles.seoScore,
+      readabilityScore: articles.readabilityScore,
+      llmScore: articles.llmScore,
+    }).from(articles).where(eq(articles.id, articleId)).limit(1);
 
-  const qualityComponents: number[] = [];
-  if (article?.aiQualityScore != null) qualityComponents.push(article.aiQualityScore);
-  if (article?.seoScore != null) qualityComponents.push(article.seoScore);
-  if (article?.llmScore != null) qualityComponents.push(article.llmScore);
-  const qualityAvg = qualityComponents.length > 0
-    ? Math.round(qualityComponents.reduce((a, b) => a + b, 0) / qualityComponents.length)
-    : null;
+    const qualityComponents: number[] = [];
+    if (article?.aiQualityScore != null) qualityComponents.push(article.aiQualityScore);
+    if (article?.seoScore != null) qualityComponents.push(article.seoScore);
+    if (article?.llmScore != null) qualityComponents.push(article.llmScore);
+    if (qualityComponents.length > 0) {
+      qualityAvg = Math.round(qualityComponents.reduce((a, b) => a + b, 0) / qualityComponents.length);
+    }
+  } catch { /* leave null — column or table missing */ }
 
-  const [imgRow] = await db.select({
-    avgQuality: sql<number | null>`AVG(${imageVariants.qualityScore})`,
-    avgBrand: sql<number | null>`AVG(${imageVariants.brandFitScore})`,
-    avgRelevance: sql<number | null>`AVG(${imageVariants.relevanceScore})`,
-  }).from(imageVariants).where(and(eq(imageVariants.articleId, articleId), eq(imageVariants.isSelected, true)));
+  let imageQualityAvg: number | null = null;
+  try {
+    const [imgRow] = await db.select({
+      avgQuality: sql<number | null>`AVG(${imageVariants.qualityScore})`,
+      avgBrand: sql<number | null>`AVG(${imageVariants.brandFitScore})`,
+      avgRelevance: sql<number | null>`AVG(${imageVariants.relevanceScore})`,
+    }).from(imageVariants).where(and(eq(imageVariants.articleId, articleId), eq(imageVariants.isSelected, true)));
 
-  const imgComponents: number[] = [];
-  if (imgRow?.avgQuality != null) imgComponents.push(Number(imgRow.avgQuality));
-  if (imgRow?.avgBrand != null) imgComponents.push(Number(imgRow.avgBrand));
-  if (imgRow?.avgRelevance != null) imgComponents.push(Number(imgRow.avgRelevance));
-  const imageQualityAvg = imgComponents.length > 0
-    ? Math.round(imgComponents.reduce((a, b) => a + b, 0) / imgComponents.length)
-    : null;
+    const imgComponents: number[] = [];
+    if (imgRow?.avgQuality != null) imgComponents.push(Number(imgRow.avgQuality));
+    if (imgRow?.avgBrand != null) imgComponents.push(Number(imgRow.avgBrand));
+    if (imgRow?.avgRelevance != null) imgComponents.push(Number(imgRow.avgRelevance));
+    if (imgComponents.length > 0) {
+      imageQualityAvg = Math.round(imgComponents.reduce((a, b) => a + b, 0) / imgComponents.length);
+    }
+  } catch { /* leave null — image_variants may not exist in older envs */ }
 
   // Manual edits = AI audit log entries that were *not* applied automatically (i.e.
   // human-driven) plus any entry tagged as a manual_edit action.
-  const [editsRow] = await db.select({ c: count() })
-    .from(aiAuditLogs)
-    .where(and(
-      eq(aiAuditLogs.articleId, articleId),
-      or(
-        eq(aiAuditLogs.action, "manual_edit"),
-        and(isNotNull(aiAuditLogs.suggestionType), eq(aiAuditLogs.wasApplied, true)),
-      ),
-    ));
-  const manualEditsCount = Number(editsRow?.c ?? 0);
+  let manualEditsCount = 0;
+  let suggestionsGenerated: ScheduleRunSuggestion[] = [];
+  let suggestionsAccepted: ScheduleRunSuggestion[] = [];
+  try {
+    const [editsRow] = await db.select({ c: count() })
+      .from(aiAuditLogs)
+      .where(and(
+        eq(aiAuditLogs.articleId, articleId),
+        or(
+          eq(aiAuditLogs.action, "manual_edit"),
+          and(isNotNull(aiAuditLogs.suggestionType), eq(aiAuditLogs.wasApplied, true)),
+        ),
+      ));
+    manualEditsCount = Number(editsRow?.c ?? 0);
 
-  // Suggestions: rows in aiAuditLogs where suggestionType is set scoped to article.
-  const genRows = await db.select({
-    id: aiAuditLogs.id,
-    suggestionType: aiAuditLogs.suggestionType,
-    wasApplied: aiAuditLogs.wasApplied,
-  }).from(aiAuditLogs)
-    .where(and(
-      eq(aiAuditLogs.articleId, articleId),
-      isNotNull(aiAuditLogs.suggestionType),
-    ));
+    // Suggestions: rows in aiAuditLogs where suggestionType is set scoped to article.
+    const genRows = await db.select({
+      id: aiAuditLogs.id,
+      suggestionType: aiAuditLogs.suggestionType,
+      wasApplied: aiAuditLogs.wasApplied,
+    }).from(aiAuditLogs)
+      .where(and(
+        eq(aiAuditLogs.articleId, articleId),
+        isNotNull(aiAuditLogs.suggestionType),
+      ));
 
-  const suggestionsGenerated: ScheduleRunSuggestion[] = genRows.map((row) => ({
-    type: row.suggestionType ?? "unknown",
-    label: row.suggestionType ?? "Forslag",
-    autoChecked: false,
-    payload: { auditLogId: row.id },
-  }));
-  const suggestionsAccepted: ScheduleRunSuggestion[] = genRows
-    .filter((row) => row.wasApplied)
-    .map((row) => ({
+    suggestionsGenerated = genRows.map((row) => ({
       type: row.suggestionType ?? "unknown",
       label: row.suggestionType ?? "Forslag",
-      autoChecked: true,
+      autoChecked: false,
       payload: { auditLogId: row.id },
     }));
+    suggestionsAccepted = genRows
+      .filter((row) => row.wasApplied)
+      .map((row) => ({
+        type: row.suggestionType ?? "unknown",
+        label: row.suggestionType ?? "Forslag",
+        autoChecked: true,
+        payload: { auditLogId: row.id },
+      }));
+  } catch { /* ai_audit_logs missing — leave defaults */ }
 
   const [updated] = await db.update(scheduleRuns).set({
     costActualNok,
@@ -366,6 +389,51 @@ export async function aggregateScheduleRun(runId: string): Promise<ScheduleRun |
   }).where(eq(scheduleRuns.id, runId)).returning();
 
   return updated;
+}
+
+/**
+ * Backfill aggregated metrics (cost_actual_nok, quality_avg, …) for completed
+ * runs that never had aggregateScheduleRun executed against them. This makes
+ * sure historical rows in the panel show estimated vs faktisk consistently
+ * instead of stranded null values.
+ *
+ * Optionally pass a list of specific run IDs to backfill only those rows
+ * (used by the listing endpoints to fix on-demand the rows the user is about
+ * to see).
+ */
+export async function backfillScheduleRunAggregates(opts?: {
+  limit?: number;
+  runIds?: string[];
+}): Promise<{ scanned: number; updated: number }> {
+  const limit = Math.min(Math.max(opts?.limit ?? 200, 1), 1000);
+
+  const conditions = [
+    eq(scheduleRuns.status, "completed"),
+    isNotNull(scheduleRuns.articleId),
+    isNull(scheduleRuns.costActualNok),
+  ];
+  if (opts?.runIds && opts.runIds.length > 0) {
+    conditions.push(inArray(scheduleRuns.id, opts.runIds));
+  }
+
+  const rows = await db
+    .select({ id: scheduleRuns.id })
+    .from(scheduleRuns)
+    .where(and(...conditions))
+    .orderBy(desc(scheduleRuns.startedAt))
+    .limit(limit);
+
+  let updated = 0;
+  for (const row of rows) {
+    try {
+      const result = await aggregateScheduleRun(row.id);
+      if (result?.costActualNok != null) updated += 1;
+    } catch {
+      // Best-effort — skip rows we cannot aggregate (missing article, etc.).
+    }
+  }
+
+  return { scanned: rows.length, updated };
 }
 
 export async function getArticleVersions(articleId: string): Promise<ArticleVersion[]> {

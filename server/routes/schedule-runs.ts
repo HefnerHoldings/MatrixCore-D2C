@@ -6,6 +6,7 @@ import { db } from "../db";
 import { scheduleRuns } from "@shared/schema";
 import { articles } from "@shared/schema/core";
 import { logger } from "../logger";
+import { storage } from "../storage";
 
 const createSchema = z.object({
   mode: z.enum(["weekly", "campaign", "single"]),
@@ -15,6 +16,10 @@ const createSchema = z.object({
   scheduleId: z.string().max(64).optional().nullable(),
   costEstimatedNok: z.number().nonnegative().optional().nullable(),
   settingsSnapshot: z.record(z.unknown()).optional().nullable(),
+  // ISO timestamp (datetime-local from wizard) — when set, the run waits in `scheduled`
+  // status until the background scheduler picks it up at/after this time.
+  scheduledFor: z.string().datetime({ offset: true }).optional().nullable()
+    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/).optional().nullable()),
 });
 
 export function registerScheduleRunRoutes(app: Express): void {
@@ -25,6 +30,24 @@ export function registerScheduleRunRoutes(app: Express): void {
         return res.status(400).json({ error: "Ugyldig payload", details: parsed.error.flatten() });
       }
       const data = parsed.data;
+
+      let scheduledForDate: Date | null = null;
+      if (data.scheduledFor) {
+        const parsedDate = new Date(data.scheduledFor);
+        if (Number.isNaN(parsedDate.getTime())) {
+          return res.status(400).json({ error: "Ugyldig scheduledFor-tidspunkt" });
+        }
+        scheduledForDate = parsedDate;
+      }
+
+      // Guard: if status is "scheduled", scheduledFor MUST be set so the background
+      // scheduler can pick the row up later. Without this we'd silently strand the run.
+      if (data.status === "scheduled" && !scheduledForDate) {
+        return res.status(400).json({
+          error: "scheduledFor må være satt når status='scheduled'",
+        });
+      }
+
       const [created] = await db
         .insert(scheduleRuns)
         .values({
@@ -35,6 +58,7 @@ export function registerScheduleRunRoutes(app: Express): void {
           scheduleId: data.scheduleId ?? null,
           costEstimatedNok: data.costEstimatedNok ?? null,
           settingsSnapshot: data.settingsSnapshot ?? null,
+          scheduledFor: scheduledForDate,
         })
         .returning({ id: scheduleRuns.id });
       res.json({ id: created.id });
@@ -51,11 +75,29 @@ export function registerScheduleRunRoutes(app: Express): void {
         ? Math.min(limitRaw, 100)
         : 10;
 
-      const rows = await db
+      let rows = await db
         .select()
         .from(scheduleRuns)
         .orderBy(desc(scheduleRuns.startedAt))
         .limit(limit);
+
+      // Backfill any completed-but-unaggregated rows so the panel always shows
+      // estimated vs faktisk consistently — also for older runs.
+      const needsBackfill = rows
+        .filter((r) => r.status === "completed" && r.articleId && r.costActualNok == null)
+        .map((r) => r.id);
+      if (needsBackfill.length > 0) {
+        try {
+          await storage.backfillScheduleRunAggregates({ runIds: needsBackfill, limit: needsBackfill.length });
+          rows = await db
+            .select()
+            .from(scheduleRuns)
+            .orderBy(desc(scheduleRuns.startedAt))
+            .limit(limit);
+        } catch (aggErr) {
+          logger.warn("ScheduleRuns", "Backfill on list failed", { error: String(aggErr) });
+        }
+      }
 
       const articleIds = Array.from(
         new Set(rows.map((r) => r.articleId).filter((id): id is string => !!id)),
