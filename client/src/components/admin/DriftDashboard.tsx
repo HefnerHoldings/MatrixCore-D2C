@@ -154,14 +154,6 @@ export function DriftDashboard({ onExpand, onNavigate: _onNavigate }: DriftDashb
   const staleSyncHours = parseStaleSyncHours(siteSettingsQuery.data?.driftStaleSyncHours);
   const failureRateThreshold = parseFailureRateThreshold(siteSettingsQuery.data?.driftFailureRateThreshold);
 
-  const siteSettingsQuery = useQuery<SiteSettingsResponse>({
-    queryKey: ["site-settings"],
-    queryFn: () => apiRequest<SiteSettingsResponse>("/api/admin/site-settings"),
-    staleTime: 60_000,
-  });
-  const staleSyncHours = parseStaleSyncHours(siteSettingsQuery.data?.driftStaleSyncHours);
-  const failureRateThreshold = parseFailureRateThreshold(siteSettingsQuery.data?.driftFailureRateThreshold);
-
   const syncQuery = useQuery<WooSyncLog[]>({
     queryKey: ["admin-woo-sync-log", sinceIso],
     queryFn: () => apiRequest<WooSyncLog[]>(`/api/admin/woo/sync-log?limit=100&since=${encodeURIComponent(sinceIso)}`),
