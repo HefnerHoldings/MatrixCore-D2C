@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Network } from "lucide-react";
+import { ArrowLeft, Loader2, Network, Sparkles } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/admin-utils";
 import { ContentReviewPage } from "@/components/admin/ContentReviewPage";
@@ -78,6 +78,30 @@ export default function ArticleHub() {
     queryKey: ["article-hub", articleId],
     queryFn: () => apiRequest<HubData>(`/api/admin/article-hub/${articleId}`),
     enabled: !!articleId,
+  });
+
+  const { data: blueprint } = useQuery<{
+    id: string;
+    contentPlanItemId: string;
+    angleTitle: string | null;
+    variantLabel: string | null;
+    parentBlueprintId: string | null;
+  } | null>({
+    queryKey: ["article-blueprint", articleId],
+    queryFn: async () => {
+      try {
+        return await apiRequest(`/api/admin/blueprints/by-article/${articleId}`);
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!articleId,
+  });
+
+  const { data: blueprintSiblings = [] } = useQuery<Array<{ id: string; articleId: string | null; angleTitle: string | null; variantLabel: string | null; status: string }>>({
+    queryKey: ["article-blueprint-siblings", blueprint?.id],
+    queryFn: () => apiRequest(`/api/admin/blueprints/${blueprint!.id}/siblings`),
+    enabled: !!blueprint?.id,
   });
 
   const initialOverrides = useMemo<HubOverrides>(() => {
@@ -215,6 +239,23 @@ export default function ArticleHub() {
               <div className="flex items-center gap-3 text-[10px] text-stone-400 mt-0.5">
                 <span className="uppercase tracking-wider">/{article.slug}</span>
                 {hub.planItem && <span className="uppercase tracking-wider">Fra plan</span>}
+                {blueprint && (
+                  <button
+                    onClick={() => setLocation(`/admin/blueprint/${blueprint.contentPlanItemId}`)}
+                    className="inline-flex items-center gap-1 uppercase tracking-wider text-[10px] text-amber-700 hover:text-amber-900"
+                    data-testid="link-used-blueprint"
+                    title="Åpne blueprintet som ble brukt"
+                  >
+                    <Sparkles size={10} />
+                    Brukt blueprint
+                    {blueprint.variantLabel && <span className="text-stone-400">· {blueprint.variantLabel}</span>}
+                  </button>
+                )}
+                {blueprintSiblings.length > 0 && (
+                  <span className="uppercase tracking-wider text-stone-500" data-testid="text-blueprint-siblings-count">
+                    {blueprintSiblings.length} søsken-variant{blueprintSiblings.length === 1 ? "" : "er"}
+                  </span>
+                )}
               </div>
             </div>
           </div>

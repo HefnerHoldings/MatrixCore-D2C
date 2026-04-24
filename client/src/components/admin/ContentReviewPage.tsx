@@ -212,6 +212,7 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
         id: string;
         sectionIndex: number;
         sectionHeading: string | null;
+        imageType: string | null;
         imageUrl: string;
         altText: string | null;
         prompt: string;
@@ -913,14 +914,22 @@ export function ContentReviewPage({ articleId, onBack }: ContentReviewPageProps)
               <div className="space-y-4 max-h-[600px] overflow-y-auto">
                 {imageVariantsData.sections.map((section) => {
                   const selected = section.variants.find(v => v.isSelected) || section.variants[0];
+                  const isHero = section.variants.some(v => v.imageType === 'featured') || section.sectionIndex === -1;
                   return (
                     <div
                       key={section.sectionIndex}
-                      className="border border-stone-100 p-3"
+                      className={`border p-3 ${isHero ? 'border-[#D4AF37]/60 bg-[#D4AF37]/5' : 'border-stone-100'}`}
                       data-testid={`section-variants-${section.sectionIndex}`}
                     >
-                      <p className="text-[11px] font-semibold text-stone-700 mb-2 truncate" title={section.sectionHeading || ''}>
-                        Seksjon {section.sectionIndex + 1}: {section.sectionHeading || 'Uten overskrift'}
+                      <p className="text-[11px] font-semibold text-stone-700 mb-2 truncate flex items-center gap-1.5" title={section.sectionHeading || ''}>
+                        {isHero ? (
+                          <>
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-[#D4AF37] bg-white px-1.5 py-0.5 border border-[#D4AF37]/40">Hovedbilde</span>
+                            <span className="truncate">{section.sectionHeading || article.title}</span>
+                          </>
+                        ) : (
+                          <>Seksjon {section.sectionIndex + 1}: {section.sectionHeading || 'Uten overskrift'}</>
+                        )}
                       </p>
                       <div className="grid grid-cols-3 gap-2">
                         {section.variants.map((variant) => (

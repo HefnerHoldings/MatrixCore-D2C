@@ -41,9 +41,17 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
 
   try {
     const [settings] = await db.select().from(pipelineSettings).limit(1);
-    const targetAudience = item.targetAudienceOverride || settings?.defaultAudience || undefined;
-    const tone = item.toneOverride || settings?.defaultTone || undefined;
-    const articleLength = ((item.articleLengthOverride || settings?.defaultLength) as "short" | "medium" | "long") || "medium";
+
+    // Blueprint takes precedence over per-item overrides which take precedence over pipeline defaults.
+    let activeBlueprint: import("@shared/schema").ArticleBlueprint | null = null;
+    try {
+      const { getActiveBlueprintForPlanItem } = await import("../routes/blueprints");
+      activeBlueprint = await getActiveBlueprintForPlanItem(itemId);
+    } catch (e: unknown) { logger.warn("Scheduler", "Blueprint lookup failed", { error: String(e) }); }
+
+    const targetAudience = activeBlueprint?.audienceSegment || item.targetAudienceOverride || settings?.defaultAudience || undefined;
+    const tone = activeBlueprint?.toneOverride || item.toneOverride || settings?.defaultTone || undefined;
+    const articleLength = ((activeBlueprint?.articleLengthOverride || item.articleLengthOverride || settings?.defaultLength) as "short" | "medium" | "long") || "medium";
 
     let styleIndex = settings?.lastUsedStyleIndex ?? 0;
     let imageStyleIndex = settings?.lastUsedImageStyleIndex ?? 0;
@@ -64,12 +72,19 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
     }
 
     const keyword = item.searchPhrase;
-    const effectiveTone = item.toneOverride
-      ? item.toneOverride
-      : `${writingStyle.tone} ${writingStyle.openingStyle}`;
+    const blueprintTone = activeBlueprint?.toneOverride;
+    const effectiveTone = blueprintTone
+      ? blueprintTone
+      : item.toneOverride
+        ? item.toneOverride
+        : `${writingStyle.tone} ${writingStyle.openingStyle}`;
 
     let onDemandLinksText = "";
-    if (item.plannedInternalLinks) {
+    const blueprintApprovedLinks = (activeBlueprint?.internalLinks || []).filter(l => l.approved);
+    if (blueprintApprovedLinks.length > 0) {
+      const linkLines = blueprintApprovedLinks.map(l => `- ${l.suggestedAnchor || l.title} (/blogg/${l.slug})`).join("\n");
+      onDemandLinksText = `\nPLANLAGTE INTERNE LENKER FRA BLUEPRINT (prioriter disse):\n${linkLines}`;
+    } else if (item.plannedInternalLinks) {
       try {
         const linkArr = JSON.parse(item.plannedInternalLinks);
         if (Array.isArray(linkArr) && linkArr.length > 0) {
@@ -79,7 +94,36 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       } catch (e: unknown) { logger.warn("Scheduler", "Optional operation failed", { error: String(e) }); }
     }
 
+    const blueprintBriefParts: string[] = [];
+    if (activeBlueprint) {
+      if (activeBlueprint.angleTitle) blueprintBriefParts.push(`VINKLING (BLUEPRINT): ${activeBlueprint.angleTitle}`);
+      if (activeBlueprint.angleHook) blueprintBriefParts.push(`ÅPNINGSKROK: ${activeBlueprint.angleHook}`);
+      if (activeBlueprint.audienceSegment) blueprintBriefParts.push(`MÅLGRUPPE: ${activeBlueprint.audienceSegment}`);
+      if (activeBlueprint.funnelStage) blueprintBriefParts.push(`FUNNEL-STADIE: ${activeBlueprint.funnelStage}`);
+      if (activeBlueprint.intentType) blueprintBriefParts.push(`SØKEINTENSJON: ${activeBlueprint.intentType}`);
+      if (activeBlueprint.suggestedWidgets && activeBlueprint.suggestedWidgets.length > 0) {
+        blueprintBriefParts.push(`ANBEFALTE WIDGETS: ${activeBlueprint.suggestedWidgets.join(", ")}`);
+      }
+      const approvedSources = (activeBlueprint.externalSources || []).filter(s => s.approved);
+      if (approvedSources.length > 0) {
+        const lines = approvedSources.map(s => `- ${s.name} (${s.url}, autoritet ${s.authority})`).join("\n");
+        blueprintBriefParts.push(`GODKJENTE EKSTERNE KILDER (referer minst 2 i teksten):\n${lines}`);
+      }
+      if (activeBlueprint.imageConcept) {
+        const ic = activeBlueprint.imageConcept;
+        blueprintBriefParts.push(`BILDEKONSEPT: ${ic.description} (motiv: ${ic.motif}, komposisjon: ${ic.composition}, lys: ${ic.lighting}, fargetone: ${ic.colorTone})`);
+      }
+      if (activeBlueprint.variantLabel) {
+        blueprintBriefParts.push(`VARIANT: ${activeBlueprint.variantLabel}`);
+      }
+      if (activeBlueprint.variantInstructions && activeBlueprint.variantInstructions.length > 0) {
+        blueprintBriefParts.push(`VARIANT-INSTRUKSJONER: ${activeBlueprint.variantInstructions.join(" | ")}`);
+      }
+      if (activeBlueprint.notes) blueprintBriefParts.push(`BLUEPRINT-NOTAT: ${activeBlueprint.notes}`);
+    }
+
     const onDemandNotes = [
+      blueprintBriefParts.join("\n"),
       item.contentBrief ? `INNHOLDSBRIEF: ${item.contentBrief}` : "",
       item.llmFocus ? `FOKUS-INSTRUKSJON: ${item.llmFocus}` : "",
       onDemandLinksText,
@@ -200,6 +244,13 @@ export async function processContentPlanItemById(itemId: string): Promise<{ succ
       articleId: article.id,
       lastError: null,
     }).where(eq(contentPlanItems.id, itemId));
+
+    if (activeBlueprint) {
+      try {
+        const { markBlueprintUsed } = await import("../routes/blueprints");
+        await markBlueprintUsed(activeBlueprint.id, article.id);
+      } catch (e: unknown) { logger.warn("Scheduler", "Mark blueprint used failed", { error: String(e) }); }
+    }
 
     return { success: true, articleId: article.id };
   } catch (err: unknown) {

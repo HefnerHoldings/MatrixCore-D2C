@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, formatDateShort } from "@/lib/admin-utils";
 import { useToast } from "@/hooks/use-toast";
@@ -16,6 +17,7 @@ import {
   Zap,
   AlertCircle,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import type { ContentPlan, ContentPlanItem, Category, ActionItemsData } from "./ContentPlanTab-types";
 import {
@@ -31,6 +33,7 @@ import { BulkPlanModal, EditItemDialog } from "./ContentPlanTab-dialogs";
 export function PlansSubTab() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const [, navigate] = useLocation();
   const [showGeneratePlan, setShowGeneratePlan] = useState(false);
   const [genMonth, setGenMonth] = useState(new Date().getMonth() + 1);
   const [genYear, setGenYear] = useState(new Date().getFullYear());
@@ -461,16 +464,27 @@ export function PlansSubTab() {
                                           </button>
                                         )}
                                         {(item.status === "approved" || item.status === "planned") && !item.articleId && !generatingItemIds.has(item.id) && (
-                                          <button
-                                            onClick={() => generateNowMutation.mutate(item.id)}
-                                            disabled={generateNowMutation.isPending}
-                                            className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
-                                            title="Generer nå"
-                                            data-testid={`button-generate-now-${item.id}`}
-                                          >
-                                            <Zap size={11} />
-                                            Generer nå
-                                          </button>
+                                          <>
+                                            <button
+                                              onClick={() => navigate(`/admin/blueprint/${item.id}`)}
+                                              className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-stone-700 bg-white border border-stone-300 hover:bg-stone-50 transition-colors"
+                                              title="Åpne blueprint før generering"
+                                              data-testid={`button-blueprint-${item.id}`}
+                                            >
+                                              <Sparkles size={11} />
+                                              Blueprint
+                                            </button>
+                                            <button
+                                              onClick={() => generateNowMutation.mutate(item.id)}
+                                              disabled={generateNowMutation.isPending}
+                                              className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-[#D4AF37] hover:bg-[#C4A030] transition-colors disabled:opacity-50"
+                                              title="Generer nå (uten blueprint)"
+                                              data-testid={`button-generate-now-${item.id}`}
+                                            >
+                                              <Zap size={11} />
+                                              Generer nå
+                                            </button>
+                                          </>
                                         )}
                                         {(item.status === "generating" || generatingItemIds.has(item.id)) && (
                                           <span className="flex items-center gap-1 px-2 py-1 text-[11px] text-stone-600 bg-stone-50 border border-stone-200 max-w-[130px]" title={item.generationStage || "Genererer..."}>

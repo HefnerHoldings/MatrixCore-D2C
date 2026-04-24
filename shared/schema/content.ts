@@ -472,6 +472,100 @@ export const insertContentPlanItemSchema = createInsertSchema(contentPlanItems).
 export type InsertContentPlanItem = z.infer<typeof insertContentPlanItemSchema>;
 export type ContentPlanItem = typeof contentPlanItems.$inferSelect;
 
+export const BLUEPRINT_FUNNEL_STAGES = ["TOFU", "MOFU", "BOFU"] as const;
+export type BlueprintFunnelStage = typeof BLUEPRINT_FUNNEL_STAGES[number];
+
+export const BLUEPRINT_INTENT_TYPES = ["informational", "commercial", "transactional", "navigational"] as const;
+export type BlueprintIntentType = typeof BLUEPRINT_INTENT_TYPES[number];
+
+export const BLUEPRINT_CLUSTER_ROLES = ["pillar", "spoke", "standalone"] as const;
+export type BlueprintClusterRole = typeof BLUEPRINT_CLUSTER_ROLES[number];
+
+export const BLUEPRINT_STATUSES = ["draft", "approved", "used", "archived"] as const;
+export type BlueprintStatus = typeof BLUEPRINT_STATUSES[number];
+
+export interface BlueprintAngleAlternative {
+  title: string;
+  hook: string;
+  rationale: string;
+}
+
+export interface BlueprintExternalSource {
+  name: string;
+  url: string;
+  authority: number;
+  approved: boolean;
+  reason?: string;
+}
+
+export interface BlueprintInternalLink {
+  slug: string;
+  title: string;
+  relevanceScore: number;
+  reason: string;
+  suggestedAnchor: string;
+  approved: boolean;
+}
+
+export interface BlueprintImageConcept {
+  motif: string;
+  composition: string;
+  lighting: string;
+  colorTone: string;
+  description: string;
+}
+
+export const articleBlueprints = pgTable("article_blueprints", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  contentPlanItemId: varchar("content_plan_item_id").references(() => contentPlanItems.id, { onDelete: "cascade" }).notNull(),
+  articleId: varchar("article_id").references(() => articles.id, { onDelete: "set null" }),
+  parentBlueprintId: varchar("parent_blueprint_id"),
+  variantLabel: text("variant_label"),
+  topic: text("topic").notNull(),
+  primaryKeyword: text("primary_keyword").notNull(),
+  angleTitle: text("angle_title"),
+  angleHook: text("angle_hook"),
+  angleAlternatives: jsonb("angle_alternatives").$type<BlueprintAngleAlternative[]>(),
+  audienceSegment: text("audience_segment"),
+  funnelStage: text("funnel_stage").default("MOFU"),
+  intentType: text("intent_type").default("informational"),
+  topicClusterId: varchar("topic_cluster_id").references(() => topicClusters.id, { onDelete: "set null" }),
+  clusterRole: text("cluster_role").default("standalone"),
+  toneOverride: text("tone_override"),
+  articleLengthOverride: text("article_length_override"),
+  suggestedWidgets: jsonb("suggested_widgets").$type<string[]>(),
+  externalSources: jsonb("external_sources").$type<BlueprintExternalSource[]>(),
+  internalLinks: jsonb("internal_links").$type<BlueprintInternalLink[]>(),
+  imageConcept: jsonb("image_concept").$type<BlueprintImageConcept>(),
+  imageConceptAlternatives: jsonb("image_concept_alternatives").$type<BlueprintImageConcept[]>(),
+  estimatedCostNok: integer("estimated_cost_nok"),
+  estimatedTimeMinutes: integer("estimated_time_minutes"),
+  variantsCount: integer("variants_count").default(1),
+  variantInstructions: jsonb("variant_instructions").$type<string[]>(),
+  notes: text("notes"),
+  status: text("status").default("draft").notNull(),
+  approvedAt: timestamp("approved_at"),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("article_blueprints_plan_item_idx").on(table.contentPlanItemId),
+  index("article_blueprints_article_idx").on(table.articleId),
+  index("article_blueprints_status_idx").on(table.status),
+  index("article_blueprints_parent_idx").on(table.parentBlueprintId),
+]);
+
+export const insertArticleBlueprintSchema = createInsertSchema(articleBlueprints).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+  approvedAt: true,
+  usedAt: true,
+});
+
+export type InsertArticleBlueprint = z.infer<typeof insertArticleBlueprintSchema>;
+export type ArticleBlueprint = typeof articleBlueprints.$inferSelect;
+
 export const reviewComments = pgTable("review_comments", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   articleId: varchar("article_id").references(() => articles.id).notNull(),
