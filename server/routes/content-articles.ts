@@ -1017,7 +1017,19 @@ Svar i NØYAKTIG dette JSON-format (ingen annen tekst):
   app.get("/api/admin/image-log", requireAdmin, requireSection("innhold"), async (_req, res) => {
     try {
       const limit = parseInt(_req.query.limit as string) || 50;
+      const rangeRaw = _req.query.range as string | undefined;
+      const allowedRanges: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90 };
       const logs = await getRecentImageLog(Math.min(limit, 200));
+      if (rangeRaw && allowedRanges[rangeRaw]) {
+        const sinceMs = Date.now() - allowedRanges[rangeRaw] * 24 * 60 * 60 * 1000;
+        const filtered = logs.filter((l) => {
+          const ts = l.createdAt instanceof Date
+            ? l.createdAt.getTime()
+            : new Date(l.createdAt as unknown as string).getTime();
+          return Number.isFinite(ts) ? ts >= sinceMs : true;
+        });
+        return res.json(filtered);
+      }
       res.json(logs);
     } catch (error: unknown) {
       logger.error("ContentArticles", "Image log fetch error", { error: String(error) });

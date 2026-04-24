@@ -35,9 +35,29 @@ import {
 } from "recharts";
 import { useState } from "react";
 
-type Range = "7d" | "30d";
+type Range = "7d" | "30d" | "90d";
 
-const costSeries30d = [
+const costSeries90d = [
+  { day: "25.01", cost: 88, images: 24, quality: 0.68, warnings: 0.24 },
+  { day: "28.01", cost: 96, images: 26, quality: 0.69, warnings: 0.23 },
+  { day: "31.01", cost: 102, images: 28, quality: 0.7, warnings: 0.22 },
+  { day: "03.02", cost: 110, images: 30, quality: 0.7, warnings: 0.22 },
+  { day: "06.02", cost: 118, images: 32, quality: 0.71, warnings: 0.21 },
+  { day: "09.02", cost: 124, images: 33, quality: 0.71, warnings: 0.21 },
+  { day: "12.02", cost: 132, images: 35, quality: 0.72, warnings: 0.2 },
+  { day: "15.02", cost: 138, images: 37, quality: 0.72, warnings: 0.2 },
+  { day: "18.02", cost: 122, images: 33, quality: 0.71, warnings: 0.21 },
+  { day: "21.02", cost: 134, images: 36, quality: 0.72, warnings: 0.2 },
+  { day: "24.02", cost: 146, images: 39, quality: 0.73, warnings: 0.19 },
+  { day: "27.02", cost: 152, images: 40, quality: 0.73, warnings: 0.19 },
+  { day: "02.03", cost: 158, images: 42, quality: 0.73, warnings: 0.19 },
+  { day: "05.03", cost: 144, images: 38, quality: 0.74, warnings: 0.19 },
+  { day: "08.03", cost: 156, images: 41, quality: 0.74, warnings: 0.18 },
+  { day: "11.03", cost: 162, images: 43, quality: 0.74, warnings: 0.18 },
+  { day: "14.03", cost: 174, images: 46, quality: 0.74, warnings: 0.18 },
+  { day: "17.03", cost: 168, images: 45, quality: 0.74, warnings: 0.18 },
+  { day: "20.03", cost: 154, images: 41, quality: 0.74, warnings: 0.18 },
+  { day: "23.03", cost: 162, images: 43, quality: 0.74, warnings: 0.18 },
   { day: "26.03", cost: 142, images: 38, quality: 0.74, warnings: 0.18 },
   { day: "28.03", cost: 168, images: 44, quality: 0.76, warnings: 0.16 },
   { day: "30.03", cost: 184, images: 49, quality: 0.78, warnings: 0.14 },
@@ -55,7 +75,25 @@ const costSeries30d = [
   { day: "23.04", cost: 294, images: 76, quality: 0.89, warnings: 0.05 },
 ];
 
-const costSeries7d = costSeries30d.slice(-7);
+const costSeries30d = costSeries90d.slice(-15);
+const costSeries7d = costSeries90d.slice(-7);
+
+const RANGE_LABEL: Record<Range, string> = {
+  "7d": "Siste 7 dager",
+  "30d": "Siste 30 dager",
+  "90d": "Siste 90 dager",
+};
+const RANGE_LABEL_SHORT: Record<Range, string> = {
+  "7d": "7 dager",
+  "30d": "30 dager",
+  "90d": "90 dager",
+};
+const RANGE_ARTICLE_COUNT: Record<Range, number> = { "7d": 8, "30d": 22, "90d": 54 };
+const RANGE_TREND: Record<Range, { cost: number; quality: number; warning: number; perArticle: number }> = {
+  "7d": { cost: 12, quality: 4, warning: -3, perArticle: 6 },
+  "30d": { cost: 28, quality: 9, warning: -6, perArticle: 14 },
+  "90d": { cost: 64, quality: 18, warning: -11, perArticle: 22 },
+};
 
 type Article = {
   id: string;
@@ -133,6 +171,23 @@ const topArticles: Article[] = [
   },
 ];
 
+const RANGE_ARTICLE_FACTOR: Record<Range, { cost: number; views: number; conversions: number; revenue: number }> = {
+  "7d": { cost: 0.24, views: 0.22, conversions: 0.2, revenue: 0.18 },
+  "30d": { cost: 1, views: 1, conversions: 1, revenue: 1 },
+  "90d": { cost: 3, views: 3.1, conversions: 3.4, revenue: 3.55 },
+};
+
+function scaleArticles(range: Range): Article[] {
+  const f = RANGE_ARTICLE_FACTOR[range];
+  return topArticles.map((a) => ({
+    ...a,
+    cost: Math.round(a.cost * f.cost * 100) / 100,
+    views: Math.round(a.views * f.views),
+    conversions: Math.round(a.conversions * f.conversions),
+    revenue: Math.round(a.revenue * f.revenue),
+  }));
+}
+
 function pct(n: number, digits = 0) {
   return `${(n * 100).toFixed(digits)}%`;
 }
@@ -167,9 +222,11 @@ type SortBy = "cost" | "roi";
 export function ImageMetrics() {
   const [range, setRange] = useState<Range>("30d");
   const [sortBy, setSortBy] = useState<SortBy>("cost");
-  const data = range === "7d" ? costSeries7d : costSeries30d;
+  const data =
+    range === "7d" ? costSeries7d : range === "30d" ? costSeries30d : costSeries90d;
 
-  const sortedArticles = [...topArticles].sort((a, b) => {
+  const rangedArticles = scaleArticles(range);
+  const sortedArticles = [...rangedArticles].sort((a, b) => {
     if (sortBy === "roi") {
       const roiA = a.revenue > 0 ? a.cost / a.revenue : Number.POSITIVE_INFINITY;
       const roiB = b.revenue > 0 ? b.cost / b.revenue : Number.POSITIVE_INFINITY;
@@ -183,6 +240,8 @@ export function ImageMetrics() {
   const avgCostPerImage = totalCost / totalImages;
   const avgQuality = data.reduce((s, d) => s + d.quality, 0) / data.length;
   const avgWarnings = data.reduce((s, d) => s + d.warnings, 0) / data.length;
+  const articleCount = RANGE_ARTICLE_COUNT[range];
+  const trends = RANGE_TREND[range];
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
@@ -254,6 +313,17 @@ export function ImageMetrics() {
               >
                 Siste 30 dager
               </button>
+              <button
+                onClick={() => setRange("90d")}
+                className={`px-3 py-1.5 rounded-[5px] font-medium transition ${
+                  range === "90d"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+                data-testid="tab-range-90d"
+              >
+                Siste 90 dager
+              </button>
             </div>
             <button
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
@@ -270,10 +340,10 @@ export function ImageMetrics() {
           <KpiCard
             icon={<Coins className="h-4 w-4 text-amber-600" />}
             iconBg="bg-amber-50"
-            label={range === "7d" ? "Bildekost (7 dager)" : "Bildekost (30 dager)"}
+            label={`Bildekost (${RANGE_LABEL_SHORT[range]})`}
             value={nok(totalCost)}
             sub={`${totalImages} bilder · ${nok(avgCostPerImage)} per bilde`}
-            trend={range === "7d" ? 12 : 28}
+            trend={trends.cost}
             testId="card-total-cost"
             footnote="content_costs · image_generation_v2"
           />
@@ -283,7 +353,7 @@ export function ImageMetrics() {
             label="Snitt kvalitetsscore"
             value={avgQuality.toFixed(2)}
             sub={`Mål ≥ 0.80 — ${avgQuality >= 0.8 ? "innenfor mål" : "under mål"}`}
-            trend={range === "7d" ? 4 : 9}
+            trend={trends.quality}
             testId="card-avg-quality"
             footnote="image_log.qualityScore (0–1)"
           />
@@ -297,7 +367,7 @@ export function ImageMetrics() {
                 ? "Over terskel (>10%) — sjekk pipeline"
                 : "Innenfor akseptabelt nivå"
             }
-            trend={range === "7d" ? -3 : -6}
+            trend={trends.warning}
             inverseTrend
             testId="card-warning-share"
             footnote="image_variants · similarity > 0.85"
@@ -307,9 +377,9 @@ export function ImageMetrics() {
             icon={<ImageIcon className="h-4 w-4 text-sky-600" />}
             iconBg="bg-sky-50"
             label="Snitt per artikkel"
-            value={nok(totalCost / 22)}
-            sub="22 artikler i perioden"
-            trend={range === "7d" ? 6 : 14}
+            value={nok(totalCost / articleCount)}
+            sub={`${articleCount} artikler i perioden`}
+            trend={trends.perArticle}
             testId="card-cost-per-article"
             footnote="Kost / antall artikler"
           />
@@ -480,7 +550,7 @@ export function ImageMetrics() {
                     tick={{ fontSize: 10, fill: "#64748b" }}
                     axisLine={{ stroke: "#e2e8f0" }}
                     tickLine={false}
-                    interval={range === "7d" ? 0 : 2}
+                    interval={range === "7d" ? 0 : range === "30d" ? 2 : 6}
                   />
                   <YAxis
                     tick={{ fontSize: 10, fill: "#64748b" }}
@@ -522,11 +592,17 @@ export function ImageMetrics() {
           >
             <div className="flex items-start justify-between p-5 pb-3 gap-4">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Topp 5 artikler — kost vs. inntekt siste 30 dager
+                <h2
+                  className="text-sm font-semibold text-slate-900"
+                  data-testid="text-top-articles-title"
+                >
+                  Topp 5 artikler — kost vs. inntekt {RANGE_LABEL[range].toLowerCase()}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Bildekost fra Bilde-AI 2.0 satt opp mot trafikk og inntekt
+                  {range === "90d"
+                    ? " — inkluderer forsinkede konverteringer"
+                    : ""}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
